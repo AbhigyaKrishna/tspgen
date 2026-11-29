@@ -39,7 +39,7 @@ function numericExpressions(expression: string, value: number | string, simple: 
   }
   const tooLarge = /^-?\d+$/.test(text) && (BigInt(text) < -(1n << 63n) || BigInt(text) >= (1n << 63n));
   if (typeof value === "string" || simple === "String" || simple === "BigInteger" || tooLarge || simple === "ULong" && Number(value) < 0) {
-    return [`java.math.BigDecimal(${expression}.toString())`, `java.math.BigDecimal(${kotlinString(text)})`];
+    return [`java.math.BigDecimal(${simple === "String" ? expression : `${expression}.toString()`})`, `java.math.BigDecimal(${kotlinString(text)})`];
   }
   return [expression, simple === "ULong" ? `${text}uL` : text];
 }

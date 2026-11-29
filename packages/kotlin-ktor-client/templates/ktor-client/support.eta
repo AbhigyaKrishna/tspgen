@@ -234,7 +234,7 @@ internal fun HttpRequestBuilder.applyAuth(credentials: List<Pair<AuthScheme, Any
 <% if (it.auth.basic) { -%>
             AuthPlacement.BASIC -> {
                 val basic = value as BasicCredentials
-                headers[HttpHeaders.Authorization] = "Basic " + "${basic.username}:${basic.password}".encodeBase64()
+                headers[HttpHeaders.Authorization] = "Basic " + java.util.Base64.getEncoder().encodeToString("${basic.username}:${basic.password}".toByteArray())
             }
 <% } -%>
             AuthPlacement.HEADER -> headers[scheme.name] = value.toString()
@@ -267,8 +267,10 @@ internal suspend fun <T> executeApiRequest(
 /** Reads at most limit + 1 bytes to detect overflow, including responses without Content-Length. */
 internal suspend fun HttpResponse.apiBodyBytes(): ByteArray {
     val limit = if (status.isSuccess()) <%= it.maxResponseSize %> else <%= it.maxErrorSize %>
+<% if (it.maxResponseSize === 0 || it.maxErrorSize === 0) { -%>
     if (limit == 0) return body()
-    val bytes = bodyAsChannel().readRemaining(limit.toLong() + 1).readByteArray()
+<% } -%>
+    val bytes = bodyAsChannel().readBuffer(limit.toLong() + 1).readByteArray()
     if (bytes.size > limit) throw ApiException(status.value, "Response body exceeds the configured byte limit")
     return bytes
 }

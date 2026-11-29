@@ -255,8 +255,18 @@ describe("Kotlin client wire behavior", () => {
     );
     const runtime = outputs[`${DIR}/ClientSupport.kt`];
     expect(runtime).toContain("if (status.isSuccess()) 64 else 32");
-    expect(runtime).toContain("readRemaining(limit.toLong() + 1)");
+    expect(runtime).toContain("readBuffer(limit.toLong() + 1)");
+    expect(runtime).not.toContain("if (limit == 0)");
     expect(runtime).toContain("throw ApiException(status.value");
+  });
+
+  it("reads unlimited bodies directly when only one byte limit is configured", async () => {
+    const { outputs } = await client({ "max-error-size": 32 }).compile(`
+      @service namespace S; @get op value(): string;
+    `);
+    const runtime = outputs[`${DIR}/ClientSupport.kt`];
+    expect(runtime).toContain("if (status.isSuccess()) 0 else 32");
+    expect(runtime).toContain("if (limit == 0) return body()");
   });
 
   it("disambiguates streaming methods and preserves strings containing return", async () => {

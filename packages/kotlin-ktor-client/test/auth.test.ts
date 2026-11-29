@@ -91,9 +91,9 @@ class ShopAuth(
 }`);
     expect(support).toContain(`            AuthPlacement.BASIC -> {
                 val basic = value as BasicCredentials
-                headers[HttpHeaders.Authorization] = "Basic " + "\${basic.username}:\${basic.password}".encodeBase64()
+                headers[HttpHeaders.Authorization] = "Basic " + java.util.Base64.getEncoder().encodeToString("\${basic.username}:\${basic.password}".toByteArray())
             }`);
-    for (const i of ["io.ktor.client.request.HttpRequestBuilder", "io.ktor.client.request.cookie", "io.ktor.http.HttpHeaders", "io.ktor.util.encodeBase64"]) {
+    for (const i of ["io.ktor.client.request.HttpRequestBuilder", "io.ktor.client.request.cookie", "io.ktor.http.HttpHeaders"]) {
       expect(support).toContain(`import ${i}\n`);
     }
   });
@@ -102,7 +102,7 @@ class ShopAuth(
     const support = (await client().compile(authSpec.replace("BasicAuth | ", ""))).outputs[`${DIR}/ClientSupport.kt`];
     expect(support).not.toContain("BasicCredentials");
     expect(support).toContain("internal enum class AuthPlacement { BEARER, HEADER, QUERY, COOKIE }\n");
-    expect(support).not.toContain("encodeBase64");
+    expect(support).not.toContain("Base64");
   });
 
   it("changes nothing for APIs without @useAuth or with features.auth off", async () => {

@@ -156,7 +156,7 @@ export function planClientFiles(
                   "io.ktor.client.statement.bodyAsChannel",
                   "io.ktor.client.call.body",
                   "io.ktor.http.isSuccess",
-                  "io.ktor.utils.io.readRemaining",
+                  "io.ktor.utils.io.readBuffer",
                   "kotlinx.io.readByteArray",
                   "kotlinx.io.Buffer",
                   "io.ktor.http.charset",
@@ -179,7 +179,6 @@ export function planClientFiles(
             ...(used.length > 0
               ? ["io.ktor.client.request.HttpRequestBuilder", "io.ktor.client.request.cookie", "io.ktor.http.HttpHeaders"]
               : []),
-            ...(basic ? ["io.ktor.util.encodeBase64"] : []),
             ...(jsonPartSerializers ? ["kotlinx.serialization.KSerializer"] : []),
           ],
           pkg,

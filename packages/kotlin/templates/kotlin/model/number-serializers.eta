@@ -28,7 +28,7 @@
 <% if (text) { -%>
         validateDecimal(value)
 <% } -%>
-        output.encodeJsonElement(<%~ string ? "kotlinx.serialization.json.JsonPrimitive(value.toString())" : "kotlinx.serialization.json.JsonUnquotedLiteral(value.toString())" %>)
+        output.encodeJsonElement(<%~ (string ? "kotlinx.serialization.json.JsonPrimitive(" : "kotlinx.serialization.json.JsonUnquotedLiteral(") + (text ? "value" : "value.toString()") + ")" %>)
     }
 <% if (text) { %>
 
