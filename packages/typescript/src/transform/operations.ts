@@ -1,4 +1,4 @@
-import type { ApiIR, OperationIR, StatusCodes } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, OperationIR, PartIR, ResponseIR, StatusCodes, TypeRef } from "@abhigyakrishna/tspgen-core";
 import { declarationScopes, decoratorArg, isFixedStatus, mergeScopes, metaScopes, type MetaScopes } from "@abhigyakrishna/tspgen-core";
 import { camel, typeName } from "../naming.js";
 import { constrain } from "./constraints.js";
@@ -9,6 +9,8 @@ import type {
   TsHeader,
   TsOperation,
   TsParam,
+  TsPart,
+  TsRead,
   TsResult,
   TsResultDecl,
   TsResultVariant,
@@ -16,7 +18,36 @@ import type {
   TsStream,
   TsTypeUse,
 } from "./model.js";
-import { VOID } from "./type-map.js";
+import { BINARY_BODY, BYTES, FILE, simple, VOID } from "./type-map.js";
+
+const STRING = simple("string", "z.string()", "Schema.String");
+
+/** A raw custom stream's chunks: `Uint8Array`s, or text decoded with the declared/response charset. */
+function rawStreamOf(kind: "bytes" | "text", contentType: string | undefined): TsStream {
+  return { protocol: kind, type: kind === "bytes" ? BYTES : STRING, ...(contentType ? { contentType } : {}) };
+}
+
+/** The body of a streamed result variant: an `AsyncIterable` of the stream's elements. */
+function streamBody(stream: TsStream): TsTypeUse {
+  const text = `AsyncIterable<${stream.type.text}>`;
+  return {
+    ...stream.type,
+    text,
+    schema: `z.custom<${text}>()`,
+    effectSchema: `Schema.declare((_: unknown): _ is ${text} => true)`,
+    effectImports: [...(stream.type.effectImports ?? []), ...stream.type.imports],
+  };
+}
+
+/** Whether a media type is JSON (`application/json`, `+json`). */
+function isJsonType(type: string | undefined): boolean {
+  return type === undefined || /[/+]json(;|$)/i.test(type);
+}
+
+/** Raw binary content: `bytes` sent with a non-JSON media type. */
+function isBinary(ref: TypeRef, contentType: string | undefined): boolean {
+  return ref.kind === "scalar" && ref.name === "bytes" && !ref.wireEncoding && !isJsonType(contentType);
+}
 
 const ERRORS_FILE = "api/errors";
 const RESULTS_FILE = "api/results";
@@ -54,6 +85,8 @@ interface Response {
   contentType?: string;
   headers: TsHeader[];
   stream?: TsStream;
+  read?: TsRead;
+  parts?: TsPart[];
 }
 
 /** Builds TS services plus the shared result unions and error classes they reference. */
@@ -94,7 +127,11 @@ export class ApiBuilder {
 
   private operation(op: OperationIR, groupName: string, groupScopes: MetaScopes): TsOperation {
     const params: TsParam[] = op.params.map((p) => {
-      const plain = this.types.typeUse(p.type);
+      const inner = p.type.kind === "nullable" ? p.type.of : p.type;
+      const delimiter = inner.kind === "array" ? inner.delimiter : undefined;
+      const ref: TypeRef = delimiter === undefined || inner.kind !== "array" ? p.type
+        : p.type.kind === "nullable" ? { kind: "nullable", of: { kind: "array", of: inner.of } } : { kind: "array", of: inner.of };
+      const plain = this.types.typeUse(ref);
       const type = constrain(
         plain,
         p.constraints,
@@ -110,14 +147,19 @@ export class ApiBuilder {
         constrained: type !== plain,
         optional: p.optional,
         explode: p.explode,
+        ...(delimiter !== undefined ? { delimiter } : {}),
+        ...(this.types.isStructured(ref) ? { json: true as const } : {}),
         ...(p.docs ? { docs: p.docs } : {}),
+        ...(p.deprecated ? { deprecated: p.deprecated } : {}),
       };
     });
     const responses: Response[] = op.responses.map((r) => ({
       statusCodes: r.statusCodes,
       isError: r.isError,
-      ...(r.body ? { body: this.types.typeUse(r.body.type), contentType: r.body.contentTypes[0] ?? "application/json" } : {}),
+      ...(r.body ? this.responseBody(r.body) : {}),
+      ...(r.body?.rawStream && !r.isError ? { stream: rawStreamOf(r.body.rawStream, r.body.contentTypes[0]) } : {}),
       ...(r.body?.stream ? { stream: this.types.stream(r.body.stream, r.body.type) } : {}),
+      ...(r.body?.jsonLines && !r.isError ? { stream: { protocol: "jsonl" as const, type: this.types.typeUse(r.body.jsonLines) } } : {}),
       headers: r.headers.map((h) => ({
         name: camel(h.name),
         wireName: h.wireName,
@@ -131,6 +173,7 @@ export class ApiBuilder {
       name,
       verb: op.verb,
       path: op.path,
+      ...(op.uriTemplate ? { uriTemplate: op.uriTemplate } : {}),
       ...(op.docs ? { docs: op.docs } : {}),
       ...(op.deprecated ? { deprecated: op.deprecated } : {}),
       meta: mergeScopes(groupScopes, metaScopes(op.decorators)),
@@ -144,6 +187,7 @@ export class ApiBuilder {
       result.body = {
         name: params.some((p) => p.name === preferred) ? "requestBody" : preferred,
         ...(op.body.docs ? { docs: op.body.docs } : {}),
+        ...(op.body.deprecated ? { deprecated: op.body.deprecated } : {}),
         type: constrain(
           this.types.typeUse(op.body.type),
           op.body.constraints,
@@ -157,26 +201,72 @@ export class ApiBuilder {
       };
       const bodyType = op.body.type;
       if (op.body.parts) {
-        result.body.parts = op.body.parts.map((p) => ({
-          name: p.name,
-          key: bodyType.kind === "named" ? this.types.propertyWireName(bodyType.id, p.property) : p.property,
-          kind: p.kind,
-          multi: p.multi,
-          optional: p.optional,
-          type: this.types.typeUse(p.type),
-          contentTypes: p.contentTypes,
-        }));
+        result.body.parts = op.body.parts.map((p) => this.part(p, bodyType));
       }
       if (op.body.file) result.body.file = { isText: op.body.file.isText, contentTypes: op.body.file.contentTypes };
+      if (op.body.kind === "single" && !op.body.rawStream && !op.body.jsonLines && isBinary(op.body.type, op.body.contentTypes[0])) {
+        result.body.binary = true;
+        result.body.type = BINARY_BODY;
+      }
+      const bodyRef = op.body.type;
+      if (op.body.kind === "single" && !isJsonType(op.body.contentTypes[0]) && (bodyRef.kind === "scalar" || bodyRef.kind === "literal") && !result.body.binary && !op.body.rawStream && !op.body.jsonLines) {
+        result.body.text = true;
+      }
+      if (op.body.rawStream) {
+        const chunk = op.body.rawStream === "bytes" ? "Uint8Array" : "string";
+        const text = `AsyncIterable<${chunk}> | Iterable<${chunk}> | ReadableStream<${chunk}>`;
+        result.body.rawStream = op.body.rawStream;
+        result.body.type = simple(text, `z.custom<${text}>()`, "Schema.Unknown");
+      }
+      if (op.body.jsonLines) {
+        const item = this.types.typeUse(op.body.jsonLines);
+        result.body.jsonLines = item;
+        const text = `AsyncIterable<${item.text}> | Iterable<${item.text}>`;
+        result.body.type = { ...item, text, schema: `z.custom<${text}>()`, effectSchema: "Schema.Unknown" };
+      }
     }
     return result;
+  }
+
+  /** A response body's type and how it is read: JSON/text, raw bytes, a file or multipart parts. */
+  private responseBody(body: NonNullable<ResponseIR["body"]>): Pick<Response, "body" | "contentType" | "read" | "parts"> {
+    const contentType = body.contentTypes[0] ?? "application/json";
+    if (body.rawStream) return { body: body.rawStream === "bytes" ? BYTES : STRING, contentType };
+    if (body.multipart) {
+      const bodyType = body.type;
+      return {
+        body: this.types.typeUse(bodyType),
+        contentType,
+        read: "multipart",
+        parts: body.multipart.parts.map((p) => this.part(p, bodyType)),
+      };
+    }
+    if (body.file) return { body: FILE, contentType, read: "file" };
+    if (isBinary(body.type, contentType)) return { body: BYTES, contentType, read: "bytes" };
+    // A scalar sent as text (TypeSpec's text/plain default for scalar bodies): its text, read as the scalar.
+    if (!isJsonType(contentType) && !body.stream && !body.jsonLines && (body.type.kind === "scalar" || body.type.kind === "literal")) {
+      return { body: this.types.typeUse(body.type), contentType, read: "text" };
+    }
+    return { body: this.types.typeUse(body.type), contentType };
+  }
+
+  private part(p: PartIR, bodyType: TypeRef): TsPart {
+    return {
+      name: p.name,
+      key: bodyType.kind === "named" ? this.types.propertyWireName(bodyType.id, p.property) : p.property,
+      kind: p.kind,
+      multi: p.multi,
+      optional: p.optional,
+      type: this.types.typeUse(p.type),
+      contentTypes: p.contentTypes,
+    };
   }
 
   private result(opName: string, groupName: string, success: Response[]): TsResult {
     if (success.length === 0) return { kind: "single", type: VOID, status: 204 };
     const [only] = success;
-    // Core streams only a single success response without headers.
-    if (only.stream && isFixedStatus(only.statusCodes)) {
+    // A lone fixed-status stream without headers is the method's own iterable; others are result variants.
+    if (only.stream && success.length === 1 && only.headers.length === 0 && isFixedStatus(only.statusCodes)) {
       const element = only.stream.type;
       return {
         kind: "single",
@@ -192,6 +282,8 @@ export class ApiBuilder {
         type: only.body ?? VOID,
         status: only.statusCodes,
         ...(only.contentType ? { contentType: only.contentType } : {}),
+        ...(only.read ? { read: only.read } : {}),
+        ...(only.parts ? { parts: only.parts } : {}),
       };
     }
     const name = this.resultName(opName, groupName);
@@ -199,6 +291,9 @@ export class ApiBuilder {
       statusCodes: r.statusCodes,
       ...(isFixedStatus(r.statusCodes) ? { status: r.statusCodes } : {}),
       ...(r.body ? { body: r.body, contentType: r.contentType } : {}),
+      ...(r.stream ? { stream: r.stream, body: streamBody(r.stream), contentType: r.contentType } : {}),
+      ...(r.read ? { read: r.read } : {}),
+      ...(r.parts ? { parts: r.parts } : {}),
       headers: r.headers,
     }));
     const decl: TsResultDecl = { name, file: RESULTS_FILE, variants };

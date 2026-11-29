@@ -14,6 +14,7 @@ import {
   type KtService,
 } from "@abhigyakrishna/tspgen-kotlin";
 import { withContext, type ServerOperation } from "./context.js";
+import { withRoute, type RoutedOperation } from "./paths.js";
 import { bodySerializerImports, ktorServerHelpers, receivesJson, resourceSerializedClasses, respondsJson } from "./helpers.js";
 import type { KtorServerOptions } from "./options.js";
 import { commonPrefix, routeTree, type RouteFunction } from "./routes.js";
@@ -428,7 +429,7 @@ function routeFunctions(
     return {
       name: set ? `${camel(unit.name)}${set}Routes` : unit.routesFn,
       ...(prefix ? { prefix } : {}),
-      nodes: routeTree(ops.map((op) => ({ op, path: op.path.slice(prefix.length), chain: extras[op.id].wrap }))),
+      nodes: routeTree(ops.flatMap((op) => ((op as RoutedOperation).routePaths ?? [op.path]).map((path) => ({ op, path: path.slice(prefix.length), chain: extras[op.id].wrap })))),
     };
   });
 }
@@ -460,7 +461,7 @@ export function planServerFiles(
       operations: unit.operations.map((op) =>
         withSse(
           program,
-          withUpload(program, withWebSocket(withContext(program, op, op.meta["kotlin:ktor-server"] ?? {})), options, partClasses, flowClash),
+          withUpload(program, withWebSocket(withContext(program, withRoute(program, op, options["routing-style"] === "resources" ? "resources" : "dsl"), op.meta["kotlin:ktor-server"] ?? {})), options, partClasses, flowClash),
           options,
         ),
       ),

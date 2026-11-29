@@ -89,10 +89,13 @@ that use it; used as a regular JSON type (a model property, a request or JSON re
   `accept`: a global `accept` header in `ClientConfig.headers` (or `ClientOptions.headers`) overrides it. `@useAuth`
   credentials are sent with stream requests like any other. React Query hooks (grouped and flat) and Server
   Actions skip streaming operations — call the client directly.
-- In TypeScript, only the single success response of an operation can stream: a `text/event-stream` response next to other
-  success responses or with response headers warns `unsupported-sse-response` and is treated as a text body.
-- Kotlin responses with headers or multiple success variants use the scoped callback API below. TypeScript
-  does not support JSON Lines. Neither language implements SSE request bodies or automatic custom record framing,
+- In TypeScript (grouped client), a `text/event-stream` or JSON Lines response next to other success responses or
+  with response headers is a result variant whose `body` is an `AsyncIterable` read lazily from the response, next
+  to its `status` and `headers`; variants sharing a status are picked by `Content-Type`. The flat client does the same.
+- TypeScript JSON Lines (`JsonlStream<T>`, `application/jsonl` / `application/x-ndjson`): responses are
+  `AsyncIterable<T>` (one JSON value per line, CRLF/LF, blank lines skipped, validated like events); request bodies
+  take an `AsyncIterable<T> | Iterable<T>`, streamed one line per item with half-duplex `fetch`.
+- Kotlin responses with headers or multiple success variants use the scoped callback API below. Neither language implements SSE request bodies or automatic custom record framing,
   reconnection / `Last-Event-ID` (the clients report `id:` on `SseMessage` only), or sending `id:` / `retry:` from
   typed events. In Kotlin, a model of your own named `SseMessage` in the models package clashes with the untyped
   message class (`sse-message-conflict`), as does a TypeScript type named `SseMessage`; rename it with

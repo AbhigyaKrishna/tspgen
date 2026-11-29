@@ -62,6 +62,8 @@ function refinements(
   } else if (base.startsWith("z.number()")) {
     add("gte", c.minValue);
     add("lte", c.maxValue);
+    add("gt", c.minValueExclusive);
+    add("lt", c.maxValueExclusive);
   } else if (base.startsWith("z.array(")) {
     add("min", c.minItems);
     add("max", c.maxItems);
@@ -113,6 +115,8 @@ function constrainEffect(schema: string, base: string, c: ConstraintsIR, notBlan
   } else if (base.startsWith("z.number()")) {
     add("isGreaterThanOrEqualTo", c.minValue);
     add("isLessThanOrEqualTo", c.maxValue);
+    add("isGreaterThan", c.minValueExclusive);
+    add("isLessThan", c.maxValueExclusive);
   } else if (base.startsWith("z.array(")) {
     add("isMinLength", c.minItems);
     add("isMaxLength", c.maxItems);

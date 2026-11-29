@@ -6,6 +6,7 @@ import { typedErrorPlan, typedErrors } from "./errors.js";
 import type { GoHTTPOptions } from "../options.js";
 import { typeUse, type GoIR, type GoOperation } from "../transform.js";
 import { nullShape } from "../validation.js";
+import { pathSteps } from "./paths.js";
 
 /** Wire types and validation shared by all HTTP transports. */
 export function httpOperationPlan(op: GoOperation, ir: GoIR, ctx: TargetContext, options: GoHTTPOptions, role: "client" | "server") {
@@ -16,6 +17,7 @@ export function httpOperationPlan(op: GoOperation, ir: GoIR, ctx: TargetContext,
     name: op.name,
     verb: op.verb,
     path: op.path,
+    pathSteps: pathSteps(op),
     status: op.status,
     imports: operationImports([op], ir),
     docs: op.docs?.split("\n") ?? [],

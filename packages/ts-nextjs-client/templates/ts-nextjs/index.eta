@@ -14,8 +14,8 @@ export interface <%= n.names.auth(s) %> {
 }
 <% } -%>
 
-/** Entry point for the <%= s.name %> API. */
-export class <%= n.names.apiClient(s) %> {
+<% if (s.docs) { %><%~ it.h.jsdoc(s.docs) %><% } else { %>/** Entry point for the <%= s.name %> API. */
+<% } %>export class <%= n.names.apiClient(s) %> {
 <% for (const g of s.groups) { -%>
   readonly <%= n.names.groupProperty(g) %>: <%= n.names.groupClass(g) %>;
 <% } -%>

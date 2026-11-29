@@ -30,9 +30,29 @@ wire serializers work in generic model properties as well as top-level bodies an
 Integer duration encodings reject fractional units and out-of-range values. Delimited arrays reject empty
 or separator-containing elements when encoding, since these cannot round-trip without a protocol-specific
 escaping convention; an empty string represents an empty list. Bytes remain wire-format strings.
-Unknown custom encoding names warn `unsupported-encoding`. TypeScript and Go retain their existing encoding
-subset and warnings described in the [compatibility matrix](compatibility.md).
+Unknown custom encoding names warn `unsupported-encoding`. Go retains its existing encoding subset and warnings
+described in the [compatibility matrix](compatibility.md).
 
+**TypeScript wire encodings** type each property as its wire form, with matching zod/Effect schemas:
+`@encode(rfc7231)` dates are strings, `@encode(unixTimestamp, …)` dates and `@encode(seconds|milliseconds, …)`
+durations are numbers (integers for integer wire types), `@encode(base64url)` bytes are base64url-checked strings,
+`@encode(string)` on other numbers and booleans is a checked numeric string or `"true"`/`"false"`, and
+`ArrayEncoding` delimited arrays in models are the joined `string`. With `date-type: date`, `utcDateTime` is a
+`Date` for every encoding: `httpDateCodec` and `unixTimestampCodec` (in `models/codecs.ts`) decode/encode RFC 7231 and
+Unix-seconds wire values, and the clients send such parameters as `toUTCString()` / epoch seconds and read such
+headers back. Delimited array **parameters** stay typed arrays and are joined with their delimiter when sent.
+
+**TypeScript `features.defaults`** (default false): zod (`.default(…)`) and Effect (`withDecodingDefaultKey`) schemas
+fill a missing property with its declared default. Defaults stay JSDoc-only for `@TS.type` overrides, schemas that
+decode dates, exact numbers beyond a JavaScript number, and unions/discriminated hierarchies (their wire shape
+differs from the collected value).
+
+**TypeScript tuples and additional properties**: `[string, int32]` becomes a named tuple alias (`z.tuple`,
+`Schema.Tuple`); `...Record<T>` adds an index signature (widened by the declared property types, as TypeScript
+requires) and `.catchall(T)` / a rest record that checks only the undeclared keys.
+
+TypeScript exclusive bounds (`@minValueExclusive`/`@maxValueExclusive`) become `.gt`/`.lt` (`isGreaterThan`/`isLessThan`),
+and a constrained scalar's own constraints apply to array items and additional-property values (`Slug[]`).
 TypeScript `@minValue`/`@maxValue` on `decimal`/`decimal128` (always a string) are not checked and warn
 `unsupported-bounds`; the same bounds on an `@encode(string)`-encoded `int64`/`uint64`/`integer`/`safeint` **are**
 checked, with a `BigInt`-comparing `.refine()` since the value can exceed `Number`'s safe range.

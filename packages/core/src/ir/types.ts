@@ -236,6 +236,8 @@ export interface OperationIR extends DocInfo {
   name: string;
   verb: HttpVerb;
   path: string;
+  /** The RFC 6570 URI template (`/pets{/id}{?limit}`): path expansion operators and optional segments. */
+  uriTemplate?: string;
   params: ParamIR[];
   body?: BodyIR;
   responses: ResponseIR[];

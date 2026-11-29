@@ -1,3 +1,4 @@
+import type { TailcardParam } from "./paths.js";
 import {
   camel,
   codecImports,
@@ -175,6 +176,12 @@ export const ktorServerHelpers = {
       const values = `${source}?.split(",")${mapped ? `?${mapped}` : ""}`;
       return p.optional ? values : `(${values}).required(${wire})`;
     }
+    if (p.location === "path" && (p as TailcardParam).tailcard) {
+      const joined = `call.parameters.getAll(${wire})?.joinToString("/")`;
+      return p.optional ? convert(joined, wire, p.type, true) : convert(`(${joined}).required(${wire})`, wire, p.type, false);
+    }
+    // An optional path parameter (`{name?}` route) may be absent.
+    if (p.location === "path" && p.optional) return convert(`call.parameters[${wire}]?.takeIf { it.isNotEmpty() }`, wire, p.type, true);
     if (p.location === "path") return convert(source, wire, p.type, false);
     return p.optional
       ? convert(source, wire, p.type, true)

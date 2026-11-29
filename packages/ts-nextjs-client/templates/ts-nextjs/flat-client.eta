@@ -45,6 +45,10 @@ export interface ClientOptions {
   headers?: HeadersInput;
   /** Fetch options for every request (credentials, cache, next, …); per-call options override them. */
   init?: RequestDefaults;
+<% if (it.usesWebSockets) { -%>
+  /** Opens WebSocket operations (default: `globalThis.WebSocket`; see WebSocketFactory). */
+  webSocket?: WebSocketFactory;
+<% } -%>
 <% if (it.usesAuth) { -%>
   /**
    * Credential providers by auth scheme id: an operation's `@useAuth` credentials are sent (after `headers`, so
@@ -112,10 +116,13 @@ export interface <%= c.auth.name %> {
 }
 <% } -%>
 
-export class <%= c.name %> {
+<%~ it.h.jsdoc(c.docs) %>export class <%= c.name %> {
   private readonly baseUrl: string;
   private readonly doFetch: typeof fetch;
   private readonly headers: HeadersInput | undefined;
+<% if (it.usesWebSockets) { -%>
+  private readonly webSocket: WebSocketFactory;
+<% } -%>
 <% if (c.auth) { -%>
   private readonly auth: <%= c.auth.name %> | undefined;
 <% } -%>
@@ -127,6 +134,9 @@ export class <%= c.name %> {
     // Client-wide fetch options sit under each request's own.
     this.doFetch = defaults === undefined ? doFetch : (input, init) => doFetch(input, { ...defaults, ...init });
     this.headers = options.headers;
+<% if (it.usesWebSockets) { -%>
+    this.webSocket = options.webSocket ?? defaultWebSocket;
+<% } -%>
 <% if (c.auth) { -%>
     this.auth = options.auth;
 <% } -%>
@@ -136,21 +146,48 @@ export class <%= c.name %> {
 <%~ it.h.banner(g.title, "  ") %>
 <% for (const m of g.methods) { -%>
 
-<%~ it.h.jsdoc(m.docs, "  ", m.deprecated) %><% if (m.stream) { -%>
+<%~ it.h.jsdoc(m.docs, "  ", m.deprecated, undefined, m.paramDocs ?? []) %><% if (m.webSocket) { -%>
+  <%= m.name %>(<%~ m.params %>): Promise<WebSocket> {
+<% for (const check of m.checks) { -%>
+    <%~ check %>
+<% } -%>
+    return this.socket(<%~ m.webSocket %>);
+  }
+<% continue; } -%>
+<% if (m.stream) { -%>
   async *<%= m.name %>(<%~ m.params %>): <%~ m.returnType %> {
 <% } else { -%>
-  <% if (m.void || m.checks.length > 0 || m.decode) { %>async <% } %><%= m.name %>(<%~ m.params %>): Promise<<%~ m.returnType %>> {
+  <% if (m.void || m.checks.length > 0 || m.decode || m.read || m.variants) { %>async <% } %><%= m.name %>(<%~ m.params %>): Promise<<%~ m.returnType %>> {
 <% } -%>
 <% for (const check of m.checks) { -%>
     <%~ check %>
 <% } -%>
-<% if (m.stream) { -%>
+<% if (m.stream && m.stream.raw) { -%>
+    const response = await this.request(<%~ m.args %>);
+    yield* <%~ m.stream.raw %>;
+<% } else if (m.stream && m.stream.jsonLines) { -%>
+    const response = await this.request(<%~ m.args %>);
+<% if (m.stream.decode) { -%>
+    for await (const value of readJsonLines(response.body)) yield <%~ m.stream.decode %>.parse(value);
+<% } else { -%>
+    yield* readJsonLines(response.body) as AsyncIterable<<%~ m.stream.element %>>;
+<% } -%>
+<% } else if (m.stream) { -%>
     const response = await this.request(<%~ m.args %>);
 <% if (m.stream.decode) { -%>
     for await (const event of decodeEvents(response.body, <%~ m.stream.events %>)) yield <%~ m.stream.decode %>.parse(event);
 <% } else { -%>
     yield* decodeEvents(response.body, <%~ m.stream.events %>) as AsyncIterable<<%~ m.stream.element %>>;
 <% } -%>
+<% } else if (m.variants) { -%>
+    const response = await this.request(<%~ m.args %>);
+<% for (const line of m.variants) { -%>
+    <%~ line %>
+<% } -%>
+    throw new <%= e.name %>(response.status, undefined);
+<% } else if (m.read) { -%>
+    const response = await this.request(<%~ m.args %>);
+    return <%~ m.read %>;
 <% } else if (m.void) { -%>
     await this.request(<%~ m.args %>);
 <% } else if (m.decode) { -%>
@@ -176,13 +213,42 @@ export class <%= c.name %> {
   }
 <% } -%>
 
-<% const callOptions = it.usesStreams ? "init: RequestOptions & { accept?: string } = {}" : "options: RequestOptions = {}"; -%>
+<% if (it.usesWebSockets) { -%>
+
+  /** Opens a WebSocket: the URL as ws/wss and the handshake headers (client, credentials, per-call). */
+<% if (c.auth) { -%>
+  private async socket(path: string, options: WebSocketOptions = {}, auth?: readonly (readonly AuthScheme[])[]): Promise<WebSocket> {
+<% } else { -%>
+  private async socket(path: string, options: WebSocketOptions = {}): Promise<WebSocket> {
+<% } -%>
+    const headers = new globalThis.Headers(typeof this.headers === "function" ? await this.headers() : this.headers);
+    let url = `${this.baseUrl}${path}`;
+<% if (c.auth) { -%>
+    const credentials = auth ? await resolveAuth(this.auth, auth) : undefined;
+    for (const [name, value] of credentials?.headers ?? []) headers.set(name, value);
+    if (credentials && credentials.query.length > 0) {
+      const index = url.indexOf("?");
+      const search = new URLSearchParams(index < 0 ? "" : url.slice(index + 1));
+      for (const [name, value] of credentials.query) search.set(name, value);
+      url = `${index < 0 ? url : url.slice(0, index)}?${search.toString()}`;
+    }
+    if (credentials && credentials.cookies.length > 0) {
+      headers.set("cookie", credentials.cookies.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("; "));
+    }
+<% } -%>
+    new globalThis.Headers(options.headers).forEach((value, name) => headers.set(name, value));
+    const socket = this.webSocket(toWebSocketUrl(url), { headers, ...(options.protocols !== undefined ? { protocols: options.protocols } : {}) });
+    return closeOnAbort(socket, options.signal);
+  }
+<% } -%>
+
+<% const callOptions = it.usesAccept ? "init: RequestOptions & { accept?: string } = {}" : "options: RequestOptions = {}"; -%>
 <% if (c.auth) { -%>
   private async request(method: string, path: string, body?: unknown, <%~ callOptions %>, auth?: readonly (readonly AuthScheme[])[]): Promise<Response> {
 <% } else { -%>
   private async request(method: string, path: string, body?: unknown, <%~ callOptions %>): Promise<Response> {
 <% } -%>
-<% if (it.usesStreams) { -%>
+<% if (it.usesAccept) { -%>
     const { accept, ...options } = init;
 <% } -%>
     const headers = new globalThis.Headers(typeof this.headers === "function" ? await this.headers() : this.headers);
@@ -192,8 +258,8 @@ export class <%= c.name %> {
     for (const [name, value] of credentials?.headers ?? []) headers.set(name, value);
 <% } -%>
     new globalThis.Headers(options.headers).forEach((value, name) => headers.set(name, value));
-<% if (it.usesStreams) { -%>
-    // A stream's Accept: text/event-stream, unless a header sets one.
+<% if (it.usesAccept) { -%>
+    // A stream's Accept (text/event-stream, application/jsonl), unless a header sets one.
     if (accept !== undefined && !headers.has("accept")) headers.set("accept", accept);
 <% } -%>
 <% if (it.usesUploads) { -%>
@@ -226,6 +292,10 @@ export class <%= c.name %> {
       method,
       headers,
       ...(body === undefined ? {} : { body: <%~ it.usesUploads ? "raw ? body.body : JSON.stringify(body)" : "JSON.stringify(body)" %> }),
+<% if (it.jsonLinesRequests || it.rawStreamRequests) { -%>
+      // A streamed request body needs half-duplex fetch (Node, Chromium over HTTP/2).
+      ...(raw && body.body instanceof ReadableStream ? { duplex: "half" } : {}),
+<% } -%>
     });
     if (!response.ok) throw await toError(response);
     return response;
@@ -281,6 +351,12 @@ function toFormData(value: object, parts: readonly PartSpec[]): globalThis.FormD
 }
 
 <% } -%>
+<% if (it.reads.length > 0 || it.jsonLinesResponses || it.jsonLinesRequests || it.rawStreamResponses.length > 0 || it.rawStreamRequests) { -%>
+<%~ include("ts-nextjs/readers", { exported: false, reads: it.reads, jsonLinesRequests: it.jsonLinesRequests, jsonLinesResponses: it.jsonLinesResponses, rawStreamResponses: it.rawStreamResponses, rawStreamRequests: it.rawStreamRequests }) %>
+<% } -%>
+<% if (it.usesWebSockets) { -%>
+<%~ include("ts-nextjs/websocket", { exported: true }) %>
+<% } -%>
 <% if (it.usesAuth) { -%>
 <%~ include("ts-nextjs/auth", { exported: false }) %>
 <% } -%>
@@ -314,6 +390,58 @@ function isErrorBody(value: unknown): value is <%= e.model %> {
 }
 <% } -%>
 
+<% if (it.usesUnions) { -%>
+/** A JSON response body; an empty one is undefined. */
+async function readJson(response: Response): Promise<unknown> {
+  const text = await response.text();
+  return text ? JSON.parse(text) : undefined;
+}
+
+<% } -%>
+<% if (it.usesRequiredHeaders) { -%>
+function requireHeader(response: Response, name: string): string {
+  const value = response.headers.get(name);
+  if (value === null) throw new <%= e.name %>(response.status, undefined, { title: `Missing response header '${name}'` });
+  return value;
+}
+
+<% } -%>
+<% if (it.usesOptionalHeaders) { -%>
+function optionalHeader<T = string>(response: Response, name: string, map?: (value: string) => T): T | undefined {
+  const value = response.headers.get(name);
+  if (value === null) return undefined;
+  return map ? map(value) : (value as T);
+}
+
+/** `{ [key]: value }`, or `{}` when value is undefined: fills an optional property under exactOptionalPropertyTypes. */
+function optionalEntry<K extends string, T>(key: K, value: T | undefined): { [P in K]?: T } {
+  return (value === undefined ? {} : { [key]: value }) as { [P in K]?: T };
+}
+
+<% } -%>
+<% if (it.usesParams) { -%>
+/** A header or cookie parameter as sent: arrays comma-joined<%= it.usesDates ? ", dates as ISO-8601" : "" %>; undefined/null skipped. */
+function paramText(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  return Array.isArray(value) ? value.map(<%= it.usesDates ? "toText" : "String" %>).join(",") : <%= it.usesDates ? "toText" : "String" %>(value);
+}
+
+/** `options` with header parameters set over its headers and cookie parameters appended as a Cookie header. */
+function withParams<O extends { headers?: globalThis.HeadersInit }>(options: O | undefined, headers: Record<string, unknown> | undefined, cookies: Record<string, unknown> | undefined): O {
+  const merged = new globalThis.Headers(options?.headers);
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    const text = paramText(value);
+    if (text !== undefined) merged.set(name, text);
+  }
+  const jar = Object.entries(cookies ?? {}).flatMap(([name, value]) => {
+    const text = paramText(value);
+    return text === undefined ? [] : [`${name}=${encodeURIComponent(text)}`];
+  });
+  if (jar.length > 0) merged.append("cookie", jar.join("; "));
+  return { ...options, headers: merged } as O;
+}
+
+<% } -%>
 /** Whether the response is an RFC 9457 `application/problem+json` body. */
 function isProblem(response: Response): boolean {
   return (response.headers.get("content-type") ?? "").trim().toLowerCase().startsWith("application/problem+json");
@@ -355,7 +483,7 @@ function toQuery(params: Record<string, unknown>): string {
 
 <%~ include("ts-nextjs/without-undefined", { exported: false }) %>
 <% } -%>
-<% if (it.usesDates && (it.usesQuery || it.usesUploads)) { -%>
+<% if (it.usesDates && (it.usesQuery || it.usesUploads || it.usesParams)) { -%>
 
 /** A query or form value as sent: dates as ISO-8601 strings. */
 function toText(value: unknown): string {

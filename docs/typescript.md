@@ -10,6 +10,10 @@ options:
     errors: typed                     # typed | thrown (no <Body>Error classes; success unions unchanged; api/errors.ts keeps HttpError)
     features:
       effect: true                    # <Name>EffectSchema (Effect 4, default false; independent of zod)
+      defaults: true                  # zod/Effect schemas fill missing properties with declared defaults (default false)
+      enum-unknown: true              # enums accept unknown values: types widened with (string & {}), schemas pass them (default false)
+      lifecycle-models: true          # UserCreate / UserUpdate payloads from HTTP lifecycle visibility (default false)
+      raw-streams: true               # HttpStream bodies as AsyncIterable<Uint8Array | string> chunks (default false)
       zod: true                       # PetSchema: z.ZodType<Pet> next to each type, constraint decorators as refinements (default false; zod ≥ 4.3)
     targets:
       - "@abhigyakrishna/tspgen-ts-nextjs-client":
@@ -282,9 +286,12 @@ exports or like the TanStack Query / React names the two files use (`queryOption
 
 React Query hooks and Server Actions are on by default (`features.react-query`, `features.server-actions`);
 Server Actions exist only in the grouped style: under `client-style: flat`, `features.server-actions: true` is
-ignored with an `unsupported-feature` warning. The flat style also
-rejects, per operation, several success responses or response headers, header/cookie parameters, non-JSON
-bodies other than multipart and file uploads, non-JSON responses, optional path parameters, and operation
+ignored with an `unsupported-feature` warning. The flat style takes header and cookie parameters as `headers` / `cookies` objects (keyed by wire name) after the
+query object (`headerParams` / `cookieParams` when taken; `<Op>Vars` gains `headers` / `cookies` keys), returns the
+same result unions as the grouped style for several success responses or response headers, and sends/reads scalar
+text bodies. It
+rejects, per operation, non-JSON bodies other than text, multipart, file, raw binary, JSON Lines and raw stream
+bodies, non-JSON responses other than text scalars, files, raw bytes, multipart and streams, and operation
 names that clash with client members (`flat-client-unsupported`); rejects duplicate operation names
 (`duplicate-operation-name`); rejects an `error-model` that isn't a generated model (`unknown-error-model`);
 and rejects a generated type named like the error class, `ClientOptions`, `RequestOptions`, `RequestDefaults`,
@@ -296,4 +303,35 @@ server-sent event streams `EventSpec`, `RawEvent`, `readEvents`, `decodeEvents`,
 `AsyncGenerator`, `AsyncIterable`, `ReadableStream`, `TextDecoder` or `Uint8Array`, with `features.validate` zod's `z` (same
 code, its own message) — rename it with `@TS.name`. With `@useAuth`, an operation named `auth` clashes with a client
 member. `Headers`, `Blob`, `File` and `FormData` are read through `globalThis`, so models may use those names.
-Server-sent event streams are the one non-JSON response the flat style accepts (see [Server-sent events](server-sent-events.md)).
+Besides JSON, the flat style reads server-sent event and JSON Lines streams (see [Server-sent events](server-sent-events.md)),
+files, raw bytes and multipart responses (see [uploads](uploads.md)); with those, `readBytes`, `readFile`, `readMultipart`,
+`readParts`, `dispositionName`, `readJsonLines` and `jsonLinesBody` are module-local names in `client.ts` too.
+
+**WebSockets.** Mark GET operations without request or success payloads with
+`@meta("typescript:ts-nextjs-client", #{ webSocket: true })` (on the operation, interface or namespace; others warn
+`invalid-websocket` and stay HTTP methods). Their methods take the usual parameters and `WebSocketOptions`
+(`protocols`, `headers`, `signal` — aborting closes the socket) and resolve an unopened `WebSocket` for the operation's
+URL as `ws:`/`wss:`, with query parameters and query credentials. Handshake headers (client headers, header/cookie
+parameters, credentials, per-call headers) go to `ClientConfig.webSocket` / `ClientOptions.webSocket`, a
+`WebSocketFactory`; the default uses `globalThis.WebSocket`, passing headers on servers (Node's WebSocket) and dropping
+them in browsers, which cannot send handshake headers — use query or cookie credentials there, or supply a factory
+(e.g. the `ws` package). Frame protocols are application-owned; hooks, Server Actions and the Effect client skip
+WebSocket operations.
+
+**Raw streams** (`features.raw-streams` on the TypeScript emitter): custom `HttpStream` bodies become
+`AsyncIterable<Uint8Array>` (bytes) or `AsyncIterable<string>` (text, decoded incrementally with the response's or the
+declared charset; plain UTF-16 follows its byte order mark, big-endian without one; malformed text throws) responses,
+and requests take `AsyncIterable`, `Iterable` or `ReadableStream` chunks (text encoded as UTF-8 or UTF-16), sent with
+half-duplex `fetch`. Chunk boundaries are transport boundaries, not records. Without the feature these bodies are
+ordinary text/bytes bodies.
+
+**Lifecycle models** (`features.lifecycle-models`): request and response payloads follow HTTP lifecycle visibility, as
+in Kotlin — `User` (read), `UserCreate`, `UserUpdate`, … — including recursive and collection references.
+
+**Text bodies.** A scalar body with a non-JSON media type (TypeSpec's `text/plain` default for scalar bodies) is sent as
+its text and read back as the declared scalar: numbers and booleans are parsed (malformed ones throw), dates decoded
+with `date-type: date`.
+
+**Paths** follow the operation's RFC 6570 URI template: simple (`{id}`), reserved (`{+path}`, slashes kept), segment
+(`{/id}`), label (`{.ext}`) and matrix (`{;color}`) expressions. An optional path parameter that is `undefined`
+expands to nothing (`/seg{/id}/x` → `/seg/x`); in the flat style it stays positional (`segment(undefined)`).

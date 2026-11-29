@@ -1,3 +1,4 @@
+<% const streaming = it.jsonLinesRequests || it.rawStreamRequests; -%>
 export type HeadersInput = HeadersInit | (() => HeadersInit | Promise<HeadersInit>);
 <% if (it.auth) { -%>
 
@@ -37,6 +38,10 @@ export interface ClientConfig {
   /** Validate response bodies with the generated zod schemas when available (default true). */
 <% } -%>
   validate?: boolean;
+<% if (it.webSockets) { -%>
+  /** Opens WebSocket operations (default: `globalThis.WebSocket`; see WebSocketFactory). */
+  webSocket?: WebSocketFactory;
+<% } -%>
 }
 
 /** Next.js caching options (fetch's next). */
@@ -81,9 +86,21 @@ export interface RequestSpec {
   cookies?: Record<string, ParamValue>;
   body?: unknown;
   contentType?: string;
-<% if (it.streams) { -%>
-  /** Accept header, unless the call's headers set one (server-sent event streams). */
+<% if (it.streams || it.jsonLinesResponses || it.rawStreamResponses?.length) { -%>
+  /** Accept header, unless the call's headers set one (streamed responses). */
   accept?: string;
+<% } -%>
+<% if (it.binary) { -%>
+  /** Raw binary body: `body` (a Uint8Array, ArrayBuffer or Blob) is sent as is. */
+  binary?: boolean;
+<% } -%>
+<% if (it.jsonLinesRequests) { -%>
+  /** JSON Lines body: `body` is an (async) iterable whose items are streamed one JSON value per line. */
+  jsonLines?: boolean;
+<% } -%>
+<% if (it.rawStreamRequests) { -%>
+  /** Raw stream body: `body` yields byte or text chunks, sent as they come (text in the content type's charset). */
+  rawStream?: "bytes" | "text";
 <% } -%>
 <% if (it.uploads) { -%>
   /** Multipart body: `body` is sent as FormData built from these parts (fetch sets the boundary). */
@@ -168,7 +185,8 @@ function safeInit(options: RequestOptions): RequestOptions {
   return rest as RequestOptions;
 }
 
-export async function request(config: ClientConfig, spec: RequestSpec, options: RequestOptions = {}): Promise<Response> {
+/** The URL (query parameters, query credentials) and headers (client, credentials, call, parameters, cookies) of a request. */
+async function target(config: ClientConfig, spec: RequestSpec, callHeaders: HeadersInit | undefined): Promise<{ url: URL; headers: Headers }> {
   const url = resolveUrl(config.baseUrl, spec.path);
   for (const [name, value, explode] of spec.query ?? []) {
     if (Array.isArray(value) && explode) {
@@ -184,7 +202,7 @@ export async function request(config: ClientConfig, spec: RequestSpec, options: 
   const credentials = spec.auth ? await resolveAuth(config.auth, spec.auth) : undefined;
   for (const [name, headerValue] of credentials?.headers ?? []) headers.set(name, headerValue);
 <% } -%>
-  new Headers(options.headers).forEach((headerValue, headerName) => headers.set(headerName, headerValue));
+  new Headers(callHeaders).forEach((headerValue, headerName) => headers.set(headerName, headerValue));
   for (const [name, headerValue] of Object.entries(spec.headers ?? {})) {
     const encoded = encode(headerValue);
     if (encoded !== undefined) headers.set(name, encoded);
@@ -200,12 +218,44 @@ export async function request(config: ClientConfig, spec: RequestSpec, options: 
   }
 <% } -%>
   if (cookies.length > 0) headers.append("cookie", cookies.join("; "));
-<% if (it.streams) { -%>
+  return { url, headers };
+}
+
+export async function request(config: ClientConfig, spec: RequestSpec, options: RequestOptions = {}): Promise<Response> {
+  const { url, headers } = await target(config, spec, options.headers);
+<% if (it.streams || it.jsonLinesResponses || it.rawStreamResponses?.length) { -%>
   if (spec.accept !== undefined && !headers.has("accept")) headers.set("accept", spec.accept);
 <% } -%>
-<% if (it.uploads) { -%>
+<% const rawBodies = it.uploads || it.binary || it.jsonLinesRequests || it.rawStreamRequests; -%>
+<% if (rawBodies) { -%>
   let body: BodyInit | undefined;
-  if (spec.body !== undefined && spec.multipart) {
+<% if (streaming) { -%>
+  let streamed = false;
+<% } -%>
+  if (spec.body === undefined) {
+    // no body
+<% if (it.binary) { -%>
+  } else if (spec.binary) {
+    const blobType = spec.body instanceof globalThis.Blob ? spec.body.type : "";
+    headers.set("content-type", blobType || spec.contentType || "application/octet-stream");
+    body = spec.body as BodyInit;
+<% } -%>
+<% if (it.rawStreamRequests) { -%>
+  } else if (spec.rawStream) {
+    const contentType = spec.contentType ?? (spec.rawStream === "bytes" ? "application/octet-stream" : "text/plain");
+    headers.set("content-type", contentType);
+    body = rawStreamBody(spec.body as RawChunks, spec.rawStream, contentType);
+    streamed = true;
+<% } -%>
+<% if (it.jsonLinesRequests) { -%>
+  } else if (spec.jsonLines) {
+    headers.set("content-type", spec.contentType ?? "application/jsonl");
+    body = jsonLinesBody(spec.body as AsyncIterable<unknown> | Iterable<unknown>);
+    streamed = true;
+<% } -%>
+<% } -%>
+<% if (it.uploads) { -%>
+  } else if (spec.body !== undefined && spec.multipart) {
     // fetch writes multipart/form-data with its boundary itself.
     headers.delete("content-type");
     body = toFormData(spec.body as object, spec.multipart);
@@ -214,6 +264,8 @@ export async function request(config: ClientConfig, spec: RequestSpec, options: 
     headers.set("content-type", blob.type || spec.contentType || "application/octet-stream");
     body = blob;
   } else if (spec.body !== undefined) {
+<% } else if (rawBodies) { -%>
+  } else {
 <% } else { -%>
   let body: string | undefined;
   if (spec.body !== undefined) {
@@ -225,9 +277,28 @@ export async function request(config: ClientConfig, spec: RequestSpec, options: 
   // Client-wide init, then the call's options (@meta next defaults included); method, headers and body are the client's.
   const init: RequestInit & { next?: NextFetchOptions } = { ...config.init, ...safeInit(options), method: spec.method, headers };
   if (body !== undefined) init.body = body;
+<% if (streaming) { -%>
+  // A streamed request body needs half-duplex fetch (Node, Chromium over HTTP/2).
+  if (streamed) (init as RequestInit & { duplex?: "half" }).duplex = "half";
+<% } -%>
   return (config.fetch ?? fetch)(url, init);
 }
+<% if (streaming) { -%>
 
+<%~ include("ts-nextjs/readers", { exported: false, reads: [], jsonLinesRequests: it.jsonLinesRequests, rawStreamRequests: it.rawStreamRequests, jsonLinesResponses: false, rawStreamResponses: [], sharedCharset: (it.rawStreamResponses ?? []).includes("text") }).trimEnd() %>
+<% } -%>
+
+<% if (it.webSockets) { -%>
+<%~ include("ts-nextjs/websocket", { exported: true }) %>
+/** Opens a WebSocket operation: the request's URL (as ws/wss) and handshake headers go to `config.webSocket`. */
+export async function openWebSocket(config: ClientConfig, spec: RequestSpec, options: WebSocketOptions = {}): Promise<WebSocket> {
+  const { url, headers } = await target(config, spec, options.headers);
+  const factory = config.webSocket ?? defaultWebSocket;
+  const socket = factory(toWebSocketUrl(url), { headers, ...(options.protocols !== undefined ? { protocols: options.protocols } : {}) });
+  return closeOnAbort(socket, options.signal);
+}
+
+<% } -%>
 /** Reads a response body: JSON when the content type says so, text otherwise, undefined when empty. */
 export async function readBody(res: Response): Promise<unknown> {
   const raw = await res.text();
@@ -248,7 +319,7 @@ export async function parse<T>(config: ClientConfig, res: Response, schema?: Sch
 }
 <% } -%>
 
-/** Whether the response is an RFC 9457 `application/problem+json` body. */
+<%~ include("ts-nextjs/readers", { exported: true, reads: it.reads ?? [], jsonLinesRequests: false, jsonLinesResponses: it.jsonLinesResponses, rawStreamResponses: it.rawStreamResponses ?? [], rawStreamRequests: false }) %>/** Whether the response is an RFC 9457 `application/problem+json` body. */
 function isProblem(res: Response): boolean {
   return (res.headers.get("content-type") ?? "").trim().toLowerCase().startsWith("application/problem+json");
 }
@@ -315,6 +386,29 @@ export async function* streamEvents<T>(
   }
 }
 <% } -%>
+<% } -%>
+<% if (it.jsonLinesResponses) { -%>
+
+/**
+ * Yields the values of a JSON Lines body (`application/jsonl`, `application/x-ndjson`): one JSON value per line,
+ * CRLF or LF endings, blank lines skipped, validated with `schema` unless the config turns validation off. Stopping
+ * the iteration cancels the body; `RequestOptions.signal` aborts it.
+ */
+export async function* streamJsonLines<T>(
+  config: ClientConfig,
+  res: Response,
+  schema?: Schema<T>,
+<% if (it.dates) { -%>
+  codec = false,
+<% } -%>
+): AsyncGenerator<T, void, undefined> {
+<% if (it.dates) { -%>
+  const check = schema && (codec || config.validate !== false) ? schema : undefined;
+<% } else { -%>
+  const check = schema && config.validate !== false ? schema : undefined;
+<% } -%>
+  for await (const value of readJsonLines(res.body)) yield check ? check.parse(value) : (value as T);
+}
 <% } -%>
 <% if (it.withoutUndefined) { -%>
 

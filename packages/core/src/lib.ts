@@ -7,6 +7,10 @@ export const $lib = createTypeSpecLibrary({
       severity: "error",
       messages: { default: paramMessage`Operation '${"operation"}' declares an SSE request stream. SSE-encoded uploads are not implemented; use a JSON-lines request stream or a JSON request with an SSE response.` },
     },
+    "unsupported-path-expression": {
+      severity: "error",
+      messages: { default: paramMessage`Operation '${"operation"}' uses the path expression '${"expression"}', which ${"target"} cannot route: ${"reason"}.` },
+    },
     "optional-raw-stream": {
       severity: "error",
       messages: { default: paramMessage`Operation '${"operation"}' declares an optional raw stream body. Raw stream request bodies must be required; an empty stream represents an empty body.` },

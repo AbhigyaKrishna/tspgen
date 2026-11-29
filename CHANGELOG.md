@@ -4,6 +4,53 @@ All packages (`@abhigyakrishna/tspgen-core`, `-kotlin`, `-kotlin-ktor-server`, `
 `-typescript`, `-ts-nextjs-client`, `-go`, `-go-nethttp-client`, `-go-nethttp-server`, `-go-gin-server`)
 are released together with the same version.
 
+## Unreleased
+
+### Added
+
+- TypeScript models: tuple types (`z.tuple` / `Schema.Tuple`), typed additional properties (index signatures,
+  zod `.catchall`, Effect rest records), exclusive numeric bounds, constrained scalar array items, and wire-form
+  types for RFC 7231 / Unix-timestamp dates, numeric durations, base64url bytes, string-encoded numbers/booleans and
+  delimited arrays. `date-type: date` adds `httpDateCodec` and `unixTimestampCodec` alongside `dateTimeCodec`.
+- TypeScript `features.defaults` (default false): zod and Effect schemas fill missing properties with their
+  declared defaults.
+- TypeScript `features.raw-streams`, `features.lifecycle-models` and `features.enum-unknown`: raw HTTP stream chunks
+  (bytes or charset-decoded text, both directions), lifecycle payload models, and enums open to unknown values.
+- Next.js client WebSockets: `@meta("typescript:ts-nextjs-client", #{ webSocket: true })` operations open a `WebSocket`
+  with query parameters, credentials and handshake headers through a configurable `WebSocketFactory`.
+- Flat client: header and cookie parameter objects, result unions for several success responses or response headers,
+  and scalar text bodies.
+- TypeScript JSDoc for enum member, parameter, request body, union variant, hook, Server Action and client
+  documentation/deprecation; flat methods get `@param` lines.
+- Next.js client: raw binary request/response bodies (`Uint8Array`), file downloads (`Blob`/`File` named by
+  `Content-Disposition`), model and tuple multipart responses (form-data and mixed), tuple multipart uploads, JSON
+  Lines request/response streams, SSE and JSON Lines result variants with status and headers, structured
+  parameters as JSON, delimited array parameters and RFC 7231 / Unix-timestamp date parameters and headers. The
+  flat client gains the raw, file, multipart and JSON Lines transports.
+
+### Changed
+
+- TypeScript: a `bytes` response with a non-JSON media type is now a `Uint8Array` (previously decoded as text), and
+  streamed responses with headers or several successes are result variants instead of text bodies. Operations
+  returning raw bodies get no Server Actions.
+- Variants sharing a status code are matched by `Content-Type`; previously the first one always won.
+- Scalar text responses (`text/plain`) are read as their declared scalar: an `int32` is now a number (previously its text,
+  which also failed zod validation).
+- The flat client no longer rejects header/cookie parameters, several success responses, response headers, text bodies
+  or optional path parameters (passed positionally, `undefined` to omit).
+
+### Fixed
+
+- TypeScript JSDoc `@default` of exact numbers beyond a JavaScript number shows the exact value.
+- Client paths follow the RFC 6570 URI template in every language: an absent optional path parameter expands to
+  nothing (TypeScript sent `undefined`; the Ktor and Go clients a null value), and `{/id}`, `{+path}`, `{.ext}` and
+  `{;name}` expressions keep their separators and reserved characters (Ktor sent them literally, Go lost the
+  separators). Core exposes the template as `OperationIR.uriTemplate` and parses it with `pathTemplateSegments`.
+- Ktor server routes optional path parameters as `{name?}` (earlier optional segments as two routes) and a trailing
+  `{+path}` as a `{path...}` tailcard; expressions Ktor cannot route now fail with `unsupported-path-expression`
+  instead of registering a wrong route. Go servers reject optional and operator path expressions
+  (`unsupported-operation`) instead of routing them as plain segments.
+
 ## 0.2.4 — 2026-10-26
 
 ### Added

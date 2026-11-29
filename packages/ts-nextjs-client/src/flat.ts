@@ -11,7 +11,9 @@ import {
   type TsInterface,
   type TsIR,
   type TsOperation,
+  type TsHeader,
   type TsParam,
+  type TsStream,
 } from "@abhigyakrishna/tspgen-typescript";
 import { NoTarget } from "@typespec/compiler";
 import { planEffectFile } from "./effect.js";
@@ -19,6 +21,7 @@ import { clientAuth, memberType, type AuthMember, type ClientAuth } from "./auth
 import { nextExtras } from "./extras.js";
 import { HOOKS_INTERNALS, planFlatReactQuery, QUERIES_INTERNALS, reactQueryNames, varsKeyClash } from "./flat-react-query.js";
 import { nextjsHelpers, queryObjectType } from "./helpers.js";
+import { markWebSockets } from "./websocket.js";
 import type { NextClientOptions } from "./options.js";
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
@@ -77,6 +80,9 @@ const STREAM_GLOBALS = [
 const QUERY_NAMES = ["query", "queryParams", "params"];
 /** Names tried, in order, for a method's trailing request-options parameter (`RequestOptions`). */
 const INIT_NAMES = ["init", "requestInit", "options"];
+/** Names tried, in order, for a method's header and cookie parameter objects. */
+const HEADER_NAMES = ["headers", "headerParams"];
+const COOKIE_NAMES = ["cookies", "cookieParams"];
 const ARRAY_TYPE = /\[\]( \| null)?$|^(readonly )?Array</;
 const Z: TsImport = { name: "z", from: "zod", typeOnly: false, external: true };
 
@@ -90,8 +96,16 @@ export interface FlatMethod {
   void: boolean;
   /** zod `.parse(…)` statements run before the request (validate option). */
   checks: string[];
-  /** A server-sent event stream: an async generator method. */
-  stream?: { element: string; events: string; /** Schema decoding each event. */ decode?: string };
+  /** A server-sent event or JSON Lines stream: an async generator method. */
+  stream?: { element: string; events: string; /** Schema decoding each event. */ decode?: string; jsonLines?: boolean; /** Raw chunks expression (raw-streams). */ raw?: string };
+  /** Reader of a raw (bytes, file, multipart) result: `return <read>(await this.request(…))`. */
+  read?: string;
+  /** A WebSocket operation: arguments of `this.socket(…)`. */
+  webSocket?: string;
+  /** Several success responses / response headers: `if (…) return …;` lines over `response`. */
+  variants?: string[];
+  /** `@param` JSDoc lines (parameter docs and deprecation). */
+  paramDocs?: string[];
   /** Schema decoding the JSON result (it contains a codec): `return <decode>.parse(await this.send(…))`. */
   decode?: string;
   docs?: string;
@@ -111,13 +125,12 @@ export interface FlatErrorClass {
 }
 
 function unsupported(op: TsOperation, auth: boolean): string | undefined {
-  if (op.result.kind === "union") return "multiple success responses or response headers";
-  const stream = op.result.kind === "single" && op.result.stream !== undefined;
-  if (op.result.contentType && !op.result.contentType.includes("json") && !stream) return "a non-JSON response";
+  const results = op.result.kind === "union"
+    ? op.result.decl.variants.map((v) => ({ contentType: v.body ? v.contentType : undefined, ok: v.stream !== undefined || v.read !== undefined }))
+    : [{ contentType: op.result.contentType, ok: op.result.stream !== undefined || op.result.read !== undefined }];
+  if (results.some((r) => r.contentType && !r.contentType.includes("json") && !r.ok)) return "a non-JSON response";
   if (CLIENT_MEMBERS.has(op.name) || (auth && op.name === "auth")) return "its name clashes with a client member";
-  if (op.params.some((p) => p.location === "path" && p.optional)) return "optional path parameters";
-  if (op.params.some((p) => p.location === "header" || p.location === "cookie")) return "header or cookie parameters";
-  if (op.body?.kind === "single" && !op.body.contentType.includes("json")) return "a non-JSON body";
+  if (op.body?.kind === "single" && !op.body.binary && !op.body.jsonLines && !op.body.rawStream && !op.body.text && !op.body.contentType.includes("json")) return "a non-JSON body";
   return undefined;
 }
 
@@ -152,7 +165,8 @@ function method(
 ): FlatMethod {
   const { path, body: bodyName } = localNames(op, usesZ);
   const query = op.params.filter((p) => p.location === "query");
-  const params = path.map((p) => `${p.name}: ${p.type.text}`);
+  // An optional path parameter stays positional: callers pass undefined to leave its segment out.
+  const params = path.map((p) => `${p.name}: ${p.type.text}${p.optional ? " | undefined" : ""}`);
   const queryRequired = query.some((p) => !p.optional);
   if (op.body) {
     const optionalTail = op.body.optional && !queryRequired;
@@ -166,21 +180,38 @@ function method(
     params.push(`${queryName}: ${queryObjectType(query)}${queryRequired ? "" : " = {}"}`);
     taken.add(queryName);
   }
+  // Header and cookie parameters: objects keyed by wire name, after the query object.
+  const extra: { name: string; params: TsParam[] }[] = [];
+  for (const [location, candidates] of [["header", HEADER_NAMES], ["cookie", COOKIE_NAMES]] as const) {
+    const list = op.params.filter((p) => p.location === location);
+    if (list.length === 0) continue;
+    const name = pickName(candidates, candidates[0]!, taken);
+    taken.add(name);
+    params.push(`${name}: ${queryObjectType(list)}${list.some((p) => !p.optional) ? "" : " = {}"}`);
+    extra.push({ name, params: list });
+  }
+  const paramsObject = (list: { name: string; params: TsParam[] } | undefined) =>
+    list ? `{ ${list.params.map((p) => `${JSON.stringify(p.wireName)}: ${nextjsHelpers.paramValue({ ...p, optional: true }, `${list.name}[${JSON.stringify(p.wireName)}]`)}`).join(", ")} }` : "undefined";
+  const headerObject = extra.find((e) => e.params[0]!.location === "header");
+  const cookieObject = extra.find((e) => e.params[0]!.location === "cookie");
   const initName = pickName(INIT_NAMES, "init", taken);
-  params.push(`${initName}?: RequestOptions`);
+  params.push(`${initName}?: ${op.webSocket ? "WebSocketOptions" : "RequestOptions"}`);
   const stream = op.result.kind === "single" ? op.result.stream : undefined;
   const exploded = query.filter((p) => p.explode && isArray(p)).map((p) => JSON.stringify(p.wireName));
-  const queryCall = exploded.length > 0 ? `toQuery(${queryName}, [${exploded.join(", ")}])` : `toQuery(${queryName})`;
-  const url = op.path.replace(/\{([^}]+)\}/g, (match, wire: string) => {
-    const p = path.find((x) => x.wireName === wire);
-    if (!p) return match;
-    return `\${encodeURIComponent(${p.type.date ? `${p.name}.toISOString()` : `String(${p.name})`})}`;
-  });
-  const dynamic = url !== op.path || query.length > 0;
+  // Delimited arrays and non-ISO dates are converted to their wire values before toQuery sees them.
+  const converted = query.filter((p) => p.delimiter !== undefined || p.type.dateWire !== undefined || p.json);
+  const queryArg = converted.length > 0
+    ? `{ ...${queryName}, ${converted.map((p) => `${propertyKey(p.wireName)}: ${nextjsHelpers.paramValue({ ...p, optional: true }, `${queryName}[${JSON.stringify(p.wireName)}]`)}`).join(", ")} }`
+    : queryName;
+  const queryCall = exploded.length > 0 ? `toQuery(${queryArg}, [${exploded.join(", ")}])` : `toQuery(${queryArg})`;
+  // Path parameters by their local (possibly renamed) names; optional ones expand to nothing when undefined.
+  const parts = nextjsHelpers.pathParts(op, (p) => path.find((x) => x.wireName === p.wireName)!.name);
+  const url = parts.dynamic ? parts.text : op.path.replace(/[`\\]|\$\{/g, (m) => `\\${m}`);
+  const dynamic = parts.dynamic || query.length > 0;
   const urlExpr = dynamic ? `\`${url}${query.length > 0 ? `\${${queryCall}}` : ""}\`` : JSON.stringify(op.path);
   const checks: string[] = [];
   if (validate) {
-    for (const p of path.filter((x) => x.constrained)) checks.push(`${p.type.schema}.parse(${p.name});`);
+    for (const p of path.filter((x) => x.constrained)) checks.push(p.optional ? `if (${p.name} !== undefined) ${p.type.schema}.parse(${p.name});` : `${p.type.schema}.parse(${p.name});`);
     if (op.body) {
       // undefined-valued keys are dropped first, as JSON.stringify drops them from what is sent; codec schemas
       // (Dates) are checked by encoding, since parsing expects wire strings
@@ -198,19 +229,65 @@ function method(
   }
   // @meta next defaults sit under the caller's options; a stream also asks for text/event-stream.
   const defaults = next ? `next: ${JSON.stringify(next)}, ` : "";
-  const initArg = stream
-    ? `{ ${defaults}...${initName}, accept: "text/event-stream" }`
+  const declared = op.result.kind === "single" ? op.result.contentType : undefined;
+  const variantStreams = op.result.kind === "union" ? op.result.decl.variants.filter((v) => v.stream) : [];
+  const unionAccept = variantStreams.length > 0 && op.result.kind === "union"
+    ? [...new Set(op.result.decl.variants.flatMap((v) => (v.contentType ? [v.contentType] : [])))].join(", ")
+    : undefined;
+  const accept = stream?.protocol === "jsonl" ? (declared ?? "application/jsonl")
+    : stream?.protocol === "bytes" || stream?.protocol === "text" ? (declared ?? "*/*") : "text/event-stream";
+  const initArg = stream || unionAccept
+    ? `{ ${defaults}...${initName}, accept: ${JSON.stringify(unionAccept ?? accept)} }`
     : defaults
       ? `{ ${defaults}...${initName} }`
       : initName;
+  // @param lines: positional parameters keep their docs; parameter objects list their documented members.
+  const describe = (p: { docs?: string; deprecated?: string }) => [p.docs, p.deprecated ? `(deprecated: ${p.deprecated})` : ""].filter(Boolean).join(" ");
+  const paramDocs = [
+    ...path.filter((p) => p.docs || p.deprecated).map((p) => `@param ${p.name} ${describe(p)}`),
+    ...(op.body && bodyName && (op.body.docs || op.body.deprecated) ? [`@param ${bodyName} ${describe(op.body)}`] : []),
+    ...[...(query.length > 0 ? [{ name: queryName, params: query }] : []), ...extra].flatMap((o) =>
+      o.params.filter((p) => p.docs || p.deprecated).map((p) => `@param ${o.name}.${p.wireName} ${describe(p)}`)),
+  ];
+  const withExtra = extra.length > 0 ? `withParams(${initArg}, ${paramsObject(headerObject)}, ${paramsObject(cookieObject)})` : initArg;
   const args = [
     JSON.stringify(op.verb.toUpperCase()),
     urlExpr,
     bodyName ? bodyArg(op, bodyName) : "undefined",
-    initArg,
+    withExtra,
     ...(auth ? [auth] : []),
   ];
-  const decode = !stream && op.result.type.codec ? op.result.type.schema : undefined;
+  if (op.webSocket) {
+    const socketArgs = [urlExpr, extra.length > 0 ? `withParams(${initName}, ${paramsObject(headerObject)}, ${paramsObject(cookieObject)})` : initName, ...(auth ? [auth] : [])].join(", ");
+    return {
+      name: op.name,
+      params: params.join(", "),
+      returnType: "WebSocket",
+      void: false,
+      args: socketArgs,
+      checks,
+      ...(paramDocs.length > 0 ? { paramDocs } : {}),
+      webSocket: socketArgs,
+      ...(op.docs ? { docs: op.docs } : {}),
+      ...(op.deprecated ? { deprecated: op.deprecated } : {}),
+    };
+  }
+  if (op.result.kind === "union") {
+    return {
+      name: op.name,
+      params: params.join(", "),
+      returnType: op.result.type.text,
+      void: false,
+      args: args.join(", "),
+      checks,
+      ...(paramDocs.length > 0 ? { paramDocs } : {}),
+      variants: variantLines(op),
+      ...(op.docs ? { docs: op.docs } : {}),
+      ...(op.deprecated ? { deprecated: op.deprecated } : {}),
+    };
+  }
+  const read = op.result.kind === "single" ? nextjsHelpers.readExpr(op.result.read, op.result.parts, op.result.type)?.replace("(res", "(response") : undefined;
+  const decode = !stream && !read && op.result.type.codec ? op.result.type.schema : undefined;
   return {
     name: op.name,
     params: params.join(", "),
@@ -218,19 +295,57 @@ function method(
     void: op.result.type.text === "void",
     args: args.join(", "),
     checks,
+    ...(paramDocs.length > 0 ? { paramDocs } : {}),
     ...(decode ? { decode } : {}),
+    ...(read ? { read } : {}),
     ...(stream
       ? {
           stream: {
             element: stream.type.text,
             events: nextjsHelpers.eventsExpr(op),
             ...(stream.type.codec ? { decode: stream.type.schema } : {}),
+            ...(stream.protocol === "jsonl" ? { jsonLines: true } : {}),
+            ...(stream.protocol === "bytes" || stream.protocol === "text" ? { raw: nextjsHelpers.rawStreamExpr(stream, "response") } : {}),
           },
         }
       : {}),
     ...(op.docs ? { docs: op.docs } : {}),
     ...(op.deprecated ? { deprecated: op.deprecated } : {}),
   };
+}
+
+/** `if (<status>) return { status, body?, headers? };` lines of a result union, over the flat client's `response`. */
+function variantLines(op: TsOperation): string[] {
+  if (op.result.kind !== "union") return [];
+  const over = (expr: string) => expr.replace(/\((this\.config, )?res([,)])/g, "(response$2").replace(/\bres\./g, "response.");
+  return op.result.decl.variants.map((v, i, all) => {
+    const status = over(nextjsHelpers.statusCondition(v.statusCodes));
+    const later = all.slice(i + 1).some((w) => nextjsHelpers.statusCondition(w.statusCodes) === nextjsHelpers.statusCondition(v.statusCodes));
+    const media = later && v.contentType ? ` && (response.headers.get("content-type") ?? "").toLowerCase().startsWith(${JSON.stringify(v.contentType.toLowerCase())})` : "";
+    const parts = [`status: ${v.status ?? "response.status"}`];
+    if (v.stream) {
+      const s = v.stream;
+      parts.push(`body: ${s.protocol === "jsonl" ? "readJsonLines(response.body)" : s.protocol === "bytes" || s.protocol === "text" ? nextjsHelpers.rawStreamExpr(s, "response") : `decodeEvents(response.body, ${streamEvents(s)})`} as ${v.body!.text}`);
+    } else if (v.body) {
+      const read = nextjsHelpers.readExpr(v.read, v.parts, v.body);
+      parts.push(`body: ${read ? `await ${over(read)}` : v.body.codec ? `${v.body.schema}.parse(await readJson(response))` : `(await readJson(response)) as ${v.body.text}`}`);
+    }
+    const header = (h: TsHeader) =>
+      h.optional ? `...optionalEntry(${JSON.stringify(h.name)}, ${over(nextjsHelpers.headerExpr(h))})` : `${nextjsHelpers.key(h.name)}: ${over(nextjsHelpers.headerExpr(h))}`;
+    if (v.headers.length > 0) parts.push(`headers: { ${v.headers.map(header).join(", ")} }`);
+    return `if (${status}${media}) return { ${parts.join(", ")} };`;
+  });
+}
+
+/** Static event descriptors of a typed stream (see `nextjsHelpers.eventsExpr`). */
+function streamEvents(stream: TsStream): string {
+  if (!stream.events) return "undefined";
+  return `[${stream.events.map((e) => {
+    const parts = [`event: ${JSON.stringify(e.event)}`, `data: ${JSON.stringify(e.data)}`];
+    if (e.literal !== undefined) parts.push(`literal: ${JSON.stringify(e.literal)}`, `value: ${JSON.stringify(e.value)}`);
+    if (e.terminal) parts.push("terminal: true");
+    return `{ ${parts.join(", ")} }`;
+  }).join(", ")}]`;
 }
 
 /** The first of `candidates` not in `taken`, else `<fallback>2`, `<fallback>3`, … */
@@ -247,13 +362,33 @@ function bodyArg(op: TsOperation, name: string): string {
   const body = op.body!;
   let raw: string;
   if (body.kind === "multipart") raw = `new RawBody(toFormData(${name}, ${nextjsHelpers.partsExpr(body.parts ?? [])}))`;
+  else if (body.binary) raw = `new RawBody(${name} as BodyInit, (${name} instanceof globalThis.Blob && ${name}.type) || ${JSON.stringify(body.contentType)})`;
+  else if (body.jsonLines) raw = `new RawBody(jsonLinesBody(${name}), ${JSON.stringify(body.contentType)})`;
+  else if (body.text) raw = `new RawBody(String(${name}), ${JSON.stringify(body.contentType)})`;
+  else if (body.rawStream) raw = `new RawBody(rawStreamBody(${name}, ${JSON.stringify(body.rawStream)}, ${JSON.stringify(body.contentType)}), ${JSON.stringify(body.contentType)})`;
   else if (body.kind === "file") raw = `new RawBody(${name}, ${name}.type || ${JSON.stringify(body.file?.contentTypes[0] ?? "application/octet-stream")})`;
   else return name;
   return body.optional ? `${name} === undefined ? undefined : ${raw}` : raw;
 }
 
+/** A body sent as is through RawBody: multipart, file, raw binary or JSON Lines. */
 function isUpload(op: TsOperation): boolean {
-  return op.body?.kind === "multipart" || op.body?.kind === "file";
+  return op.body?.kind === "multipart" || op.body?.kind === "file" || op.body?.binary === true || op.body?.jsonLines !== undefined || op.body?.rawStream !== undefined || op.body?.text === true;
+}
+
+/** Module-local readers client.ts declares for raw results and JSON Lines (see readers.eta). */
+function readerNames(reads: readonly string[], jsonLinesResponses: boolean, jsonLinesRequests: boolean, raw: readonly string[] = [], rawRequests = false): string[] {
+  return [
+    ...(raw.includes("bytes") ? ["streamBytes"] : []),
+    ...(raw.includes("text") ? ["streamText", "charsetOf"] : []),
+    ...(rawRequests ? ["rawStreamBody", "RawChunks", "encodeText", "charsetOf"] : []),
+    ...(reads.includes("bytes") ? ["readBytes"] : []),
+    ...(reads.includes("file") || reads.includes("multipart") ? ["dispositionName"] : []),
+    ...(reads.includes("file") ? ["readFile"] : []),
+    ...(reads.includes("multipart") ? ["readMultipart", "readParts", "ResponsePartSpec", "ReceivedPart", "TextDecoder", "TextEncoder"] : []),
+    ...(jsonLinesResponses ? ["readJsonLines", "MAX_JSON_LINE", "AsyncGenerator", "ReadableStream", "TextDecoder", "Uint8Array"] : []),
+    ...(jsonLinesRequests ? ["jsonLinesBody", "ReadableStream", "TextEncoder", "AsyncIterable", "Iterable", "AsyncIterator", "Iterator", "Uint8Array"] : []),
+  ];
 }
 
 function isArray(p: TsParam): boolean {
@@ -299,6 +434,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
   const hooks = reactQuery && options.features.hooks;
   const services = ir.services.filter((s) => s.groups.length > 0);
   if (services.length === 0) return [];
+  markWebSockets(ctx.program, services.flatMap((s) => s.groups.flatMap((g) => g.operations)));
   // Per-operation @meta (next, staleTime), read once so an invalid value warns once.
   const extras = nextExtras(ctx, services.flatMap((s) => s.groups));
   const validate = options.features.validate && ir.zod;
@@ -323,7 +459,16 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
   }
   const authNames = services.filter((s) => auths.has(s.id)).map((s) => `${s.name}Auth`);
   const rqNames = reactQuery ? reactQueryNames(services, hooks) : [];
-  const usesStreams = services.some((s) => s.groups.some((g) => g.operations.some(nextjsHelpers.isStream)));
+  const allOps = services.flatMap((s) => s.groups.flatMap((g) => g.operations));
+  const opStreams = allOps.flatMap((op) => (op.result.kind === "single" ? (op.result.stream ? [op.result.stream] : []) : op.result.decl.variants.flatMap((v) => (v.stream ? [v.stream] : []))));
+  const usesStreams = opStreams.some((s) => (s.protocol ?? "sse") === "sse");
+  const jsonLinesResponses = opStreams.some((s) => s.protocol === "jsonl");
+  const jsonLinesRequests = allOps.some((op) => op.body?.jsonLines !== undefined);
+  const rawStreamResponses = [...new Set(opStreams.flatMap((s) => (s.protocol === "bytes" || s.protocol === "text" ? [s.protocol] : [])))];
+  const rawStreamRequests = allOps.some((op) => op.body?.rawStream !== undefined);
+  const reads = [...new Set(allOps.flatMap((op) => (op.result.kind === "single" ? (op.result.read ? [op.result.read] : []) : op.result.decl.variants.flatMap((v) => (v.read && !v.stream ? [v.read] : [])))))];
+  const usesUnions = allOps.some((op) => op.result.kind === "union" && !op.webSocket);
+  const usesParams = allOps.some((op) => op.params.some((p) => p.location === "header" || p.location === "cookie"));
   const exported = new Set([
     errorName,
     "ClientOptions",
@@ -331,6 +476,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
     "RequestDefaults",
     "NextFetchOptions",
     "HeadersInput",
+    ...(services.some((s) => s.groups.some((g) => g.operations.some((op) => op.webSocket))) ? ["WebSocketOptions", "WebSocketFactory"] : []),
     ...clientNames,
     ...authNames,
     ...rqNames.filter((n) => n.exported).map((n) => n.name),
@@ -343,6 +489,10 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
     ...TEMPLATE_GLOBALS,
     ...(usesUploads ? UPLOAD_GLOBALS : []),
     ...(usesStreams ? STREAM_GLOBALS : []),
+    ...readerNames(reads, jsonLinesResponses, jsonLinesRequests, rawStreamResponses, rawStreamRequests),
+    ...(allOps.some((op) => op.webSocket) ? ["WebSocket", "defaultWebSocket", "toWebSocketUrl", "closeOnAbort"] : []),
+    ...(allOps.some((op) => op.result.kind === "union") ? ["readJson", "requireHeader", "optionalHeader", "optionalEntry"] : []),
+    ...(allOps.some((op) => op.params.some((p) => p.location === "header" || p.location === "cookie")) ? ["withParams", "paramText"] : []),
     ...(usesZ ? ["z"] : []),
     ...(dates ? ["toText"] : []),
     ...(auths.size > 0 ? AUTH_LOCALS : []),
@@ -393,6 +543,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
     }
     const usesSend = groups.some((g) => g.methods.some((m) => !m.void && !m.stream));
     clients.push({
+      ...(service.docs ? { docs: service.docs } : {}),
       name: `${service.name}Client`,
       groups,
       usesSend,
@@ -439,6 +590,19 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
         usesUploads,
         usesAuth: auths.size > 0,
         usesStreams,
+        /** Streamed requests/responses (SSE, JSON Lines) pass an Accept header. */
+        usesWebSockets: allOps.some((op) => op.webSocket === true),
+        usesUnions,
+        usesParams,
+        /** Result unions with optional response headers. */
+        usesOptionalHeaders: allOps.some((op) => op.result.kind === "union" && op.result.decl.variants.some((v) => v.headers.some((h) => h.optional))),
+        usesRequiredHeaders: allOps.some((op) => op.result.kind === "union" && op.result.decl.variants.some((v) => v.headers.some((h) => !h.optional))),
+        usesAccept: usesStreams || jsonLinesResponses || rawStreamResponses.length > 0,
+        jsonLinesResponses,
+        jsonLinesRequests,
+        rawStreamResponses,
+        rawStreamRequests,
+        reads,
         /** toQuery comma-joins arrays and takes the list of exploded keys. */
         usesArrays: queryParams.some(isArray),
         /** Body checks validate a copy without undefined-valued keys. */

@@ -46,7 +46,7 @@ operation subset; choosing Gin does not expand TypeSpec feature coverage.
 | Named, anonymous and recursive models | Yes: data classes | Yes: interfaces or `declaration: type`; lazy recursive schemas | Yes: structs and pointer references |
 | Model `extends`, `is`, spread and intersections | Yes: ordinary inherited properties flattened; discriminated bases become sealed interfaces | Yes: inherited properties flattened; discriminated bases become unions | Yes: ordinary inherited properties flattened; discriminated bases become union wrappers |
 | Arrays and pure `Record<T>` dictionaries | Yes: `List<T>`, `Map<String, T>` | Yes: `T[]`, `Record<string, T>` | Yes: slices, `map[string]T` |
-| Declared properties plus additional `Record<T>` properties | Yes: typed additional-properties map and JSON codec; declared-key collisions rejected | No: extra-key index signature/schema not generated | Yes: `AdditionalProperties` map and JSON codecs |
+| Declared properties plus additional `Record<T>` properties | Yes: typed additional-properties map and JSON codec; declared-key collisions rejected | Yes: index signature (widened by declared property types); zod `.catchall`, Effect rest record checking undeclared keys | Yes: `AdditionalProperties` map and JSON codecs |
 | Optional properties (`?`) | Opt-in: `features.strict-optionals` preserves absence and rejects null for non-nullable fields; legacy nullable defaults otherwise | Yes: optional keys distinct from nullable values; schemas reject present `undefined` | Partial: pointers by default; `optional-fields: values` loses zero-value presence |
 | Nullable types (`T \| null`) | Yes: `T?` | Yes: `T \| null` | Yes: pointer/nullability-aware JSON codecs |
 | Distinguishing absent vs explicit null for optional nullable properties | Opt-in: `features.optional-presence` emits `OptionalValue<T?>` | Yes: absent key vs key containing `null` | Partial: optional and nullable values share pointers; no dedicated presence wrapper |
@@ -62,7 +62,7 @@ operation subset; choosing Gin does not expand TypeSpec feature coverage.
 | Complex template models and template unions | Yes: concrete specializations retain inherited, tuple and union shapes; union representation uses the gates above | Partial: concrete instances where generic output is unsafe | Partial: concrete instances where generic output is unsafe |
 | Custom scalars extending built-ins | Yes: inline, type alias or value class; `@Kotlin.type` overrides | Yes: underlying type; `@TS.type` overrides | Yes: inline or alias; `type-names` configures names |
 | `unknown` | Yes: `JsonElement` | Yes: `unknown` | Yes: `any` |
-| Tuple value types (`[string, int32]`) | Yes: named classes with fixed-position JSON array codecs | No: unsupported tuple type warning | No: unsupported tuple type warning |
+| Tuple value types (`[string, int32]`) | Yes: named classes with fixed-position JSON array codecs | Yes: named tuple aliases with `z.tuple` / `Schema.Tuple` | No: unsupported tuple type warning |
 | Type aliases (`alias`) | Yes: compiler-resolved type; no separate alias declaration promised | Yes: same | Yes: same |
 
 Implementation: [shared type collection](../packages/core/src/ir/type-collector.ts)
@@ -91,15 +91,15 @@ the discriminator/envelope wire contract of a tagged union.
 | Fixed-width signed / unsigned integers | Yes: JVM numeric types, widened unsigned types and `ULong` | Partial: `number`; widths and 64-bit precision not preserved by the type | Yes: fixed-width Go numeric types |
 | Unbounded `integer` / `numeric` | Opt-in: `features.precise-numbers` uses exact `BigInteger` / `BigDecimal` JSON numbers; legacy `Long` / `Double` otherwise | Partial: `number` and JavaScript precision limits | Yes: `json.Number` by default; `integer: int64` narrows the range |
 | `decimal` / `decimal128` | Opt-in: `features.precise-numbers` preserves exact JSON numbers and explicit string encodings with either `decimal` mapping; legacy JSON strings otherwise | Partial: strings; numeric min/max bounds warn `unsupported-bounds` | Partial: configurable `json.Number`, `string` or `float64`; wire form/precision depend on option |
-| Date/time/duration scalars | Yes: `java.time` by default, configurable `kotlin.time` mapping | Yes: strings; `utcDateTime` as `Date` requires `date-type: date` and `features.zod` | Partial: timestamp strings or `time.Time`; plain date/time and duration stay strings |
+| Date/time/duration scalars | Yes: `java.time` by default, configurable `kotlin.time` mapping | Yes: strings (wire form per encoding); `utcDateTime` as `Date` (ISO, RFC 7231 and Unix-timestamp codecs) requires `date-type: date` and `features.zod` | Partial: timestamp strings or `time.Time`; plain date/time and duration stay strings |
 | JSON `bytes` | Yes: base64 `String` | Yes: base64 `string` | Yes: `[]byte` with JSON base64 encoding |
 | `@encode(string)` on supported integers and decimals | Yes: explicit serializers preserve encodings in bodies, collections and generic properties | Yes: string representation and schemas | No: `unsupported-type` error for string-encoded numbers |
-| Other `@encode` forms | Yes: standard date/time, duration, base64url, string-encoded numbers/booleans and delimited arrays; custom names warn | Partial: default encodings and the numeric string subset above | Partial: default encodings; string-encoded numbers rejected |
+| Other `@encode` forms | Yes: standard date/time, duration, base64url, string-encoded numbers/booleans and delimited arrays; custom names warn | Yes: RFC 7231/Unix-timestamp dates, numeric durations, base64url, string-encoded numbers/booleans typed as their wire form; delimited arrays are strings in models and joined arrays in parameters; custom names warn | Partial: default encodings; string-encoded numbers rejected |
 | `@encodedName("application/json", …)` | Yes: serial names | Yes: wire-name property keys | Yes: JSON tags |
-| Property defaults | Yes: scalar, enum, tuple, collection, nested-model and unambiguous union constructor defaults; opaque type mappings remain application-owned | Partial: documented in JSDoc, not applied as runtime defaults | Yes: generated constructors and missing-property initialization; `features.defaults` gate |
+| Property defaults | Yes: scalar, enum, tuple, collection, nested-model and unambiguous union constructor defaults; opaque type mappings remain application-owned | Opt-in: `features.defaults` fills missing keys in zod/Effect decoding (scalars, enums, collections, models); unions, date codecs and exact numbers stay JSDoc-only | Yes: generated constructors and missing-property initialization; `features.defaults` gate |
 | `@minLength`, `@maxLength`, `@minItems`, `@maxItems`, `@minValue`, `@maxValue`, exclusive numeric bounds, `@pattern` | Opt-in: `features.validation` (default true) checks literals, parameters, models and scalar collection elements | Opt-in: `features.zod` and/or `features.effect` schemas; client validation varies by target | Yes: `features.validation` model checks; server validation default on, client validation opt-in |
 | External validation library integration | No separate validator target | Opt-in: Zod or Effect schemas | Opt-in: `features.validator` emits validator/v10 tags; tags cover a subset of generated checks |
-| Unknown string enum values | Opt-in: `features.enum-unknown` decodes to a sentinel that cannot be encoded | Partial: closed enum schemas reject them; use an extensible union to accept them | Opt-in: `features.enum-unknown` sentinel; serialization rejects it |
+| Unknown string enum values | Opt-in: `features.enum-unknown` decodes to a sentinel that cannot be encoded | Opt-in: `features.enum-unknown` widens enum types (`(string & {})` / `(number & {})`) and schemas to pass unknown values through (no sentinel; not for `enum-style: enum`) | Opt-in: `features.enum-unknown` sentinel; serialization rejects it |
 
 Shared limits: the IR collects the nine constraint decorators listed above, not
 every TypeSpec validation decorator. Inherited scalar constraints use the nearest declaration
@@ -134,25 +134,26 @@ net/http server and Gin server.
 | TypeSpec / transport feature | Kotlin | TS grouped | TS flat | Go |
 |---|---|---|---|---|
 | Services, namespaces, interfaces and HTTP operations | Yes | Yes | Yes | Yes, within the JSON subset |
+| URI-template paths (optional path parameters, `{/id}`, `{+path}`, `{.ext}`, `{;name}`) | Yes: client expands every operator; server routes optional (`{id?}`, mid-path segments as two routes) and trailing reserved (`{path...}`, DSL routing) parameters, and reports label/matrix routes `unsupported-path-expression` | Yes: RFC 6570 expansion | Yes: same | Partial: client expands every operator; servers reject optional and operator expressions (`unsupported-operation`) |
 | Scalar path / query parameters | Yes | Yes | Yes | Yes, also enums and text-compatible scalar unions |
-| Header / cookie parameters | Yes | Yes | No: `flat-client-unsupported` | Partial: scalar headers; cookies rejected |
-| Array / model parameters | Yes: structured JSON parameter codecs, arrays and query serialization | Partial: target codecs and query serialization | Partial: query serialization; no header/cookie parameters | No: collections and model parameters rejected |
+| Header / cookie parameters | Yes | Yes: RFC 7231/Unix dates and delimited arrays in their wire form | Yes: `headers` / `cookies` objects after the query object | Partial: scalar headers; cookies rejected |
+| Array / model parameters | Yes: structured JSON parameter codecs, arrays and query serialization | Yes: structured (record/model/tuple) parameters as JSON text, delimited and exploded arrays | Yes: same encodings in query, header and cookie objects | No: collections and model parameters rejected |
 | JSON request and response bodies | Yes | Yes | Yes | Yes |
 | Bodyless success (`void`, e.g. 204) | Yes | Yes | Yes | Yes, one fixed success status |
-| Several success responses / response headers | Yes: generated result types | Yes: generated result types | No: requires one success and no response headers | No: requires one fixed success and no success response headers |
+| Several success responses / response headers | Yes: generated result types | Yes: generated result types; same-status variants picked by `Content-Type` | Yes: same result types | No: requires one fixed success and no success response headers |
 | Declared `@error` responses | Yes: typed results/exceptions | Yes: typed error classes, configurable | Partial: single configured error class, optional `error-model` | Yes: raw or typed HTTP errors; fixed/range/default error statuses |
-| Non-JSON text bodies | Yes | Yes | No | No |
-| Raw binary `bytes` bodies | Yes: `ByteArray`; client has opt-in scoped streaming download | No: generic non-JSON response reader uses text | No | No |
+| Non-JSON text bodies | Yes | Yes: scalar text bodies sent as text, read as the declared scalar | Yes: same | No |
+| Raw binary `bytes` bodies | Yes: `ByteArray`; client has opt-in scoped streaming download | Yes: sends `Uint8Array \| ArrayBuffer \| Blob`, reads `Uint8Array` | Yes: same | No |
 | `Http.File` request bodies / model-form `@multipartBody` uploads | Yes: configurable server buffering/streaming | Yes: `Blob` / `FormData` | Yes: `Blob` / `FormData` | No |
-| `Http.File` / multipart responses | Yes: buffered files and typed model/tuple multipart responses | No | No | No |
-| Tuple-form `@multipartBody` | Yes: named and positional tuple parts | No: shared error | No: shared error | No |
+| `Http.File` / multipart responses | Yes: buffered files and typed model/tuple multipart responses | Yes: `Blob`/`File` downloads; model and tuple multipart responses (form-data and mixed) | Yes: same | No |
+| Tuple-form `@multipartBody` | Yes: named and positional tuple parts | Yes: `item1`, `item2`, … object; named or positional parts | Yes: same | No |
 | `@useAuth` | Yes: client credentials and exact server OR-of-AND provider requirements | Partial: supported credentials and alternatives | Partial: same credentials | No: authenticated operations rejected |
 | Typed SSE (`SSEStream<@events union>`) and untyped `text/event-stream` | Yes: `Flow` | Yes: `AsyncIterable` | Yes: `AsyncIterable` | No |
-| JSON Lines (`JsonlStream<T>`, `application/jsonl` / `application/x-ndjson`) | Yes: request/response `Flow<T>` | No | No | No |
-| Custom/raw HTTP streams (`HttpStream`, wire body `bytes` / `string`) | Opt-in: `features.raw-streams` generates request/response `Flow<ByteArray>` / `Flow<String>` chunks; application owns record framing | No | No | No |
-| Additional framed protocols (e.g. JSON text sequences) | No built-in codec; Kotlin raw streams can carry their wire bytes/text | No | No | No |
+| JSON Lines (`JsonlStream<T>`, `application/jsonl` / `application/x-ndjson`) | Yes: request/response `Flow<T>` | Yes: request/response `AsyncIterable<T>`; streams with headers or other successes are result variants | Yes: same | No |
+| Custom/raw HTTP streams (`HttpStream`, wire body `bytes` / `string`) | Opt-in: `features.raw-streams` generates request/response `Flow<ByteArray>` / `Flow<String>` chunks; application owns record framing | Opt-in: `features.raw-streams` (TypeScript emitter) yields `AsyncIterable<Uint8Array>` / `AsyncIterable<string>` (response/declared charset, UTF-16 BOM) and streams iterable or `ReadableStream` request chunks | Opt-in: same | No |
+| Additional framed protocols (e.g. JSON text sequences) | No built-in codec; Kotlin raw streams can carry their wire bytes/text | No built-in codec; raw streams can carry their wire bytes/text | Same | No |
 | SSE-encoded request streams | No: `unsupported-request-stream` error | No | No | No |
-| WebSockets | Opt-in: Ktor client/server `webSocket` metadata and scoped sessions; frame protocols are application-owned | No | No | No |
+| WebSockets | Opt-in: Ktor client/server `webSocket` metadata and scoped sessions; frame protocols are application-owned | Opt-in: `@meta("typescript:ts-nextjs-client", #{ webSocket: true })` methods open a `WebSocket` (URL, query, credentials, handshake headers via a configurable factory; browsers cannot send headers) | Opt-in: same | No |
 | Automatic pagination / long-running-operation polling | No generated helper | No generated helper | No generated helper | No generated helper |
 
 Qualifications:
@@ -168,9 +169,9 @@ Qualifications:
   isolate provider evaluation; generated failures use a 401 challenge. See [authentication](authentication.md)
   for principal and challenge behavior.
 - Kotlin SSE and JSON Lines retain response headers and multiple success variants through scoped
-  client callbacks; simple single-success responses keep their cold `Flow` API. TypeScript SSE requires
-  one success response without response headers; other shapes warn `unsupported-sse-response`
-  and become text bodies. Typed SSE needs the optional TypeSpec events/streams/SSE libraries.
+  client callbacks; simple single-success responses keep their cold `Flow` API. Both TypeScript client
+  styles return SSE, JSON Lines and raw streams with headers or alternate successes as result variants whose `body`
+  is a lazily read `AsyncIterable`. Typed SSE needs the optional TypeSpec events/streams/SSE libraries.
   No generated reconnection or Last-Event-ID handling; see [server-sent events](server-sent-events.md).
 - Kotlin raw streams preserve wire bytes or incrementally decoded text. Transport chunk boundaries are
   not logical item boundaries, and the logical `HttpStream` item type does not select a custom framing codec.
@@ -213,10 +214,10 @@ Tests: [Ktor client](../packages/kotlin-ktor-client/test/client.test.ts),
 |---|---|---|---|
 | `@versioned`, version selection and dependency mutation | Yes: one version per emit | Yes: one version per emit | Yes: shared version resolution |
 | Generated API version constant | Yes: `features.api-version` | Yes: `features.api-version` | Yes: `features.api-version` |
-| `@doc` / deprecation metadata | Yes: KDoc and `@Deprecated` on declarations, properties, enum/union wrapper members, clients and services; parameter metadata becomes `@param` KDoc; shared sealed-variant metadata is documented on the union | Partial: IR retains both; rendering depends on declaration/template | Partial: same |
+| `@doc` / deprecation metadata | Yes: KDoc and `@Deprecated` on declarations, properties, enum/union wrapper members, clients and services; parameter metadata becomes `@param` KDoc; shared sealed-variant metadata is documented on the union | Yes: JSDoc and `@deprecated` on declarations, properties, enum members, parameters, operations, hooks, actions and clients; union variant metadata listed on the union; flat methods get `@param` lines | Partial: same |
 | `@friendlyName` and configured naming | Yes | Yes | Yes |
 | Arbitrary custom decorator semantics | No automatic behavior; captured for plugins/templates | Same | Same |
-| Visibility/lifecycle-specific model projections | Opt-in: `features.lifecycle-models` creates HTTP lifecycle payload projections | No | No |
+| Visibility/lifecycle-specific model projections | Opt-in: `features.lifecycle-models` creates HTTP lifecycle payload projections | Opt-in: same feature on the TypeScript emitter (`UserCreate`, `UserUpdate`, …) | No |
 | `model-collection: reachable`, `include-services`, `include-operations`, `include-types` | Opt-in: shared selection before language transforms | Same | Same |
 | `@meta`, plugins and layered template overrides | Yes: language/target-specific supported keys | Yes: language/target-specific supported keys | Yes: language/target-specific supported keys |
 
@@ -228,7 +229,7 @@ needed at incompatible versions warn `version-conflict`; see [versioning](versio
 Enable Kotlin `features.lifecycle-models` to generate distinct read/create/update payloads
 using HTTP lifecycle visibility, including recursive and collection references. PATCH fields
 follow the pinned HTTP library: explicitly declare optional properties (implicit PATCH optionality
-is disabled by default in TypeSpec 1.16). The other languages retain their existing shapes. Custom decorators
+is disabled by default in TypeSpec 1.16). TypeScript accepts the same feature on its emitter; Go retains its existing shapes. Custom decorators
 are retained as metadata, not executed as new generation features. `@meta` keys are
 language/target-specific, so a Kotlin customization does not imply a Go equivalent.
 

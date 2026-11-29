@@ -1,0 +1,14 @@
+emit:
+  - "@abhigyakrishna/tspgen-typescript"
+options:
+  "@abhigyakrishna/tspgen-typescript":
+    emitter-output-dir: "{project-root}/../client/generated/contracts"
+    date-type: date
+    features:
+      zod: true
+      effect: true
+      defaults: true
+    targets:
+      - "@abhigyakrishna/tspgen-ts-nextjs-client":
+          features:
+            effect: true

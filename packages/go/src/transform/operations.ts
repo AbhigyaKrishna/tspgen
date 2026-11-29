@@ -47,6 +47,7 @@ export function goOperations(program: Program, ir: GoIR): GoOperation[] {
       validateOperationTypes(op, success, program, ir);
       result.push({
         id: op.id, name, verb: op.verb.toUpperCase(), path: op.path, params: op.params,
+        ...(op.uriTemplate ? { uriTemplate: op.uriTemplate } : {}),
         ...(op.body ? { body: {
           type: op.body.type, optional: op.body.optional,
           ...(op.body.constraints ? { constraints: op.body.constraints } : {}),

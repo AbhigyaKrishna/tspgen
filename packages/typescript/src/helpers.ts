@@ -1,5 +1,5 @@
 import { lineComments } from "@abhigyakrishna/tspgen-core";
-import type { TsDecl, TsEnum, TsResultVariant } from "./transform/model.js";
+import type { TsDecl, TsEnum, TsInterface, TsProperty, TsResultVariant } from "./transform/model.js";
 
 /** Helpers exposed to templates as `it.h`. */
 export const tsHelpers = {
@@ -34,15 +34,28 @@ export const tsHelpers = {
     const literals = d.members.map((m) => tsHelpers.literal(m.value));
     const tuple = d.values ? `export const ${d.values} = [${literals.join(", ")}] as const;` : "";
     if (d.style === "enum") {
-      const members = d.members.map((m) => `${tsHelpers.jsdoc(m.docs, "  ")}  ${m.name} = ${tsHelpers.literal(m.value)},`);
+      const members = d.members.map((m) => `${tsHelpers.jsdoc(m.docs, "  ", m.deprecated)}  ${m.name} = ${tsHelpers.literal(m.value)},`);
       return `export enum ${d.name} {\n${members.join("\n")}\n}${tuple ? `\n\n${tuple}` : ""}`;
     }
+    const open = tsHelpers.openTypes(d);
     return tuple
-      ? `${tuple}\n\nexport type ${d.name} = (typeof ${d.values})[number];`
-      : `export type ${d.name} = ${literals.join(" | ")};`;
+      ? `${tuple}\n\nexport type ${d.name} = (typeof ${d.values})[number]${open};`
+      : `export type ${d.name} = ${literals.join(" | ")}${open};`;
+  },
+  /** ` | (string & {})` / ` | (number & {})` widening an open enum (`features.enum-unknown`), else "". */
+  openTypes(d: TsEnum): string {
+    if (!d.open) return "";
+    const kinds = new Set(d.members.map((m) => typeof m.value));
+    return [...kinds].sort().map((k) => ` | (${k} & {})`).join("");
   },
   /** zod schema of an enum: the enum object or const-array tuple when there is one, else the literal values. */
   enumSchema(d: TsEnum): string {
+    const closed = tsHelpers.closedEnumSchema(d);
+    if (!d.open) return closed;
+    const kinds = [...new Set(d.members.map((m) => typeof m.value))].sort().map((k) => (k === "string" ? "z.string()" : "z.number()"));
+    return `z.union([${closed}, ${kinds.join(", ")}])`;
+  },
+  closedEnumSchema(d: TsEnum): string {
     const strings = d.members.every((m) => typeof m.value === "string");
     if (d.style === "enum") return `z.enum(${d.name})`;
     if (strings && d.style === "const-array" && d.values) return `z.enum(${d.values})`;
@@ -54,18 +67,45 @@ export const tsHelpers = {
     if (d.kind === "alias") return d.type.effectSchema!;
     if (d.kind === "enum") {
       if (d.style === "enum") return `Schema.Enum(${d.name})`;
-      return `Schema.Literals([${d.members.map((m) => tsHelpers.literal(m.value)).join(", ")}])`;
+      const literals = `Schema.Literals([${d.members.map((m) => tsHelpers.literal(m.value)).join(", ")}])`;
+      if (!d.open) return literals;
+      const kinds = [...new Set(d.members.map((m) => typeof m.value))].sort().map((k) => (k === "string" ? "Schema.String" : "Schema.Finite"));
+      return `Schema.Union([${literals}, ${kinds.join(", ")}]) as unknown as Schema.Codec<${d.name}, unknown>`;
     }
     const fields = d.properties.map((p) => {
-      const schema = p.optional ? `Schema.optionalKey(${p.type.effectSchema})` : p.type.effectSchema;
+      const schema = p.defaultValue
+        ? `${p.type.effectSchema}.pipe(Schema.withDecodingDefaultKey(Effect.succeed(${p.defaultValue})))`
+        : p.optional
+          ? `Schema.optionalKey(${p.type.effectSchema})`
+          : p.type.effectSchema;
       return `${p.key}: ${p.readonly ? schema : `Schema.mutableKey(${schema})`}`;
     });
     const indent = d.typeParameters?.length ? "  " : "";
     const schema = `Schema.Struct({\n${fields.map((field) => `${indent}  ${field},`).join("\n")}\n${indent}})`;
     // External supertypes have no runtime schema, matching the Zod schema's opaque extension.
-    if (!d.extends.length) return schema;
+    if (!d.extends.length && !d.additional) return schema;
     const typeParameters = d.typeParameters?.length ? `<${d.typeParameters.join(", ")}>` : "";
-    return `Schema.StructWithRest(${schema}, [Schema.Record(Schema.String, Schema.Unknown)]) as unknown as Schema.Codec<${d.name}${typeParameters}, unknown>`;
+    // Declared keys keep their own schemas: the additional-properties record covers only the other keys.
+    const declared = JSON.stringify(d.properties.map((p) => p.wireName));
+    const key = d.additional && d.properties.length > 0 ? `Schema.String.check(Schema.makeFilter((key: string) => !${declared}.includes(key)))` : "Schema.String";
+    const rest = d.additional ? `Schema.mutableKey(${d.additional.effectSchema})` : "Schema.Unknown";
+    return `Schema.StructWithRest(${schema}, [Schema.Record(${key}, ${rest})]) as unknown as Schema.Codec<${d.name}${typeParameters}, unknown>`;
+  },
+  /** A property's zod schema: `.default(…)` (features.defaults), `.exactOptional()`, or as is. */
+  zodProperty(p: TsProperty): string {
+    if (p.defaultValue) return `${p.type.schema}.default(() => (${p.defaultValue}))`;
+    return p.optional ? `${p.type.schema}.exactOptional()` : p.type.schema;
+  },
+  /**
+   * Value type of an interface's index signature: the additional-properties type, widened by every declared
+   * property's type (TypeScript checks declared properties against the indexer), plus `undefined` for optional ones.
+   */
+  indexType(d: TsInterface): string {
+    const additional = d.additional!.text;
+    if (additional === "unknown") return additional;
+    const texts = new Set([additional, ...d.properties.map((p) => p.type.text)]);
+    if (d.properties.some((p) => p.optional)) texts.add("undefined");
+    return [...texts].map((t) => (/ \| | & |^\{/.test(t) && texts.size > 1 ? `(${t})` : t)).join(" | ");
   },
   /** `{ status: 201; body: Pet; headers: { location: string } }` */
   resultVariant(v: TsResultVariant): string {

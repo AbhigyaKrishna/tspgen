@@ -1,0 +1,333 @@
+<% const ex = it.exported ? "export " : ""; -%>
+<% if (it.reads.includes("bytes")) { -%>
+/** Reads a raw binary body. */
+<%= ex %>async function readBytes(res: Response): Promise<Uint8Array> {
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+<% } -%>
+<% if (it.reads.includes("file") || it.reads.includes("multipart")) { -%>
+/** The file name a `Content-Disposition` value gives (`filename*` first), if any. */
+function dispositionName(disposition: string | null): string | undefined {
+  if (!disposition) return undefined;
+  const extended = /filename\*\s*=\s*([^;]+)/i.exec(disposition)?.[1]?.trim();
+  if (extended) {
+    const value = extended.replace(/^[^']*'[^']*'/, "");
+    try {
+      return decodeURIComponent(value.replace(/^"|"$/g, ""));
+    } catch {
+      return value;
+    }
+  }
+  const plain = /filename\s*=\s*("(?:[^"\\]|\\.)*"|[^;]+)/i.exec(disposition)?.[1]?.trim();
+  return plain?.startsWith('"') ? plain.slice(1, -1).replace(/\\(.)/g, "$1") : plain;
+}
+
+<% } -%>
+<% if (it.reads.includes("file")) { -%>
+/** Reads a file body: a File named by `Content-Disposition` when it names one (and File exists), else a Blob. */
+<%= ex %>async function readFile(res: Response): Promise<Blob> {
+  const blob = await res.blob();
+  const name = dispositionName(res.headers.get("content-disposition"));
+  return name !== undefined && typeof globalThis.File !== "undefined" ? new globalThis.File([blob], name, { type: blob.type }) : blob;
+}
+
+<% } -%>
+<% if (it.reads.includes("multipart")) { -%>
+/** One part of a multipart response: wire name, result property (when it differs) and decoding. */
+<%= ex %>interface ResponsePartSpec {
+  name: string;
+  key?: string;
+  kind: "file" | "text" | "json";
+  multi: boolean;
+  contentType?: string;
+}
+
+/**
+ * Reads a multipart response into an object keyed by part (property): files as Blobs/Files, JSON parts parsed,
+ * text parts as strings; repeated parts as arrays; absent parts are left out.
+ */
+<%= ex %>async function readMultipart(res: Response, parts: readonly ResponsePartSpec[]): Promise<any> {
+  const received = await readParts(res);
+  const result: Record<string, unknown> = {};
+  const unnamed = received.filter((p) => p.name === undefined || !parts.some((s) => s.name === p.name));
+  let position = 0;
+  for (const part of parts) {
+    let entries = received.filter((p) => p.name === part.name);
+    // Parts without a known name (multipart/mixed, tuple bodies) are matched by position.
+    if (entries.length === 0 && position < unnamed.length) entries = part.multi ? unnamed.slice(position) : [unnamed[position]!];
+    position += entries.filter((e) => unnamed.includes(e)).length;
+    if (entries.length === 0) continue;
+    const values = entries.map((entry) => {
+      if (part.kind === "file") {
+        const blob = new globalThis.Blob([entry.data], { type: entry.contentType ?? "" });
+        return entry.filename !== undefined && typeof globalThis.File !== "undefined" ? new globalThis.File([blob], entry.filename, { type: blob.type }) : blob;
+      }
+      const text = new TextDecoder().decode(entry.data);
+      return part.kind === "json" ? JSON.parse(text) : text;
+    });
+    result[part.key ?? part.name] = part.multi ? values : values[0];
+  }
+  return result;
+}
+
+interface ReceivedPart {
+  name?: string;
+  filename?: string;
+  contentType?: string;
+  data: Uint8Array<ArrayBuffer>;
+}
+
+/** Splits a multipart body (any `multipart/*` subtype) on its boundary into parts with their headers. */
+async function readParts(res: Response): Promise<ReceivedPart[]> {
+  const contentType = res.headers.get("content-type") ?? "";
+  const boundary = /boundary\s*=\s*(?:"([^"]+)"|([^;]+))/i.exec(contentType);
+  if (!boundary) throw new Error("Multipart response without a boundary");
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const delimiter = new TextEncoder().encode(`--${(boundary[1] ?? boundary[2])!.trim()}`);
+  const indexOf = (from: number): number => {
+    outer: for (let i = from; i <= bytes.length - delimiter.length; i++) {
+      for (let j = 0; j < delimiter.length; j++) if (bytes[i + j] !== delimiter[j]) continue outer;
+      return i;
+    }
+    return -1;
+  };
+  const parts: ReceivedPart[] = [];
+  let start = indexOf(0);
+  while (start >= 0) {
+    let offset = start + delimiter.length;
+    if (bytes[offset] === 0x2d && bytes[offset + 1] === 0x2d) break;
+    if (bytes[offset] === 0x0d) offset++;
+    if (bytes[offset] === 0x0a) offset++;
+    const next = indexOf(offset);
+    if (next < 0) break;
+    let end = next;
+    if (bytes[end - 1] === 0x0a) end--;
+    if (bytes[end - 1] === 0x0d) end--;
+    const chunk = bytes.slice(offset, end);
+    let split = -1;
+    for (let i = 0; i + 1 < chunk.length; i++) {
+      if (chunk[i] === 0x0a && chunk[i + 1] === 0x0a) { split = i; break; }
+      if (chunk[i] === 0x0d && chunk[i + 1] === 0x0a && chunk[i + 2] === 0x0d && chunk[i + 3] === 0x0a) { split = i; break; }
+    }
+    const head = split < 0 ? "" : new TextDecoder().decode(chunk.slice(0, split));
+    const bodyStart = split < 0 ? 0 : split + (chunk[split] === 0x0d ? 4 : 2);
+    const headers = new Map<string, string>();
+    for (const line of head.split(/\r?\n/)) {
+      const colon = line.indexOf(":");
+      if (colon > 0) headers.set(line.slice(0, colon).trim().toLowerCase(), line.slice(colon + 1).trim());
+    }
+    const disposition = headers.get("content-disposition") ?? null;
+    const name = disposition ? /(?:^|;)\s*name\s*=\s*(?:"([^"]*)"|([^;]+))/i.exec(disposition) : null;
+    const filename = dispositionName(disposition);
+    const partType = headers.get("content-type");
+    parts.push({
+      ...(name ? { name: (name[1] ?? name[2])!.trim() } : {}),
+      ...(filename !== undefined ? { filename } : {}),
+      ...(partType !== undefined ? { contentType: partType } : {}),
+      data: chunk.slice(bodyStart),
+    });
+    start = next;
+  }
+  return parts;
+}
+
+<% } -%>
+<% if (it.jsonLinesResponses) { -%>
+/** Longest JSON Lines line (characters) a stream may send; a longer one fails the stream. */
+const MAX_JSON_LINE = 1 << 24;
+
+/**
+ * The values of a JSON Lines body (`application/jsonl`, `application/x-ndjson`): one JSON value per line, CRLF or
+ * LF endings, blank lines skipped; malformed JSON throws. Stopping the iteration cancels the body.
+ */
+<%= ex %>async function* readJsonLines(body: ReadableStream<Uint8Array> | null): AsyncGenerator<unknown, void, undefined> {
+  if (!body) return;
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      let newline: number;
+      while ((newline = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, newline).replace(/\r$/, "");
+        buffer = buffer.slice(newline + 1);
+        if (line.trim() !== "") yield JSON.parse(line);
+      }
+      if (buffer.length > MAX_JSON_LINE) throw new Error(`JSON Lines line longer than ${MAX_JSON_LINE} characters`);
+    }
+    buffer += decoder.decode();
+    if (buffer.trim() !== "") yield JSON.parse(buffer.replace(/\r$/, ""));
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+<% } -%>
+<% if (it.jsonLinesRequests) { -%>
+/** A JSON Lines request body: each item of `items` as one JSON value and "\n", pulled as the body is sent. */
+<%= ex %>function jsonLinesBody(items: AsyncIterable<unknown> | Iterable<unknown>): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  const iterator: AsyncIterator<unknown> | Iterator<unknown> =
+    Symbol.asyncIterator in items ? items[Symbol.asyncIterator]() : items[Symbol.iterator]();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const next = await iterator.next();
+      if (next.done) controller.close();
+      else controller.enqueue(encoder.encode(`${JSON.stringify(next.value)}\n`));
+    },
+    async cancel() {
+      await iterator.return?.();
+    },
+  });
+}
+<% } -%>
+<% if (it.reads.includes("text")) { -%>
+/** Reads a text body as the declared scalar: numbers and booleans parsed (malformed ones throw), dates decoded. */
+<%= ex %>async function readText(res: Response, kind: "string" | "number" | "boolean" | "date" | "unixDate"): Promise<any> {
+  const text = await res.text();
+  switch (kind) {
+    case "number": {
+      const value = Number(text.trim());
+      if (text.trim() === "" || Number.isNaN(value)) throw new TypeError(`Invalid number in response body: ${JSON.stringify(text)}`);
+      return value;
+    }
+    case "boolean":
+      if (text.trim() !== "true" && text.trim() !== "false") throw new TypeError(`Invalid boolean in response body: ${JSON.stringify(text)}`);
+      return text.trim() === "true";
+    case "date":
+      return new Date(text.trim());
+    case "unixDate":
+      return new Date(Number(text.trim()) * 1000);
+    default:
+      return text;
+  }
+}
+
+<% } -%>
+<% const rawIn = it.rawStreamResponses ?? []; -%>
+<% if ((it.rawStreamRequests && !it.sharedCharset) || rawIn.includes("text")) { -%>
+/** The charset a media type names (`charset=…`), else `fallback`. */
+function charsetOf(contentType: string | null | undefined, fallback = "utf-8"): string {
+  return /charset\s*=\s*"?([^";]+)"?/i.exec(contentType ?? "")?.[1]?.trim().toLowerCase() ?? fallback;
+}
+
+<% } -%>
+<% if (rawIn.includes("bytes")) { -%>
+/** The raw byte chunks of a response body, as the transport delivers them. Stopping the iteration cancels the body. */
+<%= ex %>async function* streamBytes(body: ReadableStream<Uint8Array> | null): AsyncGenerator<Uint8Array, void, undefined> {
+  if (!body) return;
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return;
+      yield chunk.value;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+<% } -%>
+<% if (rawIn.includes("text")) { -%>
+/**
+ * The text chunks of a response body, decoded incrementally with the response's charset (else the declared media
+ * type's, else UTF-8); malformed text throws. Chunk boundaries are transport boundaries, not records.
+ */
+<%= ex %>async function* streamText(res: Response, declared: string): AsyncGenerator<string, void, undefined> {
+  if (!res.body) return;
+  let charset = charsetOf(res.headers.get("content-type"), charsetOf(declared));
+  const reader = res.body.getReader();
+  // Plain UTF-16 has no endianness: its byte order mark decides, big-endian without one (RFC 2781).
+  let pending: Uint8Array | undefined = charset === "utf-16" ? new Uint8Array(0) : undefined;
+  let decoder = pending ? undefined : new TextDecoder(charset, { fatal: true });
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      let bytes = chunk.value;
+      if (pending) {
+        const joined = new Uint8Array(pending.length + bytes.length);
+        joined.set(pending);
+        joined.set(bytes, pending.length);
+        if (joined.length < 2) {
+          pending = joined;
+          continue;
+        }
+        charset = joined[0] === 0xff && joined[1] === 0xfe ? "utf-16le" : "utf-16be";
+        bytes = joined;
+        pending = undefined;
+        decoder = new TextDecoder(charset, { fatal: true });
+      }
+      const text = decoder!.decode(bytes, { stream: true });
+      if (text) yield text;
+    }
+    if (pending?.length) throw new TypeError("Truncated UTF-16 text");
+    const rest = decoder?.decode() ?? "";
+    if (rest) yield rest;
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+<% } -%>
+<% if (it.rawStreamRequests) { -%>
+/** Chunks of a raw request stream. */
+type RawChunks = AsyncIterable<Uint8Array | string> | Iterable<Uint8Array | string> | ReadableStream<Uint8Array | string>;
+
+/** Encodes text in UTF-8 or UTF-16 (LE, BE; plain UTF-16 is big-endian with a byte order mark, as Java writes it). */
+function encodeText(text: string, charset: string): Uint8Array {
+  if (charset === "utf-8" || charset === "utf8") return new TextEncoder().encode(text);
+  const bom = charset === "utf-16";
+  if (!bom && charset !== "utf-16le" && charset !== "utf-16be") throw new Error(`Unsupported request charset '${charset}'`);
+  const little = charset === "utf-16le";
+  const bytes = new Uint8Array(text.length * 2);
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    bytes[i * 2 + (little ? 0 : 1)] = unit & 0xff;
+    bytes[i * 2 + (little ? 1 : 0)] = unit >> 8;
+  }
+  return bytes;
+}
+
+/** A raw request body: each chunk (text encoded in the content type's charset) is sent as it is pulled. */
+<%= ex %>function rawStreamBody(chunks: RawChunks, kind: "bytes" | "text", contentType: string): ReadableStream<Uint8Array> {
+  const charset = charsetOf(contentType);
+  let first = true;
+  const encode = (chunk: Uint8Array | string): Uint8Array => {
+    if (typeof chunk !== "string") return chunk;
+    const bytes = encodeText(chunk, charset);
+    // Plain UTF-16 starts with a big-endian byte order mark.
+    if (charset === "utf-16" && first && kind === "text") {
+      first = false;
+      const marked = new Uint8Array(bytes.length + 2);
+      marked.set([0xfe, 0xff]);
+      marked.set(bytes, 2);
+      return marked;
+    }
+    first = false;
+    return bytes;
+  };
+  const iterator: AsyncIterator<Uint8Array | string> | Iterator<Uint8Array | string> =
+    chunks instanceof ReadableStream
+      ? (chunks as ReadableStream<Uint8Array | string> & AsyncIterable<Uint8Array | string>)[Symbol.asyncIterator]()
+      : Symbol.asyncIterator in chunks
+        ? chunks[Symbol.asyncIterator]()
+        : chunks[Symbol.iterator]();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const next = await iterator.next();
+      if (next.done) controller.close();
+      else controller.enqueue(encode(next.value));
+    },
+    async cancel() {
+      await iterator.return?.();
+    },
+  });
+}
+
+<% } -%>

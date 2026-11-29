@@ -8,6 +8,7 @@ tsp-output/
 .nodeterm/
 .tmp-*/
 generated/
+.vitest
 
 docs/superpowers/
 

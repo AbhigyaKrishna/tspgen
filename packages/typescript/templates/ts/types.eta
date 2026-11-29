@@ -1,5 +1,5 @@
 <% if (it.codecs) { -%>
-<%~ include("ts/codecs", it) %>
+<%~ include("ts/codecs", { codecs: it.codecs }) %>
 
 <% } -%>
 <% it.sections.forEach((s, i) => { -%>

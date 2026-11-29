@@ -1,4 +1,4 @@
-import { isDefaultStatus, isFixedStatus, statusRank, type StatusCodes } from "@abhigyakrishna/tspgen-core";
+import { isDefaultStatus, isFixedStatus, pathTemplateSegments, statusRank, type PathPiece, type StatusCodes } from "@abhigyakrishna/tspgen-core";
 import {
   camel,
   codecImports,
@@ -236,7 +236,38 @@ export const ktorClientHelpers = {
     ].join(", ");
   },
 
+  /**
+   * The request's path segments as `listOf(…)` arguments: plain segments as before; with optional parameters or
+   * URI-template operators (`{/id}`, `{+path}`, `{.ext}`, `{;name}`), a spread `buildList` expanding them per RFC 6570.
+   */
   pathSegments(op: KtOperation): string {
+    const segments = pathTemplateSegments(op.uriTemplate ?? op.path);
+    const param = (name: string) => op.params.find((p) => p.location === "path" && p.wireName === name);
+    const simple = (piece: PathPiece) => piece.kind === "literal" || (piece.operator === "" && param(piece.name) !== undefined && !param(piece.name)!.optional);
+    if (!segments.every((s) => s.length === 1 && simple(s[0]!))) {
+      const lines = segments.map((pieces) => {
+        const only = pieces[0]!;
+        if (pieces.length === 1 && only.kind === "param") {
+          const p = param(only.name);
+          if (p && only.operator === "/") return p.optional ? `if (${p.name} != null) add(${encode(p.name, p.type)})` : `add(${encode(p.name, p.type)})`;
+          if (p && only.operator === "+") return p.optional ? `${p.name}?.let { addAll(${encode("it", p.type)}.split("/")) }` : `addAll(${encode(p.name, p.type)}.split("/"))`;
+          if (p && only.operator === "" && p.optional) {
+            const value = encode("it", p.type);
+            return value === "it" ? `add(${p.name} ?: "")` : `add(${p.name}?.let { ${value} } ?: "")`;
+          }
+        }
+        const parts = pieces.map((piece) => {
+          if (piece.kind === "literal") return str(piece.text);
+          const p = param(piece.name);
+          if (!p) return str(`{${piece.name}}`);
+          const prefix = piece.continued ? "," : piece.operator === "." ? "." : piece.operator === ";" ? `;${piece.name}=` : piece.operator === "#" ? "#" : "";
+          const value = (expr: string) => (prefix ? `${str(prefix)} + ${encode(expr, p.type)}` : encode(expr, p.type));
+          return p.optional ? `(${p.name}?.let { ${value("it")} } ?: "")` : value(p.name);
+        });
+        return `add(${parts.join(" + ")})`;
+      });
+      return `*buildList<String> { ${lines.join("; ")} }.toTypedArray()`;
+    }
     return op.path
       .split("/")
       .filter(Boolean)

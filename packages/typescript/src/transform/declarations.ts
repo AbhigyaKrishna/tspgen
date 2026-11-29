@@ -13,6 +13,7 @@ import {
   type EnumIR,
   type ModelIR,
   type PropertyIR,
+  ExactNumericDefault,
   type ResolvedFeatures,
   type StreamIR,
   type TypeIR,
@@ -38,10 +39,29 @@ import {
   recordOf,
   scalarUse,
   simple,
+  tupleOf,
   typeParamUse,
   unionOf,
   UNKNOWN,
+  wireScalarUse,
+  DATE_CODECS,
+  type DateWire,
 } from "./type-map.js";
+
+/** JSON of a collected default; exact numbers (beyond a JavaScript number) as their decimal text. */
+function defaultJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) => (v instanceof ExactNumericDefault ? v.text : v));
+}
+
+/** Whether a collected default is plain JSON a schema can return as is (no exact-number placeholders). */
+function plainDefault(value: unknown): boolean {
+  if (value instanceof ExactNumericDefault) return false;
+  if (typeof value === "number" && (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))) return false;
+  if (Array.isArray(value)) return value.every(plainDefault);
+  if (value !== null && typeof value === "object") return Object.values(value).every(plainDefault);
+  return ["string", "number", "boolean"].includes(typeof value) || value === null;
+}
+
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 /** `@TS.type(name, module?)` override, if applied. */
@@ -60,6 +80,8 @@ export interface DeclarationOptions {
   declaration?: "interface" | "type";
   features?: ResolvedFeatures<string>;
   dateType?: "string" | "date";
+  /** `features.defaults`: schemas fill missing optional properties with their declared defaults. */
+  defaults?: boolean;
 }
 
 const ENUM_STYLES: readonly EnumStyle[] = ["union-const", "union", "enum", "const-array"];
@@ -74,7 +96,7 @@ export class DeclarationBuilder {
   private sseMessageDecl: TsInterface | undefined;
   /** Ids of declarations whose zod schema contains a codec (see `computeCodecs`). */
   private readonly codecIds = new Set<string>();
-  private datesUsed = false;
+  private readonly datesUsed = new Set<string>();
 
   constructor(
     private readonly program: Program,
@@ -113,7 +135,12 @@ export class DeclarationBuilder {
 
   /** Whether some type use so far is a `Date` (so `dateTimeCodec` is generated). */
   get codecsUsed(): boolean {
-    return this.datesUsed;
+    return this.datesUsed.size > 0;
+  }
+
+  /** The date codecs used so far, in declaration order. */
+  get codecs(): string[] {
+    return Object.values(DATE_CODECS).filter((c) => this.datesUsed.has(c));
   }
 
   /** The TypeScript side of a response stream whose body type is `ref`: its events union, else `SseMessage`. */
@@ -163,6 +190,27 @@ export class DeclarationBuilder {
     return (model?.kind === "model" ? model.properties.find((p) => p.name === name)?.wireName : undefined) ?? name;
   }
 
+  /** Whether values of `ref` are JSON objects/arrays rather than scalars (records, models, tuples, object unions). */
+  isStructured(ref: TypeRef): boolean {
+    switch (ref.kind) {
+      case "map":
+        return true;
+      case "nullable":
+        return this.isStructured(ref.of);
+      case "array":
+        return ref.delimiter === undefined && this.isStructured(ref.of);
+      case "named": {
+        if (this.mapped.has(ref.id) || this.generic.has(ref.id)) return false;
+        const type = this.types.get(ref.id);
+        if (type?.kind === "model") return true;
+        if (type?.kind === "union") return type.variants.some((v) => this.isStructured(v.type));
+        return false;
+      }
+      default:
+        return false;
+    }
+  }
+
   hasName(name: string): boolean {
     return [...this.decls.values()].some((d) => d.name === name);
   }
@@ -175,6 +223,7 @@ export class DeclarationBuilder {
         case "model":
           return [
             ...this.chain(t).flatMap((m) => m.properties.filter((p) => !typeOverride(p.decorators)).map((p) => p.type)),
+            ...this.chain(t).flatMap((m) => (m.additionalProperties ? [m.additionalProperties] : [])),
             ...Object.values(t.discriminator?.mapping ?? {}).map((id): TypeRef => ({ kind: "named", id })),
           ];
         case "union":
@@ -198,6 +247,7 @@ export class DeclarationBuilder {
       case "scalar":
         return ref.name === "utcDateTime" && !typeOverride(ref.custom?.decorators);
       case "array":
+        return !ref.delimiter && this.refHasCodec(ref.of);
       case "map":
       case "nullable":
         return this.refHasCodec(ref.of);
@@ -225,15 +275,23 @@ export class DeclarationBuilder {
       case "typeParam":
         return typeParamUse(ref.name);
       case "array":
-        return arrayOf(this.typeUse(ref.of));
+        // A delimited array (`@encode(ArrayEncoding.pipeDelimited)` …) is one JSON string on the wire.
+        if (ref.delimiter !== undefined) return simple("string", "z.string()", "Schema.String");
+        return arrayOf(this.itemUse(ref.of));
       case "map":
         return recordOf(this.typeUse(ref.of));
       case "scalar": {
         const override = typeOverride(ref.custom?.decorators);
         if (override) return override;
+        const wire = ref.wireEncoding;
         if (this.options.dateType === "date" && ref.name === "utcDateTime") {
-          this.datesUsed = true;
-          return dateUse(this.codecsFile);
+          const form: DateWire = wire?.name === "rfc7231" || wire?.name === "unixTimestamp" ? wire.name : "rfc3339";
+          this.datesUsed.add(DATE_CODECS[form]);
+          return dateUse(this.codecsFile, form);
+        }
+        if (wire) {
+          const encoded = wireScalarUse(ref.name, wire);
+          if (encoded) return encoded;
         }
         return scalarUse(ref.name, ref.encoding);
       }
@@ -275,9 +333,11 @@ export class DeclarationBuilder {
       }
       const style = this.enumStyle(meta, t.id);
       const tuple = validValues ?? (style === "const-array" ? `${name}Values` : undefined);
-      return { ...base, kind: "enum", members: [], style, ...(tuple ? { values: tuple } : {}) };
+      const featureMeta = resolveMeta(declarationScopes(t.decorators, t.namespaceDecorators), "typescript");
+      const open = style !== "enum" && (this.options.features?.at("enum-unknown", featureMeta, t.kind) ?? false);
+      return { ...base, kind: "enum", members: [], style, ...(tuple ? { values: tuple } : {}), ...(open ? { open: true } : {}) };
     }
-    if (t.kind === "model" && !(t.discriminator && Object.keys(t.discriminator.mapping).length > 0)) {
+    if (t.kind === "model" && !t.tuple && !(t.discriminator && Object.keys(t.discriminator.mapping).length > 0)) {
       return {
         ...base,
         kind: "interface",
@@ -325,6 +385,7 @@ export class DeclarationBuilder {
         name: decoratorArg(m.decorators, "TS.name") ?? memberName(m.name),
         value: m.value,
         ...(m.docs ? { docs: m.docs } : {}),
+        ...(m.deprecated ? { deprecated: m.deprecated } : {}),
         meta: metaScopes(m.decorators),
       }),
     );
@@ -341,6 +402,10 @@ export class DeclarationBuilder {
         target: NoTarget,
       });
     }
+    if (decl.kind === "alias" && model.tuple) {
+      decl.type = tupleOf(model.properties.map((p) => this.typeUse(p.type)));
+      return;
+    }
     if (decl.kind === "alias") {
       const ids = [...new Set(Object.values(model.discriminator!.mapping))];
       decl.type = unionOf(ids.map((id) => this.typeUse({ kind: "named", id })));
@@ -352,6 +417,8 @@ export class DeclarationBuilder {
     const featureMeta = resolveMeta(declarationScopes(model.decorators, model.namespaceDecorators), "typescript");
     const readonly = this.options.features?.at("readonly", featureMeta, "model") ?? false;
     decl.properties = [...byName.values()].map((p) => this.property(p, readonly, model.id));
+    const additional = this.chain(model).reverse().find((m) => m.additionalProperties)?.additionalProperties;
+    if (additional) decl.additional = this.itemUse(additional);
     for (const base of this.chain(model).slice(0, -1)) {
       if (!base.discriminator) continue;
       const value = Object.entries(base.discriminator.mapping).find(([, id]) => id === model.id)?.[0];
@@ -368,11 +435,16 @@ export class DeclarationBuilder {
     if (decl.kind === "enum") {
       decl.members = u.variants.map((v) => {
         const value = v.type.kind === "literal" ? String(v.type.value) : "";
-        return { name: memberName(v.name ?? value), value, ...(v.docs ? { docs: v.docs } : {}), meta: {} };
+        return { name: memberName(v.name ?? value), value, ...(v.docs ? { docs: v.docs } : {}), ...(v.deprecated ? { deprecated: v.deprecated } : {}), meta: {} };
       });
       return;
     }
     if (decl.kind !== "alias") return;
+    // TypeScript cannot document union members: their metadata is listed on the union.
+    const documented = u.variants.filter((v) => v.docs || v.deprecated);
+    if (documented.length > 0) {
+      decl.jsdoc = [...decl.jsdoc, ...documented.map((v) => `- \`${v.name ?? `variant ${u.variants.indexOf(v) + 1}`}\`: ${[v.docs, v.deprecated ? `(deprecated: ${v.deprecated})` : ""].filter(Boolean).join(" ")}`)];
+    }
     const types = u.variants.map((v) => v.type);
     const literals = types.filter((t) => t.kind === "literal" && typeof t.value === "string");
     const strings = types.filter((t) => t.kind === "scalar" && t.name === "string");
@@ -473,8 +545,57 @@ export class DeclarationBuilder {
       meta: scopes,
       ...(p.docs ? { docs: p.docs } : {}),
       ...(p.deprecated ? { deprecated: p.deprecated } : {}),
-      ...(p.default !== undefined ? { defaultDoc: JSON.stringify(p.default) } : {}),
+      ...(p.default !== undefined ? { defaultDoc: defaultJson(p.default) } : {}),
+      ...this.defaultValue(p),
     };
+  }
+
+  /**
+   * `features.defaults`: the default a property's schemas fill in when the key is missing. Skipped for
+   * `@TS.type` overrides, decoding (date) schemas and exact numbers a JavaScript number cannot hold.
+   */
+  private defaultValue(p: PropertyIR): { defaultValue?: string } {
+    if (!this.options.defaults || p.default === undefined || typeOverride(p.decorators)) return {};
+    if (!plainDefault(p.default) || this.refHasCodec(p.type) || (p.type.kind === "scalar" && p.type.name === "utcDateTime" && this.options.dateType === "date")) return {};
+    const json = JSON.stringify(p.default);
+    // Primitives `as const`, so a default of an enum or literal type keeps its literal type.
+    if (typeof p.default !== "object" || p.default === null) return { defaultValue: `${json} as const` };
+    // Objects and arrays: TypeSpec checked the value against the type; the cast keeps literal members typed.
+    if (!this.objectDefaultable(p.type)) return {};
+    return { defaultValue: `${json} as ${this.typeUse(p.type).text}` };
+  }
+
+  /**
+   * Whether an object/array default (collected in its logical form) is also the TypeScript value: models, records and
+   * arrays of them; not unions (envelopes and discriminated hierarchies have a different wire shape).
+   */
+  private objectDefaultable(ref: TypeRef): boolean {
+    switch (ref.kind) {
+      case "array":
+        return ref.delimiter === undefined && this.objectDefaultable(ref.of);
+      case "map":
+        return this.objectDefaultable(ref.of);
+      case "nullable":
+        return this.objectDefaultable(ref.of);
+      case "named": {
+        const type = this.types.get(ref.id);
+        if (!type || this.mapped.has(ref.id) || this.generic.has(ref.id)) return false;
+        if (type.kind === "enum") return true;
+        if (type.kind === "union") return this.isStringLiteralUnion(type);
+        return !type.discriminator && !type.typeParameters?.length && !ref.args?.length
+          && this.chain(type).every((m) => !m.discriminator && m.properties.every((x) => this.objectDefaultable(x.type)));
+      }
+      default:
+        return true;
+    }
+  }
+
+  /** An array item: a constrained custom scalar keeps its own constraints (`Slug[]`). */
+  private itemUse(ref: TypeRef): TsTypeUse {
+    const use = this.typeUse(ref);
+    const custom = ref.kind === "scalar" ? ref.custom : undefined;
+    if (!custom?.constraints || typeOverride(custom.decorators)) return use;
+    return constrain(use, custom.constraints, false, (pattern) => this.invalidPattern(pattern, custom.id), () => this.unsupportedBounds(custom.id));
   }
 
   /** Warns that a `@pattern` is not a JavaScript regular expression (so runtime schemas do not check it). */
