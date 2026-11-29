@@ -10,12 +10,14 @@ export const API_VERSION_FILE = "models/api-version";
 function declImports(decl: TsDecl, zod: boolean, effect = false): TsImport[] {
   const uses =
     decl.kind === "interface" ? decl.properties.map((p) => p.type) : decl.kind === "alias" ? [decl.type] : [];
+  if (decl.kind === "interface" && decl.additional) uses.push(decl.additional);
   const extendsImports = decl.kind === "interface" ? decl.extends.flatMap((e) => e.imports) : [];
   return [
     ...uses.flatMap((u) => u.imports),
     ...extendsImports,
     ...(zod ? [Z, ...uses.flatMap((u) => u.schemaImports)] : []),
     ...(effect ? [{ name: "Schema", from: "effect", typeOnly: false, external: true }, ...uses.flatMap((u) => u.effectImports ?? [])] : []),
+    ...(effect && decl.kind === "interface" && decl.properties.some((p) => p.defaultValue) ? [{ name: "Effect", from: "effect", typeOnly: false, external: true }] : []),
   ];
 }
 
@@ -66,7 +68,7 @@ export const tsModelsTarget: Target<TsIR> = {
             constants: ir.apiVersions,
             zod: ir.zod,
             effect: ir.effect,
-            codecs: ir.codecsFile === "types",
+            codecs: ir.codecsFile === "types" ? (ir.codecs ?? ["dateTimeCodec"]) : undefined,
           },
         });
       }
@@ -88,7 +90,7 @@ export const tsModelsTarget: Target<TsIR> = {
         files.push({
           path: "models/codecs.ts",
           template: "ts/file",
-          data: { imports: renderImports("models/codecs", [Z], ext), body: "ts/codecs" },
+          data: { imports: renderImports("models/codecs", [Z], ext), body: "ts/codecs", codecs: ir.codecs },
         });
       }
       if (!ir.barrel) {

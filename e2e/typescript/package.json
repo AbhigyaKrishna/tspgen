@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "generate": "tsp compile config/typescript.tsp --config config/petstore.yaml && tsp compile ../spec/versioned.tsp --config config/versioned-v1.yaml && tsp compile ../spec/versioned.tsp --config config/versioned-v2.yaml && tsp compile config/flat.tsp --config config/flat.yaml && tsp compile ../spec/date-mapping.tsp --config config/mapping.yaml && tsp compile ../spec/date-mapping.tsp --config config/mapping-flat.yaml && tsp compile ../spec/features.tsp --config config/shared.yaml",
+    "generate": "tsp compile config/typescript.tsp --config config/petstore.yaml && tsp compile ../spec/versioned.tsp --config config/versioned-v1.yaml && tsp compile ../spec/versioned.tsp --config config/versioned-v2.yaml && tsp compile config/flat.tsp --config config/flat.yaml && tsp compile ../spec/date-mapping.tsp --config config/mapping.yaml && tsp compile ../spec/date-mapping.tsp --config config/mapping-flat.yaml && tsp compile ../spec/features.tsp --config config/shared.yaml && tsp compile ../spec/contracts.tsp --config config/contracts.yaml",
     "test": "pnpm generate && pnpm test:client",
     "test:client": "tsc -p client/tsconfig.json && vitest run --config client/vitest.config.ts"
   },

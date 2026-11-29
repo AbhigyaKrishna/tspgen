@@ -49,10 +49,23 @@ function groupImports(ir: TsIR, g: TsGroup): TsImport[] {
   const results = ops.map((op) => op.result);
   const variants = results.flatMap((r) => (r.kind === "union" ? r.decl.variants : []));
   const headers = variants.flatMap((v) => v.headers);
-  const streams = results.flatMap((r) => (r.kind === "single" && r.stream ? [r.stream] : []));
+  const allStreams = [
+    ...results.flatMap((r) => (r.kind === "single" && r.stream ? [r.stream] : [])),
+    ...variants.flatMap((v) => (v.stream ? [v.stream] : [])),
+  ];
+  const streams = allStreams.filter((s) => s.protocol !== "jsonl");
+  const jsonLines = allStreams.filter((s) => s.protocol === "jsonl");
+  const reads = [
+    ...results.flatMap((r) => (r.kind === "single" && r.read ? [r.read] : [])),
+    ...variants.flatMap((v) => (v.body && v.read ? [v.read] : [])),
+  ];
   const bodies = [
-    ...results.flatMap((r) => (r.kind === "single" && r.type.text !== "void" && !r.stream ? [r.type] : [])),
-    ...variants.flatMap((v) => (v.body ? [v.body] : [])),
+    ...results.flatMap((r) => (r.kind === "single" && r.type.text !== "void" && !r.stream && !r.read ? [r.type] : [])),
+    ...variants.flatMap((v) => (v.body && !v.read && !v.stream ? [v.body] : [])),
+  ];
+  const rawBodies = [
+    ...results.flatMap((r) => (r.kind === "single" && r.read ? [r.type] : [])),
+    ...variants.flatMap((v) => (v.body && v.read ? [v.body] : [])),
   ];
   const fields = ops.flatMap((op) => h.fields(op).map((f) => f.type));
   return [
@@ -62,6 +75,12 @@ function groupImports(ir: TsIR, g: TsGroup): TsImport[] {
     value("toError", CORE),
     ...(bodies.length > 0 ? [value("parse", CORE)] : []),
     ...(streams.length > 0 ? [value("streamEvents", CORE)] : []),
+    ...(jsonLines.length > 0 ? [value("streamJsonLines", CORE)] : []),
+    ...(reads.includes("bytes") ? [value("readBytes", CORE)] : []),
+    ...(reads.includes("file") ? [value("readFile", CORE)] : []),
+    ...(reads.includes("multipart") ? [value("readMultipart", CORE)] : []),
+    ...rawBodies.flatMap((t) => t.imports),
+    ...allStreams.flatMap((s) => s.type.imports),
     ...(headers.some((x) => !x.optional) ? [value("requireHeader", CORE)] : []),
     ...(headers.some((x) => x.optional) ? [value("optionalHeader", CORE), value("optionalEntry", CORE)] : []),
     ...ops.flatMap((op) => op.errors.flatMap((e) => [...e.errorClass.imports, ...(e.body?.imports ?? [])])),
@@ -74,6 +93,7 @@ function groupImports(ir: TsIR, g: TsGroup): TsImport[] {
           ...fields.flatMap((t) => t.schemaImports),
           ...bodies.flatMap((t) => t.schemaImports),
           ...streams.flatMap((t) => (t.events ? t.type.schemaImports : [])),
+          ...jsonLines.flatMap((t) => t.type.schemaImports),
           ...ops.flatMap((op) => op.errors.flatMap((e) => (e.body?.codec ? e.body.schemaImports : []))),
         ]
       : []),
@@ -92,7 +112,7 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
   const extras = nextExtras(ctx, groups);
   for (const g of groups) {
     for (const op of g.operations) {
-      if (op.body && !h.isJson(op) && !h.isUpload(op)) {
+      if (op.body && !h.isJson(op) && !h.isUpload(op) && !op.body.binary && !op.body.jsonLines) {
         reportDiagnostic(ctx.program, {
           code: "non-json-body",
           format: { operation: op.id, contentType: op.body!.contentType },
@@ -108,7 +128,10 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
   // PartSpec, toFormData and the multipart/file request branches only when an operation uploads.
   const uploads = groups.some((g) => g.operations.some(h.isUpload));
   // EventSpec, readEvents and streamEvents only when an operation streams server-sent events.
-  const streams = groups.some((g) => g.operations.some(h.isStream));
+  const ops = groups.flatMap((g) => g.operations);
+  const variantStreams = ops.flatMap((op) => (op.result.kind === "union" ? op.result.decl.variants.flatMap((v) => (v.stream ? [v.stream] : [])) : []));
+  const streams = ops.some((op) => h.isStream(op) && !h.isJsonLines(op)) || variantStreams.some((s) => s.protocol !== "jsonl");
+  const responseReads = ops.flatMap((op) => (op.result.kind === "single" ? [op.result.read] : op.result.decl.variants.map((v) => v.read)));
   // Services using @useAuth schemes the client can send, by service id; the auth runtime only when there is one.
   const auth: Record<string, ClientAuth> = {};
   for (const s of services) {
@@ -121,6 +144,10 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
       withoutUndefined,
       uploads,
       streams,
+      binary: ops.some((op) => op.body?.binary === true),
+      jsonLinesRequests: ops.some((op) => op.body?.jsonLines !== undefined),
+      jsonLinesResponses: ops.some(h.isJsonLines) || variantStreams.some((s) => s.protocol === "jsonl"),
+      reads: [...new Set(responseReads.filter((r) => r !== undefined))],
       auth: auths.length > 0,
       dates: ir.dateType === "date",
     }),
@@ -207,7 +234,8 @@ function reactQueryFiles(ir: TsIR, services: TsService[], extras: Record<string,
 const RESULT = "client/actions/result";
 const SERVER_CLIENT = "client/actions/server-client";
 
-const actionOps = (g: TsGroup) => g.operations.filter((op) => !h.isQuery(op) && h.isHookable(op));
+// Server Action results cross the server/client boundary: raw bodies (Uint8Array, Blob, multipart parts) stay client-only.
+const actionOps = (g: TsGroup) => g.operations.filter((op) => !h.isQuery(op) && h.isHookable(op) && !h.readsRaw(op));
 
 /** `import "<module>";` lines ahead of a planned file's other imports. */
 function withSideEffectImports(spec: FileSpec, modules: readonly string[]): FileSpec {

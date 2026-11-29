@@ -55,9 +55,61 @@ function scalarEffectSchema(name: string, text: string): string {
 }
 
 export const UNKNOWN = simple("unknown", "z.unknown()", "Schema.Unknown");
+/** Raw binary content (`bytes` with a non-JSON content type). */
+export const BYTES = simple("Uint8Array", "z.instanceof(Uint8Array)", "Schema.instanceOf(Uint8Array)");
+/** A raw binary request body: any binary `fetch` sends as is. */
+export const BINARY_BODY = simple(
+  "Uint8Array | ArrayBuffer | globalThis.Blob",
+  "z.custom<Uint8Array | ArrayBuffer | globalThis.Blob>((value) => value instanceof Uint8Array || value instanceof ArrayBuffer || value instanceof globalThis.Blob)",
+  "Schema.Unknown",
+);
 export const VOID = simple("void", "z.void()", "Schema.Void");
 /** `Http.File`: a DOM Blob (a `File` is one), checked with `instanceof`; via globalThis so a generated type named Blob cannot shadow it. */
 export const FILE = simple("globalThis.Blob", "z.instanceof(globalThis.Blob)", "Schema.instanceOf(globalThis.Blob)");
+
+const INTEGER_ROOT = /^(u?int(8|16|32|64)|integer|safeint)$/;
+/** A JavaScript-number text sent as a JSON string (`@encode(string)` on floats). */
+const NUMBER_STRING_PATTERN = "/^-?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?$/";
+/** RFC 4648 §5 base64url, padding optional. */
+const BASE64URL_PATTERN = "/^[A-Za-z0-9_-]*={0,2}$/";
+const EFFECT_TRANSFORMATION: TsImport = { name: "SchemaTransformation", from: "effect", typeOnly: false, external: true };
+
+/** A wire encoding other than a scalar's default JSON form (`@encode(...)`), as core collects it. */
+export interface WireEncoding {
+  name: string;
+  type: string;
+}
+
+function numberUse(type: string): TsTypeUse {
+  return INTEGER_ROOT.test(type) ? simple("number", INT, "Schema.Int") : simple("number", "z.number()", "Schema.Finite");
+}
+
+/**
+ * The wire form of a scalar with a non-default `@encode`: string-encoded numbers/booleans, unix timestamps and
+ * numeric durations as numbers, RFC 7231 dates and base64url bytes as strings. Undefined for unknown encodings.
+ */
+export function wireScalarUse(name: string, wire: WireEncoding): TsTypeUse | undefined {
+  if (wire.name === "string") {
+    if (name === "boolean") return simple("string", 'z.enum(["true", "false"])', 'Schema.Literals(["true", "false"])');
+    if (INTEGER_ROOT.test(name)) {
+      const unsigned = name.startsWith("uint");
+      return simple("string", unsigned ? UNSIGNED_INTEGER_STRING : INTEGER_STRING, stringPattern(unsigned ? "/^\\d+$/" : "/^-?\\d+$/"));
+    }
+    return simple("string", `z.string().regex(${NUMBER_STRING_PATTERN})`, stringPattern(NUMBER_STRING_PATTERN));
+  }
+  if (wire.name === "unixTimestamp" || wire.name === "seconds" || wire.name === "milliseconds") return numberUse(wire.type);
+  if (wire.name === "rfc7231") return simple("string", "z.string()", "Schema.String");
+  if (wire.name === "base64url") return simple("string", `z.string().regex(${BASE64URL_PATTERN})`, stringPattern(BASE64URL_PATTERN));
+  return undefined;
+}
+
+/** Codecs `date-type: date` declares in the codecs file, by `utcDateTime` wire encoding. */
+export const DATE_CODECS = {
+  rfc3339: "dateTimeCodec",
+  rfc7231: "httpDateCodec",
+  unixTimestamp: "unixTimestampCodec",
+} as const;
+export type DateWire = keyof typeof DATE_CODECS;
 
 /** `encoding: "string"` (only set by core on integers and decimals): a JSON string holding the number. */
 export function scalarUse(name: string, encoding?: "string"): TsTypeUse {
@@ -75,16 +127,37 @@ export function scalarUse(name: string, encoding?: "string"): TsTypeUse {
  * `date: true` is a structural marker clients use instead of comparing `text` (which would otherwise still be
  * ambiguous with a `@TS.type("Date")` override).
  */
-export function dateUse(file: string): TsTypeUse {
+export function dateUse(file: string, wire: DateWire = "rfc3339"): TsTypeUse {
+  const codec = DATE_CODECS[wire];
+  const effectSchema =
+    wire === "rfc3339"
+      ? "Schema.DateFromString"
+      : wire === "rfc7231"
+        ? "Schema.String.pipe(Schema.decodeTo(Schema.Date, SchemaTransformation.transform({ decode: (value: string) => new globalThis.Date(value), encode: (value: globalThis.Date) => value.toUTCString() })))"
+        : "Schema.Number.pipe(Schema.decodeTo(Schema.Date, SchemaTransformation.transform({ decode: (value: number) => new globalThis.Date(value * 1000), encode: (value: globalThis.Date) => Math.floor(value.getTime() / 1000) })))";
   return {
     text: "globalThis.Date",
     imports: [],
-    schema: "dateTimeCodec",
-    effectSchema: "Schema.DateFromString",
-    effectImports: [],
-    schemaImports: [{ name: "dateTimeCodec", from: file, typeOnly: false, root: "models" }],
+    schema: codec,
+    effectSchema,
+    effectImports: wire === "rfc3339" ? [] : [EFFECT_TRANSFORMATION],
+    schemaImports: [{ name: codec, from: file, typeOnly: false, root: "models" }],
     codec: true,
     date: true,
+    ...(wire !== "rfc3339" ? { dateWire: wire } : {}),
+  };
+}
+
+/** A fixed-position tuple: `[A, B]`, `z.tuple([...])`, `Schema.Tuple([...])`. */
+export function tupleOf(items: readonly TsTypeUse[]): TsTypeUse {
+  return {
+    text: `[${items.map((t) => t.text).join(", ")}]`,
+    imports: items.flatMap((t) => t.imports),
+    schema: `z.tuple([${items.map((t) => t.schema).join(", ")}])`,
+    schemaImports: items.flatMap((t) => t.schemaImports),
+    effectSchema: `Schema.mutable(Schema.Tuple([${items.map((t) => t.effectSchema).join(", ")}]))`,
+    effectImports: items.flatMap((t) => t.effectImports ?? []),
+    ...codecOf(items),
   };
 }
 
@@ -158,8 +231,8 @@ function wrap(text: string): string {
 }
 
 /** Strips `date` (see `dateUse`): true only when `text` renders exactly as the global `Date`, which wrapping breaks. */
-function dropDate<T extends TsTypeUse>(use: T): Omit<T, "date"> {
-  const { date: _date, ...rest } = use;
+function dropDate<T extends TsTypeUse>(use: T): Omit<T, "date" | "dateWire"> {
+  const { date: _date, dateWire: _wire, ...rest } = use;
   return rest;
 }
 

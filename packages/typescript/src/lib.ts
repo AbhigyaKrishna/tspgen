@@ -32,6 +32,10 @@ export const typescriptFeatures = defineFeatures({
     default: false,
     description: "Effect 4 schemas (<Name>EffectSchema) next to the types; independent of features.zod.",
   },
+  defaults: {
+    default: false,
+    description: "Schemas (zod/Effect) fill a missing optional property with its declared default when decoding.",
+  },
   barrel: { default: true, description: "models/index.ts re-exporting every model (per-type layout)." },
   readonly: {
     default: false,

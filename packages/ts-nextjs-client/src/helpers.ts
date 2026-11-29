@@ -1,5 +1,5 @@
 import { isDefaultStatus, isFixedStatus, statusRank, type StatusCodes } from "@abhigyakrishna/tspgen-core";
-import { propertyKey, type TsGroup, type TsHeader, type TsOperation, type TsParam, type TsPart, type TsResultVariant, type TsTypeUse } from "@abhigyakrishna/tspgen-typescript";
+import { propertyKey, type TsGroup, type TsHeader, type TsOperation, type TsParam, type TsPart, type TsRead, type TsResultVariant, type TsStream, type TsTypeUse } from "@abhigyakrishna/tspgen-typescript";
 import { memberType } from "./auth.js";
 import { names } from "./names.js";
 
@@ -27,9 +27,19 @@ function isQuery(op: TsOperation): boolean {
   return op.verb === "get" || op.verb === "head";
 }
 
-/** No body or a JSON one; uploads (even a file body declared `application/json`) are not. */
+/** No body or a JSON one; uploads (even a file body declared `application/json`), raw binary and JSON Lines bodies are not. */
 function isJson(op: TsOperation): boolean {
-  return !op.body || (!isUpload(op) && op.body.contentType.includes("json"));
+  return !op.body || (!isUpload(op) && !op.body.binary && !op.body.jsonLines && op.body.contentType.includes("json"));
+}
+
+/** A JSON Lines response stream. */
+function isJsonLines(op: TsOperation): boolean {
+  return op.result.kind === "single" && op.result.stream?.protocol === "jsonl";
+}
+
+/** A success body read as bytes, a file or multipart parts (not serializable across a Server Action). */
+function readsRaw(op: TsOperation): boolean {
+  return op.result.kind === "single" ? op.result.read !== undefined : op.result.decl.variants.some((v) => v.read !== undefined);
 }
 
 /** A server-sent event stream: the method is an async generator of its events. */
@@ -37,9 +47,24 @@ function isStream(op: TsOperation): boolean {
   return op.result.kind === "single" && op.result.stream !== undefined;
 }
 
-/** Operations React Query hooks and Server Actions cover: JSON, not uploads nor streams. */
+/** Operations React Query hooks and Server Actions cover: JSON, not uploads nor streams (also inside result variants). */
 function isHookable(op: TsOperation): boolean {
-  return isJson(op) && !isStream(op);
+  return isJson(op) && !isStream(op) && !(op.result.kind === "union" && op.result.decl.variants.some((v) => v.stream));
+}
+
+/** A lazily read stream of a result variant (not awaited: the caller iterates it). */
+function streamExpr(stream: TsStream, zod: boolean): string {
+  const codec = stream.type.codec ? ", true" : "";
+  if (stream.protocol === "jsonl") return `streamJsonLines<${stream.type.text}>(this.config, res${zod ? `, ${stream.type.schema}${codec}` : ""})`;
+  const events = stream.events
+    ? `[${stream.events.map((e) => {
+        const parts = [`event: ${str(e.event)}`, `data: ${str(e.data)}`];
+        if (e.literal !== undefined) parts.push(`literal: ${str(e.literal)}`, `value: ${JSON.stringify(e.value)}`);
+        if (e.terminal) parts.push("terminal: true");
+        return `{ ${parts.join(", ")} }`;
+      }).join(", ")}]`
+    : "undefined";
+  return `streamEvents<${stream.type.text}>(this.config, res, ${events}${zod && stream.events ? `, ${stream.type.schema}${codec}` : ""})`;
 }
 
 /**
@@ -84,6 +109,34 @@ function partContentType(part: TsPart): string | undefined {
   return json === "application/json" ? undefined : json;
 }
 
+/** The reader of a raw (bytes, file, multipart) body; undefined for JSON/text bodies. */
+function readExpr(read: TsRead | undefined, parts: readonly TsPart[] | undefined): string | undefined {
+  switch (read) {
+    case "bytes":
+      return "readBytes(res)";
+    case "file":
+      return "readFile(res)";
+    case "multipart":
+      return `readMultipart(res, ${partsExpr(parts ?? [])})`;
+    default:
+      return undefined;
+  }
+}
+
+/** A parameter value as sent: delimited arrays joined, dates in their declared wire form. */
+function paramValue(p: TsParam, ref: string): string {
+  const date = (v: string) =>
+    p.type.dateWire === "rfc7231" ? `${v}.toUTCString()` : p.type.dateWire === "unixTimestamp" ? `Math.floor(${v}.getTime() / 1000)` : v;
+  if (p.json) return p.optional || p.type.text.endsWith(" | null") ? `${ref} == null ? ${ref} : JSON.stringify(${ref})` : `JSON.stringify(${ref})`;
+  if (p.delimiter !== undefined) {
+    const item = p.type.date || p.type.text.startsWith("globalThis.Date") ? "(item) => (item instanceof Date ? item.toISOString() : String(item))" : "String";
+    const joined = `${ref}.map(${item}).join(${str(p.delimiter)})`;
+    return p.optional || p.type.text.endsWith(" | null") ? `${ref} == null ? ${ref} : ${joined}` : joined;
+  }
+  if (p.type.dateWire) return p.optional ? `${ref} === undefined ? undefined : ${date(ref)}` : date(ref);
+  return ref;
+}
+
 function parseExpr(type: TsTypeUse, zod: boolean): string {
   return zod ? `parse(this.config, res, ${type.schema}${type.codec ? ", true" : ""})` : `parse<${type.text}>(this.config, res)`;
 }
@@ -96,13 +149,13 @@ function headerExpr(h: TsHeader): string {
       : h.type.text === "boolean"
         ? `(value) => value === "true"`
         : h.type.date
-          ? "(value) => new Date(value)"
+          ? h.type.dateWire === "unixTimestamp" ? "(value) => new Date(Number(value) * 1000)" : "(value) => new Date(value)"
           : "";
   if (h.optional) return `optionalHeader(res, ${wire}${map ? `, ${map}` : ""})`;
   const raw = `requireHeader(res, ${wire})`;
   if (h.type.text === "number") return `Number(${raw})`;
   if (h.type.text === "boolean") return `${raw} === "true"`;
-  if (h.type.date) return `new Date(${raw})`;
+  if (h.type.date) return h.type.dateWire === "unixTimestamp" ? `new Date(Number(${raw}) * 1000)` : `new Date(${raw})`;
   return raw;
 }
 
@@ -119,7 +172,8 @@ function statusCondition(codes: StatusCodes): string {
 
 function variantExpr(v: TsResultVariant, zod: boolean): string {
   const parts = [`status: ${v.status ?? "res.status"}`];
-  if (v.body) parts.push(`body: await ${parseExpr(v.body, zod)}`);
+  if (v.stream) parts.push(`body: ${streamExpr(v.stream, zod)}`);
+  else if (v.body) parts.push(`body: await ${readExpr(v.read, v.parts) ?? parseExpr(v.body, zod)}`);
   // Optional headers are spread only when present so the object fits `name?: T` under exactOptionalPropertyTypes.
   const header = (h: TsHeader) => (h.optional ? `...optionalEntry(${str(h.name)}, ${headerExpr(h)})` : `${key(h.name)}: ${headerExpr(h)}`);
   if (v.headers.length > 0) parts.push(`headers: { ${v.headers.map(header).join(", ")} }`);
@@ -144,6 +198,10 @@ export const nextjsHelpers = {
   isJson,
   isUpload,
   isStream,
+  isJsonLines,
+  readsRaw,
+  readExpr,
+  paramValue,
   isHookable,
   eventsExpr,
   partsExpr,
@@ -173,7 +231,7 @@ export const nextjsHelpers = {
       const param = op.params.find((p) => p.location === "path" && p.wireName === wire);
       if (!param) return match;
       dynamic = true;
-      const value = param.type.date ? `params.${param.name}.toISOString()` : `String(params.${param.name})`;
+      const value = param.type.date && !param.type.dateWire ? `params.${param.name}.toISOString()` : `String(${paramValue(param, `params.${param.name}`)})`;
       return `\${encodeURIComponent(${value})}`;
     });
     return dynamic ? `\`${path}\`` : str(path);
@@ -184,11 +242,11 @@ export const nextjsHelpers = {
     const lines: string[] = [];
     const query = op.params.filter((p) => p.location === "query");
     if (query.length > 0) {
-      lines.push(`query: [${query.map((p) => `[${str(p.wireName)}, params.${p.name}, ${p.explode}]`).join(", ")}],`);
+      lines.push(`query: [${query.map((p) => `[${str(p.wireName)}, ${paramValue(p, `params.${p.name}`)}, ${p.explode && p.delimiter === undefined}]`).join(", ")}],`);
     }
     for (const [location, prop] of [["header", "headers"], ["cookie", "cookies"]] as const) {
       const list = op.params.filter((p) => p.location === location);
-      if (list.length > 0) lines.push(`${prop}: { ${list.map((p) => `${key(p.wireName)}: params.${p.name}`).join(", ")} },`);
+      if (list.length > 0) lines.push(`${prop}: { ${list.map((p) => `${key(p.wireName)}: ${paramValue(p, `params.${p.name}`)}`).join(", ")} },`);
     }
     const body = op.body;
     if (body?.kind === "multipart") {
@@ -196,24 +254,45 @@ export const nextjsHelpers = {
     } else if (body?.kind === "file") {
       const [declared] = body.file?.contentTypes ?? [];
       lines.push(`body: params.${body.name},`, "file: true,", ...(declared ? [`contentType: ${str(declared)},`] : []));
+    } else if (body?.binary) {
+      lines.push(`body: params.${body.name},`, "binary: true,", `contentType: ${str(body.contentType)},`);
+    } else if (body?.jsonLines) {
+      lines.push(`body: params.${body.name},`, "jsonLines: true,", `contentType: ${str(body.contentType)},`);
     } else if (body) {
       lines.push(`body: params.${body.name},`, `contentType: ${str(body.contentType)},`);
     }
     if (auth) lines.push(`auth: ${auth},`);
-    if (isStream(op)) lines.push(`accept: "text/event-stream",`);
+    if (isJsonLines(op)) lines.push(`accept: ${str((op.result.kind === "single" && op.result.contentType) || "application/jsonl")},`);
+    else if (isStream(op)) lines.push(`accept: "text/event-stream",`);
+    else if (op.result.kind === "union" && op.result.decl.variants.some((v) => v.stream)) {
+      // Every media type a variant returns, streams first.
+      const types = [...new Set(op.result.decl.variants.flatMap((v) => (v.contentType ? [v.contentType] : [])).sort((a, b) => Number(!/event-stream|jsonl|ndjson/.test(a)) - Number(!/event-stream|jsonl|ndjson/.test(b))))];
+      lines.push(`accept: ${str(types.join(", "))},`);
+    }
     return lines;
   },
 
   successLines(op: TsOperation, zod: boolean): string[] {
     const r = op.result;
+    if (r.kind === "single" && r.stream?.protocol === "jsonl") {
+      const schema = zod ? `, ${r.stream.type.schema}${r.stream.type.codec ? ", true" : ""}` : "";
+      return [`if (res.ok) return yield* streamJsonLines(this.config, res${schema});`];
+    }
     if (r.kind === "single" && r.stream) {
       const schema = zod && r.stream.events ? `, ${r.stream.type.schema}${r.stream.type.codec ? ", true" : ""}` : "";
       return [`if (res.ok) return yield* streamEvents(this.config, res, ${eventsExpr(op)}${schema});`];
     }
     if (r.kind === "single") {
-      return [r.type.text === "void" ? "if (res.ok) return;" : `if (res.ok) return ${parseExpr(r.type, zod)};`];
+      const read = readExpr(r.read, r.parts);
+      return [r.type.text === "void" ? "if (res.ok) return;" : `if (res.ok) return ${read ?? parseExpr(r.type, zod)};`];
     }
-    return r.decl.variants.map((v) => `if (${statusCondition(v.statusCodes)}) return ${variantExpr(v, zod)};`);
+    // Variants sharing a status are told apart by their media type (the last one is the fallback).
+    return r.decl.variants.map((v, i, all) => {
+      const status = statusCondition(v.statusCodes);
+      const later = all.slice(i + 1).some((w) => statusCondition(w.statusCodes) === status);
+      const media = later && v.contentType ? ` && (res.headers.get("content-type") ?? "").toLowerCase().startsWith(${str(v.contentType.toLowerCase())})` : "";
+      return `if (${status}${media}) return ${variantExpr(v, zod)};`;
+    });
   },
 
   /** Third argument of request(): per-call options over @meta defaults. */

@@ -1,5 +1,28 @@
+<% const codecs = it.codecs ?? ["dateTimeCodec"]; -%>
+<% if (codecs.includes("dateTimeCodec")) { -%>
 /** `utcDateTime` as a `Date`: `parse` decodes the ISO-8601 wire string, `z.encode` writes `toISOString()`. */
 export const dateTimeCodec = z.codec(z.iso.datetime({ offset: true }), z.date(), {
   decode: (value) => new Date(value),
   encode: (value) => value.toISOString(),
 });
+<% } -%>
+<% if (codecs.includes("httpDateCodec")) { -%>
+<% if (codecs.includes("dateTimeCodec")) { -%>
+
+<% } -%>
+/** `@encode(rfc7231)` `utcDateTime` as a `Date`: decodes an HTTP date (IMF-fixdate), encodes `toUTCString()`. */
+export const httpDateCodec = z.codec(z.string().refine((value) => !Number.isNaN(Date.parse(value)), "Invalid HTTP date"), z.date(), {
+  decode: (value) => new Date(value),
+  encode: (value) => value.toUTCString(),
+});
+<% } -%>
+<% if (codecs.includes("unixTimestampCodec")) { -%>
+<% if (codecs.includes("dateTimeCodec") || codecs.includes("httpDateCodec")) { -%>
+
+<% } -%>
+/** `@encode(unixTimestamp)` `utcDateTime` as a `Date`: decodes whole seconds since the epoch, encodes them back. */
+export const unixTimestampCodec = z.codec(z.number().int(), z.date(), {
+  decode: (value) => new Date(value * 1000),
+  encode: (value) => Math.floor(value.getTime() / 1000),
+});
+<% } -%>

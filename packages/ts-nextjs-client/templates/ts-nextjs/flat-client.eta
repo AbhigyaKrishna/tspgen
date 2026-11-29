@@ -139,18 +139,28 @@ export class <%= c.name %> {
 <%~ it.h.jsdoc(m.docs, "  ", m.deprecated) %><% if (m.stream) { -%>
   async *<%= m.name %>(<%~ m.params %>): <%~ m.returnType %> {
 <% } else { -%>
-  <% if (m.void || m.checks.length > 0 || m.decode) { %>async <% } %><%= m.name %>(<%~ m.params %>): Promise<<%~ m.returnType %>> {
+  <% if (m.void || m.checks.length > 0 || m.decode || m.read) { %>async <% } %><%= m.name %>(<%~ m.params %>): Promise<<%~ m.returnType %>> {
 <% } -%>
 <% for (const check of m.checks) { -%>
     <%~ check %>
 <% } -%>
-<% if (m.stream) { -%>
+<% if (m.stream && m.stream.jsonLines) { -%>
+    const response = await this.request(<%~ m.args %>);
+<% if (m.stream.decode) { -%>
+    for await (const value of readJsonLines(response.body)) yield <%~ m.stream.decode %>.parse(value);
+<% } else { -%>
+    yield* readJsonLines(response.body) as AsyncIterable<<%~ m.stream.element %>>;
+<% } -%>
+<% } else if (m.stream) { -%>
     const response = await this.request(<%~ m.args %>);
 <% if (m.stream.decode) { -%>
     for await (const event of decodeEvents(response.body, <%~ m.stream.events %>)) yield <%~ m.stream.decode %>.parse(event);
 <% } else { -%>
     yield* decodeEvents(response.body, <%~ m.stream.events %>) as AsyncIterable<<%~ m.stream.element %>>;
 <% } -%>
+<% } else if (m.read) { -%>
+    const response = await this.request(<%~ m.args %>);
+    return <%~ m.read %>;
 <% } else if (m.void) { -%>
     await this.request(<%~ m.args %>);
 <% } else if (m.decode) { -%>
@@ -176,13 +186,13 @@ export class <%= c.name %> {
   }
 <% } -%>
 
-<% const callOptions = it.usesStreams ? "init: RequestOptions & { accept?: string } = {}" : "options: RequestOptions = {}"; -%>
+<% const callOptions = it.usesAccept ? "init: RequestOptions & { accept?: string } = {}" : "options: RequestOptions = {}"; -%>
 <% if (c.auth) { -%>
   private async request(method: string, path: string, body?: unknown, <%~ callOptions %>, auth?: readonly (readonly AuthScheme[])[]): Promise<Response> {
 <% } else { -%>
   private async request(method: string, path: string, body?: unknown, <%~ callOptions %>): Promise<Response> {
 <% } -%>
-<% if (it.usesStreams) { -%>
+<% if (it.usesAccept) { -%>
     const { accept, ...options } = init;
 <% } -%>
     const headers = new globalThis.Headers(typeof this.headers === "function" ? await this.headers() : this.headers);
@@ -192,8 +202,8 @@ export class <%= c.name %> {
     for (const [name, value] of credentials?.headers ?? []) headers.set(name, value);
 <% } -%>
     new globalThis.Headers(options.headers).forEach((value, name) => headers.set(name, value));
-<% if (it.usesStreams) { -%>
-    // A stream's Accept: text/event-stream, unless a header sets one.
+<% if (it.usesAccept) { -%>
+    // A stream's Accept (text/event-stream, application/jsonl), unless a header sets one.
     if (accept !== undefined && !headers.has("accept")) headers.set("accept", accept);
 <% } -%>
 <% if (it.usesUploads) { -%>
@@ -226,6 +236,10 @@ export class <%= c.name %> {
       method,
       headers,
       ...(body === undefined ? {} : { body: <%~ it.usesUploads ? "raw ? body.body : JSON.stringify(body)" : "JSON.stringify(body)" %> }),
+<% if (it.jsonLinesRequests) { -%>
+      // A streamed request body needs half-duplex fetch (Node, Chromium over HTTP/2).
+      ...(raw && body.body instanceof ReadableStream ? { duplex: "half" } : {}),
+<% } -%>
     });
     if (!response.ok) throw await toError(response);
     return response;
@@ -280,6 +294,9 @@ function toFormData(value: object, parts: readonly PartSpec[]): globalThis.FormD
   return form;
 }
 
+<% } -%>
+<% if (it.reads.length > 0 || it.jsonLinesResponses || it.jsonLinesRequests) { -%>
+<%~ include("ts-nextjs/readers", { exported: false, reads: it.reads, jsonLinesRequests: it.jsonLinesRequests, jsonLinesResponses: it.jsonLinesResponses }) %>
 <% } -%>
 <% if (it.usesAuth) { -%>
 <%~ include("ts-nextjs/auth", { exported: false }) %>

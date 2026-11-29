@@ -10,6 +10,7 @@ options:
     errors: typed                     # typed | thrown (no <Body>Error classes; success unions unchanged; api/errors.ts keeps HttpError)
     features:
       effect: true                    # <Name>EffectSchema (Effect 4, default false; independent of zod)
+      defaults: true                  # zod/Effect schemas fill missing properties with declared defaults (default false)
       zod: true                       # PetSchema: z.ZodType<Pet> next to each type, constraint decorators as refinements (default false; zod ≥ 4.3)
     targets:
       - "@abhigyakrishna/tspgen-ts-nextjs-client":
@@ -284,7 +285,8 @@ React Query hooks and Server Actions are on by default (`features.react-query`, 
 Server Actions exist only in the grouped style: under `client-style: flat`, `features.server-actions: true` is
 ignored with an `unsupported-feature` warning. The flat style also
 rejects, per operation, several success responses or response headers, header/cookie parameters, non-JSON
-bodies other than multipart and file uploads, non-JSON responses, optional path parameters, and operation
+bodies other than multipart, file, raw binary and JSON Lines bodies, non-JSON responses other than files, raw bytes,
+multipart and streams, optional path parameters, and operation
 names that clash with client members (`flat-client-unsupported`); rejects duplicate operation names
 (`duplicate-operation-name`); rejects an `error-model` that isn't a generated model (`unknown-error-model`);
 and rejects a generated type named like the error class, `ClientOptions`, `RequestOptions`, `RequestDefaults`,
@@ -296,4 +298,6 @@ server-sent event streams `EventSpec`, `RawEvent`, `readEvents`, `decodeEvents`,
 `AsyncGenerator`, `AsyncIterable`, `ReadableStream`, `TextDecoder` or `Uint8Array`, with `features.validate` zod's `z` (same
 code, its own message) — rename it with `@TS.name`. With `@useAuth`, an operation named `auth` clashes with a client
 member. `Headers`, `Blob`, `File` and `FormData` are read through `globalThis`, so models may use those names.
-Server-sent event streams are the one non-JSON response the flat style accepts (see [Server-sent events](server-sent-events.md)).
+Besides JSON, the flat style reads server-sent event and JSON Lines streams (see [Server-sent events](server-sent-events.md)),
+files, raw bytes and multipart responses (see [uploads](uploads.md)); with those, `readBytes`, `readFile`, `readMultipart`,
+`readParts`, `dispositionName`, `readJsonLines` and `jsonLinesBody` are module-local names in `client.ts` too.

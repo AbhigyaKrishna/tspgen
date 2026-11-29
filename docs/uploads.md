@@ -81,7 +81,13 @@ Pick the server mode with the `multipart` target option, or per operation / inte
   parser resources. Configured client response limits bound the entire multipart message before decoding.
   The reader uses [Ktor 3.6's `CIOMultipartDataBase`](https://github.com/ktorio/ktor/blob/3.6.0/ktor-http/ktor-http-cio/common/src/io/ktor/http/cio/CIOMultipartDataBase.kt) with `InternalAPI` opt-in for `multipart/mixed` support;
   revalidate it when upgrading Ktor.
-- TypeScript still rejects tuple multipart bodies and does not implement file/multipart responses.
+- TypeScript sends tuple multipart bodies as an object keyed `item1`, `item2`, … (parts named by their
+  declared name, else `part1`, `part2`, …). File responses resolve a `Blob` (a `File` named by
+  `Content-Disposition` when it names one); multipart responses (`multipart/form-data`, `multipart/mixed`) are read
+  into the declared model or tuple object: file parts as `Blob`/`File`, JSON parts parsed, text parts as strings, repeated
+  parts as arrays; parts without a matching name are assigned by position. Raw `bytes` bodies with a non-JSON
+  media type are sent from a `Uint8Array | ArrayBuffer | Blob` and read as a `Uint8Array`. Server Actions skip
+  operations returning these bodies.
   React Query hooks and Server Actions skip uploads; call the client directly. `Http.File` inside JSON
   remains unsupported in all targets.
 - Diagnostics: a multipart body model that `extends` a model with parts is an error

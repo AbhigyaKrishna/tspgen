@@ -29,6 +29,8 @@ export interface TsTypeUse {
    * a false match. Dropped by `arrayOf`/`recordOf`/`nullable` (their `text` is no longer exactly the global type).
    */
   date?: true;
+  /** With `date`: a non-ISO wire form (`@encode(rfc7231)` / `@encode(unixTimestamp)`) parameters and headers use. */
+  dateWire?: "rfc7231" | "unixTimestamp";
 }
 
 interface TsDeclBase {
@@ -54,6 +56,8 @@ export interface TsProperty {
   deprecated?: string;
   /** JSON of the TypeSpec default, rendered as a JSDoc @default tag. */
   defaultDoc?: string;
+  /** `features.defaults`: the default as a JavaScript expression, applied by the schemas to a missing key. */
+  defaultValue?: string;
   meta: MetaScopes;
   readonly: boolean;
   jsdoc: string[];
@@ -65,6 +69,8 @@ export interface TsInterface extends TsDeclBase {
   extends: TsTypeUse[];
   /** Type parameters of a generic interface (`Page<T>` → ["T"]); its zod schema is then a function. */
   typeParameters?: string[];
+  /** Value type of additional (undeclared) properties: `...Record<string, T>` / an indexer in TypeSpec. */
+  additional?: TsTypeUse;
   /** `interface X { … }` or `type X = { … };` (supertypes become an intersection); see the `declaration` option. */
   declaration: "interface" | "type";
 }
@@ -106,6 +112,10 @@ export interface TsParam {
   constrained: boolean;
   optional: boolean;
   explode: boolean;
+  /** `@encode(ArrayEncoding.*Delimited)`: array items are joined by this delimiter into one value. */
+  delimiter?: string;
+  /** A structured value (record, model, tuple): sent as its JSON text. */
+  json?: true;
   docs?: string;
 }
 
@@ -120,6 +130,10 @@ export interface TsBody {
   parts?: TsPart[];
   /** A file body: `type` is `globalThis.Blob`. */
   file?: { isText: boolean; contentTypes: string[] };
+  /** A raw binary body (`bytes` with a non-JSON content type): sent as is. */
+  binary?: true;
+  /** A JSON Lines request stream: `type` is an (async) iterable of items, sent one JSON value per line. */
+  jsonLines?: TsTypeUse;
 }
 
 /** One part of a multipart body. */
@@ -145,6 +159,11 @@ export interface TsHeader {
 }
 
 export interface TsResultVariant {
+  /** How a non-JSON body is read (see `TsRead`). */
+  read?: TsRead;
+  /** A streamed body (server-sent events, JSON Lines): `body` is an `AsyncIterable` read lazily from the response. */
+  stream?: TsStream;
+  parts?: TsPart[];
   statusCodes: StatusCodes;
   /** Fixed status; absent for ranges/default (the variant's `status` is then `number`). */
   status?: number;
@@ -159,8 +178,10 @@ export interface TsResultDecl {
   variants: TsResultVariant[];
 }
 
-/** A server-sent event stream: the method yields `type`s (`result.type` is `AsyncIterable<type>`). */
+/** A streamed response: the method yields `type`s (`result.type` is `AsyncIterable<type>`). */
 export interface TsStream {
+  /** `sse`: server-sent events (default); `jsonl`: JSON Lines, one JSON value per line. */
+  protocol?: "sse" | "jsonl";
   /** Element type: the events union of a typed stream, else `SseMessage`. */
   type: TsTypeUse;
   /** How each event of a typed stream is recognized and decoded. */
@@ -179,8 +200,14 @@ export interface TsEvent {
   terminal: boolean;
 }
 
+/**
+ * How a non-JSON success body is read: `bytes` as a `Uint8Array`, `file` as a `Blob` (a `File` when the response
+ * names one), `multipart` as an object of its parts.
+ */
+export type TsRead = "bytes" | "file" | "multipart";
+
 export type TsResult =
-  | { kind: "single"; type: TsTypeUse; status: number; contentType?: string; stream?: TsStream }
+  | { kind: "single"; type: TsTypeUse; status: number; contentType?: string; stream?: TsStream; read?: TsRead; parts?: TsPart[] }
   | { kind: "union"; type: TsTypeUse; decl: TsResultDecl };
 
 export interface TsErrorClass {
@@ -249,6 +276,8 @@ export interface TsIR {
   dateType: "string" | "date";
   /** Output-relative file declaring `dateTimeCodec` ("models/codecs" or "types"), when some type use is a `Date`. */
   codecsFile?: string;
+  /** Names of the date codecs the codecs file declares (`dateTimeCodec`, `httpDateCodec`, `unixTimestampCodec`). */
+  codecs?: string[];
   /** `models/index.ts` is generated (per-type layout); false: `API_VERSION` goes to `models/api-version.ts`. */
   barrel: boolean;
   /** Version constants of the versioned services (models barrel, or types.ts in the single-file layout). */

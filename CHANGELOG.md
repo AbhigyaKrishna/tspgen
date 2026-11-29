@@ -4,6 +4,33 @@ All packages (`@abhigyakrishna/tspgen-core`, `-kotlin`, `-kotlin-ktor-server`, `
 `-typescript`, `-ts-nextjs-client`, `-go`, `-go-nethttp-client`, `-go-nethttp-server`, `-go-gin-server`)
 are released together with the same version.
 
+## Unreleased
+
+### Added
+
+- TypeScript models: tuple types (`z.tuple` / `Schema.Tuple`), typed additional properties (index signatures,
+  zod `.catchall`, Effect rest records), exclusive numeric bounds, constrained scalar array items, and wire-form
+  types for RFC 7231 / Unix-timestamp dates, numeric durations, base64url bytes, string-encoded numbers/booleans and
+  delimited arrays. `date-type: date` adds `httpDateCodec` and `unixTimestampCodec` alongside `dateTimeCodec`.
+- TypeScript `features.defaults` (default false): zod and Effect schemas fill missing properties with their
+  declared defaults.
+- Next.js client: raw binary request/response bodies (`Uint8Array`), file downloads (`Blob`/`File` named by
+  `Content-Disposition`), model and tuple multipart responses (form-data and mixed), tuple multipart uploads, JSON
+  Lines request/response streams, SSE and JSON Lines result variants with status and headers, structured
+  parameters as JSON, delimited array parameters and RFC 7231 / Unix-timestamp date parameters and headers. The
+  flat client gains the raw, file, multipart and JSON Lines transports.
+
+### Changed
+
+- TypeScript: a `bytes` response with a non-JSON media type is now a `Uint8Array` (previously decoded as text), and
+  streamed responses with headers or several successes are result variants instead of text bodies. Operations
+  returning raw bodies get no Server Actions.
+- Variants sharing a status code are matched by `Content-Type`; previously the first one always won.
+
+### Fixed
+
+- TypeScript JSDoc `@default` of exact numbers beyond a JavaScript number shows the exact value.
+
 ## 0.2.4 — 2026-10-26
 
 ### Added

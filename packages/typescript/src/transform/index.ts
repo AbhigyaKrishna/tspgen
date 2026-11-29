@@ -28,6 +28,8 @@ export interface TsTransformOptions {
   /** Resolved language features (declaration-level overrides). */
   features?: ResolvedFeatures<string>;
   dateType?: "string" | "date";
+  /** `features.defaults`. */
+  defaults?: boolean;
 }
 
 export function resolveTsOptions(options: Record<string, unknown>, features?: ResolvedFeatures<string>): TsTransformOptions {
@@ -42,6 +44,7 @@ export function resolveTsOptions(options: Record<string, unknown>, features?: Re
     enumStyle: (["union", "enum", "const-array"] as const).find((s) => s === options["enum-style"]) ?? "union-const",
     declaration: options.declaration === "type" ? "type" : "interface",
     dateType: options["date-type"] === "date" ? "date" : "string",
+    defaults: features?.values.defaults === true,
     ...(features ? { features } : {}),
   };
 }
@@ -64,6 +67,7 @@ export function transformToTs(program: Program, api: ApiIR, options: TsTransform
     enumStyle: options.enumStyle ?? "union-const",
     declaration: options.declaration ?? "interface",
     dateType,
+    defaults: options.defaults === true,
     ...(options.features ? { features: options.features } : {}),
   });
   const declarations = builder.build();
@@ -87,7 +91,7 @@ export function transformToTs(program: Program, api: ApiIR, options: TsTransform
     importExtension: options.importExtension,
     layout,
     dateType,
-    ...(builder.codecsUsed ? { codecsFile: builder.codecsFile } : {}),
+    ...(builder.codecsUsed ? { codecsFile: builder.codecsFile, codecs: builder.codecs } : {}),
     barrel: options.barrel !== false,
     apiVersions: options.apiVersion === false ? [] : versionConstants(program, api, declarations),
     api,
