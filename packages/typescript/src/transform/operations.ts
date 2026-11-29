@@ -173,6 +173,7 @@ export class ApiBuilder {
       name,
       verb: op.verb,
       path: op.path,
+      ...(op.uriTemplate ? { uriTemplate: op.uriTemplate } : {}),
       ...(op.docs ? { docs: op.docs } : {}),
       ...(op.deprecated ? { deprecated: op.deprecated } : {}),
       meta: mergeScopes(groupScopes, metaScopes(op.decorators)),

@@ -154,7 +154,7 @@ function operation(op: TsOperation, query: boolean, staleTime: number | undefine
   const q = queryParams(op);
   const queryRequired = q.some((p) => !p.optional);
   const fields: FlatVarsField[] = [
-    ...path.map((p) => ({ key: p.name, type: p.type.text, optional: false, ...(p.docs ? { docs: p.docs } : {}) })),
+    ...path.map((p) => ({ key: p.name, type: p.type.text, optional: p.optional, ...(p.docs ? { docs: p.docs } : {}) })),
     ...(op.body ? [{ key: "body", type: op.body.type.text, optional: op.body.optional, ...(op.body.docs ? { docs: op.body.docs } : {}) }] : []),
     ...(q.length > 0 ? [{ key: "query", type: queryObjectType(q), optional: !queryRequired, docs: "Query parameters." }] : []),
     ...(headerParams(op).length > 0 ? [{ key: "headers", type: queryObjectType(headerParams(op)), optional: !headerParams(op).some((p) => !p.optional), docs: "Header parameters." }] : []),

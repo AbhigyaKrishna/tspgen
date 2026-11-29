@@ -36,11 +36,15 @@ are released together with the same version.
 - Variants sharing a status code are matched by `Content-Type`; previously the first one always won.
 - Scalar text responses (`text/plain`) are read as their declared scalar: an `int32` is now a number (previously its text,
   which also failed zod validation).
-- The flat client no longer rejects header/cookie parameters, several success responses, response headers or text bodies.
+- The flat client no longer rejects header/cookie parameters, several success responses, response headers, text bodies
+  or optional path parameters (passed positionally, `undefined` to omit).
 
 ### Fixed
 
 - TypeScript JSDoc `@default` of exact numbers beyond a JavaScript number shows the exact value.
+- Next.js client paths follow the RFC 6570 URI template: an absent optional path parameter expands to nothing instead
+  of `undefined`, and `{/id}`, `{+path}`, `{.ext}` and `{;name}` expressions keep their separators and reserved
+  characters. Core exposes the template as `OperationIR.uriTemplate`.
 
 ## 0.2.4 — 2026-10-26
 

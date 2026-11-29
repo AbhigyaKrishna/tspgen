@@ -248,7 +248,42 @@ export const nextjsHelpers = {
     return params ? `${params}, options?: RequestOptions` : "options?: RequestOptions";
   },
 
+  /**
+   * The request path as a template literal (or string literal), expanding the URI template's path expressions
+   * (RFC 6570 simple, `+` reserved, `/` segments, `.` labels, `;` parameters): an absent optional parameter expands to
+   * nothing, query expressions (`{?…}`, `{&…}`) are left to the query. `ref(p)` is the expression reading parameter p.
+   */
+  pathTemplate(op: TsOperation, ref: (p: TsParam) => string): string {
+    const { text, dynamic } = nextjsHelpers.pathParts(op, ref);
+    return dynamic ? `\`${text}\`` : str(op.path);
+  },
+
+  /** The inside of `pathTemplate`'s template literal, and whether it reads any parameter. */
+  pathParts(op: TsOperation, ref: (p: TsParam) => string): { text: string; dynamic: boolean } {
+    const template = (op.uriTemplate ?? op.path).replace(/\{[?&][^}]*\}/g, "");
+    let dynamic = false;
+    const escape = (text: string) => text.replace(/[`\\]|\$\{/g, (m) => `\\${m}`);
+    const out = template.replace(/\{([+#./;]?)([^}]+)\}|([^{]+)/g, (match, operator: string | undefined, vars: string | undefined, literal: string | undefined) => {
+      if (literal !== undefined) return escape(literal);
+      const pieces = vars!.split(",").map((v) => v.replace(/[*]$|:\d+$/, ""));
+      return pieces.map((wire, i) => {
+        const p = op.params.find((x) => x.location === "path" && x.wireName === wire);
+        if (!p) return escape(match);
+        dynamic = true;
+        const value = paramValue(p, ref(p));
+        const text = p.type.date && !p.type.dateWire ? `${ref(p)}.toISOString()` : `String(${value})`;
+        const encoded = operator === "+" || operator === "#" ? `encodeURI(${text})` : `encodeURIComponent(${text})`;
+        const first = i === 0;
+        const prefix = operator === "/" ? "/" : operator === "." ? "." : operator === ";" ? `;${wire}=` : operator === "#" ? (first ? "#" : ",") : first ? "" : ",";
+        const piece = prefix ? `${JSON.stringify(prefix)} + ${encoded}` : encoded;
+        return p.optional ? `\${${ref(p)} === undefined ? "" : ${piece}}` : `\${${piece}}`;
+      }).join("");
+    });
+    return { text: out, dynamic };
+  },
+
   pathExpr(op: TsOperation): string {
+    if (op.uriTemplate || op.params.some((p) => p.location === "path" && p.optional)) return nextjsHelpers.pathTemplate(op, (p) => `params.${p.name}`);
     let dynamic = false;
     const path = op.path.replace(/\{([^}]+)\}/g, (match, wire: string) => {
       const param = op.params.find((p) => p.location === "path" && p.wireName === wire);

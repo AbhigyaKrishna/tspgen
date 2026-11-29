@@ -291,7 +291,7 @@ query object (`headerParams` / `cookieParams` when taken; `<Op>Vars` gains `head
 same result unions as the grouped style for several success responses or response headers, and sends/reads scalar
 text bodies. It
 rejects, per operation, non-JSON bodies other than text, multipart, file, raw binary, JSON Lines and raw stream
-bodies, non-JSON responses other than text scalars, files, raw bytes, multipart and streams, optional path parameters, and operation
+bodies, non-JSON responses other than text scalars, files, raw bytes, multipart and streams, and operation
 names that clash with client members (`flat-client-unsupported`); rejects duplicate operation names
 (`duplicate-operation-name`); rejects an `error-model` that isn't a generated model (`unknown-error-model`);
 and rejects a generated type named like the error class, `ClientOptions`, `RequestOptions`, `RequestDefaults`,
@@ -331,3 +331,7 @@ in Kotlin — `User` (read), `UserCreate`, `UserUpdate`, … — including recur
 **Text bodies.** A scalar body with a non-JSON media type (TypeSpec's `text/plain` default for scalar bodies) is sent as
 its text and read back as the declared scalar: numbers and booleans are parsed (malformed ones throw), dates decoded
 with `date-type: date`.
+
+**Paths** follow the operation's RFC 6570 URI template: simple (`{id}`), reserved (`{+path}`, slashes kept), segment
+(`{/id}`), label (`{.ext}`) and matrix (`{;color}`) expressions. An optional path parameter that is `undefined`
+expands to nothing (`/seg{/id}/x` → `/seg/x`); in the flat style it stays positional (`segment(undefined)`).

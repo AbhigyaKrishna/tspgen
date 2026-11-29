@@ -324,7 +324,7 @@ export * from "./types";
   it("reports flat-style limitations instead of generating partial clients", async () => {
     const cases: [Record<string, unknown>, string, string][] = [
       [flat, `${shopSpec}\n@route("/other") interface Other { @get listNodes(): void; }`, "duplicate-operation-name"],
-      [flat, shopSpec.replace("@get readNode(@path id: string): Node;", `@get readNode(@path id?: string): Node;`), "flat-client-unsupported"],
+      [flat, `${shopSpec}\n@route("/xml") op xml(): { @header contentType: "application/xml"; @body body: { a: string } };`, "flat-client-unsupported"],
       [{ ...flat, "error-model": "Nope" }, shopSpec, "unknown-error-model"],
     ];
     for (const [options, spec, code] of cases) {
@@ -619,7 +619,6 @@ function withoutUndefined(value: unknown): unknown {
       [`@route("/xml") op xml(): { @header contentType: "application/xml"; @body body: { a: string } };`, "a non-JSON response"],
       [`@route("/send") op send(): void;`, "its name clashes with a client member"],
       [`@route("/headers") op headers(): void;`, "its name clashes with a client member"],
-      [`@route("/opt/{id}") op opt(@path id?: string): void;`, "optional path parameters"],
     ];
     for (const [op, reason] of cases) {
       const [result, diagnostics] = await nextjs(flat, house).compileAndDiagnose(`${shopSpec}\n${op}`);

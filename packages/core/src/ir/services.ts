@@ -241,6 +241,7 @@ function buildOperation(
     name: opName,
     verb: op.verb,
     path: op.path,
+    uriTemplate: op.uriTemplate,
     ...docInfo(program, op.operation),
     params,
     responses: [],

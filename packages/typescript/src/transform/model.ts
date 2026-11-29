@@ -243,6 +243,8 @@ export interface TsOperation {
   name: string;
   verb: HttpVerb;
   path: string;
+  /** RFC 6570 URI template of the path (see `OperationIR.uriTemplate`). */
+  uriTemplate?: string;
   docs?: string;
   deprecated?: string;
   meta: MetaScopes;

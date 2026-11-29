@@ -130,7 +130,6 @@ function unsupported(op: TsOperation, auth: boolean): string | undefined {
     : [{ contentType: op.result.contentType, ok: op.result.stream !== undefined || op.result.read !== undefined }];
   if (results.some((r) => r.contentType && !r.contentType.includes("json") && !r.ok)) return "a non-JSON response";
   if (CLIENT_MEMBERS.has(op.name) || (auth && op.name === "auth")) return "its name clashes with a client member";
-  if (op.params.some((p) => p.location === "path" && p.optional)) return "optional path parameters";
   if (op.body?.kind === "single" && !op.body.binary && !op.body.jsonLines && !op.body.rawStream && !op.body.text && !op.body.contentType.includes("json")) return "a non-JSON body";
   return undefined;
 }
@@ -166,7 +165,8 @@ function method(
 ): FlatMethod {
   const { path, body: bodyName } = localNames(op, usesZ);
   const query = op.params.filter((p) => p.location === "query");
-  const params = path.map((p) => `${p.name}: ${p.type.text}`);
+  // An optional path parameter stays positional: callers pass undefined to leave its segment out.
+  const params = path.map((p) => `${p.name}: ${p.type.text}${p.optional ? " | undefined" : ""}`);
   const queryRequired = query.some((p) => !p.optional);
   if (op.body) {
     const optionalTail = op.body.optional && !queryRequired;
@@ -204,16 +204,14 @@ function method(
     ? `{ ...${queryName}, ${converted.map((p) => `${propertyKey(p.wireName)}: ${nextjsHelpers.paramValue({ ...p, optional: true }, `${queryName}[${JSON.stringify(p.wireName)}]`)}`).join(", ")} }`
     : queryName;
   const queryCall = exploded.length > 0 ? `toQuery(${queryArg}, [${exploded.join(", ")}])` : `toQuery(${queryArg})`;
-  const url = op.path.replace(/\{([^}]+)\}/g, (match, wire: string) => {
-    const p = path.find((x) => x.wireName === wire);
-    if (!p) return match;
-    return `\${encodeURIComponent(${p.type.date && !p.type.dateWire ? `${p.name}.toISOString()` : `String(${nextjsHelpers.paramValue(p, p.name)})`})}`;
-  });
-  const dynamic = url !== op.path || query.length > 0;
+  // Path parameters by their local (possibly renamed) names; optional ones expand to nothing when undefined.
+  const parts = nextjsHelpers.pathParts(op, (p) => path.find((x) => x.wireName === p.wireName)!.name);
+  const url = parts.dynamic ? parts.text : op.path.replace(/[`\\]|\$\{/g, (m) => `\\${m}`);
+  const dynamic = parts.dynamic || query.length > 0;
   const urlExpr = dynamic ? `\`${url}${query.length > 0 ? `\${${queryCall}}` : ""}\`` : JSON.stringify(op.path);
   const checks: string[] = [];
   if (validate) {
-    for (const p of path.filter((x) => x.constrained)) checks.push(`${p.type.schema}.parse(${p.name});`);
+    for (const p of path.filter((x) => x.constrained)) checks.push(p.optional ? `if (${p.name} !== undefined) ${p.type.schema}.parse(${p.name});` : `${p.type.schema}.parse(${p.name});`);
     if (op.body) {
       // undefined-valued keys are dropped first, as JSON.stringify drops them from what is sent; codec schemas
       // (Dates) are checked by encoding, since parsing expects wire strings
