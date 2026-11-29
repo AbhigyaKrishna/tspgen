@@ -134,6 +134,7 @@ net/http server and Gin server.
 | TypeSpec / transport feature | Kotlin | TS grouped | TS flat | Go |
 |---|---|---|---|---|
 | Services, namespaces, interfaces and HTTP operations | Yes | Yes | Yes | Yes, within the JSON subset |
+| URI-template paths (optional path parameters, `{/id}`, `{+path}`, `{.ext}`, `{;name}`) | Yes: client expands every operator; server routes optional (`{id?}`, mid-path segments as two routes) and trailing reserved (`{path...}`, DSL routing) parameters, and reports label/matrix routes `unsupported-path-expression` | Yes: RFC 6570 expansion | Yes: same | Partial: client expands every operator; servers reject optional and operator expressions (`unsupported-operation`) |
 | Scalar path / query parameters | Yes | Yes | Yes | Yes, also enums and text-compatible scalar unions |
 | Header / cookie parameters | Yes | Yes: RFC 7231/Unix dates and delimited arrays in their wire form | Yes: `headers` / `cookies` objects after the query object | Partial: scalar headers; cookies rejected |
 | Array / model parameters | Yes: structured JSON parameter codecs, arrays and query serialization | Yes: structured (record/model/tuple) parameters as JSON text, delimited and exploded arrays | Yes: same encodings in query, header and cookie objects | No: collections and model parameters rejected |

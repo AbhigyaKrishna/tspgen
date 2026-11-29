@@ -103,6 +103,8 @@ export interface GoOperation {
   name: string;
   verb: string;
   path: string;
+  /** RFC 6570 URI template of the path (see `OperationIR.uriTemplate`). */
+  uriTemplate?: string;
   params: ParamIR[];
   body?: { type: TypeRef; optional: boolean; constraints?: ConstraintsIR };
   success: ResponseIR;

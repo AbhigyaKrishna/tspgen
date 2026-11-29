@@ -1,4 +1,19 @@
-<% const op = it.op; %>	path := <%= JSON.stringify(op.path) %>
+<% const op = it.op; %><% if (op.pathSteps) { %>	path := ""
+<% for (const step of op.pathSteps) { if ("literal" in step) { %>	path += <%= JSON.stringify(step.literal) %>
+<% } else { const param = op.params[step.param]; %>	<%= step.optional ? "if request." + param.field + " != nil " : "" %>{
+		raw, encodeErr := models.EncodeParameter(request.<%= param.field %>)
+		if encodeErr != nil {
+			err = encodeErr
+			<%= op.returnStatement %>
+		}
+<% if (step.reserved) { %>		segments := strings.Split(raw, "/")
+		for i := range segments {
+			segments[i] = url.PathEscape(segments[i])
+		}
+		path += <%= JSON.stringify(step.prefix) %> + strings.Join(segments, "/")
+<% } else { %>		path += <%= JSON.stringify(step.prefix) %> + url.PathEscape(raw)
+<% } %>	}
+<% } } %><% } else { %>	path := <%= JSON.stringify(op.path) %>
 <% for (const param of op.params.filter(param => param.location === "path")) { %>	{
 		raw, encodeErr := models.EncodeParameter(request.<%= param.field %>)
 		if encodeErr != nil {
@@ -7,7 +22,7 @@
 		}
 		path = strings.ReplaceAll(path, <%= JSON.stringify(`{${param.wireName}}`) %>, url.PathEscape(raw))
 	}
-<% } %>	u, err := url.Parse(strings.TrimRight(c.BaseURL, "/") + path)
+<% } %><% } %>	u, err := url.Parse(strings.TrimRight(c.BaseURL, "/") + path)
 	if err != nil {
 		<%= op.returnStatement %>
 	}

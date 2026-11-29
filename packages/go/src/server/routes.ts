@@ -59,6 +59,15 @@ function netHTTPConflict(first: GoServerRoute, second: GoServerRoute): boolean {
   return firstSpecific === secondSpecific;
 }
 
+/** URI-template path expressions the Go routers cannot match (optional segments, reserved or operator expansion). */
+function templateReason(op: GoOperation): string | undefined {
+  if (op.params.some((param) => param.location === "path" && param.optional)) {
+    return "optional path parameters are not supported by Go server routers";
+  }
+  const expression = /\{[+#./;][^}]*\}/.exec((op.uriTemplate ?? op.path).replace(/\{[?&][^}]*\}/g, ""));
+  return expression ? `path expression '${expression[0]}' (reserved, label, matrix, fragment or segment expansion) is not supported by Go server routers` : undefined;
+}
+
 function unmatchedPathParameter(op: GoOperation, keys: Map<string, string>): string | undefined {
   const params = op.params.filter((param) => param.location === "path");
   if (params.some((param) => !keys.has(param.wireName))) {
@@ -76,7 +85,7 @@ export function serverRoutes(operations: GoOperation[], ctx: TargetContext, fram
   const accepted: GoServerRoute[] = [];
   return operations.map((op) => {
     const pattern = routePattern(op.path, framework);
-    let reason = pattern.reason ?? unmatchedPathParameter(op, pattern.keys);
+    let reason = templateReason(op) ?? pattern.reason ?? unmatchedPathParameter(op, pattern.keys);
     const key = `${op.verb} ${pattern.path}`;
     if (seen.has(key)) reason ??= `duplicate ${framework === "gin" ? "Gin" : "HTTP"} route ${key}`;
     seen.add(key);

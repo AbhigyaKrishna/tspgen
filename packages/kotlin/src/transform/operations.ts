@@ -178,6 +178,7 @@ export class ApiBuilder {
       name,
       verb: op.verb,
       path: op.path,
+      ...(op.uriTemplate ? { uriTemplate: op.uriTemplate } : {}),
       ...(this.types.operationDocs(op, scopes) ? { docs: this.types.operationDocs(op, scopes) } : {}),
       annotations: this.types.annotations(op, op.id, scopes),
       meta: scopes,

@@ -42,9 +42,14 @@ are released together with the same version.
 ### Fixed
 
 - TypeScript JSDoc `@default` of exact numbers beyond a JavaScript number shows the exact value.
-- Next.js client paths follow the RFC 6570 URI template: an absent optional path parameter expands to nothing instead
-  of `undefined`, and `{/id}`, `{+path}`, `{.ext}` and `{;name}` expressions keep their separators and reserved
-  characters. Core exposes the template as `OperationIR.uriTemplate`.
+- Client paths follow the RFC 6570 URI template in every language: an absent optional path parameter expands to
+  nothing (TypeScript sent `undefined`; the Ktor and Go clients a null value), and `{/id}`, `{+path}`, `{.ext}` and
+  `{;name}` expressions keep their separators and reserved characters (Ktor sent them literally, Go lost the
+  separators). Core exposes the template as `OperationIR.uriTemplate` and parses it with `pathTemplateSegments`.
+- Ktor server routes optional path parameters as `{name?}` (earlier optional segments as two routes) and a trailing
+  `{+path}` as a `{path...}` tailcard; expressions Ktor cannot route now fail with `unsupported-path-expression`
+  instead of registering a wrong route. Go servers reject optional and operator path expressions
+  (`unsupported-operation`) instead of routing them as plain segments.
 
 ## 0.2.4 — 2026-10-26
 

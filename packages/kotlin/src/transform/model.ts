@@ -266,6 +266,8 @@ export interface KtOperation {
   name: string;
   verb: HttpVerb;
   path: string;
+  /** RFC 6570 URI template of the path (see `OperationIR.uriTemplate`). */
+  uriTemplate?: string;
   docs?: string;
   annotations: string[];
   meta: MetaScopes;
