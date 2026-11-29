@@ -80,7 +80,7 @@ export function create<%= service.name %>EffectClient(config: ConstructorParamet
 <% if (!it.flat) { -%>
     <%= property %>: {
 <% } -%>
-<% for (const op of group.operations) { -%>
+<% for (const op of group.operations) { if (op.webSocket) continue; -%>
       <%= op.name %>: <%= it.h.nextjs.isStream(op) ? "streamMethod" : "effectMethod" %>(<%= receiver %>.<%= op.name %>.bind(<%= receiver %>), <%= it.optionsIndex(op) %><%= it.schemas ? `, ${it.responseSchema(op)}` : "" %>),
 <% } -%>
 <% if (!it.flat) { -%>

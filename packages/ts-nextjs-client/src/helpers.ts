@@ -8,6 +8,7 @@ export interface Field {
   type: TsTypeUse;
   optional: boolean;
   docs?: string;
+  deprecated?: string;
 }
 
 const str = (value: string) => JSON.stringify(value);
@@ -18,8 +19,8 @@ function key(name: string): string {
 
 function fields(op: TsOperation): Field[] {
   return [
-    ...op.params.map((p) => ({ key: p.name, type: p.type, optional: p.optional, ...(p.docs ? { docs: p.docs } : {}) })),
-    ...(op.body ? [{ key: op.body.name, type: op.body.type, optional: op.body.optional }] : []),
+    ...op.params.map((p) => ({ key: p.name, type: p.type, optional: p.optional, ...(p.docs ? { docs: p.docs } : {}), ...(p.deprecated ? { deprecated: p.deprecated } : {}) })),
+    ...(op.body ? [{ key: op.body.name, type: op.body.type, optional: op.body.optional, ...(op.body.docs ? { docs: op.body.docs } : {}), ...(op.body.deprecated ? { deprecated: op.body.deprecated } : {}) }] : []),
   ];
 }
 
@@ -29,7 +30,12 @@ function isQuery(op: TsOperation): boolean {
 
 /** No body or a JSON one; uploads (even a file body declared `application/json`), raw binary and JSON Lines bodies are not. */
 function isJson(op: TsOperation): boolean {
-  return !op.body || (!isUpload(op) && !op.body.binary && !op.body.jsonLines && op.body.contentType.includes("json"));
+  return !op.body || (!isUpload(op) && !op.body.binary && !op.body.jsonLines && !op.body.rawStream && op.body.contentType.includes("json"));
+}
+
+/** The chunks of a raw custom stream (bytes, or text in the response/declared charset). */
+function rawStreamExpr(stream: TsStream, res = "res"): string {
+  return stream.protocol === "bytes" ? `streamBytes(${res}.body)` : `streamText(${res}, ${str(stream.contentType ?? "text/plain")})`;
 }
 
 /** A JSON Lines response stream. */
@@ -49,11 +55,12 @@ function isStream(op: TsOperation): boolean {
 
 /** Operations React Query hooks and Server Actions cover: JSON, not uploads nor streams (also inside result variants). */
 function isHookable(op: TsOperation): boolean {
-  return isJson(op) && !isStream(op) && !(op.result.kind === "union" && op.result.decl.variants.some((v) => v.stream));
+  return !op.webSocket && isJson(op) && !isStream(op) && !(op.result.kind === "union" && op.result.decl.variants.some((v) => v.stream));
 }
 
 /** A lazily read stream of a result variant (not awaited: the caller iterates it). */
 function streamExpr(stream: TsStream, zod: boolean): string {
+  if (stream.protocol === "bytes" || stream.protocol === "text") return rawStreamExpr(stream);
   const codec = stream.type.codec ? ", true" : "";
   if (stream.protocol === "jsonl") return `streamJsonLines<${stream.type.text}>(this.config, res${zod ? `, ${stream.type.schema}${codec}` : ""})`;
   const events = stream.events
@@ -110,8 +117,14 @@ function partContentType(part: TsPart): string | undefined {
 }
 
 /** The reader of a raw (bytes, file, multipart) body; undefined for JSON/text bodies. */
-function readExpr(read: TsRead | undefined, parts: readonly TsPart[] | undefined): string | undefined {
+function readExpr(read: TsRead | undefined, parts: readonly TsPart[] | undefined, type?: TsTypeUse): string | undefined {
   switch (read) {
+    case "text": {
+      const kind = type?.date
+        ? (type.dateWire === "unixTimestamp" ? "unixDate" : "date")
+        : type?.text === "number" || /^-?\d/.test(type?.text ?? "") ? "number" : type?.text === "boolean" || type?.text === "true" || type?.text === "false" ? "boolean" : "string";
+      return `readText(res, ${str(kind)})`;
+    }
     case "bytes":
       return "readBytes(res)";
     case "file":
@@ -173,7 +186,7 @@ function statusCondition(codes: StatusCodes): string {
 function variantExpr(v: TsResultVariant, zod: boolean): string {
   const parts = [`status: ${v.status ?? "res.status"}`];
   if (v.stream) parts.push(`body: ${streamExpr(v.stream, zod)}`);
-  else if (v.body) parts.push(`body: await ${readExpr(v.read, v.parts) ?? parseExpr(v.body, zod)}`);
+  else if (v.body) parts.push(`body: await ${readExpr(v.read, v.parts, v.body) ?? parseExpr(v.body, zod)}`);
   // Optional headers are spread only when present so the object fits `name?: T` under exactOptionalPropertyTypes.
   const header = (h: TsHeader) => (h.optional ? `...optionalEntry(${str(h.name)}, ${headerExpr(h)})` : `${key(h.name)}: ${headerExpr(h)}`);
   if (v.headers.length > 0) parts.push(`headers: { ${v.headers.map(header).join(", ")} }`);
@@ -201,6 +214,10 @@ export const nextjsHelpers = {
   isJsonLines,
   readsRaw,
   readExpr,
+  rawStreamExpr,
+  headerExpr,
+  statusCondition,
+  streamExpr,
   paramValue,
   isHookable,
   eventsExpr,
@@ -218,6 +235,12 @@ export const nextjsHelpers = {
     const f = fields(op);
     if (f.length === 0) return "";
     return f.every((x) => x.optional) ? `params: ${names.params(g, op)} = {}` : `params: ${names.params(g, op)}`;
+  },
+
+  /** A WebSocket method's parameters: its params object, then `WebSocketOptions`. */
+  wsSignature(g: TsGroup, op: TsOperation): string {
+    const params = nextjsHelpers.paramsDecl(g, op);
+    return params ? `${params}, options?: WebSocketOptions` : "options?: WebSocketOptions";
   },
 
   signature(g: TsGroup, op: TsOperation): string {
@@ -256,13 +279,17 @@ export const nextjsHelpers = {
       lines.push(`body: params.${body.name},`, "file: true,", ...(declared ? [`contentType: ${str(declared)},`] : []));
     } else if (body?.binary) {
       lines.push(`body: params.${body.name},`, "binary: true,", `contentType: ${str(body.contentType)},`);
+    } else if (body?.rawStream) {
+      lines.push(`body: params.${body.name},`, `rawStream: ${str(body.rawStream)},`, `contentType: ${str(body.contentType)},`);
     } else if (body?.jsonLines) {
       lines.push(`body: params.${body.name},`, "jsonLines: true,", `contentType: ${str(body.contentType)},`);
     } else if (body) {
       lines.push(`body: params.${body.name},`, `contentType: ${str(body.contentType)},`);
     }
     if (auth) lines.push(`auth: ${auth},`);
-    if (isJsonLines(op)) lines.push(`accept: ${str((op.result.kind === "single" && op.result.contentType) || "application/jsonl")},`);
+    const raw = op.result.kind === "single" && (op.result.stream?.protocol === "bytes" || op.result.stream?.protocol === "text");
+    if (raw) lines.push(`accept: ${str((op.result.kind === "single" && op.result.contentType) || "*/*")},`);
+    else if (isJsonLines(op)) lines.push(`accept: ${str((op.result.kind === "single" && op.result.contentType) || "application/jsonl")},`);
     else if (isStream(op)) lines.push(`accept: "text/event-stream",`);
     else if (op.result.kind === "union" && op.result.decl.variants.some((v) => v.stream)) {
       // Every media type a variant returns, streams first.
@@ -274,6 +301,9 @@ export const nextjsHelpers = {
 
   successLines(op: TsOperation, zod: boolean): string[] {
     const r = op.result;
+    if (r.kind === "single" && (r.stream?.protocol === "bytes" || r.stream?.protocol === "text")) {
+      return [`if (res.ok) return yield* ${rawStreamExpr(r.stream)};`];
+    }
     if (r.kind === "single" && r.stream?.protocol === "jsonl") {
       const schema = zod ? `, ${r.stream.type.schema}${r.stream.type.codec ? ", true" : ""}` : "";
       return [`if (res.ok) return yield* streamJsonLines(this.config, res${schema});`];
@@ -283,7 +313,7 @@ export const nextjsHelpers = {
       return [`if (res.ok) return yield* streamEvents(this.config, res, ${eventsExpr(op)}${schema});`];
     }
     if (r.kind === "single") {
-      const read = readExpr(r.read, r.parts);
+      const read = readExpr(r.read, r.parts, r.type);
       return [r.type.text === "void" ? "if (res.ok) return;" : `if (res.ok) return ${read ?? parseExpr(r.type, zod)};`];
     }
     // Variants sharing a status are told apart by their media type (the last one is the fallback).

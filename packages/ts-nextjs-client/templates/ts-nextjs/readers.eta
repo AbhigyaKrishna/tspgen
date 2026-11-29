@@ -185,3 +185,149 @@ const MAX_JSON_LINE = 1 << 24;
   });
 }
 <% } -%>
+<% if (it.reads.includes("text")) { -%>
+/** Reads a text body as the declared scalar: numbers and booleans parsed (malformed ones throw), dates decoded. */
+<%= ex %>async function readText(res: Response, kind: "string" | "number" | "boolean" | "date" | "unixDate"): Promise<any> {
+  const text = await res.text();
+  switch (kind) {
+    case "number": {
+      const value = Number(text.trim());
+      if (text.trim() === "" || Number.isNaN(value)) throw new TypeError(`Invalid number in response body: ${JSON.stringify(text)}`);
+      return value;
+    }
+    case "boolean":
+      if (text.trim() !== "true" && text.trim() !== "false") throw new TypeError(`Invalid boolean in response body: ${JSON.stringify(text)}`);
+      return text.trim() === "true";
+    case "date":
+      return new Date(text.trim());
+    case "unixDate":
+      return new Date(Number(text.trim()) * 1000);
+    default:
+      return text;
+  }
+}
+
+<% } -%>
+<% const rawIn = it.rawStreamResponses ?? []; -%>
+<% if ((it.rawStreamRequests && !it.sharedCharset) || rawIn.includes("text")) { -%>
+/** The charset a media type names (`charset=…`), else `fallback`. */
+function charsetOf(contentType: string | null | undefined, fallback = "utf-8"): string {
+  return /charset\s*=\s*"?([^";]+)"?/i.exec(contentType ?? "")?.[1]?.trim().toLowerCase() ?? fallback;
+}
+
+<% } -%>
+<% if (rawIn.includes("bytes")) { -%>
+/** The raw byte chunks of a response body, as the transport delivers them. Stopping the iteration cancels the body. */
+<%= ex %>async function* streamBytes(body: ReadableStream<Uint8Array> | null): AsyncGenerator<Uint8Array, void, undefined> {
+  if (!body) return;
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return;
+      yield chunk.value;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+<% } -%>
+<% if (rawIn.includes("text")) { -%>
+/**
+ * The text chunks of a response body, decoded incrementally with the response's charset (else the declared media
+ * type's, else UTF-8); malformed text throws. Chunk boundaries are transport boundaries, not records.
+ */
+<%= ex %>async function* streamText(res: Response, declared: string): AsyncGenerator<string, void, undefined> {
+  if (!res.body) return;
+  let charset = charsetOf(res.headers.get("content-type"), charsetOf(declared));
+  const reader = res.body.getReader();
+  // Plain UTF-16 has no endianness: its byte order mark decides, big-endian without one (RFC 2781).
+  let pending: Uint8Array | undefined = charset === "utf-16" ? new Uint8Array(0) : undefined;
+  let decoder = pending ? undefined : new TextDecoder(charset, { fatal: true });
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      let bytes = chunk.value;
+      if (pending) {
+        const joined = new Uint8Array(pending.length + bytes.length);
+        joined.set(pending);
+        joined.set(bytes, pending.length);
+        if (joined.length < 2) {
+          pending = joined;
+          continue;
+        }
+        charset = joined[0] === 0xff && joined[1] === 0xfe ? "utf-16le" : "utf-16be";
+        bytes = joined;
+        pending = undefined;
+        decoder = new TextDecoder(charset, { fatal: true });
+      }
+      const text = decoder!.decode(bytes, { stream: true });
+      if (text) yield text;
+    }
+    if (pending?.length) throw new TypeError("Truncated UTF-16 text");
+    const rest = decoder?.decode() ?? "";
+    if (rest) yield rest;
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+<% } -%>
+<% if (it.rawStreamRequests) { -%>
+/** Chunks of a raw request stream. */
+type RawChunks = AsyncIterable<Uint8Array | string> | Iterable<Uint8Array | string> | ReadableStream<Uint8Array | string>;
+
+/** Encodes text in UTF-8 or UTF-16 (LE, BE; plain UTF-16 is big-endian with a byte order mark, as Java writes it). */
+function encodeText(text: string, charset: string): Uint8Array {
+  if (charset === "utf-8" || charset === "utf8") return new TextEncoder().encode(text);
+  const bom = charset === "utf-16";
+  if (!bom && charset !== "utf-16le" && charset !== "utf-16be") throw new Error(`Unsupported request charset '${charset}'`);
+  const little = charset === "utf-16le";
+  const bytes = new Uint8Array(text.length * 2);
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    bytes[i * 2 + (little ? 0 : 1)] = unit & 0xff;
+    bytes[i * 2 + (little ? 1 : 0)] = unit >> 8;
+  }
+  return bytes;
+}
+
+/** A raw request body: each chunk (text encoded in the content type's charset) is sent as it is pulled. */
+<%= ex %>function rawStreamBody(chunks: RawChunks, kind: "bytes" | "text", contentType: string): ReadableStream<Uint8Array> {
+  const charset = charsetOf(contentType);
+  let first = true;
+  const encode = (chunk: Uint8Array | string): Uint8Array => {
+    if (typeof chunk !== "string") return chunk;
+    const bytes = encodeText(chunk, charset);
+    // Plain UTF-16 starts with a big-endian byte order mark.
+    if (charset === "utf-16" && first && kind === "text") {
+      first = false;
+      const marked = new Uint8Array(bytes.length + 2);
+      marked.set([0xfe, 0xff]);
+      marked.set(bytes, 2);
+      return marked;
+    }
+    first = false;
+    return bytes;
+  };
+  const iterator: AsyncIterator<Uint8Array | string> | Iterator<Uint8Array | string> =
+    chunks instanceof ReadableStream
+      ? (chunks as ReadableStream<Uint8Array | string> & AsyncIterable<Uint8Array | string>)[Symbol.asyncIterator]()
+      : Symbol.asyncIterator in chunks
+        ? chunks[Symbol.asyncIterator]()
+        : chunks[Symbol.iterator]();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const next = await iterator.next();
+      if (next.done) controller.close();
+      else controller.enqueue(encode(next.value));
+    },
+    async cancel() {
+      await iterator.return?.();
+    },
+  });
+}
+
+<% } -%>

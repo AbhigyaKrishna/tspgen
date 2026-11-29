@@ -1,0 +1,37 @@
+<% const ex = it.exported ? "export " : ""; -%>
+/** Per-call WebSocket options: subprotocols, extra handshake headers and an AbortSignal that closes the socket. */
+<%= ex %>interface WebSocketOptions {
+  protocols?: string | string[];
+  headers?: globalThis.HeadersInit;
+  signal?: AbortSignal;
+}
+
+/**
+ * Opens a WebSocket. `headers` are the handshake headers (client headers, credentials, header/cookie parameters,
+ * per-call headers); browsers cannot send them, so the default factory drops them there (use query or cookie
+ * credentials). Supply your own (e.g. the `ws` package) to control the handshake.
+ */
+<%= ex %>type WebSocketFactory = (url: string, init: { headers: globalThis.Headers; protocols?: string | string[] }) => WebSocket;
+
+/** `globalThis.WebSocket`; on servers (Node's undici WebSocket) handshake headers go in its init dictionary. */
+<%= ex %>function defaultWebSocket(url: string, init: { headers: globalThis.Headers; protocols?: string | string[] }): WebSocket {
+  const headers = Object.fromEntries(init.headers);
+  if (typeof (globalThis as { window?: unknown }).window === "undefined" && Object.keys(headers).length > 0) {
+    const ServerSocket = globalThis.WebSocket as unknown as new (url: string, init: { protocols?: string | string[]; headers: Record<string, string> }) => WebSocket;
+    return new ServerSocket(url, { ...(init.protocols !== undefined ? { protocols: init.protocols } : {}), headers });
+  }
+  return new globalThis.WebSocket(url, init.protocols);
+}
+
+/** `url` with its http(s) scheme as ws(s). */
+<%= ex %>function toWebSocketUrl(url: URL | string): string {
+  return String(url).replace(/^http(s?):/i, "ws$1:");
+}
+
+/** Wires `signal` to close `socket`. */
+<%= ex %>function closeOnAbort(socket: WebSocket, signal: AbortSignal | undefined): WebSocket {
+  if (!signal) return socket;
+  if (signal.aborted) socket.close();
+  else signal.addEventListener("abort", () => socket.close(), { once: true });
+  return socket;
+}

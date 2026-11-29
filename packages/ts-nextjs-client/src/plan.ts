@@ -10,6 +10,7 @@ import {
   type TsIR,
   type TsOperation,
   type TsService,
+  type TsStream,
 } from "@abhigyakrishna/tspgen-typescript";
 import { planEffectFile } from "./effect.js";
 import { clientAuth, type ClientAuth } from "./auth.js";
@@ -18,6 +19,7 @@ import type { ReactQueryOutput } from "./flat-react-query.js";
 import { planFlatFiles } from "./flat.js";
 import { nextjsHelpers as h } from "./helpers.js";
 import { names } from "./names.js";
+import { markWebSockets } from "./websocket.js";
 import type { NextClientOptions } from "./options.js";
 
 const CORE = "client/core";
@@ -45,7 +47,8 @@ function file(path: string, ir: PlanIR, imports: TsImport[], body: string, data:
 }
 
 function groupImports(ir: TsIR, g: TsGroup): TsImport[] {
-  const ops = g.operations;
+  const sockets = g.operations.filter((op) => op.webSocket);
+  const ops = g.operations.filter((op) => !op.webSocket);
   const results = ops.map((op) => op.result);
   const variants = results.flatMap((r) => (r.kind === "union" ? r.decl.variants : []));
   const headers = variants.flatMap((v) => v.headers);
@@ -53,8 +56,9 @@ function groupImports(ir: TsIR, g: TsGroup): TsImport[] {
     ...results.flatMap((r) => (r.kind === "single" && r.stream ? [r.stream] : [])),
     ...variants.flatMap((v) => (v.stream ? [v.stream] : [])),
   ];
-  const streams = allStreams.filter((s) => s.protocol !== "jsonl");
+  const streams = allStreams.filter((s) => s.protocol === undefined || s.protocol === "sse");
   const jsonLines = allStreams.filter((s) => s.protocol === "jsonl");
+  const rawStreams = allStreams.filter((s) => s.protocol === "bytes" || s.protocol === "text");
   const reads = [
     ...results.flatMap((r) => (r.kind === "single" && r.read ? [r.read] : [])),
     ...variants.flatMap((v) => (v.body && v.read ? [v.read] : [])),
@@ -70,15 +74,17 @@ function groupImports(ir: TsIR, g: TsGroup): TsImport[] {
   const fields = ops.flatMap((op) => h.fields(op).map((f) => f.type));
   return [
     type("ClientConfig", CORE),
-    type("RequestOptions", CORE),
-    value("request", CORE),
-    value("toError", CORE),
+    ...(ops.length > 0 ? [type("RequestOptions", CORE), value("request", CORE), value("toError", CORE)] : []),
+    ...(sockets.length > 0 ? [type("WebSocketOptions", CORE), value("openWebSocket", CORE), ...sockets.flatMap((op) => h.fields(op).flatMap((f) => [...f.type.imports, ...(ir.zod ? f.type.schemaImports : [])]))] : []),
     ...(bodies.length > 0 ? [value("parse", CORE)] : []),
     ...(streams.length > 0 ? [value("streamEvents", CORE)] : []),
     ...(jsonLines.length > 0 ? [value("streamJsonLines", CORE)] : []),
+    ...(rawStreams.some((s) => s.protocol === "bytes") ? [value("streamBytes", CORE)] : []),
+    ...(rawStreams.some((s) => s.protocol === "text") ? [value("streamText", CORE)] : []),
     ...(reads.includes("bytes") ? [value("readBytes", CORE)] : []),
     ...(reads.includes("file") ? [value("readFile", CORE)] : []),
     ...(reads.includes("multipart") ? [value("readMultipart", CORE)] : []),
+    ...(reads.includes("text") ? [value("readText", CORE)] : []),
     ...rawBodies.flatMap((t) => t.imports),
     ...allStreams.flatMap((s) => s.type.imports),
     ...(headers.some((x) => !x.optional) ? [value("requireHeader", CORE)] : []),
@@ -109,10 +115,11 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
   const services = ir.services.filter((s) => s.groups.length > 0);
   if (services.length === 0) return [];
   const groups = services.flatMap((s) => s.groups);
+  markWebSockets(ctx.program, groups.flatMap((g) => g.operations));
   const extras = nextExtras(ctx, groups);
   for (const g of groups) {
     for (const op of g.operations) {
-      if (op.body && !h.isJson(op) && !h.isUpload(op) && !op.body.binary && !op.body.jsonLines) {
+      if (op.body && !h.isJson(op) && !h.isUpload(op) && !op.body.binary && !op.body.jsonLines && !op.body.rawStream) {
         reportDiagnostic(ctx.program, {
           code: "non-json-body",
           format: { operation: op.id, contentType: op.body!.contentType },
@@ -129,8 +136,9 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
   const uploads = groups.some((g) => g.operations.some(h.isUpload));
   // EventSpec, readEvents and streamEvents only when an operation streams server-sent events.
   const ops = groups.flatMap((g) => g.operations);
-  const variantStreams = ops.flatMap((op) => (op.result.kind === "union" ? op.result.decl.variants.flatMap((v) => (v.stream ? [v.stream] : [])) : []));
-  const streams = ops.some((op) => h.isStream(op) && !h.isJsonLines(op)) || variantStreams.some((s) => s.protocol !== "jsonl");
+  const variantStreams: TsStream[] = ops.flatMap((op) => (op.result.kind === "union" ? op.result.decl.variants.flatMap((v) => (v.stream ? [v.stream] : [])) : []));
+  const opStreams = [...ops.flatMap((op) => (op.result.kind === "single" && op.result.stream ? [op.result.stream] : [])), ...variantStreams];
+  const streams = opStreams.some((s) => s.protocol === undefined || s.protocol === "sse");
   const responseReads = ops.flatMap((op) => (op.result.kind === "single" ? [op.result.read] : op.result.decl.variants.map((v) => v.read)));
   // Services using @useAuth schemes the client can send, by service id; the auth runtime only when there is one.
   const auth: Record<string, ClientAuth> = {};
@@ -145,8 +153,11 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
       uploads,
       streams,
       binary: ops.some((op) => op.body?.binary === true),
+      webSockets: ops.some((op) => op.webSocket === true),
       jsonLinesRequests: ops.some((op) => op.body?.jsonLines !== undefined),
-      jsonLinesResponses: ops.some(h.isJsonLines) || variantStreams.some((s) => s.protocol === "jsonl"),
+      jsonLinesResponses: opStreams.some((s) => s.protocol === "jsonl"),
+      rawStreamResponses: [...new Set(opStreams.flatMap((s) => (s.protocol === "bytes" || s.protocol === "text" ? [s.protocol] : [])))],
+      rawStreamRequests: ops.some((op) => op.body?.rawStream !== undefined),
       reads: [...new Set(responseReads.filter((r) => r !== undefined))],
       auth: auths.length > 0,
       dates: ir.dateType === "date",

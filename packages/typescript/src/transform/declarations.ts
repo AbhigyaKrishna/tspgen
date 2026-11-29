@@ -333,7 +333,9 @@ export class DeclarationBuilder {
       }
       const style = this.enumStyle(meta, t.id);
       const tuple = validValues ?? (style === "const-array" ? `${name}Values` : undefined);
-      return { ...base, kind: "enum", members: [], style, ...(tuple ? { values: tuple } : {}) };
+      const featureMeta = resolveMeta(declarationScopes(t.decorators, t.namespaceDecorators), "typescript");
+      const open = style !== "enum" && (this.options.features?.at("enum-unknown", featureMeta, t.kind) ?? false);
+      return { ...base, kind: "enum", members: [], style, ...(tuple ? { values: tuple } : {}), ...(open ? { open: true } : {}) };
     }
     if (t.kind === "model" && !t.tuple && !(t.discriminator && Object.keys(t.discriminator.mapping).length > 0)) {
       return {
@@ -383,6 +385,7 @@ export class DeclarationBuilder {
         name: decoratorArg(m.decorators, "TS.name") ?? memberName(m.name),
         value: m.value,
         ...(m.docs ? { docs: m.docs } : {}),
+        ...(m.deprecated ? { deprecated: m.deprecated } : {}),
         meta: metaScopes(m.decorators),
       }),
     );
@@ -432,11 +435,16 @@ export class DeclarationBuilder {
     if (decl.kind === "enum") {
       decl.members = u.variants.map((v) => {
         const value = v.type.kind === "literal" ? String(v.type.value) : "";
-        return { name: memberName(v.name ?? value), value, ...(v.docs ? { docs: v.docs } : {}), meta: {} };
+        return { name: memberName(v.name ?? value), value, ...(v.docs ? { docs: v.docs } : {}), ...(v.deprecated ? { deprecated: v.deprecated } : {}), meta: {} };
       });
       return;
     }
     if (decl.kind !== "alias") return;
+    // TypeScript cannot document union members: their metadata is listed on the union.
+    const documented = u.variants.filter((v) => v.docs || v.deprecated);
+    if (documented.length > 0) {
+      decl.jsdoc = [...decl.jsdoc, ...documented.map((v) => `- \`${v.name ?? `variant ${u.variants.indexOf(v) + 1}`}\`: ${[v.docs, v.deprecated ? `(deprecated: ${v.deprecated})` : ""].filter(Boolean).join(" ")}`)];
+    }
     const types = u.variants.map((v) => v.type);
     const literals = types.filter((t) => t.kind === "literal" && typeof t.value === "string");
     const strings = types.filter((t) => t.kind === "scalar" && t.name === "string");

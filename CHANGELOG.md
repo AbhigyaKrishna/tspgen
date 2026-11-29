@@ -14,6 +14,14 @@ are released together with the same version.
   delimited arrays. `date-type: date` adds `httpDateCodec` and `unixTimestampCodec` alongside `dateTimeCodec`.
 - TypeScript `features.defaults` (default false): zod and Effect schemas fill missing properties with their
   declared defaults.
+- TypeScript `features.raw-streams`, `features.lifecycle-models` and `features.enum-unknown`: raw HTTP stream chunks
+  (bytes or charset-decoded text, both directions), lifecycle payload models, and enums open to unknown values.
+- Next.js client WebSockets: `@meta("typescript:ts-nextjs-client", #{ webSocket: true })` operations open a `WebSocket`
+  with query parameters, credentials and handshake headers through a configurable `WebSocketFactory`.
+- Flat client: header and cookie parameter objects, result unions for several success responses or response headers,
+  and scalar text bodies.
+- TypeScript JSDoc for enum member, parameter, request body, union variant, hook, Server Action and client
+  documentation/deprecation; flat methods get `@param` lines.
 - Next.js client: raw binary request/response bodies (`Uint8Array`), file downloads (`Blob`/`File` named by
   `Content-Disposition`), model and tuple multipart responses (form-data and mixed), tuple multipart uploads, JSON
   Lines request/response streams, SSE and JSON Lines result variants with status and headers, structured
@@ -26,6 +34,9 @@ are released together with the same version.
   streamed responses with headers or several successes are result variants instead of text bodies. Operations
   returning raw bodies get no Server Actions.
 - Variants sharing a status code are matched by `Content-Type`; previously the first one always won.
+- Scalar text responses (`text/plain`) are read as their declared scalar: an `int32` is now a number (previously its text,
+  which also failed zod validation).
+- The flat client no longer rejects header/cookie parameters, several success responses, response headers or text bodies.
 
 ### Fixed
 

@@ -32,11 +32,24 @@ export const typescriptFeatures = defineFeatures({
     default: false,
     description: "Effect 4 schemas (<Name>EffectSchema) next to the types; independent of features.zod.",
   },
+  "raw-streams": {
+    default: false,
+    description: "Custom declared HTTP streams (HttpStream) as AsyncIterables of Uint8Array or text chunks; application code owns record framing.",
+  },
+  "lifecycle-models": {
+    default: false,
+    description: "Lifecycle-specific request/read payload models (HTTP visibility, PATCH optionality); templates are specialized per instance.",
+  },
   defaults: {
     default: false,
     description: "Schemas (zod/Effect) fill a missing optional property with its declared default when decoding.",
   },
   barrel: { default: true, description: "models/index.ts re-exporting every model (per-type layout)." },
+  "enum-unknown": {
+    default: false,
+    override: "declaration",
+    description: "Enums and closed literal unions also accept unknown values (types widened with (string & {}) / (number & {}), schemas pass them through); not for enum-style enum.",
+  },
   readonly: {
     default: false,
     override: "declaration",
@@ -167,6 +180,12 @@ export const $lib = createTypeSpecLibrary({
       severity: "warning",
       messages: {
         default: paramMessage`Operation '${"operation"}' gets no React Query hooks, keys or Vars: ${"reason"}.`,
+      },
+    },
+    "invalid-websocket": {
+      severity: "error",
+      messages: {
+        default: paramMessage`Operation '${"operation"}' cannot be a WebSocket: ${"reason"}; it is generated as an HTTP method.`,
       },
     },
     "non-json-body": {

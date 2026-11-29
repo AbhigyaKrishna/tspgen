@@ -18,7 +18,14 @@ import type {
   TsStream,
   TsTypeUse,
 } from "./model.js";
-import { BINARY_BODY, BYTES, FILE, VOID } from "./type-map.js";
+import { BINARY_BODY, BYTES, FILE, simple, VOID } from "./type-map.js";
+
+const STRING = simple("string", "z.string()", "Schema.String");
+
+/** A raw custom stream's chunks: `Uint8Array`s, or text decoded with the declared/response charset. */
+function rawStreamOf(kind: "bytes" | "text", contentType: string | undefined): TsStream {
+  return { protocol: kind, type: kind === "bytes" ? BYTES : STRING, ...(contentType ? { contentType } : {}) };
+}
 
 /** The body of a streamed result variant: an `AsyncIterable` of the stream's elements. */
 function streamBody(stream: TsStream): TsTypeUse {
@@ -143,12 +150,14 @@ export class ApiBuilder {
         ...(delimiter !== undefined ? { delimiter } : {}),
         ...(this.types.isStructured(ref) ? { json: true as const } : {}),
         ...(p.docs ? { docs: p.docs } : {}),
+        ...(p.deprecated ? { deprecated: p.deprecated } : {}),
       };
     });
     const responses: Response[] = op.responses.map((r) => ({
       statusCodes: r.statusCodes,
       isError: r.isError,
       ...(r.body ? this.responseBody(r.body) : {}),
+      ...(r.body?.rawStream && !r.isError ? { stream: rawStreamOf(r.body.rawStream, r.body.contentTypes[0]) } : {}),
       ...(r.body?.stream ? { stream: this.types.stream(r.body.stream, r.body.type) } : {}),
       ...(r.body?.jsonLines && !r.isError ? { stream: { protocol: "jsonl" as const, type: this.types.typeUse(r.body.jsonLines) } } : {}),
       headers: r.headers.map((h) => ({
@@ -177,6 +186,7 @@ export class ApiBuilder {
       result.body = {
         name: params.some((p) => p.name === preferred) ? "requestBody" : preferred,
         ...(op.body.docs ? { docs: op.body.docs } : {}),
+        ...(op.body.deprecated ? { deprecated: op.body.deprecated } : {}),
         type: constrain(
           this.types.typeUse(op.body.type),
           op.body.constraints,
@@ -193,9 +203,19 @@ export class ApiBuilder {
         result.body.parts = op.body.parts.map((p) => this.part(p, bodyType));
       }
       if (op.body.file) result.body.file = { isText: op.body.file.isText, contentTypes: op.body.file.contentTypes };
-      if (op.body.kind === "single" && isBinary(op.body.type, op.body.contentTypes[0])) {
+      if (op.body.kind === "single" && !op.body.rawStream && !op.body.jsonLines && isBinary(op.body.type, op.body.contentTypes[0])) {
         result.body.binary = true;
         result.body.type = BINARY_BODY;
+      }
+      const bodyRef = op.body.type;
+      if (op.body.kind === "single" && !isJsonType(op.body.contentTypes[0]) && (bodyRef.kind === "scalar" || bodyRef.kind === "literal") && !result.body.binary && !op.body.rawStream && !op.body.jsonLines) {
+        result.body.text = true;
+      }
+      if (op.body.rawStream) {
+        const chunk = op.body.rawStream === "bytes" ? "Uint8Array" : "string";
+        const text = `AsyncIterable<${chunk}> | Iterable<${chunk}> | ReadableStream<${chunk}>`;
+        result.body.rawStream = op.body.rawStream;
+        result.body.type = simple(text, `z.custom<${text}>()`, "Schema.Unknown");
       }
       if (op.body.jsonLines) {
         const item = this.types.typeUse(op.body.jsonLines);
@@ -210,6 +230,7 @@ export class ApiBuilder {
   /** A response body's type and how it is read: JSON/text, raw bytes, a file or multipart parts. */
   private responseBody(body: NonNullable<ResponseIR["body"]>): Pick<Response, "body" | "contentType" | "read" | "parts"> {
     const contentType = body.contentTypes[0] ?? "application/json";
+    if (body.rawStream) return { body: body.rawStream === "bytes" ? BYTES : STRING, contentType };
     if (body.multipart) {
       const bodyType = body.type;
       return {
@@ -221,6 +242,10 @@ export class ApiBuilder {
     }
     if (body.file) return { body: FILE, contentType, read: "file" };
     if (isBinary(body.type, contentType)) return { body: BYTES, contentType, read: "bytes" };
+    // A scalar sent as text (TypeSpec's text/plain default for scalar bodies): its text, read as the scalar.
+    if (!isJsonType(contentType) && !body.stream && !body.jsonLines && (body.type.kind === "scalar" || body.type.kind === "literal")) {
+      return { body: this.types.typeUse(body.type), contentType, read: "text" };
+    }
     return { body: this.types.typeUse(body.type), contentType };
   }
 

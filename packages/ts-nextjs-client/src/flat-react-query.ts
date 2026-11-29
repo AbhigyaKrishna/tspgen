@@ -82,10 +82,12 @@ export function isFlatQuery(op: TsOperation): boolean {
 
 const pathParams = (op: TsOperation) => op.params.filter((p) => p.location === "path");
 const queryParams = (op: TsOperation) => op.params.filter((p) => p.location === "query");
+const headerParams = (op: TsOperation) => op.params.filter((p) => p.location === "header");
+const cookieParams = (op: TsOperation) => op.params.filter((p) => p.location === "cookie");
 
 /** Operations that get React Query code: not server-sent event streams (async generators), nor `varsKeyClash`. */
 export function hasReactQuery(op: TsOperation): boolean {
-  return !h.isStream(op) && varsKeyClash(op) === undefined;
+  return !op.webSocket && !h.isStream(op) && varsKeyClash(op) === undefined;
 }
 
 /**
@@ -97,6 +99,12 @@ export function varsKeyClash(op: TsOperation): string | undefined {
     if (p.name === "body" && op.body) return "path parameter 'body' clashes with the 'body' key of its React Query variables";
     if (p.name === "query" && queryParams(op).length > 0) {
       return "path parameter 'query' clashes with the 'query' key of its React Query variables";
+    }
+    if (p.name === "headers" && headerParams(op).length > 0) {
+      return "path parameter 'headers' clashes with the 'headers' key of its React Query variables";
+    }
+    if (p.name === "cookies" && cookieParams(op).length > 0) {
+      return "path parameter 'cookies' clashes with the 'cookies' key of its React Query variables";
     }
   }
   return undefined;
@@ -138,7 +146,7 @@ export function reactQueryNames(services: readonly TsService[], hooks: boolean):
 }
 
 function hasInputs(op: TsOperation): boolean {
-  return op.body !== undefined || op.params.some((p) => p.location === "path" || p.location === "query");
+  return op.body !== undefined || op.params.length > 0;
 }
 
 function operation(op: TsOperation, query: boolean, staleTime: number | undefined): FlatRqOperation {
@@ -149,6 +157,8 @@ function operation(op: TsOperation, query: boolean, staleTime: number | undefine
     ...path.map((p) => ({ key: p.name, type: p.type.text, optional: false, ...(p.docs ? { docs: p.docs } : {}) })),
     ...(op.body ? [{ key: "body", type: op.body.type.text, optional: op.body.optional, ...(op.body.docs ? { docs: op.body.docs } : {}) }] : []),
     ...(q.length > 0 ? [{ key: "query", type: queryObjectType(q), optional: !queryRequired, docs: "Query parameters." }] : []),
+    ...(headerParams(op).length > 0 ? [{ key: "headers", type: queryObjectType(headerParams(op)), optional: !headerParams(op).some((p) => !p.optional), docs: "Header parameters." }] : []),
+    ...(cookieParams(op).length > 0 ? [{ key: "cookies", type: queryObjectType(cookieParams(op)), optional: !cookieParams(op).some((p) => !p.optional), docs: "Cookie parameters." }] : []),
   ];
   const vars = fields.length > 0 ? names.flatVars(op) : undefined;
   return {
@@ -156,7 +166,13 @@ function operation(op: TsOperation, query: boolean, staleTime: number | undefine
     ...(vars ? { vars } : {}),
     fields,
     varsDecl: vars ? `vars: ${vars}${fields.every((f) => f.optional) ? " = {}" : ""}` : "",
-    args: [...path.map((p) => `vars.${p.name}`), ...(op.body ? ["vars.body"] : []), ...(q.length > 0 ? ["vars.query"] : [])],
+    args: [
+      ...path.map((p) => `vars.${p.name}`),
+      ...(op.body ? ["vars.body"] : []),
+      ...(q.length > 0 ? ["vars.query"] : []),
+      ...(headerParams(op).length > 0 ? ["vars.headers"] : []),
+      ...(cookieParams(op).length > 0 ? ["vars.cookies"] : []),
+    ],
     data: query && op.result.type.text === "void" ? "null" : op.result.type.text,
     void: query && op.result.type.text === "void",
     hook: query ? names.flatQueryHook(op) : names.flatMutationHook(op),
@@ -205,7 +221,7 @@ export function planFlatReactQuery(
   const queriesImports: TsImport[] = [
     ...(anyQuery ? [external("queryOptions", "@tanstack/react-query", false)] : []),
     ...data.filter(hasQueries).map((s) => local(s.client, "client", true)),
-    ...withVars.flatMap((op) => [...op.params.flatMap((p) => (p.location === "path" || p.location === "query" ? p.type.imports : [])), ...(op.body?.type.imports ?? [])]),
+    ...withVars.flatMap((op) => [...op.params.flatMap((p) => p.type.imports), ...(op.body?.type.imports ?? [])]),
   ];
   const hooksImports: TsImport[] = [
     ...(anyQuery ? [external("useQuery", "@tanstack/react-query", false), external("UseQueryOptions", "@tanstack/react-query", true)] : []),

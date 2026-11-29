@@ -84,6 +84,7 @@ export interface TsEnumMember {
   name: string;
   value: string | number;
   docs?: string;
+  deprecated?: string;
   meta: MetaScopes;
 }
 
@@ -94,6 +95,8 @@ export interface TsEnum extends TsDeclBase {
   kind: "enum";
   members: TsEnumMember[];
   style: EnumStyle;
+  /** `features.enum-unknown`: the type and schemas also accept values outside the members. */
+  open?: boolean;
   /**
    * Name of an exported const tuple of the values: the `values` meta, else `<Name>Values` with style `const-array`.
    * The type is derived from it, except with style `enum`.
@@ -114,6 +117,7 @@ export interface TsParam {
   explode: boolean;
   /** `@encode(ArrayEncoding.*Delimited)`: array items are joined by this delimiter into one value. */
   delimiter?: string;
+  deprecated?: string;
   /** A structured value (record, model, tuple): sent as its JSON text. */
   json?: true;
   docs?: string;
@@ -122,6 +126,7 @@ export interface TsParam {
 export interface TsBody {
   name: string;
   docs?: string;
+  deprecated?: string;
   type: TsTypeUse;
   contentType: string;
   optional: boolean;
@@ -134,6 +139,10 @@ export interface TsBody {
   binary?: true;
   /** A JSON Lines request stream: `type` is an (async) iterable of items, sent one JSON value per line. */
   jsonLines?: TsTypeUse;
+  /** A scalar body with a non-JSON (text) media type: sent as its text. */
+  text?: true;
+  /** A raw custom request stream (`features.raw-streams`): chunks of bytes or text, sent as they come. */
+  rawStream?: "bytes" | "text";
 }
 
 /** One part of a multipart body. */
@@ -180,8 +189,13 @@ export interface TsResultDecl {
 
 /** A streamed response: the method yields `type`s (`result.type` is `AsyncIterable<type>`). */
 export interface TsStream {
-  /** `sse`: server-sent events (default); `jsonl`: JSON Lines, one JSON value per line. */
-  protocol?: "sse" | "jsonl";
+  /**
+   * `sse`: server-sent events (default); `jsonl`: JSON Lines, one JSON value per line; `bytes` / `text`: raw
+   * transport chunks of a custom stream (`features.raw-streams`), `Uint8Array`s or decoded strings.
+   */
+  protocol?: "sse" | "jsonl" | "bytes" | "text";
+  /** Declared media type of a raw stream (its charset decodes text chunks). */
+  contentType?: string;
   /** Element type: the events union of a typed stream, else `SseMessage`. */
   type: TsTypeUse;
   /** How each event of a typed stream is recognized and decoded. */
@@ -204,7 +218,7 @@ export interface TsEvent {
  * How a non-JSON success body is read: `bytes` as a `Uint8Array`, `file` as a `Blob` (a `File` when the response
  * names one), `multipart` as an object of its parts.
  */
-export type TsRead = "bytes" | "file" | "multipart";
+export type TsRead = "bytes" | "file" | "multipart" | "text";
 
 export type TsResult =
   | { kind: "single"; type: TsTypeUse; status: number; contentType?: string; stream?: TsStream; read?: TsRead; parts?: TsPart[] }
@@ -238,6 +252,8 @@ export interface TsOperation {
   errors: TsError[];
   /** Resolved `@useAuth` requirement (see `AuthRequirementIR`); absent without one. */
   auth?: AuthRequirementIR;
+  /** Set by the Next.js client target for `webSocket` meta: the method opens a WebSocket instead of fetching. */
+  webSocket?: true;
 }
 
 export interface TsGroup {

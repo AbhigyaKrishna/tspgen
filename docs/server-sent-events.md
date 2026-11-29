@@ -91,8 +91,7 @@ that use it; used as a regular JSON type (a model property, a request or JSON re
   Actions skip streaming operations — call the client directly.
 - In TypeScript (grouped client), a `text/event-stream` or JSON Lines response next to other success responses or
   with response headers is a result variant whose `body` is an `AsyncIterable` read lazily from the response, next
-  to its `status` and `headers`; variants sharing a status are picked by `Content-Type`. The flat client accepts only
-  a single success stream without headers.
+  to its `status` and `headers`; variants sharing a status are picked by `Content-Type`. The flat client does the same.
 - TypeScript JSON Lines (`JsonlStream<T>`, `application/jsonl` / `application/x-ndjson`): responses are
   `AsyncIterable<T>` (one JSON value per line, CRLF/LF, blank lines skipped, validated like events); request bodies
   take an `AsyncIterable<T> | Iterable<T>`, streamed one line per item with half-duplex `fetch`.

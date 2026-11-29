@@ -34,15 +34,28 @@ export const tsHelpers = {
     const literals = d.members.map((m) => tsHelpers.literal(m.value));
     const tuple = d.values ? `export const ${d.values} = [${literals.join(", ")}] as const;` : "";
     if (d.style === "enum") {
-      const members = d.members.map((m) => `${tsHelpers.jsdoc(m.docs, "  ")}  ${m.name} = ${tsHelpers.literal(m.value)},`);
+      const members = d.members.map((m) => `${tsHelpers.jsdoc(m.docs, "  ", m.deprecated)}  ${m.name} = ${tsHelpers.literal(m.value)},`);
       return `export enum ${d.name} {\n${members.join("\n")}\n}${tuple ? `\n\n${tuple}` : ""}`;
     }
+    const open = tsHelpers.openTypes(d);
     return tuple
-      ? `${tuple}\n\nexport type ${d.name} = (typeof ${d.values})[number];`
-      : `export type ${d.name} = ${literals.join(" | ")};`;
+      ? `${tuple}\n\nexport type ${d.name} = (typeof ${d.values})[number]${open};`
+      : `export type ${d.name} = ${literals.join(" | ")}${open};`;
+  },
+  /** ` | (string & {})` / ` | (number & {})` widening an open enum (`features.enum-unknown`), else "". */
+  openTypes(d: TsEnum): string {
+    if (!d.open) return "";
+    const kinds = new Set(d.members.map((m) => typeof m.value));
+    return [...kinds].sort().map((k) => ` | (${k} & {})`).join("");
   },
   /** zod schema of an enum: the enum object or const-array tuple when there is one, else the literal values. */
   enumSchema(d: TsEnum): string {
+    const closed = tsHelpers.closedEnumSchema(d);
+    if (!d.open) return closed;
+    const kinds = [...new Set(d.members.map((m) => typeof m.value))].sort().map((k) => (k === "string" ? "z.string()" : "z.number()"));
+    return `z.union([${closed}, ${kinds.join(", ")}])`;
+  },
+  closedEnumSchema(d: TsEnum): string {
     const strings = d.members.every((m) => typeof m.value === "string");
     if (d.style === "enum") return `z.enum(${d.name})`;
     if (strings && d.style === "const-array" && d.values) return `z.enum(${d.values})`;
@@ -54,7 +67,10 @@ export const tsHelpers = {
     if (d.kind === "alias") return d.type.effectSchema!;
     if (d.kind === "enum") {
       if (d.style === "enum") return `Schema.Enum(${d.name})`;
-      return `Schema.Literals([${d.members.map((m) => tsHelpers.literal(m.value)).join(", ")}])`;
+      const literals = `Schema.Literals([${d.members.map((m) => tsHelpers.literal(m.value)).join(", ")}])`;
+      if (!d.open) return literals;
+      const kinds = [...new Set(d.members.map((m) => typeof m.value))].sort().map((k) => (k === "string" ? "Schema.String" : "Schema.Finite"));
+      return `Schema.Union([${literals}, ${kinds.join(", ")}]) as unknown as Schema.Codec<${d.name}, unknown>`;
     }
     const fields = d.properties.map((p) => {
       const schema = p.defaultValue
