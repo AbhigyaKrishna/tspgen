@@ -1,0 +1,93 @@
+export type { WebSocketServer };
+
+/** The upgrade request a WebSocket handler serves (path parameters in `params`). */
+export interface UpgradeContext {
+  req: IncomingMessage & { params?: Record<string, string | undefined> };
+}
+
+/** One WebSocket operation: its path pattern, and the check (auth, parameters) before the socket opens. */
+export interface WebSocketRoute {
+  pattern: RegExp;
+  /** Throws an `HttpError` to refuse the upgrade; resolves the handler to run on the open socket. */
+  prepare(req: UpgradeContext["req"]): Promise<(socket: WebSocket) => void | Promise<void>>;
+}
+
+export interface WebSocketOptions {
+  /** Path the service is mounted under (as `app.use(basePath, router)`), stripped before matching. */
+  basePath?: string;
+  /** A `noServer` WebSocketServer to use (e.g. with your own options); one is created otherwise. */
+  wss?: WebSocketServer;
+  /**
+   * What to do with upgrades no route matches: "reject" (404, default when this is the server's only upgrade
+   * listener) or "ignore" (leave them to other listeners).
+   */
+  unmatched?: "reject" | "ignore";
+  /** Errors thrown by handlers, and failures preparing an upgrade that are not `HttpError`s. */
+  onError?: (error: unknown, req: IncomingMessage) => void;
+}
+
+function refuse(socket: Duplex, status: number, body: unknown): void {
+  const payload = body === undefined ? "" : JSON.stringify(body);
+  socket.end(
+    `HTTP/1.1 ${status} ${STATUS_CODES[status] ?? ""}\r\nConnection: close\r\n` +
+      (payload ? `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(payload)}\r\n` : "") +
+      `\r\n${payload}`,
+  );
+}
+
+/**
+ * Serves WebSocket operations on `server`'s upgrade requests: the first route whose pattern matches the path
+ * prepares the call (auth, parameters; an `HttpError` refuses the upgrade with its status and JSON body), then the
+ * socket opens and its handler runs. A handler that throws closes the socket with 1011.
+ */
+export function attachWebSockets(server: Server, routes: readonly WebSocketRoute[], options: WebSocketOptions = {}): WebSocketServer {
+  const wss = options.wss ?? new WebSocketServer({ noServer: true });
+  const base = (options.basePath ?? "").replace(/\/+$/, "");
+  const report = (error: unknown, req: IncomingMessage) => options.onError?.(error, req);
+  server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const url = req.url ?? "/";
+    const query = url.indexOf("?");
+    let path = query < 0 ? url : url.slice(0, query);
+    if (base) {
+      if (path !== base && !path.startsWith(base + "/")) return unmatched();
+      path = path.slice(base.length) || "/";
+    }
+    for (const route of routes) {
+      const match = route.pattern.exec(path);
+      if (!match) continue;
+      const params: Record<string, string | undefined> = {};
+      for (const [name, value] of Object.entries(match.groups ?? {})) {
+        if (value === undefined) continue;
+        try {
+          params[name] = decodeURIComponent(value);
+        } catch {
+          return refuse(socket, 400, { message: "malformed path parameter" });
+        }
+      }
+      const upgrade = Object.assign(req, { params });
+      route.prepare(upgrade).then(
+        (run) =>
+          wss.handleUpgrade(req, socket, head, (ws) => {
+            Promise.resolve()
+              .then(() => run(ws))
+              .catch((error: unknown) => {
+                report(error, req);
+                ws.close(1011);
+              });
+          }),
+        (error: unknown) => {
+          if (error instanceof HttpError) return refuse(socket, error.status, error.body);
+          report(error, req);
+          refuse(socket, 500, undefined);
+        },
+      );
+      return;
+    }
+    unmatched();
+    function unmatched() {
+      const mode = options.unmatched ?? (server.listenerCount("upgrade") > 1 ? "ignore" : "reject");
+      if (mode === "reject") refuse(socket, 404, undefined);
+    }
+  });
+  return wss;
+}

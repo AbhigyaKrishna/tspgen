@@ -335,3 +335,98 @@ with `date-type: date`.
 **Paths** follow the operation's RFC 6570 URI template: simple (`{id}`), reserved (`{+path}`, slashes kept), segment
 (`{/id}`), label (`{.ext}`) and matrix (`{;color}`) expressions. An optional path parameter that is `undefined`
 expands to nothing (`/seg{/id}/x` → `/seg/x`); in the flat style it stays positional (`segment(undefined)`).
+
+## Express server
+
+`@abhigyakrishna/tspgen-ts-express-server` generates an [Express 5](https://expressjs.com) server from the same
+models (`express` ≥ 5 at runtime; `zod` or `effect` for the schema library it validates with; `ws` ≥ 8 for WebSocket
+operations):
+
+```yaml
+options:
+  "@abhigyakrishna/tspgen-typescript":
+    features:
+      zod: true                       # zod schemas: request validation and date codecs
+      effect: true                    # Effect schemas: an alternative to validate with
+    targets:
+      - "@abhigyakrishna/tspgen-ts-express-server":
+          schema-library: zod         # zod | effect (default: zod when features.zod, else effect when features.effect)
+          features:
+            validate: true            # zod checks of parameters, JSON bodies, JSON parts and JSON Lines items, 400 on failure (default true)
+            validate-responses: false # zod checks of handler results before they are written (default false; options.validateResponses overrides)
+```
+
+It writes `server/runtime.ts`, one `server/<service>.ts` per service, `server/websocket.ts` when an operation is a
+WebSocket, and a `server/index.ts` barrel:
+
+```ts
+import { createServer } from "node:http";
+import express from "express";
+import { NotFoundError } from "./generated/api/errors";
+import { attachPetStoreWebSockets, createPetStoreRouter, type PetStoreApiHandlers, type PetStoreAuth } from "./generated/server";
+
+const handlers: PetStoreApiHandlers = {
+  pets: {
+    list: async ({ limit, tags }) => db.pets(limit, tags),
+    get: async ({ petId }) => {
+      const pet = await db.pet(petId);
+      if (!pet) throw new NotFoundError(404, { message: `no pet ${petId}` });
+      return pet;
+    },
+    create: async ({ pet }) => ({ status: 201, body: await db.add(pet), headers: { location: `/pets/${pet.id}` } }),
+    remove: async ({ petId }) => db.remove(petId),
+  },
+  petStore: { health: () => ({ status: "ok" }) },
+};
+const auth: PetStoreAuth = { BearerAuth: async (token, { res }) => Boolean(res && (res.locals.user = await users.byToken(token))) };
+
+const server = createServer(express().use("/api", createPetStoreRouter(handlers, { auth })));
+attachPetStoreWebSockets(server, handlers, { auth, basePath: "/api" }); // only when the service has WebSocket operations
+server.listen(3000);
+```
+
+- **Handlers.** Each interface/namespace gets a `<Group>Handlers` interface; a method takes `<Group><Op>Params` (path,
+  query, header and cookie parameters by name, the body under its parameter name) and a `HandlerContext` (`{ req, res }`)
+  and returns the operation's result: the body, `void`, a result-union variant (`{ status, body, headers }`), or for
+  streams an `AsyncIterable` / `Iterable` (raw streams also a `ReadableStream`). `create<Service>Router(handlers,
+  options)` registers every route (literal segments before parameters) and an error middleware. A result whose
+  `status` is not a status code is a `ResponseValidationError`; an undeclared integer status is written without a body.
+- **Paths** follow the RFC 6570 URI template: simple, reserved (`{+path}`), segment (`{/id}`), label (`{.ext}`) and
+  matrix (`{;color}`) expressions, several variables in one expression and optional parameters anywhere (templates
+  without an Express path syntax become RegExp routes). A required fragment (`{#x}`) parameter can never reach a server:
+  `unsupported-path-expression`, and the operation is skipped.
+- **Schema library.** Validation and decoding use the schemas the TypeScript emitter generates: zod
+  (`<Name>Schema`, `features.zod`) or Effect Schema (`<Name>EffectSchema`, `features.effect`), picked with
+  `schema-library`. Both report 400 issues as `{ message, path }` (Effect through its Standard Schema adapter) and encode
+  responses with the same schemas. Choosing a library whose schemas are not generated warns `unsupported-feature` and
+  validates nothing. Without either, requests are only decoded (types, not constraints).
+- **Parameters** are read from the URL whatever query parser the app uses: exploded and delimited arrays, numbers,
+  booleans, dates (ISO, RFC 7231, Unix timestamps) and structured (JSON) values. A missing required parameter or a
+  value that does not decode is a 400 `RequestValidationError` (`{ message, issues? }`). With `features.validate` the
+  decoded parameters and JSON bodies are also checked by their zod schemas; date codecs always decode.
+- **Request bodies.** JSON (`application/json`, `*+json`), text, binary (`Uint8Array`), file (`Blob`), multipart
+  (`multipart/form-data` and `multipart/mixed`, model or tuple parts: files as `File`/`Blob`, JSON parts parsed and
+  validated, text parts decoded as their scalar, unnamed parts matched by position) are buffered on their route only
+  (`options.bodyLimit`, default 1 MB). JSON Lines and raw (`HttpStream`, `features.raw-streams`) request bodies are
+  `AsyncIterable`s read as the handler iterates (text decoded with the request's charset).
+- **Responses** are written as JSON (codecs encode `Date`s), text, bytes, files (named by `File.name` via
+  `Content-Disposition`), multipart (`form-data` dispositions, files with their names and types), server-sent events
+  (typed `@events` unions by event name with JSON/text/literal data and terminal events, or untyped `SseMessage`s),
+  JSON Lines, or raw byte/text streams; streams stop (closing the handler's iterator) when the client disconnects.
+  Result variants sharing a status are told apart by the body the handler returns (bytes, `Blob`, text, stream or
+  JSON), in declaration order.
+- **Errors.** Throw the generated error classes (`NotFoundError`, …) or any `HttpError`: the router answers with its
+  status and body (typed bodies with date codecs are encoded). Body-parser 4xx errors become `{ message }`; other
+  errors, including `ResponseValidationError`, go to `options.onError`, else to the app's next error handler.
+- **Auth.** A service using `@useAuth` gets `<Service>Auth`, one verifier per scheme (`BearerAuth: (token, ctx) => …`,
+  basic schemes receive `{ username, password }`, API keys their header/query/cookie value; OAuth2 and OpenID Connect
+  are bearer tokens), and its router requires `options.auth`. An operation runs when every scheme of one of its
+  alternatives is present and accepted; with a `NoAuth` alternative an anonymous call (no credential sent) runs too,
+  but a credential that is sent must be accepted. Otherwise 401 `{ message: "Unauthorized" }` with
+  `WWW-Authenticate`. Verifiers can keep what they learn on `ctx.res.locals`. Unsupported schemes (e.g. HTTP Digest)
+  warn `unsupported-auth-scheme`; alternatives needing them never succeed.
+- **WebSockets.** Operations marked `@meta("typescript:ts-express-server", #{ webSocket: true })` (or the Next.js
+  client's `typescript:ts-nextjs-client` key, so one annotation serves both) get handlers `(params, socket, ctx)` with
+  a `ws` `WebSocket`; `attach<Service>WebSockets(server, handlers, options)` serves them on the HTTP server's upgrade
+  requests (`basePath`, an existing `wss`, `unmatched: "reject" | "ignore"`). Auth and parameter failures refuse the
+  upgrade with their status and JSON body; a handler that throws closes the socket with 1011.

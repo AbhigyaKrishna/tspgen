@@ -188,6 +188,12 @@ export const $lib = createTypeSpecLibrary({
         default: paramMessage`Operation '${"operation"}' cannot be a WebSocket: ${"reason"}; it is generated as an HTTP method.`,
       },
     },
+    "express-server-unsupported": {
+      severity: "warning",
+      messages: {
+        default: paramMessage`Operation '${"operation"}' is not routed by the Express server: ${"reason"}.`,
+      },
+    },
     "non-json-body": {
       severity: "warning",
       messages: {

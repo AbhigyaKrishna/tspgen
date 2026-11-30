@@ -1,0 +1,77 @@
+<% const s = it.service; const n = it.names; -%>
+<% for (const eg of it.groups) { -%>
+<% for (const decl of eg.paramsDecls) { -%>
+<%~ decl %>
+
+<% } -%>
+<%~ it.jsdoc(eg.group.docs) %>export interface <%= n.groupHandlers(eg.group) %> {
+<% for (const op of eg.operations) { -%>
+<%~ it.jsdoc(op.docs, "  ", op.deprecated) %>  <%~ it.handlerSignature(eg.group, op) %>
+<% } -%>
+}
+
+<% } -%>
+<%~ it.jsdoc(s.docs) %>export interface <%= n.serviceHandlers(s) %> {
+<% for (const eg of it.groups) { -%>
+  <%= n.groupProperty(eg.group) %>: <%= n.groupHandlers(eg.group) %>;
+<% } -%>
+}
+<% if (it.authMembers.length > 0) { -%>
+
+/** Verifiers of <%= s.name %>'s auth schemes: an operation runs when every scheme of one of its alternatives is present and accepted. */
+export interface <%= n.auth(s) %> {
+<% for (const m of it.authMembers) { -%>
+  /** <%~ m.docs %> */
+  <%~ m.key %>: <%~ m.type %>;
+<% } -%>
+}
+<% } -%>
+<% if (it.routes.length > 0) { -%>
+
+export type <%= n.routerOptions(s) %> = RouterOptions<% if (it.authMembers.length > 0) { %> & { auth: <%= n.auth(s) %> }<% } %>;
+<% } -%>
+<% if (it.sockets.length > 0) { -%>
+
+export type <%= n.socketOptions(s) %> = WebSocketOptions<% if (it.authMembers.length > 0) { %> & { auth: <%= n.auth(s) %> }<% } %>;
+<% } -%>
+
+<% for (const decl of it.hoisted) { -%>
+<%~ decl %>
+
+<% } -%>
+<% if (it.routes.length > 0) { -%>
+<% if (it.encoders.length > 0) { -%>
+const errorEncoders: ErrorEncoder[] = [
+<% for (const e of it.encoders) { -%>
+  <%~ e %>,
+<% } -%>
+];
+
+<% } -%>
+/** An Express router serving <%= s.name %>: mount it with `app.use(<%= n.router(s) %>(handlers<%= it.authMembers.length > 0 ? ", { auth }" : "" %>))`. */
+export function <%= n.router(s) %>(handlers: <%= n.serviceHandlers(s) %>, options: <%= n.routerOptions(s) %><%= it.authMembers.length > 0 ? "" : " = {}" %>): Router {
+  const router = Router();
+<% if (it.parsers) { -%>
+  const parsers = bodyParsers(options);
+<% } -%>
+<% if (it.schemaLib) { -%>
+  const validateResponses = options.validateResponses ?? <%= it.validateResponses %>;
+<% } -%>
+<% for (const route of it.routes) { -%>
+<%~ route.split("\n").map((l) => "  " + l).join("\n") %>
+<% } -%>
+  router.use(errorHandler(options<%= it.encoders.length > 0 ? ", errorEncoders" : "" %>));
+  return router;
+}
+<% } -%>
+<% if (it.sockets.length > 0) { -%>
+
+/** Serves <%= s.name %>'s WebSocket operations on `server`'s upgrade requests. */
+export function <%= n.attach(s) %>(server: Server, handlers: <%= n.serviceHandlers(s) %>, options: <%= n.socketOptions(s) %><%= it.authMembers.length > 0 ? "" : " = {}" %>): WebSocketServer {
+  return attachWebSockets(server, [
+<% for (const socket of it.sockets) { -%>
+<%~ socket.split("\n").map((l) => "    " + l).join("\n") %>
+<% } -%>
+  ], options);
+}
+<% } -%>

@@ -11,7 +11,7 @@ Each language has separate suites for the targets it supports:
 | ---------- | ------------------------------------------------------------------------------------ | -------------------------------------- |
 | Go         | `go/client` — net/http client, models and validation                                 | `go/server` — net/http and Gin servers |
 | Kotlin     | `kotlin/client` — Ktor client and models                                             | `kotlin/server` — Ktor server          |
-| TypeScript | `typescript/client` — Next.js clients, models, Zod, Effect, hooks and Server Actions | No server emitter                      |
+| TypeScript | `typescript/client` — Next.js clients, models, Zod, Effect, hooks and Server Actions | `typescript/server` — generated Next.js client against the generated Express server |
 
 Each suite's `generated/` directory contains its emitted target code. Go and
 Kotlin keep shared model output in the language's `generated/` directory. Go's
@@ -63,5 +63,17 @@ pnpm --filter tspgen-e2e-kotlin test:client
 pnpm --filter tspgen-e2e-kotlin test:server
 ```
 
-For TypeScript, `pnpm --filter tspgen-e2e-typescript test` generates and runs its
-client suite. Its `test:client` command runs the already-generated code.
+For TypeScript, `pnpm --filter tspgen-e2e-typescript test` generates and runs both
+suites. `generate` and `test:client` cover the client suite; `generate:server` and
+`test:server` cover the server suite, which emits the Next.js client and the Express
+server in one emitter run per contract (`config/server-*.yaml`, output in
+`typescript/server/generated/`), serves the generated router (and, for WebSockets, an
+`http.Server`) on an ephemeral port and calls every operation through the generated
+client. It covers `features`, `upload-edges` (multipart, files, SSE), `pet-feed`,
+`raw-streams`, `websocket`, `versioned` (both versions), `paths`, `secure` and `errors`,
+and runs `features` and `upload-edges` again with `date-type: date`:
+
+```sh
+pnpm --filter tspgen-e2e-typescript generate:server
+pnpm --filter tspgen-e2e-typescript test:server
+```

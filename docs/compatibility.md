@@ -30,7 +30,7 @@ TypeSpec decorator, serialization format or protocol is supported.
 | Language | Models | Client | Server | Guide |
 |---|---|---|---|---|
 | Kotlin | Yes: kotlinx.serialization data classes, enums and sealed types | Yes: Ktor `HttpClient` | Yes: Ktor service interfaces, routes and module | [Kotlin](kotlin.md) |
-| TypeScript / JavaScript consumers | Yes: TypeScript interfaces/type aliases, enum styles; optional Zod and Effect schemas | Yes: Next.js/fetch, grouped or flat; optional TanStack Query, Server Actions and Effect | No server target; Server Actions call the generated client | [TypeScript](typescript.md) |
+| TypeScript / JavaScript consumers | Yes: TypeScript interfaces/type aliases, enum styles; optional Zod and Effect schemas | Yes: Next.js/fetch, grouped or flat; optional TanStack Query, Server Actions and Effect | Yes: Express 5 handler interfaces and routers, `ws` WebSockets | [TypeScript](typescript.md) |
 | Go | Yes: structs, enums, union codecs; separate models module | Yes: `net/http`, separate module | Yes: `net/http` or Gin, separate module | [Go](go.md) |
 | Java, C#, Python, Rust, Swift, C/C++, Ruby, PHP | No shipped emitter | No | No | [Adding a language](extending.md) |
 
@@ -128,33 +128,34 @@ Tests: [Kotlin encoding](../packages/kotlin/test/encoding.test.ts),
 ## HTTP operations and transports
 
 Here **Kotlin** means the Ktor client and server unless qualified; **TS grouped**
-and **TS flat** are styles of the Next.js client. Go covers the net/http client,
-net/http server and Gin server.
+and **TS flat** are styles of the Next.js client; **Express** is the Express 5 server target, which
+serves what both client styles send (see [Express server](typescript.md#express-server)). Go covers
+the net/http client, net/http server and Gin server.
 
-| TypeSpec / transport feature | Kotlin | TS grouped | TS flat | Go |
-|---|---|---|---|---|
-| Services, namespaces, interfaces and HTTP operations | Yes | Yes | Yes | Yes, within the JSON subset |
-| URI-template paths (optional path parameters, `{/id}`, `{+path}`, `{.ext}`, `{;name}`) | Yes: client expands every operator; server routes optional (`{id?}`, mid-path segments as two routes) and trailing reserved (`{path...}`, DSL routing) parameters, and reports label/matrix routes `unsupported-path-expression` | Yes: RFC 6570 expansion | Yes: same | Partial: client expands every operator; servers reject optional and operator expressions (`unsupported-operation`) |
-| Scalar path / query parameters | Yes | Yes | Yes | Yes, also enums and text-compatible scalar unions |
-| Header / cookie parameters | Yes | Yes: RFC 7231/Unix dates and delimited arrays in their wire form | Yes: `headers` / `cookies` objects after the query object | Partial: scalar headers; cookies rejected |
-| Array / model parameters | Yes: structured JSON parameter codecs, arrays and query serialization | Yes: structured (record/model/tuple) parameters as JSON text, delimited and exploded arrays | Yes: same encodings in query, header and cookie objects | No: collections and model parameters rejected |
-| JSON request and response bodies | Yes | Yes | Yes | Yes |
-| Bodyless success (`void`, e.g. 204) | Yes | Yes | Yes | Yes, one fixed success status |
-| Several success responses / response headers | Yes: generated result types | Yes: generated result types; same-status variants picked by `Content-Type` | Yes: same result types | No: requires one fixed success and no success response headers |
-| Declared `@error` responses | Yes: typed results/exceptions | Yes: typed error classes, configurable | Partial: single configured error class, optional `error-model` | Yes: raw or typed HTTP errors; fixed/range/default error statuses |
-| Non-JSON text bodies | Yes | Yes: scalar text bodies sent as text, read as the declared scalar | Yes: same | No |
-| Raw binary `bytes` bodies | Yes: `ByteArray`; client has opt-in scoped streaming download | Yes: sends `Uint8Array \| ArrayBuffer \| Blob`, reads `Uint8Array` | Yes: same | No |
-| `Http.File` request bodies / model-form `@multipartBody` uploads | Yes: configurable server buffering/streaming | Yes: `Blob` / `FormData` | Yes: `Blob` / `FormData` | No |
-| `Http.File` / multipart responses | Yes: buffered files and typed model/tuple multipart responses | Yes: `Blob`/`File` downloads; model and tuple multipart responses (form-data and mixed) | Yes: same | No |
-| Tuple-form `@multipartBody` | Yes: named and positional tuple parts | Yes: `item1`, `item2`, … object; named or positional parts | Yes: same | No |
-| `@useAuth` | Yes: client credentials and exact server OR-of-AND provider requirements | Partial: supported credentials and alternatives | Partial: same credentials | No: authenticated operations rejected |
-| Typed SSE (`SSEStream<@events union>`) and untyped `text/event-stream` | Yes: `Flow` | Yes: `AsyncIterable` | Yes: `AsyncIterable` | No |
-| JSON Lines (`JsonlStream<T>`, `application/jsonl` / `application/x-ndjson`) | Yes: request/response `Flow<T>` | Yes: request/response `AsyncIterable<T>`; streams with headers or other successes are result variants | Yes: same | No |
-| Custom/raw HTTP streams (`HttpStream`, wire body `bytes` / `string`) | Opt-in: `features.raw-streams` generates request/response `Flow<ByteArray>` / `Flow<String>` chunks; application owns record framing | Opt-in: `features.raw-streams` (TypeScript emitter) yields `AsyncIterable<Uint8Array>` / `AsyncIterable<string>` (response/declared charset, UTF-16 BOM) and streams iterable or `ReadableStream` request chunks | Opt-in: same | No |
-| Additional framed protocols (e.g. JSON text sequences) | No built-in codec; Kotlin raw streams can carry their wire bytes/text | No built-in codec; raw streams can carry their wire bytes/text | Same | No |
-| SSE-encoded request streams | No: `unsupported-request-stream` error | No | No | No |
-| WebSockets | Opt-in: Ktor client/server `webSocket` metadata and scoped sessions; frame protocols are application-owned | Opt-in: `@meta("typescript:ts-nextjs-client", #{ webSocket: true })` methods open a `WebSocket` (URL, query, credentials, handshake headers via a configurable factory; browsers cannot send headers) | Opt-in: same | No |
-| Automatic pagination / long-running-operation polling | No generated helper | No generated helper | No generated helper | No generated helper |
+| TypeSpec / transport feature | Kotlin | TS grouped | TS flat | Express | Go |
+|---|---|---|---|---|---|
+| Services, namespaces, interfaces and HTTP operations | Yes | Yes | Yes | Yes: one router per service, handler interface per group | Yes, within the JSON subset |
+| URI-template paths (optional path parameters, `{/id}`, `{+path}`, `{.ext}`, `{;name}`) | Yes: client expands every operator; server routes optional (`{id?}`, mid-path segments as two routes) and trailing reserved (`{path...}`, DSL routing) parameters, and reports label/matrix routes `unsupported-path-expression` | Yes: RFC 6570 expansion | Yes: same | Yes: every operator, optional parameters anywhere (Express path strings or RegExp routes); required fragment parameters `unsupported-path-expression` | Partial: client expands every operator; servers reject optional and operator expressions (`unsupported-operation`) |
+| Scalar path / query parameters | Yes | Yes | Yes | Yes, also enums and scalar unions; 400 when a value does not decode | Yes, also enums and text-compatible scalar unions |
+| Header / cookie parameters | Yes | Yes: RFC 7231/Unix dates and delimited arrays in their wire form | Yes: `headers` / `cookies` objects after the query object | Yes: RFC 7231/Unix dates and delimited arrays decoded from their wire form | Partial: scalar headers; cookies rejected |
+| Array / model parameters | Yes: structured JSON parameter codecs, arrays and query serialization | Yes: structured (record/model/tuple) parameters as JSON text, delimited and exploded arrays | Yes: same encodings in query, header and cookie objects | Yes: exploded and delimited arrays; structured (record/model/tuple) parameters parsed from JSON text | No: collections and model parameters rejected |
+| JSON request and response bodies | Yes | Yes | Yes | Yes: validated with zod or Effect schemas (`features.validate`, optional `validate-responses`) | Yes |
+| Bodyless success (`void`, e.g. 204) | Yes | Yes | Yes | Yes | Yes, one fixed success status |
+| Several success responses / response headers | Yes: generated result types | Yes: generated result types; same-status variants picked by `Content-Type` | Yes: same result types | Yes: handlers return `{ status, body, headers }` variants; same-status variants told apart by the returned body | No: requires one fixed success and no success response headers |
+| Declared `@error` responses | Yes: typed results/exceptions | Yes: typed error classes, configurable | Partial: single configured error class, optional `error-model` | Yes: thrown generated error classes or any `HttpError`, bodies encoded with their codecs | Yes: raw or typed HTTP errors; fixed/range/default error statuses |
+| Non-JSON text bodies | Yes | Yes: scalar text bodies sent as text, read as the declared scalar | Yes: same | Yes | No |
+| Raw binary `bytes` bodies | Yes: `ByteArray`; client has opt-in scoped streaming download | Yes: sends `Uint8Array \| ArrayBuffer \| Blob`, reads `Uint8Array` | Yes: same | Yes: `Uint8Array` request and response bodies | No |
+| `Http.File` request bodies / model-form `@multipartBody` uploads | Yes: configurable server buffering/streaming | Yes: `Blob` / `FormData` | Yes: `Blob` / `FormData` | Yes: buffered (`bodyLimit`); files as `File`/`Blob`, JSON parts validated, `form-data` and `mixed` | No |
+| `Http.File` / multipart responses | Yes: buffered files and typed model/tuple multipart responses | Yes: `Blob`/`File` downloads; model and tuple multipart responses (form-data and mixed) | Yes: same | Yes: files with `Content-Disposition` names; model and tuple multipart (form-data and mixed) | No |
+| Tuple-form `@multipartBody` | Yes: named and positional tuple parts | Yes: `item1`, `item2`, … object; named or positional parts | Yes: same | Yes: same `item1`, `item2`, … object; named or positional parts | No |
+| `@useAuth` | Yes: client credentials and exact server OR-of-AND provider requirements | Partial: supported credentials and alternatives | Partial: same credentials | Partial: bearer (also OAuth2/OpenID Connect tokens), basic and API key verifiers with OR-of-AND alternatives and 401 challenges; other schemes warn and their alternatives never succeed | No: authenticated operations rejected |
+| Typed SSE (`SSEStream<@events union>`) and untyped `text/event-stream` | Yes: `Flow` | Yes: `AsyncIterable` | Yes: `AsyncIterable` | Yes: handlers return `AsyncIterable` / `Iterable` events, typed by event name, terminal events | No |
+| JSON Lines (`JsonlStream<T>`, `application/jsonl` / `application/x-ndjson`) | Yes: request/response `Flow<T>` | Yes: request/response `AsyncIterable<T>`; streams with headers or other successes are result variants | Yes: same | Yes: request/response `AsyncIterable<T>`, items validated | No |
+| Custom/raw HTTP streams (`HttpStream`, wire body `bytes` / `string`) | Opt-in: `features.raw-streams` generates request/response `Flow<ByteArray>` / `Flow<String>` chunks; application owns record framing | Opt-in: `features.raw-streams` (TypeScript emitter) yields `AsyncIterable<Uint8Array>` / `AsyncIterable<string>` (response/declared charset, UTF-16 BOM) and streams iterable or `ReadableStream` request chunks | Opt-in: same | Opt-in: `features.raw-streams` reads `AsyncIterable<Uint8Array>` / `AsyncIterable<string>` (request charset) and writes iterables or `ReadableStream`s | No |
+| Additional framed protocols (e.g. JSON text sequences) | No built-in codec; Kotlin raw streams can carry their wire bytes/text | No built-in codec; raw streams can carry their wire bytes/text | Same | Same | No |
+| SSE-encoded request streams | No: `unsupported-request-stream` error | No | No | No | No |
+| WebSockets | Opt-in: Ktor client/server `webSocket` metadata and scoped sessions; frame protocols are application-owned | Opt-in: `@meta("typescript:ts-nextjs-client", #{ webSocket: true })` methods open a `WebSocket` (URL, query, credentials, handshake headers via a configurable factory; browsers cannot send headers) | Opt-in: same | Opt-in: `@meta("typescript:ts-express-server", #{ webSocket: true })` (or the client key) serves `ws` handlers through `attach<Service>WebSockets` | No |
+| Automatic pagination / long-running-operation polling | No generated helper | No generated helper | No generated helper | No generated helper | No generated helper |
 
 Qualifications:
 
@@ -179,7 +180,9 @@ Qualifications:
   Text honors the declared/request/response charset, defaulting to UTF-8. Unsupported request media types
   or charsets answer 415; malformed request text answers 400 when consumed. Declared error responses remain buffered.
 - Upload support does not imply arbitrary MIME support: TS sends `FormData` as
-  `multipart/form-data`, including for a declared `multipart/mixed` body. Inherited
+  `multipart/form-data`, including for a declared `multipart/mixed` body. The Express server
+  accepts either media type and buffers multipart and file bodies up to `options.bodyLimit`
+  (default 1 MB); only JSON Lines and raw request streams are read incrementally. Inherited
   multipart parts and `Http.File` in JSON have additional limits; see [uploads](uploads.md).
 - TS React Query hooks and Server Actions skip upload and streaming operations.
   Server Actions exist only in the grouped style. Effect client methods/Streams are
@@ -192,7 +195,10 @@ Implementation: [shared HTTP IR](../packages/core/src/ir/services.ts),
 [Ktor server planning](../packages/kotlin-ktor-server/src/plan.ts),
 [Ktor WebSocket validation](../packages/kotlin-ktor-client/src/websocket.ts),
 [TS grouped planning](../packages/ts-nextjs-client/src/plan.ts),
-[TS flat validation](../packages/ts-nextjs-client/src/flat.ts) and
+[TS flat validation](../packages/ts-nextjs-client/src/flat.ts),
+[Express planning](../packages/ts-express-server/src/plan.ts),
+[Express routes](../packages/ts-express-server/src/paths.ts),
+[Express runtime](../packages/ts-express-server/templates/ts-express/runtime.eta) and
 [Go operation validation](../packages/go/src/transform/operations.ts).
 Tests: [Ktor client](../packages/kotlin-ktor-client/test/client.test.ts),
 [Ktor server](../packages/kotlin-ktor-server/test/server.test.ts),
@@ -205,6 +211,11 @@ Tests: [Ktor client](../packages/kotlin-ktor-client/test/client.test.ts),
 [TS grouped client](../packages/ts-nextjs-client/test/client.test.ts),
 [TS flat client](../packages/ts-nextjs-client/test/flat.test.ts),
 [TS auth runtime](../packages/ts-nextjs-client/test/auth.runtime.test.ts),
+[Express server runtime](../packages/ts-express-server/test/server.runtime.test.ts),
+[Express transports](../packages/ts-express-server/test/transports.runtime.test.ts),
+[Express multipart, files, structured parameters and defaults](../packages/ts-express-server/test/coverage.runtime.test.ts),
+[Express Effect validation](../packages/ts-express-server/test/effect.runtime.test.ts),
+[TS client against Express server](../e2e/typescript/server/test),
 [Go client/server](../packages/go/test/emitter.test.ts) and
 [Gin server](../packages/go-gin-server/test/emitter.test.ts).
 

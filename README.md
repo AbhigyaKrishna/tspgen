@@ -11,6 +11,7 @@ The core is language-neutral; languages and server/client libraries plug in as s
 | `@abhigyakrishna/tspgen-kotlin-ktor-client` | Target: Ktor `HttpClient` SDK |
 | `@abhigyakrishna/tspgen-typescript` | The TypeSpec emitter for TypeScript: interfaces, literal-union enums, optional Zod and Effect schemas, result/error types, `@TS.*` decorators |
 | `@abhigyakrishna/tspgen-ts-nextjs-client` | Target: Next.js client SDK — typed `fetch` client, optional Effect client, TanStack Query hooks, Server Actions |
+| `@abhigyakrishna/tspgen-ts-express-server` | Target: Express 5 server — handler interfaces, routers, auth verifiers, uploads, streams, SSE and `ws` WebSockets; validation with the generated zod or Effect schemas |
 | `@abhigyakrishna/tspgen-go` | Go emitter: JSON models in their own Go module (initial implementation) |
 | `@abhigyakrishna/tspgen-go-nethttp-client` | Target: Go `net/http` client in its own module (initial implementation) |
 | `@abhigyakrishna/tspgen-go-nethttp-server` | Target: Go `net/http` server in its own module (initial implementation) |
@@ -25,6 +26,8 @@ npm install -D @typespec/compiler @typespec/http @abhigyakrishna/tspgen-kotlin \
 # and React for the query hooks)
 npm install -D @abhigyakrishna/tspgen-typescript @abhigyakrishna/tspgen-ts-nextjs-client
 npm install zod @tanstack/react-query react
+# Express server target (generated code needs express 5)
+npm install -D @abhigyakrishna/tspgen-ts-express-server && npm install express ws   # ws only for WebSocket operations
 ```
 
 ## Documentation
@@ -33,7 +36,7 @@ npm install zod @tanstack/react-query react
 |---|---|
 | [Implementation compatibility](docs/compatibility.md) | TypeSpec feature support across Kotlin, TypeScript and Go, target differences, limits and implementation evidence |
 | [Kotlin](docs/kotlin.md) | `tspconfig.yaml`, packages, output layout, generics, date/time, sealed unions, Ktor server and client |
-| [TypeScript / Next.js](docs/typescript.md) | Models, zod schemas, grouped and flat Next.js clients, TanStack Query, Server Actions |
+| [TypeScript / Next.js](docs/typescript.md) | Models, zod schemas, grouped and flat Next.js clients, TanStack Query, Server Actions, Express server |
 | [Go](docs/go.md) | Models, `net/http` client and server, Gin server |
 | [Options reference](docs/options.md) | Every emitter and target option, with kinds and defaults |
 | [Uploads](docs/uploads.md) | Multipart and file bodies |

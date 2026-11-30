@@ -1,0 +1,71 @@
+{
+  "name": "@abhigyakrishna/tspgen-ts-express-server",
+  "version": "0.3.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AbhigyaKrishna/tspgen.git",
+    "directory": "packages/ts-express-server"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "templates"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "prepack": "cp ../../LICENSE ."
+  },
+  "dependencies": {
+    "@abhigyakrishna/tspgen-core": "workspace:*",
+    "@abhigyakrishna/tspgen-typescript": "workspace:*"
+  },
+  "peerDependencies": {
+    "@typespec/compiler": "^1.16.0",
+    "@typespec/http": "^1.16.0",
+    "effect": ">=4.0.4 <5",
+    "express": ">=5.0.0 <6",
+    "ws": ">=8.0.0 <9",
+    "zod": ">=4.3.0 <5"
+  },
+  "peerDependenciesMeta": {
+    "effect": {
+      "optional": true
+    },
+    "express": {
+      "optional": true
+    },
+    "ws": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/ws": "^8.18.1",
+    "@typespec/compiler": "1.16.0",
+    "@typespec/events": "0.86.0",
+    "@typespec/http": "1.16.0",
+    "@typespec/sse": "0.86.0",
+    "@typespec/streams": "0.86.0",
+    "@typespec/versioning": "0.86.0",
+    "effect": "^4.0.4",
+    "express": "^5.3.0",
+    "ws": "^8.18.3",
+    "zod": "^4.6.5"
+  }
+}

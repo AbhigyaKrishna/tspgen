@@ -1,0 +1,11 @@
+emit:
+  - "@abhigyakrishna/tspgen-typescript"
+options:
+  "@abhigyakrishna/tspgen-typescript":
+    emitter-output-dir: "{project-root}/../server/generated/versioned-v2"
+    version: "2024-06-01"
+    features:
+      zod: true
+    targets:
+      - "@abhigyakrishna/tspgen-ts-nextjs-client": { features: { react-query: false, server-actions: false } }
+      - "@abhigyakrishna/tspgen-ts-express-server": {}

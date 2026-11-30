@@ -1,8 +1,23 @@
 # Changelog
 
 All packages (`@abhigyakrishna/tspgen-core`, `-kotlin`, `-kotlin-ktor-server`, `-kotlin-ktor-client`,
-`-typescript`, `-ts-nextjs-client`, `-go`, `-go-nethttp-client`, `-go-nethttp-server`, `-go-gin-server`)
+`-typescript`, `-ts-nextjs-client`, `-ts-express-server`, `-go`, `-go-nethttp-client`, `-go-nethttp-server`, `-go-gin-server`)
 are released together with the same version.
+
+## Unreleased
+
+### Added
+
+- `@abhigyakrishna/tspgen-ts-express-server`: an Express 5 server target for the TypeScript emitter. Per group a
+  `<Group>Handlers` interface and `<Group><Op>Params` types; per service `create<Service>Router(handlers, options)`
+  returning a `Router`, `<Service>Auth` verifiers for `@useAuth` schemes (bearer, basic, API keys; `NoAuth`
+  alternatives), and `attach<Service>WebSockets` (`ws`) for WebSocket operations. Every RFC 6570 path operator but
+  fragments is routed; parameters are decoded and, with `features.zod`, validated (`features.validate`) together with
+  JSON bodies, multipart JSON parts and JSON Lines items. Serves JSON, text, binary, file, multipart (form-data and
+  mixed) and JSON Lines / raw stream request bodies; writes JSON, text, bytes, files, multipart, server-sent events
+  (typed and untyped), JSON Lines and raw stream responses, result variants with headers (also several sharing a
+  status), and thrown `HttpError`s with codec-encoded bodies. `features.validate-responses` checks handler results.
+  Validation uses the generated zod or Effect schemas (`schema-library`, default zod when `features.zod` is on).
 
 ## 0.3.0 — 2026-11-30
 

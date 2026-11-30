@@ -1,0 +1,11 @@
+emit:
+  - "@abhigyakrishna/tspgen-typescript"
+options:
+  "@abhigyakrishna/tspgen-typescript":
+    emitter-output-dir: "{project-root}/../server/generated/raw-streams"
+    features:
+      zod: true
+      raw-streams: true
+    targets:
+      - "@abhigyakrishna/tspgen-ts-nextjs-client": { features: { react-query: false, server-actions: false } }
+      - "@abhigyakrishna/tspgen-ts-express-server": {}
