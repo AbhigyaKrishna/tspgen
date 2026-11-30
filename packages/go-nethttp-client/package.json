@@ -1,6 +1,6 @@
 {
   "name": "@abhigyakrishna/tspgen-go-nethttp-client",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/AbhigyaKrishna/tspgen.git", "directory": "packages/go-nethttp-client" },
   "publishConfig": { "registry": "https://npm.pkg.github.com" },
