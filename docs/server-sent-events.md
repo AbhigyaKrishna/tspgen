@@ -38,10 +38,10 @@ that use it; used as a regular JSON type (a model property, a request or JSON re
 
 | Target | Typed stream (`SSEStream<PetEvents>`) | Untyped stream |
 |---|---|---|
-| Kotlin models | `sealed interface PetEvents` (not `@Serializable`) with `data class Added(val data: Pet)`, …, `data object Done` for literal payloads; a class whose name would shadow a payload type (`userConnect: UserConnect`) gets an `Event` suffix | `data class SseMessage(data, event?, id?)`, generated once when used |
+| Kotlin models | `sealed interface PetEvents` (not `@Serializable`) with `data class Added(val data: Pet)`, …, `data object Done` for literal payloads; a class whose name would shadow a payload type (`userConnect: UserConnect`) gets an `Event` suffix | `data class SseMessage(data, event?, id?, retry?)`, generated once when used |
 | Ktor server | `suspend fun watch(room: String): Flow<PetEvents>` | `Flow<SseMessage>` |
 | Ktor client | `fun watch(room: String): Flow<PetEvents>` — cold: collecting it sends the request | `Flow<SseMessage>` |
-| TypeScript models | `type PetEvents = \| { event: "added"; data: Pet } \| …` (zod: `z.discriminatedUnion("event", …)`, `z.union` when event names repeat) | `interface SseMessage { event?; data; id? }` |
+| TypeScript models | `type PetEvents = \| { event: "added"; data: Pet } \| …` (zod: `z.discriminatedUnion("event", …)`, `z.union` when event names repeat) | `interface SseMessage { event?; data; id?; retry? }` |
 | Next.js grouped client | `async *watch(params, options?): AsyncIterable<PetEvents>` | `AsyncIterable<SseMessage>` |
 | Next.js flat client | `async *watch(query, init?: { signal?: AbortSignal }): AsyncIterable<PetEvents>` | `AsyncIterable<SseMessage>` |
 
@@ -95,12 +95,56 @@ that use it; used as a regular JSON type (a model property, a request or JSON re
 - TypeScript JSON Lines (`JsonlStream<T>`, `application/jsonl` / `application/x-ndjson`): responses are
   `AsyncIterable<T>` (one JSON value per line, CRLF/LF, blank lines skipped, validated like events); request bodies
   take an `AsyncIterable<T> | Iterable<T>`, streamed one line per item with half-duplex `fetch`.
-- Kotlin responses with headers or multiple success variants use the scoped callback API below. Neither language implements SSE request bodies or automatic custom record framing,
-  reconnection / `Last-Event-ID` (the clients report `id:` on `SseMessage` only), or sending `id:` / `retry:` from
-  typed events. In Kotlin, a model of your own named `SseMessage` in the models package clashes with the untyped
+- Kotlin responses with headers or multiple success variants use the scoped callback API below. Neither language implements SSE request bodies or automatic custom record framing; see
+  [Reconnection and Last-Event-ID](#reconnection-and-last-event-id) for resuming streams. In Kotlin, a model of your own named `SseMessage` in the models package clashes with the untyped
   message class (`sse-message-conflict`), as does a TypeScript type named `SseMessage`; rename it with
   `@Kotlin.name` / `@TS.name`.
 
+
+## Reconnection and Last-Event-ID
+
+Clients reconnect only when asked to; without configuration a stream ends when its connection does, as before.
+
+```ts
+const api = createPetStoreClient({ baseUrl, sseReconnect: { maxAttempts: 5, initialDelayMs: 1000, maxDelayMs: 30_000 } });
+new PetStoreClient({ baseUrl, sseReconnect: {} });          // flat client: ClientOptions.sseReconnect
+```
+
+```kotlin
+val api = PetStoreApiClient(http, baseUrl, sseReconnect = SseReconnect(maxAttempts = 5, initialDelayMillis = 1000))
+```
+
+With `sseReconnect` (`SseReconnect`, exported from the client; in Kotlin a data class in the client package taken by
+the API client and the group clients that stream events), a single event stream (`SSEStream<…>` or an untyped
+`text/event-stream` result, not result variants) whose connection fails (a network error: fetch's `TypeError` or a
+failing body read in TypeScript, an `IOException` in Kotlin) or ends before a declared `@terminalEvent` is requested
+again with `Last-Event-ID` set to the last event id received (ids of events without data count, as in browsers; an
+empty id sends none). The delay is the server's last `retry:`, else `initialDelayMs` / `initialDelayMillis`
+(default 1000) doubled per consecutive failed attempt up to `maxDelayMs` / `maxDelayMillis` (default 30000).
+`maxAttempts` (default 5) counts consecutive reconnection attempts; every event received resets it; when it is
+exhausted the stream rethrows the last network error, or ends. 5xx responses to a reconnect (or the first request) are
+retried within the same budget; a 4xx is thrown as the operation's usual error at once; a 204 ends the stream, as does
+a terminal event. Event decoding and validation errors are never retried. Cancellation stops waiting: an aborted
+`RequestOptions.signal` / `init.signal` (and an Effect Stream's interruption) rejects the iteration, and cancelling a
+Kotlin collection cancels the delay. Only GET and HEAD streams reconnect: a POST stream may not be safe to send twice,
+so it needs `allowUnsafeMethods: true`. A caller's own `Last-Event-ID` header is sent on the first request (resume a
+stream across process restarts) and replaced on reconnects. Effect clients reconnect through the fetch client they
+wrap. Typed events stay `{ event, data }` / sealed values; `SseMessage` reports `id` (the last id) and `retry` (the
+event's `retry:`). Credentials are resolved again for every connection.
+
+Servers:
+
+- **Express.** Every event-stream route puts the request's `Last-Event-ID` on the handler context
+  (`ctx.lastEventId`, undefined on a first connection). A single event stream's handler may yield events with
+  `id` and `retry` (`(PetEvents) & SseFields`; `SseMessage` has both), written as `id:` and `retry:`; CR/LF are
+  removed from ids, ids containing NUL and negative or non-integer retries are dropped.
+- **Ktor server.** `SseMessage(data, event, id, retry)` writes `id:` and `retry:` in both writer modes (a negative
+  retry is dropped). `features.sse-resume` (default false, as it changes service signatures) adds a trailing
+  `lastEventId: String?` parameter (the `Last-Event-ID` header) to every event-stream operation — unless it already
+  has a parameter of that name, e.g. a declared `@header("Last-Event-ID") lastEventId?: string` — and makes a single
+  typed stream return `Flow<SseEnvelope<PetEvents>>`: `SseEnvelope(value, id = "42", retry = 3000)` (ServerSupport.kt)
+  sends the event with `id:` and `retry:`. Result variants keep their `Flow<PetEvents>` bodies. Without the feature,
+  read the header through `features.call-access` or a `context` meta entry.
 
 ## JSON Lines (Kotlin)
 

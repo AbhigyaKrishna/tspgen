@@ -1,4 +1,5 @@
 export { $lib, reportDiagnostic, createDiagnostic, errorMessage } from "./lib.js";
+export { apiVersionOptionSchema, declaresApiVersionParam, type ApiVersionOption } from "./api-version.js";
 export { apiVersionConstants, constantCase, pascal, type ApiVersionConstant } from "./naming.js";
 export * from "./ir/types.js";
 export { collectDefault, ExactNumericDefault } from "./ir/defaults.js";

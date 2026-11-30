@@ -56,7 +56,7 @@ describe("ts-nextjs @meta keys (flat client)", () => {
     );
     expect(client).toContain('    return this.send("GET", "/items", undefined, init);');
     expect(client).toContain(
-      '    const response = await this.request("GET", "/items/watch", undefined, { next: {"revalidate":0}, ...init, accept: "text/event-stream" });',
+      'this.request("GET", "/items/watch", undefined, { next: {"revalidate":0}, ...init, accept: "text/event-stream", lastEventId })',
     );
     expect(typecheck(outputs)).toBe("");
   });

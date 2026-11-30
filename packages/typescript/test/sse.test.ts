@@ -105,12 +105,17 @@ export interface SseMessage {
    * The last \`id:\`.
    */
   id?: string;
+  /**
+   * The event's \`retry:\` reconnection delay in milliseconds.
+   */
+  retry?: number;
 }
 
 export const SseMessageSchema: z.ZodType<SseMessage> = z.object({
   event: z.string().exactOptional(),
   data: z.string(),
   id: z.string().exactOptional(),
+  retry: z.number().int().exactOptional(),
 });
 `);
     expect(outputs["models/index.ts"]).toContain('export * from "./SseMessage";');

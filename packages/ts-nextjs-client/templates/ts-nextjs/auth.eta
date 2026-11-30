@@ -1,39 +1,62 @@
-/** One scheme of an operation's auth requirement: how its credential is sent (`RequestSpec.auth`). */
+/**
+ * One scheme of an operation's auth requirement: how its credential is sent (`RequestSpec.auth`). A `custom` scheme
+ * is one the client cannot send itself: only the `customAuth` hook can supply it.
+ */
 <%= it.exported ? "export " : "" %>interface AuthScheme {
   id: string;
-  kind: "bearer" | "basic" | "apiKey";
+  kind: "bearer" | "basic" | "apiKey" | "custom";
   in?: "header" | "query" | "cookie";
   name?: string;
 }
 
-/** Credentials as request entries: `[name, value]` headers, query parameters and cookies. */
+/** Credentials as request entries: `[name, value]` headers, query parameters and cookies, and the schemes sent. */
 interface AuthEntries {
   headers: [string, string][];
   query: [string, string][];
   cookies: [string, string][];
+  schemes: string[];
+}
+
+/** What a `customAuth` hook fills in for a custom scheme: headers and query parameters to send. */
+interface CustomAuthEntries {
+  method: string;
+  url: string;
+  headers: Headers;
+  query: URLSearchParams;
 }
 
 /**
- * Asks the providers (by scheme id) for the credentials of the first alternative they all supply, and returns how
- * to send them; nothing when no alternative is satisfied (the server decides). A provider is called at most once;
- * undefined, null and "" count as no credential.
+ * Asks the providers (by scheme id; a static value is used as is) for the credentials of the first alternative they
+ * all supply, and returns how to send them; nothing when no alternative is satisfied (the server decides). A
+ * provider is called at most once; undefined, null and "" count as no credential. A custom scheme is supplied by
+ * `customAuth` (called at most once per scheme), with fresh headers and query parameters it may set; returning
+ * false means it has no credential.
  */
 async function resolveAuth(
   providers: object | undefined,
   alternatives: readonly (readonly AuthScheme[])[],
+  customAuth?: (scheme: string, request: CustomAuthEntries) => unknown,
+  method = "GET",
+  url = "",
 ): Promise<AuthEntries> {
-  const entries: AuthEntries = { headers: [], query: [], cookies: [] };
-  if (providers === undefined) return entries;
-  const lookup = providers as Record<string, (() => unknown) | undefined>;
+  const entries: AuthEntries = { headers: [], query: [], cookies: [], schemes: [] };
+  const lookup = (providers ?? {}) as Record<string, unknown>;
   const values: Record<string, unknown> = Object.create(null);
-  const credential = async (id: string): Promise<unknown> => {
-    if (!(id in values)) values[id] = Object.prototype.hasOwnProperty.call(lookup, id) ? await lookup[id]?.() : undefined;
-    return values[id];
+  const credential = async (scheme: AuthScheme): Promise<unknown> => {
+    if (scheme.id in values) return values[scheme.id];
+    if (scheme.kind === "custom") {
+      const request: CustomAuthEntries = { method, url, headers: new globalThis.Headers(), query: new URLSearchParams() };
+      values[scheme.id] = customAuth === undefined || (await customAuth(scheme.id, request)) === false ? undefined : request;
+    } else {
+      const provider = Object.prototype.hasOwnProperty.call(lookup, scheme.id) ? lookup[scheme.id] : undefined;
+      values[scheme.id] = typeof provider === "function" ? await (provider as () => unknown)() : provider;
+    }
+    return values[scheme.id];
   };
   for (const alternative of alternatives) {
     const found: [AuthScheme, unknown][] = [];
     for (const scheme of alternative) {
-      const value = await credential(scheme.id);
+      const value = await credential(scheme);
       if (value === undefined || value === null || value === "") break;
       found.push([scheme, value]);
     }
@@ -43,11 +66,16 @@ async function resolveAuth(
       else if (scheme.kind === "basic") {
         const { username, password } = value as { username: string; password: string };
         entries.headers.push(["authorization", `Basic ${base64(`${username}:${password}`)}`]);
+      } else if (scheme.kind === "custom") {
+        const custom = value as CustomAuthEntries;
+        custom.headers.forEach((headerValue, name) => entries.headers.push([name, headerValue]));
+        custom.query.forEach((queryValue, name) => entries.query.push([name, queryValue]));
       } else {
         const target = scheme.in === "query" ? entries.query : scheme.in === "cookie" ? entries.cookies : entries.headers;
         target.push([scheme.name ?? scheme.id, String(value)]);
       }
     }
+    entries.schemes = alternative.map((scheme) => scheme.id);
     break;
   }
   return entries;

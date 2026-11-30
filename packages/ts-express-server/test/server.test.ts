@@ -116,17 +116,47 @@ describe("Express server target", () => {
         @get @route("/x{.ext}{;v}/{a,b}") odd(@path ext: string, @path v?: string, @path a: string, @path b: string): void;
       }
     `);
-    expect(outputs["server/media.ts"]).toBeDefined();
+    const media = outputs["server/media.ts"]!;
+    expect(media).toBeDefined();
+    // Event streams see the client's Last-Event-ID and may yield events with id / retry.
+    expect(media).toContain('router.get("/media/events", async (req, res) => {\n    const ctx: HandlerContext = { req, res, lastEventId: req.get("last-event-id") };');
+    expect(media).toContain("AsyncIterable<(Feed) & SseFields>");
+    expect(media).toContain("AsyncIterable<(SseMessage) & SseFields>");
+    expect(media).toContain("AsyncIterable<Pet> | Iterable<Pet>");
+    expect(media).toContain('router.get("/media/lines", async (req, res) => {\n    const ctx: HandlerContext = { req, res };');
     expect(typecheck(outputs)).toBe("");
   });
 
-  it("reports auth schemes it cannot check", async () => {
-    const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-typescript", { targets: [{ [TARGET]: {} }] }).compileAndDiagnose(`
+  it("reports auth schemes it cannot check and lets a custom verifier check them", async () => {
+    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-typescript", { targets: [{ [TARGET]: {} }] }).compileAndDiagnose(`
       @service @useAuth(Digest | BearerAuth) namespace Sec {
         model Digest { type: AuthType.http; scheme: "Digest" }
         @route("/s") op s(): void;
       }
     `);
     expect(diagnostics.map((d) => d.code)).toEqual(["@abhigyakrishna/tspgen-core/unsupported-auth-scheme"]);
+    expect(diagnostics[0]?.message).toBe(
+      "Auth scheme 'Digest' (http Digest) has no built-in support in the Express server; alternatives needing it are only used through a custom verifier (auth.Digest).",
+    );
+    const service = Object.entries(outputs).find(([path]) => path.startsWith("server/") && path.endsWith("sec.ts"))?.[1] ?? Object.values(outputs).join("\n");
+    expect(service).toContain('await authorize(ctx, [[{ id: "Digest", kind: "custom", challenge: "Digest" }], [{ id: "BearerAuth", kind: "bearer" }]], options.auth);');
+    expect(service).toContain("  Digest?: CustomAuthVerifier;");
+    expect(service).toContain("  BearerAuth: AuthVerifier<string>;");
+    expect(service).toContain("& { auth: SecAuth }");
+    expect(typecheck(outputs)).toBe("");
+  });
+
+  it("fails closed for custom-only operations without a verifier; auth is then optional", async () => {
+    const [{ outputs }] = await Tester.emit("@abhigyakrishna/tspgen-typescript", { targets: [{ [TARGET]: {} }] }).compileAndDiagnose(`
+      @service @useAuth(Sig) namespace Sec {
+        model Sig { type: AuthType.http; scheme: "Signature" }
+        @route("/s") op s(): void;
+      }
+    `);
+    const service = Object.entries(outputs).find(([path]) => path.startsWith("server/") && path.endsWith("sec.ts"))?.[1] ?? Object.values(outputs).join("\n");
+    expect(service).toContain('await authorize(ctx, [[{ id: "Sig", kind: "custom", challenge: "Signature" }]], options.auth);');
+    expect(service).toContain("& { auth?: SecAuth }");
+    expect(service).toContain(": SecRouterOptions = {}): Router {");
+    expect(typecheck(outputs)).toBe("");
   });
 });

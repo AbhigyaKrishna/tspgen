@@ -4,9 +4,14 @@ options:
   "@abhigyakrishna/tspgen-kotlin":
     emitter-output-dir: "{project-root}/../generated/versioned/v2"
     package: "com.example.library.v2"
+    features:
+      # Fixtures predate the 0.3.2 strict-optionals default (OptionalValue<T> fields); see docs/upgrading.md.
+      strict-optionals: false
     # no version: the latest (v2)
     targets:
       - "@abhigyakrishna/tspgen-kotlin-ktor-server":
           output-dir: "{project-root}/../server/generated/versioned-v2"
+          api-version: { in: header, name: X-Api-Version }
       - "@abhigyakrishna/tspgen-kotlin-ktor-client":
           output-dir: "{project-root}/../client/generated/versioned-v2"
+          api-version: { in: header, name: X-Api-Version }

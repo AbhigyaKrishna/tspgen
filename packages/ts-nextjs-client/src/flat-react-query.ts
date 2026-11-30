@@ -3,6 +3,8 @@ import { renderImports, type TsImport, type TsIR, type TsOperation, type TsServi
 import type { NextOpExtras } from "./extras.js";
 import { nextjsHelpers as h, queryObjectType } from "./helpers.js";
 import { names } from "./names.js";
+import { flatShape, infiniteOptions } from "./paging.js";
+import type { PagingView } from "./plan.js";
 
 /** What the React Query files contain (both client styles); queries.ts is always emitted with react-query. */
 export interface ReactQueryOutput {
@@ -62,6 +64,19 @@ export interface FlatRqGroup {
   prop: string;
   queries: FlatRqOperation[];
   mutations: FlatRqOperation[];
+  /** `useInfinite<Op>` hooks of paging operations. */
+  infinite: FlatRqInfinite[];
+}
+
+export interface FlatRqInfinite {
+  op: string;
+  hook: string;
+  vars?: string;
+  varsDecl: string;
+  data: string;
+  pageParam: string;
+  key: string;
+  lines: string[];
 }
 
 export interface FlatRqService {
@@ -194,7 +209,37 @@ export function planFlatReactQuery(
   services: readonly TsService[],
   extras: Record<string, NextOpExtras>,
   rq: ReactQueryOutput,
+  paging: Record<string, PagingView> = {},
 ): FileSpec[] {
+  const infinite = (op: TsOperation, service: string, prop: string): FlatRqInfinite => {
+    const view = paging[op.id]!;
+    const base = operation(op, false, undefined);
+    const slots = {
+      path: pathParams(op).map((p) => ({ name: p.name, local: `vars.${p.name}` })),
+      ...(op.body ? { body: "vars.body" } : {}),
+      ...(queryParams(op).length > 0 ? { query: "vars.query" } : {}),
+      ...(headerParams(op).length > 0 ? { headers: "vars.headers" } : {}),
+      ...(cookieParams(op).length > 0 ? { cookies: "vars.cookies" } : {}),
+    };
+    const shape = flatShape(op, view.plan, slots, true, base.vars);
+    const { pageParam, lines } = infiniteOptions(
+      view.plan,
+      shape,
+      (args) => `client.${op.name}(${[...args, "{ signal }"].join(", ")})`,
+      (link) => `client.${view.plan.link}(${[link, ...base.args, "{ signal }"].join(", ")})`,
+    );
+    const key = [...(rq.keyPrefix ? [rq.keyPrefix] : []), service, prop, op.name, "infinite"].map((p) => JSON.stringify(p)).join(", ");
+    return {
+      op: op.name,
+      hook: `useInfinite${op.name.charAt(0).toUpperCase()}${op.name.slice(1)}`,
+      ...(base.vars ? { vars: base.vars } : {}),
+      varsDecl: base.varsDecl,
+      data: op.result.type.text,
+      pageParam,
+      key: `[${key}${base.vars ? ", vars" : ""}]`,
+      lines,
+    };
+  };
   const data: FlatRqService[] = services.map((s) => ({
     name: s.name,
     client: `${s.name}Client`,
@@ -207,11 +252,13 @@ export function planFlatReactQuery(
       prop: names.groupProperty(g),
       queries: g.operations.filter((op) => isFlatQuery(op) && hasReactQuery(op)).map((op) => operation(op, true, extras[op.id]?.staleTime)),
       mutations: g.operations.filter((op) => !isFlatQuery(op) && hasReactQuery(op)).map((op) => operation(op, false, undefined)),
+      infinite: g.operations.filter((op) => paging[op.id] && hasReactQuery(op)).map((op) => infinite(op, s.name, names.groupProperty(g))),
     })),
   }));
   const all = services.flatMap((s) => s.groups.flatMap((g) => g.operations.filter(hasReactQuery)));
   const withVars = all.filter(hasInputs);
   const rqOps = data.flatMap((s) => s.groups.flatMap((g) => [...g.queries, ...g.mutations]));
+  const infiniteOps = data.flatMap((s) => s.groups.flatMap((g) => g.infinite));
   const hasQueries = (s: FlatRqService) => s.groups.some((g) => g.queries.length > 0);
   const anyQuery = data.some(hasQueries);
   const anyMutation = data.some((s) => s.groups.some((g) => g.mutations.length > 0));
@@ -234,12 +281,23 @@ export function planFlatReactQuery(
     ...data.filter(hasQueries).flatMap((s) => [local(s.keys, "queries", false), local(s.queriesName, "queries", false)]),
     ...rqOps.flatMap((op) => (op.vars ? [local(op.vars, "queries", true)] : [])),
     ...all.flatMap((op) => op.result.type.imports),
+    ...(infiniteOps.length > 0
+      ? [
+          external("useInfiniteQuery", "@tanstack/react-query", false),
+          external("UseInfiniteQueryOptions", "@tanstack/react-query", true),
+          external("InfiniteData", "@tanstack/react-query", true),
+          ...infiniteOps.flatMap((op) => (op.vars ? [local(op.vars, "queries", true)] : [])),
+        ]
+      : []),
   ];
   const file = (path: string, imports: TsImport[], body: string, directive?: string, extra: Record<string, unknown> = {}): FileSpec => ({
     path: `${path}.ts`,
     template: "ts/file",
     data: { imports: renderImports(path, imports, ext, prefix), body, services: data, ...(directive ? { directive } : {}), ...extra },
   });
-  const queries = file("queries", queriesImports, "ts-nextjs/flat-queries", undefined, { keyPrefix: rq.keyPrefix });
+  const queries = file("queries", queriesImports, "ts-nextjs/flat-queries", undefined, {
+    keyPrefix: rq.keyPrefix,
+    bigintKeys: ir.exactJson === true && ir.zod && ir.bigNumbers === "bigint",
+  });
   return rq.hooks ? [queries, file("hooks", hooksImports, "ts-nextjs/flat-hooks", "use client")] : [queries];
 }

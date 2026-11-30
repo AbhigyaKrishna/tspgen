@@ -1,5 +1,32 @@
 # Upgrading
 
+## Upgrading to 0.3.2 (Kotlin)
+
+0.3.2 is a breaking release for the Kotlin emitter: the five lossless feature gates now default to `true`.
+
+| Gate | New default output | Legacy output (`false`) |
+|---|---|---|
+| `precise-numbers` | `integer` is `BigInteger`, `numeric` is `BigDecimal`; `decimal`/`decimal128` are JSON numbers; `@encode(string)` retained | `Long` / `Double`; decimals as JSON strings |
+| `numeric-enums` | numeric and mixed enums are enum classes with exact JSON serializers | numeric typealiases |
+| `open-enums` | extensible string unions are value classes with known constants | `String` typealiases |
+| `strict-optionals` | every optional model field is `OptionalValue<T>`; explicit null is rejected for non-nullable fields | nullable `T? = null` |
+| `untagged-unions` | sealed wrappers with JSON serializers; ambiguous JSON is rejected | `JsonElement` |
+
+To restore the 0.3.1 output, pin all five in `tspconfig.yaml`:
+
+```yaml
+options:
+  "@abhigyakrishna/tspgen-kotlin":
+    features:
+      precise-numbers: false
+      numeric-enums: false
+      open-enums: false
+      strict-optionals: false
+      untagged-unions: false
+```
+
+Any subset can be pinned individually. Generated code and callers must be regenerated and recompiled either way.
+
 ## Upgrading from 0.1.x
 
 0.2.0 is a breaking release. On/off options moved under `features:`; an old key fails with `option-moved`

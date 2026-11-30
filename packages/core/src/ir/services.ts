@@ -27,6 +27,7 @@ import { pascal } from "../naming.js";
 import { collectDecorators, enclosingNamespaceDecorators } from "./decorators.js";
 import { docInfo } from "./docs.js";
 import { declaresStream, isEventStream, streamElement, streamEvents, type SseLibraries } from "./sse.js";
+import { buildPaging } from "./paging.js";
 import { hasParts, isBytes, splitNamespace, type TypeCollector } from "./type-collector.js";
 import type { ResolvedService } from "./versioning.js";
 import type {
@@ -249,6 +250,9 @@ function buildOperation(
   };
   const streams = { sse, streamable: streamable(program, op), rejected: false };
   ir.responses = collector.response(op.operation, () => op.responses.flatMap((r) => buildResponses(program, collector, op, r, base, op.responses.length > 1, streams)));
+  // After the responses: their models are collected under their own names first.
+  const paging = buildPaging(program, collector, op, base);
+  if (paging) ir.paging = paging;
   if (streams.rejected) {
     reportDiagnostic(program, {
       code: "unsupported-sse-response",

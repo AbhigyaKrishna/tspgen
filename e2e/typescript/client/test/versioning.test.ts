@@ -18,10 +18,12 @@ const v2Dune: V2Book = { id: 1, title: "Dune", genre: "fiction", isbn: "978-0441
 let server: Server;
 let url: string;
 const requests: string[] = [];
+const versionHeaders: (string | undefined)[] = [];
 
 beforeAll(async () => {
   server = createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
+    versionHeaders.push(req.headers["x-api-version"] as string | undefined);
     const json = (status: number, body?: unknown) => {
       res.writeHead(status, body === undefined ? {} : { "content-type": "application/json" });
       res.end(body === undefined ? undefined : JSON.stringify(body));
@@ -57,6 +59,20 @@ describe("versioned API generated per version", () => {
     expect(await api.books.get({ id: 1 })).toEqual(v1Dune);
     await api.books.remove({ id: 1 });
     expect(requests).toContain("DELETE /v1/books/1");
+  });
+
+  it("sends each version's value in the X-Api-Version header", async () => {
+    versionHeaders.length = 0;
+    await createV1Client({ baseUrl: `${url}/v1` }).books.get({ id: 1 });
+    await createV2Client({ baseUrl: `${url}/v2` }).books.reviews({ id: 1 });
+    expect(versionHeaders).toEqual(["2024-01-01", "2024-06-01"]);
+  });
+
+  it("lets the client config replace or drop the version", async () => {
+    versionHeaders.length = 0;
+    await createV2Client({ baseUrl: `${url}/v2`, apiVersion: "2024-01-01" }).books.reviews({ id: 1 });
+    await createV2Client({ baseUrl: `${url}/v2`, apiVersion: false }).books.reviews({ id: 1 });
+    expect(versionHeaders).toEqual(["2024-01-01", undefined]);
   });
 
   it("v2 client calls v2 operations with v2 parameters", async () => {

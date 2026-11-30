@@ -32,7 +32,7 @@ describe("grouped client auth", () => {
   it("declares <Service>Auth and types the factory's config with it", async () => {
     const { outputs } = await nextjs({ features: { "react-query": false, "server-actions": false } }).compile(authSpec);
     expect(outputs["client/index.ts"]).toBe(`${HEADER}
-import type { AuthProvider, BasicCredentials, ClientConfig } from "./core";
+import type { AuthCredential, BasicCredentials, ClientConfig } from "./core";
 import { ItemsClient } from "./items";
 
 export * from "./core";
@@ -41,15 +41,15 @@ export * from "./items";
 /** Credential providers of the Shop API, by auth scheme id (\`auth\` in the client config). */
 export interface ShopAuth {
   /** Bearer token, sent as \`Authorization: Bearer …\`. */
-  BearerAuth?: AuthProvider<string>;
+  BearerAuth?: AuthCredential<string>;
   /** Username and password, sent as \`Authorization: Basic …\`. */
-  BasicAuth?: AuthProvider<BasicCredentials>;
+  BasicAuth?: AuthCredential<BasicCredentials>;
   /** API key, sent as the \`api-key\` query parameter. */
-  Key?: AuthProvider<string>;
+  Key?: AuthCredential<string>;
   /** API key, sent as the \`sid\` cookie. */
-  Session?: AuthProvider<string>;
+  Session?: AuthCredential<string>;
   /** API key, sent as the \`X-Partner\` header. */
-  "x-partner"?: AuthProvider<string>;
+  "x-partner"?: AuthCredential<string>;
 }
 
 /** Entry point for the Shop API. */
@@ -115,6 +115,14 @@ export const api = createShopClient({
     "x-partner": () => undefined,
   },
 });
+export const fixed = createShopClient({
+  baseUrl: "/api",
+  auth: { BearerAuth: "static", BasicAuth: { username: "u", password: "p" }, Key: "k" },
+  customAuth: async (scheme, request) => {
+    request.query.set("sig", scheme + request.url);
+  },
+  onUnauthorized: () => false,
+});
 // @ts-expect-error unknown scheme id
 createShopClient({ baseUrl: "/api", auth: { Nope: () => "x" } });
 `;
@@ -122,7 +130,7 @@ createShopClient({ baseUrl: "/api", auth: { Nope: () => "x" } });
     }
   });
 
-  it("warns about unsupported http schemes and drops the alternatives needing them", async () => {
+  it("warns about schemes it cannot send and keeps their alternatives for the customAuth hook", async () => {
     const [{ outputs }, diagnostics] = await nextjs({ features: { "react-query": false, "server-actions": false } }).compileAndDiagnose(`
       @service namespace S;
       model Digest { type: AuthType.http; scheme: "Digest" }
@@ -134,13 +142,29 @@ createShopClient({ baseUrl: "/api", auth: { Nope: () => "x" } });
     expectDiagnostics(diagnostics, {
       code: "@abhigyakrishna/tspgen-core/unsupported-auth-scheme",
       severity: "warning",
-      message: "Auth scheme 'Digest' (http Digest) is not supported by the Next.js client; alternatives needing it are ignored.",
+      message:
+        "Auth scheme 'Digest' (http Digest) has no built-in support in the Next.js client; alternatives needing it are only used through the `customAuth` hook of the client config.",
     });
     // The warning points at the scheme model.
     expect(diagnostics[0]?.target).toMatchObject({ kind: "Model", name: "Digest" });
-    expect(outputs["client/a.ts"]).toContain(`        path: "/a",\n        auth: [[{ id: "BearerAuth", kind: "bearer" }]],`);
-    expect(outputs["client/a.ts"]).toContain(`        path: "/a/d",\n      },`);
+    expect(outputs["client/a.ts"]).toContain(`        path: "/a",\n        auth: [[{ id: "Digest", kind: "custom" }], [{ id: "BearerAuth", kind: "bearer" }]],`);
+    expect(outputs["client/a.ts"]).toContain(`        path: "/a/d",\n        auth: [[{ id: "Digest", kind: "custom" }]],`);
+    // Custom schemes are not `<Service>Auth` members.
+    expect(outputs["client/index.ts"]).toContain("export interface SAuth {\n  /** Bearer token");
     expect(outputs["client/index.ts"]).not.toContain("Digest");
+    expect(outputs["client/core.ts"]).toContain("  customAuth?: CustomAuth;");
+  });
+
+  it("generates the auth runtime for a service using only custom schemes", async () => {
+    const [{ outputs }] = await nextjs({ features: { "react-query": false, "server-actions": false } }).compileAndDiagnose(`
+      @service @useAuth(Sig) namespace S;
+      model Sig { type: AuthType.http; scheme: "Signature" }
+      @route("/a") op a(): void;
+    `);
+    expect(outputs["client/index.ts"]).toContain("export interface SAuth {\n}");
+    expect(outputs["client/index.ts"]).not.toContain("AuthCredential");
+    expect(outputs["client/s.ts"] ?? Object.values(outputs).join("\n")).toContain('auth: [[{ id: "Sig", kind: "custom" }]],');
+    expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
   });
 
   it("warns when one alternative sends two credentials as the same header", async () => {
@@ -196,22 +220,23 @@ describe("flat client auth", () => {
 export interface ClientOptions<Auth extends object = object> {`);
     expect(client).toContain(`export interface ShopAuth {
   /** Bearer token, sent as \`Authorization: Bearer …\`. */
-  BearerAuth?: () => string | undefined | Promise<string | undefined>;
+  BearerAuth?: string | (() => string | undefined | Promise<string | undefined>);
   /** Username and password, sent as \`Authorization: Basic …\`. */
-  BasicAuth?: () => { username: string; password: string } | undefined | Promise<{ username: string; password: string } | undefined>;
+  BasicAuth?: { username: string; password: string } | (() => { username: string; password: string } | undefined | Promise<{ username: string; password: string } | undefined>);
   /** API key, sent as the \`api-key\` query parameter. */
-  Key?: () => string | undefined | Promise<string | undefined>;
+  Key?: string | (() => string | undefined | Promise<string | undefined>);
   /** API key, sent as the \`sid\` cookie. */
-  Session?: () => string | undefined | Promise<string | undefined>;
+  Session?: string | (() => string | undefined | Promise<string | undefined>);
   /** API key, sent as the \`X-Partner\` header. */
-  "x-partner"?: () => string | undefined | Promise<string | undefined>;
+  "x-partner"?: string | (() => string | undefined | Promise<string | undefined>);
 }
 
 export class ShopClient {
   private readonly baseUrl: string;
   private readonly doFetch: typeof fetch;
   private readonly headers: HeadersInput | undefined;
-  private readonly auth: ShopAuth | undefined;
+  /** The options' auth, customAuth and onUnauthorized. */
+  private readonly auth: ClientOptions<ShopAuth>;
 
   constructor(options: ClientOptions<ShopAuth>) {`);
     expect(client).toContain(`    return this.send("GET", \`/items\${toQuery(query)}\`, undefined, init, [[{ id: "BearerAuth", kind: "bearer" }]]);`);
@@ -223,6 +248,15 @@ export class ShopClient {
       const { outputs } = await nextjs(flat, { layout }).compile(flatSpec);
       const usage = `import { ShopClient } from "./index";
 export const api = new ShopClient({ baseUrl: "/api", auth: { BearerAuth: async () => "t", Key: () => undefined } });
+export const fixed = new ShopClient({
+  baseUrl: "/api",
+  auth: { BearerAuth: "t", BasicAuth: { username: "u", password: "p" } },
+  customAuth: (scheme, request) => {
+    request.headers.set("x-scheme", scheme);
+    return request.method !== "TRACE";
+  },
+  onUnauthorized: async ({ response, schemes }) => response.status === 401 && schemes.length > 0,
+});
 `;
       expect(typecheck({ ...outputs, "usage.ts": usage }, SHIPYARD_FLAGS)).toBe("");
     }

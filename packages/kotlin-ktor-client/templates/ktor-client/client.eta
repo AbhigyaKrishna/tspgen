@@ -5,6 +5,14 @@
 <% if (it.auth) { -%>
     private val auth: <%= it.auth %>? = null,
 <% } -%>
+<% if (it.apiVersion) { -%>
+    /** Sent as the <%= it.apiVersion.name %> <%= it.apiVersion.in === "header" ? "header" : "query parameter" %> of every request; null sends none. */
+    private val apiVersion: String? = <%~ it.h.str(it.apiVersion.value) %>,
+<% } -%>
+<% if (it.sseReconnect) { -%>
+    /** Re-opening dropped server-sent event streams (see SseReconnect); null: a stream ends with its connection. */
+    private val sseReconnect: SseReconnect? = null,
+<% } -%>
 ) {
 <% for (const p of it.authPlans ?? []) { -%>
     private val <%= p.name %> = <%~ p.alternatives %>
@@ -17,6 +25,68 @@
 <%~ include("ktor-client/websocket", { ...it, op }) -%>
 <% } else if (c.scopedStream(op)) { -%>
 <%~ include("ktor-client/scoped-stream", { ...it, op }) -%>
+<% } else if (stream && c.isSse(op)) { -%>
+    fun <%= op.name %>(<%= c.signature(op) %>): <%= op.result.type.text %> = flow {
+<% for (const check of [...op.params.flatMap(p => p.checks ?? []), ...(op.body?.checks ?? [])]) { -%>
+        <%~ check %>
+<% } -%>
+<% for (const line of c.preludeLines(stream)) { -%>
+        <%~ line %>
+<% } -%>
+        val sse = TspgenSseState(sseReconnect, HttpMethod.<%= c.method(op.verb) %>)
+        sse.connect {
+<% if (auth) { -%>
+            val <%= auth.variable %> = AuthCall(<%~ auth.alternatives %>, <%~ auth.customAuth %>, <%~ auth.onUnauthorized %>)
+<% } -%>
+            <%= auth ? auth.variable + ".retrying { " : "" %>http.prepareRequest {
+                expectSuccess = false
+                method = HttpMethod.<%= c.method(op.verb) %>
+                url {
+                    takeFrom(baseUrl)
+<% if (segments) { -%>
+                    appendPathSegments(<%~ segments %>, encodeSlash = true)
+<% } -%>
+<% for (const line of c.queryLines(op, it.apiVersion)) { -%>
+                    <%~ line %>
+<% } -%>
+                }
+                header(HttpHeaders.Accept, <%~ it.h.str(op.result.contentType ?? "text/event-stream") %>)
+<% for (const line of c.requestLines(op, it.apiVersion)) { -%>
+                <%~ line %>
+<% } -%>
+                // A reconnecting stream resumes after the last event it received.
+                sse.lastEventId?.takeIf { it.isNotEmpty() }?.let { headers["Last-Event-ID"] = it }
+<% if (auth) { -%>
+                applyAuth(<%= auth.variable %>)
+<% } -%>
+            }.execute { response ->
+<% if (auth) { -%>
+                <%= auth.variable %>.checkRetry(response)
+<% } -%>
+                if (!response.status.isSuccess()) {
+                    if (sse.retries(response.status.value)) return@execute
+<% if (c.typedErrors(op)) { -%>
+                    if (response.isProblem()) throw ApiException(response.status.value, response.errorMessage())
+<% } -%>
+                    throw when (response.status.value) {
+<% for (const e of c.errorBranches(op, it.bounded)) { -%>
+                        <%= e.match %> -> <%~ e.expr %>
+<% } -%>
+                    }
+                }
+                if (response.status.value == 204) {
+                    sse.done = true
+                    return@execute
+                }
+                val stopped = !response.bodyAsChannel().readSse(sse) { event ->
+<% for (const line of c.emitLines(stream)) { -%>
+                    <%~ line %>
+<% } -%>
+                }
+                if (stopped) sse.done = true
+            }<%= auth ? " }" : "" %>
+        }
+    }
 <% } else if (stream) { -%>
     fun <%= op.name %>(<%= c.signature(op) %>): <%= op.result.type.text %> = flow {
 <% for (const check of [...op.params.flatMap(p => p.checks ?? []), ...(op.body?.checks ?? [])]) { -%>
@@ -26,9 +96,9 @@
         <%~ line %>
 <% } -%>
 <% if (auth) { -%>
-        val <%= auth.variable %> = resolveAuth(<%~ auth.alternatives %>)
+        val <%= auth.variable %> = AuthCall(<%~ auth.alternatives %>, <%~ auth.customAuth %>, <%~ auth.onUnauthorized %>)
 <% } -%>
-        http.prepareRequest {
+        <%= auth ? auth.variable + ".retrying { " : "" %>http.prepareRequest {
             expectSuccess = false
             method = HttpMethod.<%= c.method(op.verb) %>
             url {
@@ -36,18 +106,21 @@
 <% if (segments) { -%>
                 appendPathSegments(<%~ segments %>, encodeSlash = true)
 <% } -%>
-<% for (const line of c.queryLines(op)) { -%>
+<% for (const line of c.queryLines(op, it.apiVersion)) { -%>
                 <%~ line %>
 <% } -%>
             }
             header(HttpHeaders.Accept, <%~ it.h.str(op.result.contentType ?? (stream.protocol === "jsonl" ? "application/jsonl" : "text/event-stream")) %>)
-<% for (const line of c.requestLines(op)) { -%>
+<% for (const line of c.requestLines(op, it.apiVersion)) { -%>
             <%~ line %>
 <% } -%>
 <% if (auth) { -%>
             applyAuth(<%= auth.variable %>)
 <% } -%>
         }.execute { response ->
+<% if (auth) { -%>
+            <%= auth.variable %>.checkRetry(response)
+<% } -%>
             if (!response.status.isSuccess()) {
 <% if (c.typedErrors(op)) { -%>
                 if (response.isProblem()) throw ApiException(response.status.value, response.errorMessage())
@@ -71,7 +144,7 @@
 <% } -%>
             }
 <% } -%>
-        }
+        }<%= auth ? " }" : "" %>
     }
 <% } else { -%>
     suspend fun <%= op.name %>(<%= c.signature(op) %>)<%= op.result.type.text === "Unit" ? "" : ": " + op.result.type.text %> {
@@ -79,32 +152,38 @@
         <%~ check %>
 <% } -%>
 <% if (auth) { -%>
-        val <%= auth.variable %> = resolveAuth(<%~ auth.alternatives %>)
+        val <%= auth.variable %> = AuthCall(<%~ auth.alternatives %>, <%~ auth.customAuth %>, <%~ auth.onUnauthorized %>)
 <% } -%>
-        return executeApiRequest(http, baseUrl, HttpMethod.<%= c.method(op.verb) %>, listOf(<%~ segments %>), {
-<% if (c.queryLines(op).length) { -%>
+        return <%= auth ? auth.variable + ".retrying { " : "" %>executeApiRequest(http, baseUrl, HttpMethod.<%= c.method(op.verb) %>, listOf(<%~ segments %>), {
+<% if (c.queryLines(op, it.apiVersion).length) { -%>
             url {
 <% } -%>
-<% for (const line of c.queryLines(op)) { -%>
+<% for (const line of c.queryLines(op, it.apiVersion)) { -%>
                 <%~ line %>
 <% } -%>
-<% if (c.queryLines(op).length) { -%>
+<% if (c.queryLines(op, it.apiVersion).length) { -%>
             }
 <% } -%>
-<% for (const line of c.requestLines(op)) { -%>
+<% for (const line of c.requestLines(op, it.apiVersion)) { -%>
             <%~ line %>
 <% } -%>
 <% if (auth) { -%>
             applyAuth(<%= auth.variable %>)
 <% } -%>
         }, { response ->
+<% if (auth) { -%>
+            <%= auth.variable %>.checkRetry(response)
+<% } -%>
 <%~ it.h.indent(include("ktor-client/response", { op, h: it.h, bounded: it.bounded, returnLabel: "@executeApiRequest" }), "    ") %>
-        })
+        })<%= auth ? " }" : "" %>
     }
 <% if (it.streaming && op.result.kind === "single" && op.result.type.text === "ByteArray") { -%>
 
 <%~ include("ktor-client/raw-stream", { ...it, op }) %>
 <% } -%>
+<% } -%>
+<% if (it.extras[op.id].paging) { -%>
+<%~ include("ktor-client/paging", { ...it, op, paging: it.extras[op.id].paging }) -%>
 <% } -%>
 <% }) -%>
 }

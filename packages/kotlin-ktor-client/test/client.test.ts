@@ -219,10 +219,8 @@ describe("Kotlin client wire behavior", () => {
     const group = outputs[`${DIR}/SClient.kt`];
     expect(group).toContain("private val authPlan1 = listOf(");
     expect(group).not.toContain("private val authPlan2");
-    expect(group.match(/resolveAuth\(this@SClient.authPlan1\)/g)).toHaveLength(
-      2,
-    );
-    expect(group.match(/return executeApiRequest/g)).toHaveLength(2);
+    expect(group.match(/AuthCall\(this@SClient\.authPlan1, /g)).toHaveLength(2);
+    expect(group.match(/return credentials\.retrying \{ executeApiRequest/g)).toHaveLength(2);
     expect(group).toContain("return@executeApiRequest response.body()");
     expect(outputs[`${DIR}/ClientSupport.kt`]).toContain(
       "}.execute { response -> decode(response) }",

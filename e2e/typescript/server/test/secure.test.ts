@@ -19,6 +19,7 @@ beforeAll(async () => {
     partner: { list: greet, bearer: greet },
     lobby: { index: greet, members: greet },
     items: { list: greet, create: greet, purge: greet },
+    signed: { either: greet, only: greet },
     stream: {
       ticks: async function* (): AsyncGenerator<Ticks> {
         yield { event: "tick", data: 1 };
@@ -42,6 +43,15 @@ beforeAll(async () => {
           if (res) res.locals.who = [...((res.locals.who as string[] | undefined) ?? []), "key"];
           return true;
         },
+        // Custom scheme: the verifier reads the request itself; undefined when no signature was sent.
+        SignatureAuth: ({ req, res }) => {
+          const signature = req.headers["x-signature"];
+          if (signature === undefined) return undefined;
+          verified.push("signature:" + String(signature));
+          if (signature !== "sig") return false;
+          if (res) res.locals.who = [...((res.locals.who as string[] | undefined) ?? []), "signature"];
+          return true;
+        },
       },
     }),
   );
@@ -49,12 +59,16 @@ beforeAll(async () => {
 
 afterAll(() => running.close());
 
-function api(auth: { bearer?: string; key?: string } = {}): SecureStoreApiClient {
+function api(auth: { bearer?: string; key?: string; signature?: string } = {}): SecureStoreApiClient {
   return createSecureStoreClient({
     baseUrl: running.base,
     auth: {
       ...(auth.bearer ? { BearerAuth: () => auth.bearer } : {}),
       ...(auth.key ? { PartnerKey: () => auth.key } : {}),
+    },
+    customAuth: (scheme, request) => {
+      if (scheme !== "SignatureAuth" || auth.signature === undefined) return false;
+      request.headers.set("x-signature", auth.signature);
     },
   });
 }
@@ -139,6 +153,56 @@ describe("secure.tsp: @useAuth through generated client and server", () => {
     expect(await who(api(good).items.create())).toEqual(["bearer"]);
     expect(await status(api(good).items.purge())).toBe(401);
     expect(await who(api(both).items.purge())).toEqual(["bearer", "key"]);
+  });
+
+  it("sends and checks a custom scheme through customAuth and a custom verifier", async () => {
+    expect(await who(api({ signature: "sig" }).signed.either())).toEqual(["signature"]);
+    expect(await who(api(good).signed.either())).toEqual(["bearer"]);
+    expect(await who(api({ signature: "sig" }).signed.only())).toEqual(["signature"]);
+    expect(await status(api({ signature: "bad" }).signed.only())).toBe(401);
+    expect(await status(api(good).signed.only())).toBe(401);
+    expect(await status(api().signed.either())).toBe(401);
+    const res = await fetch(running.base + "/signed/only");
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toBe("Signature");
+  });
+
+  it("takes static credentials and calls providers per request", async () => {
+    expect(await who(createSecureStoreClient({ baseUrl: running.base, auth: { BearerAuth: "tok" } }).secure.secret())).toEqual(["bearer"]);
+    let calls = 0;
+    const client = createSecureStoreClient({ baseUrl: running.base, auth: { BearerAuth: async () => (++calls, "tok") } });
+    await client.secure.secret();
+    await client.secure.secret();
+    expect(calls).toBe(2);
+  });
+
+  it("refreshes on a 401 and retries once, without looping", async () => {
+    let token = "stale";
+    let refreshes = 0;
+    const refreshing = createSecureStoreClient({
+      baseUrl: running.base,
+      auth: { BearerAuth: () => token },
+      onUnauthorized: ({ schemes }) => {
+        expect(schemes).toEqual(["BearerAuth"]);
+        refreshes++;
+        token = "tok";
+      },
+    });
+    expect(await who(refreshing.secure.secret())).toEqual(["bearer"]);
+    expect(refreshes).toBe(1);
+    // The next call already has the fresh token.
+    expect(await who(refreshing.secure.secret())).toEqual(["bearer"]);
+    expect(refreshes).toBe(1);
+
+    verified.length = 0;
+    let attempts = 0;
+    const hopeless = createSecureStoreClient({
+      baseUrl: running.base,
+      auth: { BearerAuth: () => "wrong" + ++attempts },
+      onUnauthorized: () => true,
+    });
+    expect(await status(hopeless.secure.secret())).toBe(401);
+    expect(verified).toEqual(["bearer:wrong1", "bearer:wrong2"]);
   });
 
   it("protects event streams and refuses before streaming", async () => {

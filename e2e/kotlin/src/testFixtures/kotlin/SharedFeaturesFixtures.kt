@@ -41,6 +41,13 @@ class SharedToys : ToysService {
 
 class SharedTagging : TaggingService {
     override suspend fun echo(sort: Sort?, tags: Tags) = tags.copy(
-        additionalProperties = tags.additionalProperties + mapOf("sort" to sort.toString()),
+        additionalProperties = tags.additionalProperties + mapOf(
+            // untagged-unions (default since 0.3.2): the scalar union is a sealed Sort; echo its wire value.
+            "sort" to when (sort) {
+                is Sort.Limit -> sort.value.toString()
+                is Sort.Newest -> sort.value
+                null -> "null"
+            },
+        ),
     )
 }

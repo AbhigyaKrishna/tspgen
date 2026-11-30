@@ -19,6 +19,17 @@ The core is language-neutral; languages and server/client libraries plug in as s
 
 ## Usage
 
+The packages are published to GitHub Packages, not the public npm registry. Point the `@abhigyakrishna` scope at it
+and authenticate with a GitHub token that has the `read:packages` scope (GitHub Packages requires a token even for
+public packages). In your project's `.npmrc`:
+
+```ini
+@abhigyakrishna:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
+
+Then install the emitters and targets you need:
+
 ```bash
 npm install -D @typespec/compiler @typespec/http @abhigyakrishna/tspgen-kotlin \
   @abhigyakrishna/tspgen-kotlin-ktor-server @abhigyakrishna/tspgen-kotlin-ktor-client
@@ -43,6 +54,7 @@ npm install -D @abhigyakrishna/tspgen-ts-express-server && npm install express w
 | [Authentication](docs/authentication.md) | `@useAuth` |
 | [Versioning](docs/versioning.md) | `@versioned` services |
 | [Server-sent events](docs/server-sent-events.md) | `text/event-stream` responses and `@events` unions |
+| [Pagination](docs/pagination.md) | `@list` operations: page and item iterators, infinite queries |
 | [Type mapping](docs/type-mapping.md) | TypeSpec → Kotlin / TypeScript / Go types |
 | [Decorators](docs/decorators.md) | `@Kotlin.*` and `@TS.*` decorators |
 | [Language-specific metadata](docs/language-metadata.md) | `@meta` |
@@ -65,8 +77,6 @@ All suites import their TypeSpec contracts from [`e2e/spec`](e2e/spec); see the
 After `pnpm build`, run it alone with `pnpm --filter tspgen-e2e-go test`.
 If Gradle cannot download over IPv6 on your network, run
 `JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true pnpm e2e`.
-
-Design and plans live in `docs/superpowers/`.
 
 ## License
 

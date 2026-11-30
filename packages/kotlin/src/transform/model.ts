@@ -280,6 +280,41 @@ export interface KtOperation {
   errors: KtError[];
   /** Resolved `@useAuth` requirement (see `AuthRequirementIR`); absent without one. */
   auth?: AuthRequirementIR;
+  /** A `@list` operation's paging (see `PagingIR`) in Kotlin names; absent otherwise. */
+  paging?: KtPaging;
+}
+
+/** A paging value read from a page: Kotlin properties from the response body (or one header). */
+export interface KtPagingField {
+  location: "body" | "header";
+  /**
+   * Kotlin property names; `nullable`: the property may be null (optional or nullable); `presence`: the fully
+   * qualified OptionalValue class when the property is an `OptionalValue<T>` (strict-optionals / optional-presence).
+   */
+  path: { name: string; nullable: boolean; presence?: string }[];
+  /** Header field name (location "header"). */
+  header?: string;
+}
+
+/** A paging request input: a method parameter, or a top-level property of the body parameter (`.copy(…)`). */
+export interface KtPagingParam {
+  location: "query" | "header" | "path" | "cookie" | "body";
+  /** The method parameter (`KtParam.name`), or the body's Kotlin property for "body". */
+  name: string;
+  /** Kotlin type of the value (the parameter's, without nullability), when known. */
+  type?: KtTypeUse;
+  /** For "body": the fully qualified OptionalValue class when the body property is an `OptionalValue<T>`. */
+  presence?: string;
+}
+
+export interface KtPaging {
+  itemType: KtTypeUse;
+  items: KtPagingField;
+  nextLink?: KtPagingField;
+  continuationToken?: { response: KtPagingField; request: KtPagingParam };
+  offset?: KtPagingParam;
+  pageIndex?: KtPagingParam;
+  pageSize?: KtPagingParam;
 }
 
 export interface KtGroup {

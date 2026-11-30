@@ -53,6 +53,11 @@ function isStream(op: TsOperation): boolean {
   return op.result.kind === "single" && op.result.stream !== undefined;
 }
 
+/** A server-sent event stream (not JSON Lines nor a raw stream): the method reads it through sseStream / reconnectEvents. */
+function isSse(op: TsOperation): boolean {
+  return op.result.kind === "single" && op.result.stream !== undefined && (op.result.stream.protocol === undefined || op.result.stream.protocol === "sse");
+}
+
 /** Operations React Query hooks and Server Actions cover: JSON, not uploads nor streams (also inside result variants). */
 function isHookable(op: TsOperation): boolean {
   return !op.webSocket && isJson(op) && !isStream(op) && !(op.result.kind === "union" && op.result.decl.variants.some((v) => v.stream));
@@ -123,6 +128,7 @@ function readExpr(read: TsRead | undefined, parts: readonly TsPart[] | undefined
       const kind = type?.date
         ? (type.dateWire === "unixTimestamp" ? "unixDate" : "date")
         : type?.text === "number" || /^-?\d/.test(type?.text ?? "") ? "number" : type?.text === "boolean" || type?.text === "true" || type?.text === "false" ? "boolean" : "string";
+      if (type?.big === "bigint") return `readText(res, "string").then(BigInt)`;
       return `readText(res, ${str(kind)})`;
     }
     case "bytes":
@@ -156,6 +162,11 @@ function parseExpr(type: TsTypeUse, zod: boolean): string {
 
 function headerExpr(h: TsHeader): string {
   const wire = str(h.wireName);
+  if (h.type.big) {
+    const convert = h.type.big === "bigint" ? "BigInt" : "";
+    if (h.optional) return `optionalHeader(res, ${wire}${convert ? `, ${convert}` : ""})`;
+    return convert ? `${convert}(requireHeader(res, ${wire}))` : `requireHeader(res, ${wire})`;
+  }
   const map =
     h.type.text === "number"
       ? "Number"
@@ -211,6 +222,7 @@ export const nextjsHelpers = {
   isJson,
   isUpload,
   isStream,
+  isSse,
   isJsonLines,
   readsRaw,
   readExpr,
@@ -296,7 +308,7 @@ export const nextjsHelpers = {
   },
 
   /** Extra `RequestSpec` properties (query, headers, cookies, body, auth descriptor) as `key: value,` lines. */
-  specLines(op: TsOperation, auth?: string): string[] {
+  specLines(op: TsOperation, auth?: string, apiVersion?: string, encode = false): string[] {
     const lines: string[] = [];
     const query = op.params.filter((p) => p.location === "query");
     if (query.length > 0) {
@@ -319,9 +331,14 @@ export const nextjsHelpers = {
     } else if (body?.jsonLines) {
       lines.push(`body: params.${body.name},`, "jsonLines: true,", `contentType: ${str(body.contentType)},`);
     } else if (body) {
-      lines.push(`body: params.${body.name},`, `contentType: ${str(body.contentType)},`);
+      // big-numbers: a codec body is encoded first, so exact numbers (and strings holding them) go out as JSON numbers.
+      const ref = `params.${body.name}`;
+      const encoded = `z.encode(${body.type.schema}, ${ref})`;
+      const value = encode && body.type.codec ? (body.optional ? `${ref} === undefined ? undefined : ${encoded}` : encoded) : ref;
+      lines.push(`body: ${value},`, `contentType: ${str(body.contentType)},`);
     }
     if (auth) lines.push(`auth: ${auth},`);
+    if (apiVersion !== undefined) lines.push(`apiVersion: ${str(apiVersion)},`);
     const raw = op.result.kind === "single" && (op.result.stream?.protocol === "bytes" || op.result.stream?.protocol === "text");
     if (raw) lines.push(`accept: ${str((op.result.kind === "single" && op.result.contentType) || "*/*")},`);
     else if (isJsonLines(op)) lines.push(`accept: ${str((op.result.kind === "single" && op.result.contentType) || "application/jsonl")},`);
@@ -358,6 +375,17 @@ export const nextjsHelpers = {
       const media = later && v.contentType ? ` && (res.headers.get("content-type") ?? "").toLowerCase().startsWith(${str(v.contentType.toLowerCase())})` : "";
       return `if (${status}${media}) return ${variantExpr(v, zod)};`;
     });
+  },
+
+  /** Arguments after the request spec of `sseStream(this.config, spec, …)`: options, event specs, error factory, schema. */
+  sseArgs(op: TsOperation, zod: boolean, options: string): string[] {
+    const r = op.result;
+    if (r.kind !== "single" || !r.stream) return [];
+    const factories = nextjsHelpers.errorFactories(op);
+    const fail = factories.length === 0 ? "(res) => toError(res, {})" : `(res) => toError(res, { ${factories.join(", ")} })`;
+    const args = [options, eventsExpr(op), fail];
+    if (zod && r.stream.events) args.push(r.stream.type.schema, ...(r.stream.type.codec ? ["true"] : []));
+    return args;
   },
 
   /** Third argument of request(): per-call options over @meta defaults. */

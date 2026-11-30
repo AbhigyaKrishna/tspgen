@@ -184,6 +184,26 @@ export class DeclarationBuilder {
   }
 
   /** Kotlin name of property `name` declared on model `modelId`, as its data class declares it. */
+  /** Whether a model property may be null in Kotlin (optional or nullable); true when the property is unknown. */
+  propertyNullable(modelId: string | undefined, name: string): boolean {
+    const model = modelId ? this.types.get(modelId) : undefined;
+    const prop = model?.kind === "model" ? model.properties.find((p) => p.name === name) : undefined;
+    return prop ? prop.optional || prop.type.kind === "nullable" : true;
+  }
+
+  /**
+   * The fully qualified OptionalValue class when the property is generated as `OptionalValue<T>`
+   * (features.strict-optionals, or optional-presence on a nullable property), else undefined.
+   */
+  propertyPresence(modelId: string | undefined, name: string): string | undefined {
+    const model = modelId ? this.types.get(modelId) : undefined;
+    const prop = model?.kind === "model" ? model.properties.find((p) => p.name === name) : undefined;
+    if (!prop?.optional) return undefined;
+    const features = this.options.features?.values;
+    const presence = features?.["strict-optionals"] || (prop.type.kind === "nullable" && features?.["optional-presence"]);
+    return presence ? `${this.options.modelsPackage}.OptionalValue` : undefined;
+  }
+
   propertyName(modelId: string, name: string): string {
     const model = this.types.get(modelId);
     const prop = model?.kind === "model" ? model.properties.find((p) => p.name === name) : undefined;

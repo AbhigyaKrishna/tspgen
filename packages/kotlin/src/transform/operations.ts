@@ -1,4 +1,4 @@
-import { isDefaultStatus, isFixedStatus, mergeScopes, metaScopes, type ApiIR, type MetaScopes, type OperationIR, type TypeRef, type StatusCodes } from "@abhigyakrishna/tspgen-core";
+import { isDefaultStatus, isFixedStatus, mergeScopes, metaScopes, type ApiIR, type MetaScopes, type OperationIR, type PagingFieldIR, type PagingParamIR, type TypeRef, type StatusCodes } from "@abhigyakrishna/tspgen-core";
 import { camel, identifier, typeName } from "../naming.js";
 import type { DeclarationBuilder } from "./declarations.js";
 import { decoratorArg } from "./decorators.js";
@@ -9,6 +9,9 @@ import type {
   KtError,
   KtExceptionDecl,
   KtOperation,
+  KtPaging,
+  KtPagingField,
+  KtPagingParam,
   KtParam,
   KtResponse,
   KtResult,
@@ -225,7 +228,53 @@ export class ApiBuilder {
         if (checks.length) result.body.checks = checks;
       }
     }
+    if (op.paging) result.paging = this.paging(op.paging, result, op.body?.type.kind === "named" ? op.body.type.id : undefined);
     return result;
+  }
+
+  /** `bodyModel`: the request body's model, for a body input whose segment names the operation's parameters instead. */
+  private paging(paging: NonNullable<OperationIR["paging"]>, op: KtOperation, bodyModel?: string): KtPaging {
+    const field = (f: PagingFieldIR): KtPagingField => ({
+      location: f.location,
+      path: f.path.map((s) => {
+        const presence = f.location === "body" ? this.types.propertyPresence(s.model, s.name) : undefined;
+        return {
+          name: s.model ? this.types.propertyName(s.model, s.name) : identifier(camel(s.name)),
+          nullable: f.location === "header" || this.types.propertyNullable(s.model, s.name),
+          ...(presence ? { presence } : {}),
+        };
+      }),
+      ...(f.header ? { header: f.header } : {}),
+    });
+    const param = (p: PagingParamIR): KtPagingParam => {
+      if (p.location === "body") {
+        const [segment] = p.path ?? [];
+        const model = segment?.model ?? bodyModel;
+        const presence = model ? this.types.propertyPresence(model, p.name) : undefined;
+        return {
+          location: "body",
+          name: model ? this.types.propertyName(model, p.name) : identifier(camel(p.name)),
+          ...(presence ? { presence } : {}),
+        };
+      }
+      const declared = op.params.find((x) => x.name === identifier(camel(p.name)));
+      return {
+        location: p.location,
+        name: declared?.name ?? identifier(camel(p.name)),
+        ...(declared ? { type: { ...declared.type, text: declared.type.text.replace(/\?$/, ""), nullable: false } } : {}),
+      };
+    };
+    return {
+      itemType: this.types.typeUse(paging.itemType),
+      items: field(paging.items),
+      ...(paging.nextLink ? { nextLink: field(paging.nextLink) } : {}),
+      ...(paging.continuationToken
+        ? { continuationToken: { response: field(paging.continuationToken.response), request: param(paging.continuationToken.request) } }
+        : {}),
+      ...(paging.offset ? { offset: param(paging.offset) } : {}),
+      ...(paging.pageIndex ? { pageIndex: param(paging.pageIndex) } : {}),
+      ...(paging.pageSize ? { pageSize: param(paging.pageSize) } : {}),
+    };
   }
 
   private wireBodyType(ref: TypeRef, contentType: string): KtTypeUse {

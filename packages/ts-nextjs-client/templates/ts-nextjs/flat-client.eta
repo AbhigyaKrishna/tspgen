@@ -31,6 +31,17 @@ function safeInit(options: RequestOptions): RequestOptions {
   delete rest["window"];
   return rest as RequestOptions;
 }
+<% if (it.apiVersion?.in === "query") { -%>
+
+/** `url` with the API version as the <%= it.apiVersion.name %> query parameter, unless the URL has one (an operation's own wins). */
+function withApiVersion(url: string, version: string | undefined): string {
+  if (version === undefined) return url;
+  const index = url.indexOf("?");
+  const search = new URLSearchParams(index < 0 ? "" : url.slice(index + 1));
+  if (search.has(<%~ JSON.stringify(it.apiVersion.name) %>)) return url;
+  return `${url}${index < 0 ? "?" : "&"}${new URLSearchParams([[<%~ JSON.stringify(it.apiVersion.name) %>, version]]).toString()}`;
+}
+<% } -%>
 
 <% if (it.usesAuth) { -%>
 /** `Auth`: the client's `<Service>Auth` credential providers. */
@@ -45,16 +56,42 @@ export interface ClientOptions {
   headers?: HeadersInput;
   /** Fetch options for every request (credentials, cache, next, …); per-call options override them. */
   init?: RequestDefaults;
+<% if (it.apiVersion) { -%>
+  /**
+   * Value of the <%= it.apiVersion.name %> <%= it.apiVersion.in === "header" ? "header" : "query parameter" %> of versioned services: the version the client was generated for unless set;
+   * a string replaces it, false sends none. A per-call header or a parameter an operation declares itself wins.
+   */
+  apiVersion?: string | false;
+<% } -%>
 <% if (it.usesWebSockets) { -%>
   /** Opens WebSocket operations (default: `globalThis.WebSocket`; see WebSocketFactory). */
   webSocket?: WebSocketFactory;
 <% } -%>
+<% if (it.usesSse) { -%>
+  /** Re-open dropped server-sent event streams (see SseReconnect); streams end with their connection when unset. */
+  sseReconnect?: SseReconnect;
+<% } -%>
 <% if (it.usesAuth) { -%>
   /**
    * Credential providers by auth scheme id: an operation's `@useAuth` credentials are sent (after `headers`, so
-   * they win; per-call headers win over them) when its providers return them.
+   * they win; per-call headers win over them) when its providers return them. Each is a static value or a provider
+   * (sync or async) called per request.
    */
   auth?: Auth;
+  /**
+   * Sends the credentials of schemes the client cannot send itself (e.g. http `Digest`): called with the scheme id
+   * and the request's method and URL, it fills in `headers` and `query` parameters to send; resolve false when it
+   * has none.
+   */
+  customAuth?: (
+    scheme: string,
+    request: { method: string; url: string; headers: Headers; query: URLSearchParams },
+  ) => boolean | void | Promise<boolean | void>;
+  /**
+   * Refresh hook: on a 401 to a request that needed credentials, called once (`schemes`: the ids sent); the request
+   * is then sent once more with credentials resolved again, unless it resolves false. Streamed bodies are not retried.
+   */
+  onUnauthorized?: (context: { response: Response; method: string; url: string; schemes: string[] }) => boolean | void | Promise<boolean | void>;
 <% } -%>
 }
 
@@ -120,11 +157,18 @@ export interface <%= c.auth.name %> {
   private readonly baseUrl: string;
   private readonly doFetch: typeof fetch;
   private readonly headers: HeadersInput | undefined;
+<% if (c.apiVersion) { -%>
+  private readonly defaultApiVersion: string | undefined;
+<% } -%>
 <% if (it.usesWebSockets) { -%>
   private readonly webSocket: WebSocketFactory;
 <% } -%>
+<% if (it.usesSse) { -%>
+  private readonly sseReconnect: SseReconnect | undefined;
+<% } -%>
 <% if (c.auth) { -%>
-  private readonly auth: <%= c.auth.name %> | undefined;
+  /** The options' auth, customAuth and onUnauthorized. */
+  private readonly auth: ClientOptions<<%= c.auth.name %>>;
 <% } -%>
 
   constructor(options: ClientOptions<% if (c.auth) { %><<%= c.auth.name %>><% } %>) {
@@ -134,11 +178,17 @@ export interface <%= c.auth.name %> {
     // Client-wide fetch options sit under each request's own.
     this.doFetch = defaults === undefined ? doFetch : (input, init) => doFetch(input, { ...defaults, ...init });
     this.headers = options.headers;
+<% if (c.apiVersion) { -%>
+    this.defaultApiVersion = options.apiVersion === false ? undefined : (options.apiVersion ?? <%~ c.apiVersion %>);
+<% } -%>
 <% if (it.usesWebSockets) { -%>
     this.webSocket = options.webSocket ?? defaultWebSocket;
 <% } -%>
+<% if (it.usesSse) { -%>
+    this.sseReconnect = options.sseReconnect;
+<% } -%>
 <% if (c.auth) { -%>
-    this.auth = options.auth;
+    this.auth = options;
 <% } -%>
   }
 <% for (const g of c.groups) { -%>
@@ -172,6 +222,13 @@ export interface <%= c.auth.name %> {
 <% } else { -%>
     yield* readJsonLines(response.body) as AsyncIterable<<%~ m.stream.element %>>;
 <% } -%>
+<% } else if (m.stream && m.stream.sse) { -%>
+    const events = reconnectEvents(this.sseReconnect, <%~ m.stream.sse.method %>, <%~ m.stream.sse.signal %>, (lastEventId) => this.request(<%~ m.stream.sse.args %>), (response, state) => decodeEvents(response.body, <%~ m.stream.events %>, state));
+<% if (m.stream.decode) { -%>
+    for await (const event of events) yield <%~ m.stream.decode %>.parse(event);
+<% } else { -%>
+    yield* events as AsyncIterable<<%~ m.stream.element %>>;
+<% } -%>
 <% } else if (m.stream) { -%>
     const response = await this.request(<%~ m.args %>);
 <% if (m.stream.decode) { -%>
@@ -196,6 +253,9 @@ export interface <%= c.auth.name %> {
     return this.send(<%~ m.args %>);
 <% } -%>
   }
+<% if (m.paging) { -%>
+<%~ include("ts-nextjs/paging-methods", { p: m.paging }) -%>
+<% } -%>
 <% } -%>
 <% } -%>
 <% if (c.usesSend) { -%>
@@ -209,7 +269,7 @@ export interface <%= c.auth.name %> {
 <% } -%>
     const text = await response.text();
     // An empty body (204 and the like) decodes to undefined.
-    return (text ? JSON.parse(text) : undefined) as T;
+    return (text ? <%= it.exact ? "parseJson" : "JSON.parse" %>(text) : undefined) as T;
   }
 <% } -%>
 
@@ -222,9 +282,12 @@ export interface <%= c.auth.name %> {
   private async socket(path: string, options: WebSocketOptions = {}): Promise<WebSocket> {
 <% } -%>
     const headers = new globalThis.Headers(typeof this.headers === "function" ? await this.headers() : this.headers);
+<% if (c.apiVersion && it.apiVersion.in === "header") { -%>
+    if (this.defaultApiVersion !== undefined) headers.set(<%~ JSON.stringify(it.apiVersion.name) %>, this.defaultApiVersion);
+<% } -%>
     let url = `${this.baseUrl}${path}`;
 <% if (c.auth) { -%>
-    const credentials = auth ? await resolveAuth(this.auth, auth) : undefined;
+    const credentials = auth ? await resolveAuth(this.auth.auth, auth, this.auth.customAuth, "GET", url) : undefined;
     for (const [name, value] of credentials?.headers ?? []) headers.set(name, value);
     if (credentials && credentials.query.length > 0) {
       const index = url.indexOf("?");
@@ -237,30 +300,37 @@ export interface <%= c.auth.name %> {
     }
 <% } -%>
     new globalThis.Headers(options.headers).forEach((value, name) => headers.set(name, value));
-    const socket = this.webSocket(toWebSocketUrl(url), { headers, ...(options.protocols !== undefined ? { protocols: options.protocols } : {}) });
+    const socket = this.webSocket(toWebSocketUrl(<%~ c.apiVersion && it.apiVersion.in === "query" ? "withApiVersion(url, this.defaultApiVersion)" : "url" %>), { headers, ...(options.protocols !== undefined ? { protocols: options.protocols } : {}) });
     return closeOnAbort(socket, options.signal);
   }
 <% } -%>
 
-<% const callOptions = it.usesAccept ? "init: RequestOptions & { accept?: string } = {}" : "options: RequestOptions = {}"; -%>
+<% const callOptions = it.usesAccept ? `init: RequestOptions & { accept?: string${it.usesSse ? "; lastEventId?: string | undefined" : ""} } = {}` : "options: RequestOptions = {}"; -%>
 <% if (c.auth) { -%>
-  private async request(method: string, path: string, body?: unknown, <%~ callOptions %>, auth?: readonly (readonly AuthScheme[])[]): Promise<Response> {
+  private async request(method: string, path: string, body?: unknown, <%~ callOptions %>, auth?: readonly (readonly AuthScheme[])[], retried = false): Promise<Response> {
 <% } else { -%>
   private async request(method: string, path: string, body?: unknown, <%~ callOptions %>): Promise<Response> {
 <% } -%>
 <% if (it.usesAccept) { -%>
-    const { accept, ...options } = init;
+    const { accept, <% if (it.usesSse) { %>lastEventId, <% } %>...options } = init;
 <% } -%>
     const headers = new globalThis.Headers(typeof this.headers === "function" ? await this.headers() : this.headers);
+<% if (c.apiVersion && it.apiVersion.in === "header") { -%>
+    if (this.defaultApiVersion !== undefined) headers.set(<%~ JSON.stringify(it.apiVersion.name) %>, this.defaultApiVersion);
+<% } -%>
 <% if (c.auth) { -%>
     // Credentials override the client's headers; per-call headers override credentials.
-    const credentials = auth ? await resolveAuth(this.auth, auth) : undefined;
+    const credentials = auth ? await resolveAuth(this.auth.auth, auth, this.auth.customAuth, method, `${this.baseUrl}${path}`) : undefined;
     for (const [name, value] of credentials?.headers ?? []) headers.set(name, value);
 <% } -%>
     new globalThis.Headers(options.headers).forEach((value, name) => headers.set(name, value));
 <% if (it.usesAccept) { -%>
     // A stream's Accept (text/event-stream, application/jsonl), unless a header sets one.
     if (accept !== undefined && !headers.has("accept")) headers.set("accept", accept);
+<% } -%>
+<% if (it.usesSse) { -%>
+    // A reconnecting event stream resumes after the last event it received.
+    if (lastEventId !== undefined) headers.set("last-event-id", lastEventId);
 <% } -%>
 <% if (it.usesUploads) { -%>
     const raw = body instanceof RawBody;
@@ -272,7 +342,7 @@ export interface <%= c.auth.name %> {
     if (body !== undefined) headers.set("content-type", "application/json");
 <% } -%>
 <% if (c.auth) { -%>
-    let url = `${this.baseUrl}${path}`;
+    let url = <%~ it.usesLinks ? "requestUrl(this.baseUrl, path)" : "`${this.baseUrl}${path}`" %>;
     if (credentials && credentials.query.length > 0) {
       const index = url.indexOf("?");
       const search = new URLSearchParams(index < 0 ? "" : url.slice(index + 1));
@@ -284,25 +354,48 @@ export interface <%= c.auth.name %> {
       const existing = headers.get("cookie");
       headers.set("cookie", existing ? `${existing}; ${cookies}` : cookies);
     }
-    const response = await this.doFetch(url, {
+    const response = await this.doFetch(<%~ c.apiVersion && it.apiVersion.in === "query" ? "withApiVersion(url, this.defaultApiVersion)" : "url" %>, {
 <% } else { -%>
-    const response = await this.doFetch(`${this.baseUrl}${path}`, {
+    const response = await this.doFetch(<%~ (() => { const u = it.usesLinks ? "requestUrl(this.baseUrl, path)" : "`${this.baseUrl}${path}`"; return c.apiVersion && it.apiVersion.in === "query" ? `withApiVersion(${u}, this.defaultApiVersion)` : u; })() %>, {
 <% } -%>
       ...safeInit(options),
       method,
       headers,
-      ...(body === undefined ? {} : { body: <%~ it.usesUploads ? "raw ? body.body : JSON.stringify(body)" : "JSON.stringify(body)" %> }),
+      ...(body === undefined ? {} : { body: <%~ (it.usesUploads ? "raw ? body.body : " : "") + (it.exact ? "stringifyJson" : "JSON.stringify") + "(body)" %> }),
 <% if (it.jsonLinesRequests || it.rawStreamRequests) { -%>
       // A streamed request body needs half-duplex fetch (Node, Chromium over HTTP/2).
       ...(raw && body.body instanceof ReadableStream ? { duplex: "half" } : {}),
 <% } -%>
     });
+<% if (c.auth) { -%>
+    // Once per call, unless the body was a stream (it cannot be sent twice).
+    const onUnauthorized = this.auth.onUnauthorized;
+    if (response.status === 401 && auth && !retried && onUnauthorized<%= it.usesUploads ? " && !(raw && body.body instanceof ReadableStream)" : "" %>) {
+      if ((await onUnauthorized({ response, method, url, schemes: credentials?.schemes ?? [] })) !== false) {
+        await response.body?.cancel().catch(() => undefined);
+        return this.request(method, path, body, <%= it.usesAccept ? "init" : "options" %>, auth, true);
+      }
+    }
+<% } -%>
     if (!response.ok) throw await toError(response);
     return response;
   }
 }
 <% } -%>
 
+<% if (it.usesLinks) { -%>
+/** A next link as an absolute URL: relative links resolve against the base URL (as a directory). */
+function resolvePageLink(baseUrl: string, link: string): string {
+  const origin = (globalThis as { location?: { origin: string } }).location?.origin;
+  return new URL(link, new URL(`${baseUrl}/`, origin)).toString();
+}
+
+/** The URL of a request path, or an absolute URL (a resolved next link) as is. */
+function requestUrl(baseUrl: string, path: string): string {
+  return /^[a-z][a-z\d+.-]*:/i.test(path) ? path : `${baseUrl}${path}`;
+}
+
+<% } -%>
 <% if (it.usesUploads) { -%>
 /** A request body sent as-is (multipart FormData or a file) instead of JSON; FormData gets no Content-Type. */
 class RawBody {
@@ -341,7 +434,7 @@ function toFormData(value: object, parts: readonly PartSpec[]): globalThis.FormD
         const name = typeof globalThis.File !== "undefined" && blob instanceof globalThis.File ? blob.name : part.name;
         form.append(part.name, blob.type === "" && part.contentType ? new globalThis.Blob([blob], { type: part.contentType }) : blob, name);
       } else if (part.kind === "json") {
-        form.append(part.name, new globalThis.Blob([JSON.stringify(item)], { type: part.contentType ?? "application/json" }));
+        form.append(part.name, new globalThis.Blob([<%= it.exact ? "stringifyJson" : "JSON.stringify" %>(item)], { type: part.contentType ?? "application/json" }));
       } else {
         form.append(part.name, <%= it.usesDates ? "toText" : "String" %>(item));
       }
@@ -352,7 +445,7 @@ function toFormData(value: object, parts: readonly PartSpec[]): globalThis.FormD
 
 <% } -%>
 <% if (it.reads.length > 0 || it.jsonLinesResponses || it.jsonLinesRequests || it.rawStreamResponses.length > 0 || it.rawStreamRequests) { -%>
-<%~ include("ts-nextjs/readers", { exported: false, reads: it.reads, jsonLinesRequests: it.jsonLinesRequests, jsonLinesResponses: it.jsonLinesResponses, rawStreamResponses: it.rawStreamResponses, rawStreamRequests: it.rawStreamRequests }) %>
+<%~ include("ts-nextjs/readers", { exact: it.exact, exported: false, reads: it.reads, jsonLinesRequests: it.jsonLinesRequests, jsonLinesResponses: it.jsonLinesResponses, rawStreamResponses: it.rawStreamResponses, rawStreamRequests: it.rawStreamRequests }) %>
 <% } -%>
 <% if (it.usesWebSockets) { -%>
 <%~ include("ts-nextjs/websocket", { exported: true }) %>
@@ -361,11 +454,15 @@ function toFormData(value: object, parts: readonly PartSpec[]): globalThis.FormD
 <%~ include("ts-nextjs/auth", { exported: false }) %>
 <% } -%>
 <% if (it.usesStreams) { -%>
-<%~ include("ts-nextjs/sse-runtime", { exported: false }) %>
+<%~ include("ts-nextjs/sse-runtime", { exact: it.exact, exported: false }) %>
 
 <% } -%>
 async function toError(response: Response): Promise<<%= e.name %>> {
+<% if (it.exact) { -%>
+  const body: unknown = await response.text().then(parseJson).catch(() => undefined);
+<% } else { -%>
   const body: unknown = await response.json().catch(() => undefined);
+<% } -%>
   // An application/problem+json body is never <%= e.model ? "the error model" : "a declared error body" %>.
   if (isProblem(response)) {
     const problem = typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
@@ -394,7 +491,7 @@ function isErrorBody(value: unknown): value is <%= e.model %> {
 /** A JSON response body; an empty one is undefined. */
 async function readJson(response: Response): Promise<unknown> {
   const text = await response.text();
-  return text ? JSON.parse(text) : undefined;
+  return text ? <%= it.exact ? "parseJson" : "JSON.parse" %>(text) : undefined;
 }
 
 <% } -%>

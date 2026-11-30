@@ -84,3 +84,11 @@ class HostileFeed(private val base: FeedService = DemoFeed()) : FeedService by b
         emit(SseMessage("last", event = "\n"))
     }
 }
+
+/** Untyped messages with retry: (a negative one is not sent). */
+class RetryFeed(private val base: FeedService = DemoFeed()) : FeedService by base {
+    override suspend fun raw(count: Int): Flow<SseMessage> = flow {
+        emit(SseMessage("a", id = "1", retry = 1500))
+        emit(SseMessage("b", retry = -1))
+    }
+}

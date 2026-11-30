@@ -1,12 +1,12 @@
 import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
-import { emitter } from "./tester.js";
+import { emitter, legacyEmitter } from "./tester.js";
 
 const models = "models/com/acme/models";
 
 describe("client model fidelity", () => {
   it("tracks presence for optional nullable fields without changing other fields", async () => {
-    const { outputs } = await emitter({ features: { "optional-presence": true } }).compile(`
+    const { outputs } = await emitter({ features: { "optional-presence": true, "strict-optionals": false } }).compile(`
       @service namespace S;
       model Patch { name?: string | null; count?: int32; required: string | null; }
     `);
@@ -16,8 +16,8 @@ describe("client model fidelity", () => {
     expect(outputs[`${models}/OptionalValue.kt`]).toContain("data class Present<T>(val value: T)");
   });
 
-  it("keeps presence wrappers opt-in", async () => {
-    const { outputs } = await emitter().compile(`@service namespace S; model Patch { name?: string | null; }`);
+  it("keeps presence wrappers opt-in when strict-optionals is off", async () => {
+    const { outputs } = await legacyEmitter().compile(`@service namespace S; model Patch { name?: string | null; }`);
     expect(outputs[`${models}/Patch.kt`]).toContain("val name: String? = null");
     expect(outputs[`${models}/OptionalValue.kt`]).toBeUndefined();
   });

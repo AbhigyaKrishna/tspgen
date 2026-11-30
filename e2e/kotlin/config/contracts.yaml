@@ -5,12 +5,9 @@ options:
     emitter-output-dir: "{project-root}/../generated/contracts"
     package: "com.example.contracts"
     features:
-      numeric-enums: true
-      precise-numbers: true
-      open-enums: true
+      # numeric-enums, precise-numbers, open-enums, strict-optionals and untagged-unions
+      # are on by default since 0.3.2 and deliberately not listed here.
       optional-presence: true
-      strict-optionals: true
-      untagged-unions: true
     targets:
       - "@abhigyakrishna/tspgen-kotlin-ktor-server":
           output-dir: "{project-root}/../server/generated/contracts"

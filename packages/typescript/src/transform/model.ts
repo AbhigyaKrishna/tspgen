@@ -31,6 +31,15 @@ export interface TsTypeUse {
   date?: true;
   /** With `date`: a non-ISO wire form (`@encode(rfc7231)` / `@encode(unixTimestamp)`) parameters and headers use. */
   dateWire?: "rfc7231" | "unixTimestamp";
+  /**
+   * `big-numbers` "bigint"/"string": this value position itself may be a JSON number whose exact text the schema
+   * needs (`int64` as `bigint`, `numeric` as its decimal text). Containers holding such a value (objects, arrays,
+   * records, tuples) wrap their schema in `exactKeys` so the source text recorded by `parseJson` reaches it.
+   * Kept by `nullable`/`unionOf`; containers do not inherit it.
+   */
+  exact?: true;
+  /** A direct big-number use: `bigint`, or `text` (exact decimal/integer string); parameters and headers convert by it. */
+  big?: "bigint" | "text";
 }
 
 interface TsDeclBase {
@@ -256,6 +265,34 @@ export interface TsOperation {
   auth?: AuthRequirementIR;
   /** Set by the Next.js client target for `webSocket` meta: the method opens a WebSocket instead of fetching. */
   webSocket?: true;
+  /** A `@list` operation's paging; absent otherwise. */
+  paging?: TsPaging;
+}
+
+/** A paging value read from a page: JSON keys from the response body root (or one header). */
+export interface TsPagingField {
+  location: "body" | "header";
+  /** `key`: the property key (JSON name); `nullable`: it may be absent or null. */
+  path: { key: string; nullable: boolean }[];
+  header?: string;
+}
+
+/** A paging request input: a parameter (`TsParam.name`), or a top-level property of the body (its JSON key). */
+export interface TsPagingParam {
+  location: "query" | "header" | "path" | "cookie" | "body";
+  name: string;
+  wireName: string;
+}
+
+/** A `@list` operation's paging (see `PagingIR`) with TypeScript names. */
+export interface TsPaging {
+  itemType: TsTypeUse;
+  items: TsPagingField;
+  nextLink?: TsPagingField;
+  continuationToken?: { response: TsPagingField; request: TsPagingParam };
+  offset?: TsPagingParam;
+  pageIndex?: TsPagingParam;
+  pageSize?: TsPagingParam;
 }
 
 export interface TsGroup {
@@ -292,6 +329,10 @@ export interface TsIR {
   layout: "per-type" | "single-file";
   /** "date": `utcDateTime` is `Date` via the zod codec `dateTimeCodec` (only with zod); "string" otherwise. */
   dateType: "string" | "date";
+  /** `big-numbers` option: how `int64`/`uint64`/`integer`/`numeric`/`decimal` are represented (wire stays a JSON number). */
+  bigNumbers?: "number" | "bigint" | "string";
+  /** Some type use reads an exact JSON number: clients and servers parse/serialize JSON with `parseJson`/`stringifyJson` (codecs file). */
+  exactJson?: boolean;
   /** Output-relative file declaring `dateTimeCodec` ("models/codecs" or "types"), when some type use is a `Date`. */
   codecsFile?: string;
   /** Names of the date codecs the codecs file declares (`dateTimeCodec`, `httpDateCodec`, `unixTimestampCodec`). */

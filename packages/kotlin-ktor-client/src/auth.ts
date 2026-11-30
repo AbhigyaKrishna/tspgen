@@ -30,11 +30,14 @@ export interface ServiceAuth {
   members: AuthMember[];
   /** Some scheme is http Basic: `BasicCredentials` and the BASIC placement are emitted. */
   basic: boolean;
+  /** Some scheme is one the client cannot send itself: the CUSTOM placement (sent by `customAuth`) is emitted. */
+  custom: boolean;
   /**
-   * The `val <variable> = resolveAuth(<alternatives>)` of an operation in `<groupClass>`; undefined when it sends no
-   * credentials (no `@useAuth`, NoAuth only, or only unsupported schemes).
+   * The `val <variable> = AuthCall(<alternatives>, <customAuth>, <onUnauthorized>)` of an operation in
+   * `<groupClass>`; undefined when it sends no credentials (no `@useAuth`, NoAuth only). `onUnauthorized` is `null`
+   * for streamed request bodies, which cannot be sent twice.
    */
-  op(op: KtOperation, groupClass: string): { variable: string; alternatives: string } | undefined;
+  op(op: KtOperation, groupClass: string): { variable: string; alternatives: string; customAuth: string; onUnauthorized: string } | undefined;
 }
 
 function placement(auth: AuthIR, kind: AuthKind): string {
@@ -82,11 +85,13 @@ function checkConflicts(program: Program, op: KtOperation, supported: Supported)
 }
 
 /**
- * Client auth of a service, or undefined when it uses no scheme the client can send. Unsupported schemes warn
- * `unsupported-auth-scheme` (once per service); alternatives needing them are dropped, as in ts-nextjs-client.
+ * Client auth of a service, or undefined when it uses no auth scheme. Schemes the client cannot send itself warn
+ * `unsupported-auth-scheme` (once per service); alternatives needing them are sent only through `customAuth`, as in
+ * ts-nextjs-client.
  */
 export function serviceAuth(program: Program, service: KtService): ServiceAuth | undefined {
   const supported: Supported = new Map();
+  const custom = new Set<string>();
   for (const auth of service.auth) {
     if (auth.type === "noAuth") continue;
     const kind = authKind(auth);
@@ -94,13 +99,20 @@ export function serviceAuth(program: Program, service: KtService): ServiceAuth |
       supported.set(auth.id, { auth, kind });
       continue;
     }
+    custom.add(auth.id);
     reportDiagnostic(program, {
       code: "unsupported-auth-scheme",
-      format: { scheme: auth.id, kind: auth.type === "http" ? `http ${auth.scheme ?? ""}`.trim() : auth.type, target: TARGET },
+      messageId: "hook",
+      format: {
+        scheme: auth.id,
+        kind: auth.type === "http" ? `http ${auth.scheme ?? ""}`.trim() : auth.type,
+        target: TARGET,
+        hook: `the \`customAuth\` hook of ${service.name}Auth`,
+      },
       target: authSchemeTarget(program, service.id, auth),
     });
   }
-  if (supported.size === 0) return undefined;
+  if (supported.size === 0 && custom.size === 0) return undefined;
   for (const op of service.groups.flatMap((g) => g.operations)) checkConflicts(program, op, supported);
   // camel-cased scheme ids; ids differing only in `_` suffixes (ApiKeyAuth, ApiKeyAuth_) get a number.
   const taken = new Set<string>();
@@ -112,28 +124,60 @@ export function serviceAuth(program: Program, service: KtService): ServiceAuth |
     taken.add(name);
     property.set(id, identifier(name));
   }
-  const members = [...supported].map(([id, { auth, kind }]) => ({
-    property: property.get(id)!,
-    type: kind === "basic" ? "(suspend () -> BasicCredentials?)?" : "(suspend () -> String?)?",
-    docs: authDocs(auth, kind),
-  }));
+  // The hooks come after the providers; a provider already named like one keeps its name.
+  const hook = (base: string): string => {
+    let name = base;
+    for (let i = 2; taken.has(name); i++) name = `${base}${i}`;
+    taken.add(name);
+    return name;
+  };
+  const customHook = hook("customAuth");
+  const unauthorizedHook = hook("onUnauthorized");
+  const members = [
+    ...[...supported].map(([id, { auth, kind }]) => ({
+      property: property.get(id)!,
+      type: kind === "basic" ? "(suspend () -> BasicCredentials?)?" : "(suspend () -> String?)?",
+      docs: authDocs(auth, kind),
+    })),
+    {
+      property: customHook,
+      type: "(suspend (scheme: String) -> (HttpRequestBuilder.() -> Unit)?)?",
+      docs:
+        "Credentials of schemes the client cannot send itself (e.g. http Digest), by scheme id: returns what to apply to the request (headers, query parameters), or null when it has none.",
+    },
+    {
+      property: unauthorizedHook,
+      type: "(suspend (schemes: List<String>, response: HttpResponse) -> Boolean)?",
+      docs:
+        "Called once per request answered 401 (`schemes`: the ids sent), e.g. to refresh a token; true sends it once more with credentials resolved again. Streamed request bodies and WebSockets are not retried.",
+    },
+  ];
   return {
     className: `${service.name}Auth`,
     members,
     basic: [...supported.values()].some((s) => s.kind === "basic"),
+    custom: custom.size > 0,
     op(op, groupClass) {
       // An empty (NoAuth) alternative sends nothing; it is what remains when no other one is satisfied.
-      const alternatives = (op.auth?.options ?? []).filter((o) => o.length > 0 && o.every((id) => supported.has(id)));
+      const alternatives = (op.auth?.options ?? []).filter((o) => o.length > 0 && o.every((id) => supported.has(id) || custom.has(id)));
       if (alternatives.length === 0) return undefined;
       const names = new Set([...op.params.map((p) => p.name.replace(/`/g, "")), ...(op.body ? [op.body.name.replace(/`/g, "")] : [])]);
       const receiver = names.has("auth") ? `this@${groupClass}.auth` : "auth";
       const scheme = (id: string): string => {
-        const { auth, kind } = supported.get(id)!;
+        const found = supported.get(id);
+        if (!found) return `AuthScheme(${str(id)}, AuthPlacement.CUSTOM, ${str(id)}, null)`;
+        const { auth, kind } = found;
         const name = kind === "apiKey" ? (auth.name ?? auth.id) : "Authorization";
         return `AuthScheme(${str(id)}, AuthPlacement.${placement(auth, kind)}, ${str(name)}, ${receiver}?.${property.get(id)})`;
       };
       const list = alternatives.map((o) => `listOf(${[...new Set(o)].map(scheme).join(", ")})`);
-      return { variable: names.has("credentials") ? "authCredentials" : "credentials", alternatives: `listOf(${list.join(", ")})` };
+      const streamed = Boolean(op.body?.jsonLines || op.body?.rawStream);
+      return {
+        variable: names.has("credentials") ? "authCredentials" : "credentials",
+        alternatives: `listOf(${list.join(", ")})`,
+        customAuth: `${receiver}?.${customHook}`,
+        onUnauthorized: streamed ? "null" : `${receiver}?.${unauthorizedHook}`,
+      };
     },
   };
 }

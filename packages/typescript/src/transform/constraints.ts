@@ -1,6 +1,6 @@
 import type { ConstraintsIR } from "@abhigyakrishna/tspgen-core";
 import type { TsTypeUse } from "./model.js";
-import { DECIMAL_STRING, INTEGER_STRING, UNSIGNED_INTEGER_STRING } from "./type-map.js";
+import { codecsHelperImports, DECIMAL_STRING, INTEGER_STRING, UNSIGNED_INTEGER_STRING } from "./type-map.js";
 
 const NULLABLE = ".nullable()";
 
@@ -22,6 +22,7 @@ export function constrain(
   onUnsupportedBounds?: () => void,
 ): TsTypeUse {
   if (!c && !notBlank) return type;
+  if (type.big) return c ? constrainBig(type, c) : type;
   const isNullable = type.schema.endsWith(NULLABLE);
   const base = isNullable ? type.schema.slice(0, -NULLABLE.length) : type.schema;
   const rules = refinements(base, c ?? {}, notBlank, onInvalidPattern, onUnsupportedBounds);
@@ -69,6 +70,43 @@ function refinements(
     add("max", c.maxItems);
   }
   return rules;
+}
+
+const BOUNDS = [
+  ["minValue", ">="],
+  ["maxValue", "<="],
+  ["minValueExclusive", ">"],
+  ["maxValueExclusive", "<"],
+] as const;
+
+/**
+ * `@minValue`/`@maxValue` (and exclusive bounds) on a `big-numbers` use (`bigint` or exact decimal text): checked
+ * exactly with `compareDecimal` from the codecs file, against the bound's exact text when it exceeds a JavaScript number.
+ */
+function constrainBig(type: TsTypeUse, c: ConstraintsIR): TsTypeUse {
+  const tsType = type.big === "bigint" ? "bigint" : "string";
+  const zod: string[] = [];
+  const effect: string[] = [];
+  for (const [key, op] of BOUNDS) {
+    const text = c.numericBounds?.[key] ?? (c[key] === undefined ? undefined : String(c[key]));
+    if (text === undefined) continue;
+    const test = `compareDecimal(String(v), ${JSON.stringify(text)}) ${op} 0`;
+    zod.push(`.refine((v) => ${test}, ${JSON.stringify(`Expected a value ${op} ${text}`)})`);
+    effect.push(`Schema.makeFilter((v: ${tsType}) => ${test})`);
+  }
+  if (zod.length === 0) return type;
+  const helper = codecsHelperImports([type], "compareDecimal");
+  const isNullable = type.schema.endsWith(NULLABLE);
+  const base = isNullable ? type.schema.slice(0, -NULLABLE.length) : type.schema;
+  const nullOr = type.effectSchema?.startsWith("Schema.NullOr(") ?? false;
+  const effectBase = nullOr ? type.effectSchema!.slice("Schema.NullOr(".length, -1) : type.effectSchema;
+  const checked = `${effectBase}.check(${effect.join(", ")})`;
+  return {
+    ...type,
+    schema: `${base}${zod.join("")}${isNullable ? NULLABLE : ""}`,
+    schemaImports: [...type.schemaImports, ...helper],
+    ...(type.effectSchema ? { effectSchema: nullOr ? `Schema.NullOr(${checked})` : checked, effectImports: [...(type.effectImports ?? []), ...helper] } : {}),
+  };
 }
 
 /** `.refine((v) => BigInt(v) >= 1n)`: an exact-precision bound check for a base-10 integer sent as a string. */

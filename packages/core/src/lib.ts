@@ -102,6 +102,12 @@ export const $lib = createTypeSpecLibrary({
         default: paramMessage`@events union '${"union"}' is used as a regular type (${"where"}); it is generated as an event type for server-sent event streams and can't be serialized as JSON.`,
       },
     },
+    "unsupported-paging": {
+      severity: "warning",
+      messages: {
+        default: paramMessage`Paging operation '${"operation"}' ${"reason"}; it is generated without paging helpers.`,
+      },
+    },
     "template-error": {
       severity: "error",
       messages: {
@@ -179,6 +185,7 @@ export const $lib = createTypeSpecLibrary({
       severity: "warning",
       messages: {
         default: paramMessage`Auth scheme '${"scheme"}' (${"kind"}) is not supported by ${"target"}; alternatives needing it are ignored.`,
+        hook: paramMessage`Auth scheme '${"scheme"}' (${"kind"}) has no built-in support in ${"target"}; alternatives needing it are only used through ${"hook"}.`,
       },
     },
     "auth-header-conflict": {

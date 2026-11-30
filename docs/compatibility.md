@@ -1,6 +1,6 @@
 # Implementation compatibility matrix
 
-This matrix describes **tspgen 0.3.1**, audited against implementation and tests on 2026-11-30.
+This matrix describes **tspgen 0.3.2** (unreleased), audited against implementation and tests on 2026-12-01.
 It covers the shipped Kotlin, TypeScript and Go emitters, rather than the capabilities of the
 TypeSpec compiler or other emitters. The repository pins
 `@typespec/compiler` and `@typespec/http` **1.16.0**, and versioning/events/streams/SSE
@@ -47,15 +47,15 @@ operation subset; choosing Gin does not expand TypeSpec feature coverage.
 | Model `extends`, `is`, spread and intersections | Yes: ordinary inherited properties flattened; discriminated bases become sealed interfaces | Yes: inherited properties flattened; discriminated bases become unions | Yes: ordinary inherited properties flattened; discriminated bases become union wrappers |
 | Arrays and pure `Record<T>` dictionaries | Yes: `List<T>`, `Map<String, T>` | Yes: `T[]`, `Record<string, T>` | Yes: slices, `map[string]T` |
 | Declared properties plus additional `Record<T>` properties | Yes: typed additional-properties map and JSON codec; declared-key collisions rejected | Yes: index signature (widened by declared property types); zod `.catchall`, Effect rest record checking undeclared keys | Yes: `AdditionalProperties` map and JSON codecs |
-| Optional properties (`?`) | Opt-in: `features.strict-optionals` preserves absence and rejects null for non-nullable fields; legacy nullable defaults otherwise | Yes: optional keys distinct from nullable values; schemas reject present `undefined` | Partial: pointers by default; `optional-fields: values` loses zero-value presence |
+| Optional properties (`?`) | Yes (default since 0.3.2): `features.strict-optionals` emits `OptionalValue<T>` fields that preserve absence and reject null for non-nullable fields; `false` restores legacy nullable defaults | Yes: optional keys distinct from nullable values; schemas reject present `undefined` | Partial: pointers by default; `optional-fields: values` loses zero-value presence |
 | Nullable types (`T \| null`) | Yes: `T?` | Yes: `T \| null` | Yes: pointer/nullability-aware JSON codecs |
 | Distinguishing absent vs explicit null for optional nullable properties | Opt-in: `features.optional-presence` emits `OptionalValue<T?>` | Yes: absent key vs key containing `null` | Partial: optional and nullable values share pointers; no dedicated presence wrapper |
 | String / boolean / numeric property literals | Yes: base scalar types with literal checks when validation is enabled | Yes: literal types and schemas | Yes: base scalar types with generated literal validation |
 | String enums and closed string-literal unions | Yes: enum classes | Yes: configurable enum/union/const output | Yes: named scalar types, constants and codecs |
-| Numeric enums | Opt-in: `features.numeric-enums` emits closed enums and numeric JSON codecs; legacy alias otherwise | Yes: numeric values and schemas | Yes: numeric enums and validation |
-| Mixed string/numeric enum values | Opt-in: `features.numeric-enums` preserves string/numeric primitive kinds | Yes: mixed literals and schemas | No: `unsupported-type` error |
-| Extensible string unions (`"a" \| string`) | Opt-in: `features.open-enums` emits string value classes with known constants; legacy alias otherwise | Yes: literals plus `(string & {})` | Yes: open enum accepts arbitrary strings |
-| Untagged / mixed unions | Opt-in: `features.untagged-unions` emits JSON wrappers; otherwise `JsonElement` with `unsupported-union` warning | Yes: native unions and union schemas | Yes: variant structs with JSON codecs |
+| Numeric enums | Yes (default since 0.3.2): `features.numeric-enums` emits closed enums and numeric JSON codecs; `false` restores the legacy alias | Yes: numeric values and schemas | Yes: numeric enums and validation |
+| Mixed string/numeric enum values | Yes (default since 0.3.2): `features.numeric-enums` preserves string/numeric primitive kinds | Yes: mixed literals and schemas | No: `unsupported-type` error |
+| Extensible string unions (`"a" \| string`) | Yes (default since 0.3.2): `features.open-enums` emits string value classes with known constants; `false` restores the legacy alias | Yes: literals plus `(string & {})` | Yes: open enum accepts arbitrary strings |
+| Untagged / mixed unions | Yes (default since 0.3.2): `features.untagged-unions` emits sealed JSON wrappers; `false` restores `JsonElement` with an `unsupported-union` warning | Yes: native unions and union schemas | Yes: variant structs with JSON codecs |
 | `@discriminator` model hierarchies | Yes: sealed interfaces and derived classes | Yes: discriminated unions | Partial: tagged codecs; nested discriminated models rejected |
 | `@discriminated` unions | Yes: model variants with `envelope: "none"` become sealed interfaces; object envelopes retain discriminator and payload names | Yes: envelope and non-envelope unions | Partial: envelope and non-envelope codecs; nested discriminated models rejected |
 | Template models / generic models | Yes: safe templates remain generic | Yes: generic types and schema factories | Yes: generic structs |
@@ -88,9 +88,9 @@ the discriminator/envelope wire contract of a tagged union.
 
 | Feature | Kotlin | TypeScript | Go |
 |---|---|---|---|
-| Fixed-width signed / unsigned integers | Yes: JVM numeric types, widened unsigned types and `ULong` | Partial: `number`; widths and 64-bit precision not preserved by the type | Yes: fixed-width Go numeric types |
-| Unbounded `integer` / `numeric` | Opt-in: `features.precise-numbers` uses exact `BigInteger` / `BigDecimal` JSON numbers; legacy `Long` / `Double` otherwise | Partial: `number` and JavaScript precision limits | Yes: `json.Number` by default; `integer: int64` narrows the range |
-| `decimal` / `decimal128` | Opt-in: `features.precise-numbers` preserves exact JSON numbers and explicit string encodings with either `decimal` mapping; legacy JSON strings otherwise | Partial: strings; numeric min/max bounds warn `unsupported-bounds` | Partial: configurable `json.Number`, `string` or `float64`; wire form/precision depend on option |
+| Fixed-width signed / unsigned integers | Yes: JVM numeric types, widened unsigned types and `ULong` | Partial: `number` by default (64-bit precision lost); opt-in `big-numbers: bigint \| string` keeps `int64`/`uint64` exact as `bigint` or decimal text (wire stays a JSON number) | Yes: fixed-width Go numeric types |
+| Unbounded `integer` / `numeric` | Yes (default since 0.3.2): `features.precise-numbers` uses exact `BigInteger` / `BigDecimal` JSON numbers; `false` restores legacy `Long` / `Double` | Opt-in: `big-numbers: bigint` (`integer` as `bigint`, `numeric` as exact text) or `string`; `number` (default) has JavaScript precision limits | Yes: `json.Number` by default; `integer: int64` narrows the range |
+| `decimal` / `decimal128` | Yes (default since 0.3.2): `features.precise-numbers` preserves exact JSON numbers and explicit string encodings with either `decimal` mapping; `false` restores legacy JSON strings | Partial: strings by default (numeric min/max bounds warn `unsupported-bounds`); with `big-numbers` exact text sent as JSON numbers, bounds checked exactly | Partial: configurable `json.Number`, `string` or `float64`; wire form/precision depend on option |
 | Date/time/duration scalars | Yes: `java.time` by default, configurable `kotlin.time` mapping | Yes: strings (wire form per encoding); `utcDateTime` as `Date` (ISO, RFC 7231 and Unix-timestamp codecs) requires `date-type: date` and `features.zod` | Partial: timestamp strings or `time.Time`; plain date/time and duration stay strings |
 | JSON `bytes` | Yes: base64 `String` | Yes: base64 `string` | Yes: `[]byte` with JSON base64 encoding |
 | `@encode(string)` on supported integers and decimals | Yes: explicit serializers preserve encodings in bodies, collections and generic properties | Yes: string representation and schemas | No: `unsupported-type` error for string-encoded numbers |
@@ -148,14 +148,16 @@ the net/http client, net/http server and Gin server.
 | `Http.File` request bodies / model-form `@multipartBody` uploads | Yes: configurable server buffering/streaming | Yes: `Blob` / `FormData` | Yes: `Blob` / `FormData` | Yes: buffered (`bodyLimit`); files as `File`/`Blob`, JSON parts validated, `form-data` and `mixed` | No |
 | `Http.File` / multipart responses | Yes: buffered files and typed model/tuple multipart responses | Yes: `Blob`/`File` downloads; model and tuple multipart responses (form-data and mixed) | Yes: same | Yes: files with `Content-Disposition` names; model and tuple multipart (form-data and mixed) | No |
 | Tuple-form `@multipartBody` | Yes: named and positional tuple parts | Yes: `item1`, `item2`, … object; named or positional parts | Yes: same | Yes: same `item1`, `item2`, … object; named or positional parts | No |
-| `@useAuth` | Yes: client credentials and exact server OR-of-AND provider requirements | Partial: supported credentials and alternatives | Partial: same credentials | Partial: bearer (also OAuth2/OpenID Connect tokens), basic and API key verifiers with OR-of-AND alternatives and 401 challenges; other schemes warn and their alternatives never succeed | No: authenticated operations rejected |
-| Typed SSE (`SSEStream<@events union>`) and untyped `text/event-stream` | Yes: `Flow` | Yes: `AsyncIterable` | Yes: `AsyncIterable` | Yes: handlers return `AsyncIterable` / `Iterable` events, typed by event name, terminal events | No |
+| `@useAuth` | Yes: per-request credential providers, `onUnauthorized` refresh-and-retry-once, `customAuth` for unsupported schemes; server maps any scheme to an installed provider via `auth-providers` | Yes: static or async per-request credentials, `onUnauthorized` refresh-and-retry-once (not streamed bodies or WebSockets), `customAuth` for unsupported schemes | Yes: same | Yes: bearer (also OAuth2/OpenID Connect tokens), basic and API key verifiers plus `CustomAuthVerifier`s for other schemes, OR-of-AND alternatives and 401 challenges; without a verifier, alternatives needing an unsupported scheme fail closed (401) | No: authenticated operations rejected |
+| Typed SSE (`SSEStream<@events union>`) and untyped `text/event-stream` | Yes: `Flow`; opt-in client reconnection (`SseReconnect`) with `Last-Event-ID` and `retry:`; server `features.sse-resume` exposes `lastEventId` and per-event `id`/`retry` | Yes: `AsyncIterable`; opt-in `sseReconnect` with `Last-Event-ID` and `retry:` | Yes: same | Yes: handlers return `AsyncIterable` / `Iterable` events, typed by event name, terminal events; `ctx.lastEventId` and `id`/`retry` fields (`SseFields`) | No |
 | JSON Lines (`JsonlStream<T>`, `application/jsonl` / `application/x-ndjson`) | Yes: request/response `Flow<T>` | Yes: request/response `AsyncIterable<T>`; streams with headers or other successes are result variants | Yes: same | Yes: request/response `AsyncIterable<T>`, items validated | No |
 | Custom/raw HTTP streams (`HttpStream`, wire body `bytes` / `string`) | Opt-in: `features.raw-streams` generates request/response `Flow<ByteArray>` / `Flow<String>` chunks; application owns record framing | Opt-in: `features.raw-streams` (TypeScript emitter) yields `AsyncIterable<Uint8Array>` / `AsyncIterable<string>` (response/declared charset, UTF-16 BOM) and streams iterable or `ReadableStream` request chunks | Opt-in: same | Opt-in: `features.raw-streams` reads `AsyncIterable<Uint8Array>` / `AsyncIterable<string>` (request charset) and writes iterables or `ReadableStream`s | No |
 | Additional framed protocols (e.g. JSON text sequences) | No built-in codec; Kotlin raw streams can carry their wire bytes/text | No built-in codec; raw streams can carry their wire bytes/text | Same | Same | No |
 | SSE-encoded request streams | No: `unsupported-request-stream` error | No | No | No | No |
 | WebSockets | Opt-in: Ktor client/server `webSocket` metadata and scoped sessions; frame protocols are application-owned | Opt-in: `@meta("typescript:ts-nextjs-client", #{ webSocket: true })` methods open a `WebSocket` (URL, query, credentials, handshake headers via a configurable factory; browsers cannot send headers) | Opt-in: same | Opt-in: `@meta("typescript:ts-express-server", #{ webSocket: true })` (or the client key) serves `ws` handlers through `attach<Service>WebSockets` | No |
-| Automatic pagination / long-running-operation polling | No generated helper | No generated helper | No generated helper | No generated helper | No generated helper |
+| Automatic pagination (`@list`) | Yes: client `<op>Pages` / `<op>Items` Flows (next link, continuation token, offset, page index; body-located values); `features.paging` | Yes: `<op>Pages` / `<op>Items` async iterators, `<op>FromLink`, Effect Streams, `useInfinite…` hooks; `features.paging` | Yes: same | Not needed: paging operations are served as ordinary operations | No |
+| API version on the wire (`api-version` option) | Yes: client sends the version (header or query, `apiVersion` constructor override); server validates it (400; `validateApiVersion = false`) | Yes: sent by grouped, flat and Effect clients (`apiVersion` config override) | Yes: same | Yes: validated (400; `validateApiVersion: false`) | No |
+| Long-running-operation polling | No generated helper | No generated helper | No generated helper | No generated helper | No generated helper |
 
 Qualifications:
 
@@ -164,8 +166,9 @@ Qualifications:
   statuses, success response headers, cookies and unsupported parameter types.
   Server paths require whole-segment placeholders and unambiguous router patterns.
 - Ktor and TS credential generation supports bearer, basic and API keys (header,
-  query, cookie). OAuth2 uses a supplied bearer token; token acquisition/refresh is
-  application-owned. Unsupported schemes warn and their alternatives are dropped.
+  query, cookie). OAuth2 uses a supplied bearer token from a per-request provider; token
+  acquisition stays application-owned, but `onUnauthorized` lets the client refresh and resend once
+  after a 401. Unsupported schemes warn `unsupported-auth-scheme` and are sent through the `customAuth` hook.
   Ktor server authentication requires application-installed providers. Compound alternatives
   isolate provider evaluation; generated failures use a 401 challenge. See [authentication](authentication.md)
   for principal and challenge behavior.
@@ -173,7 +176,8 @@ Qualifications:
   client callbacks; simple single-success responses keep their cold `Flow` API. Both TypeScript client
   styles return SSE, JSON Lines and raw streams with headers or alternate successes as result variants whose `body`
   is a lazily read `AsyncIterable`. Typed SSE needs the optional TypeSpec events/streams/SSE libraries.
-  No generated reconnection or Last-Event-ID handling; see [server-sent events](server-sent-events.md).
+  Client reconnection with `Last-Event-ID` and `retry:` is opt-in (GET/HEAD only unless `allowUnsafeMethods`);
+  streams inside multi-variant results do not reconnect. See [server-sent events](server-sent-events.md).
 - Kotlin raw streams preserve wire bytes or incrementally decoded text. Transport chunk boundaries are
   not logical item boundaries, and the logical `HttpStream` item type does not select a custom framing codec.
   Raw request bodies must be required and can be collected once; empty flows represent empty bodies.
@@ -187,8 +191,9 @@ Qualifications:
 - TS React Query hooks and Server Actions skip upload and streaming operations.
   Server Actions exist only in the grouped style. Effect client methods/Streams are
   opt-in on the client target separately from model Effect schemas; see [TypeScript](typescript.md).
-- Pagination models and operations can still be emitted as ordinary models and
-  methods. This does not provide automatic page traversal or polling behavior.
+- Pagination helpers follow `@list` operations whose links and tokens are in the response body; values read
+  from response headers, or operations with several success responses, warn `unsupported-paging` and keep
+  only the plain method. See [pagination](pagination.md). Long-running-operation polling is not generated.
 
 Implementation: [shared HTTP IR](../packages/core/src/ir/services.ts),
 [Ktor client planning](../packages/kotlin-ktor-client/src/plan.ts),
@@ -233,8 +238,8 @@ Tests: [Ktor client](../packages/kotlin-ktor-client/test/client.test.ts),
 | `@meta`, plugins and layered template overrides | Yes: language/target-specific supported keys | Yes: language/target-specific supported keys | Yes: language/target-specific supported keys |
 
 Versioning applies the selected version's additions/removals, renames, optionality
-and type changes before targets run. It does not automatically add a version header
-or query parameter. Generate multiple versions in separate emits. Shared types
+and type changes before targets run. Set the `api-version` target option to send (clients) or
+validate (servers) the selected version as a header or query parameter; without it nothing is sent. Generate multiple versions in separate emits. Shared types
 needed at incompatible versions warn `version-conflict`; see [versioning](versioning.md).
 
 Enable Kotlin `features.lifecycle-models` to generate distinct read/create/update payloads

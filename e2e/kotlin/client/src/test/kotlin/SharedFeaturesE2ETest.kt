@@ -8,6 +8,7 @@ import com.example.shared.models.Binding
 import com.example.shared.models.Kite
 import com.example.shared.models.Page
 import com.example.shared.models.Pet
+import com.example.shared.models.Sort
 import com.example.shared.models.Species
 import com.example.shared.models.Tags
 import com.example.shared.server.petStoreModule
@@ -76,7 +77,7 @@ class SharedFeaturesE2ETest {
         val tags = Tags("Milo", mapOf("region" to "east"))
         assertEquals(
             tags.copy(additionalProperties = tags.additionalProperties + mapOf("sort" to "7")),
-            api.tagging.echo(sort = JsonPrimitive(7), tags = tags),
+            api.tagging.echo(sort = Sort.Limit(7), tags = tags),
         )
     }
 }

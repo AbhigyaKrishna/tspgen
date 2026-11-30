@@ -105,19 +105,89 @@ internal fun fileHeaders(file: HttpFile, part: String, defaultType: String): Hea
 
 
 
-/** One server-sent event: its `event:` (null when absent: the default "message" type), `data:` lines joined with "\n" and the last `id:`. */
-internal class TspgenSseEvent(val event: String?, val data: String, val id: String?)
+/**
+ * One server-sent event: its `event:` (null when absent: the default "message" type), `data:` lines joined with "\n",
+ * the last `id:` and its `retry:` (milliseconds).
+ */
+internal class TspgenSseEvent(val event: String?, val data: String, val id: String?, val retry: Long? = null)
+
+/**
+ * Re-opening a dropped server-sent event stream (the API client's `sseReconnect`). Without it a stream ends with its
+ * connection. With it, a stream whose connection fails (an IOException) or ends before a terminal event is requested
+ * again with `Last-Event-ID` set to the last event id received, after the server's last `retry:` delay, else
+ * after [initialDelayMillis] doubled per consecutive failed attempt up to [maxDelayMillis]. A terminal event, a 204
+ * response, an error status below 500 or cancellation ends the stream; 5xx responses are retried. Only GET and HEAD
+ * requests reconnect unless [allowUnsafeMethods] is set (other methods may not be safe to send twice).
+ */
+<%= it.h.visibility(it) %>data class SseReconnect(
+    /** Consecutive reconnection attempts before giving up; receiving an event resets the count. */
+    val maxAttempts: Int = 5,
+    /** Delay before the first reconnection attempt, in milliseconds. */
+    val initialDelayMillis: Long = 1000,
+    /** Longest backoff delay, in milliseconds; a server's `retry:` is used as it is. */
+    val maxDelayMillis: Long = 30_000,
+    /** Also reconnect streams of methods other than GET and HEAD (e.g. a POST stream). */
+    val allowUnsafeMethods: Boolean = false,
+)
+
+/**
+ * A server-sent event stream across its connections: the last event id and `retry:` read so far, and whether the stream
+ * ended for good (a terminal event, a 204 response).
+ */
+internal class TspgenSseState(private val settings: SseReconnect?, method: io.ktor.http.HttpMethod) {
+    private val enabled = settings != null &&
+        (settings.allowUnsafeMethods || method == io.ktor.http.HttpMethod.Get || method == io.ktor.http.HttpMethod.Head)
+    var lastEventId: String? = null
+    var retry: Long? = null
+    var done = false
+    private var failures = 0
+
+    /** An event arrived: the connection works, so the failure count starts over. */
+    fun received() {
+        failures = 0
+    }
+
+    /** Whether an error [status] is retried instead of thrown: a 5xx while attempts remain. */
+    fun retries(status: Int): Boolean = enabled && status >= 500 && failures < settings!!.maxAttempts
+
+    /**
+     * Runs [attempt] (one request; it sets [done] when the stream ended for good) until the stream ends, reconnecting
+     * after dropped connections as [settings] say; without them, or for an unsafe method, runs it once.
+     */
+    suspend fun connect(attempt: suspend () -> Unit) {
+        while (true) {
+            done = false
+            val failure: Throwable? = try {
+                attempt()
+                null
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: java.io.IOException) {
+                if (!enabled) throw e
+                e
+            }
+            if (!enabled || done) return
+            if (++failures > settings!!.maxAttempts) {
+                if (failure != null) throw failure
+                return
+            }
+            val backoff = minOf(settings.initialDelayMillis shl minOf(failures - 1, 30), settings.maxDelayMillis)
+            kotlinx.coroutines.delay(retry ?: backoff)
+        }
+    }
+}
 
 /** Longest line and longest event data a stream may send (`sse-max-size`); longer ones fail the stream. */
 internal const val MAX_SSE_SIZE: Int = <%= it.sse.maxSize %>
 
 /**
  * Reads a `text/event-stream` body, calling [onEvent] for each event until it returns false or the body ends. Lines end
- * with CRLF, LF or CR (also split across reads); a leading byte order mark, comments and `retry:` are skipped; an event
- * without `data:` is not dispatched, nor is an unterminated one at the end of the body. A line or event data over
- * [MAX_SSE_SIZE] fails with an [IllegalStateException].
+ * with CRLF, LF or CR (also split across reads); a leading byte order mark, comments are skipped; `retry:` (digits only) is
+ * reported on the event and in [state]; an event without `data:` is not dispatched (an id-only one still updates
+ * [state]'s last event id), nor is an unterminated one at the end of the body. A line or event data over
+ * [MAX_SSE_SIZE] fails with an [IllegalStateException]. Returns false when [onEvent] stopped the stream.
  */
-internal suspend fun ByteReadChannel.readSse(onEvent: suspend (TspgenSseEvent) -> Boolean) {
+internal suspend fun ByteReadChannel.readSse(state: TspgenSseState? = null, onEvent: suspend (TspgenSseEvent) -> Boolean): Boolean {
     var line = ByteArray(256)
     var lineSize = 0
     var firstLine = true
@@ -125,6 +195,7 @@ internal suspend fun ByteReadChannel.readSse(onEvent: suspend (TspgenSseEvent) -
     var hasData = false
     var event: String? = null
     var id: String? = null
+    var retry: Long? = null
     var afterCr = false
     val buffer = ByteArray(8192)
     fun append(from: Int, to: Int) {
@@ -137,7 +208,7 @@ internal suspend fun ByteReadChannel.readSse(onEvent: suspend (TspgenSseEvent) -
     }
     while (true) {
         val read = readAvailable(buffer, 0, buffer.size)
-        if (read == -1) return
+        if (read == -1) return true
         var start = 0
         for (i in 0 until read) {
             val byte = buffer[i].toInt()
@@ -160,10 +231,16 @@ internal suspend fun ByteReadChannel.readSse(onEvent: suspend (TspgenSseEvent) -
                 firstLine = false
             }
             if (text.isEmpty()) {
-                if (hasData && !onEvent(TspgenSseEvent(event, data.toString(), id))) return
+                state?.lastEventId = id
+                val dispatch = if (hasData) TspgenSseEvent(event, data.toString(), id, retry) else null
                 data.setLength(0)
                 hasData = false
                 event = null
+                retry = null
+                if (dispatch != null) {
+                    state?.received()
+                    if (!onEvent(dispatch)) return false
+                }
                 continue
             }
             if (text.startsWith(":")) continue
@@ -179,6 +256,10 @@ internal suspend fun ByteReadChannel.readSse(onEvent: suspend (TspgenSseEvent) -
                 }
                 "event" -> event = value.ifEmpty { null }
                 "id" -> if ('\u0000' !in value) id = value
+                "retry" -> if (value.isNotEmpty() && value.all { it in '0'..'9' }) {
+                    retry = value.toLongOrNull()
+                    if (retry != null) state?.retry = retry
+                }
             }
         }
         append(start, read)
@@ -199,8 +280,8 @@ private const val LF = '\n'.code
 <%= it.h.visibility(it) %>data class BasicCredentials(val username: String, val password: String)
 
 <% } -%>
-/** Where an auth scheme's credential is sent. */
-internal enum class AuthPlacement { BEARER, <% if (it.auth.basic) { %>BASIC, <% } %>HEADER, QUERY, COOKIE }
+/** Where an auth scheme's credential is sent<% if (it.auth.custom) { %> (CUSTOM: by the `customAuth` hook)<% } %>. */
+internal enum class AuthPlacement { BEARER, <% if (it.auth.basic) { %>BASIC, <% } %>HEADER, QUERY, COOKIE<% if (it.auth.custom) { %>, CUSTOM<% } %> }
 
 /**
  * One scheme of an operation's auth requirement: its id, where and under which name its credential is sent, and
@@ -210,14 +291,24 @@ internal class AuthScheme(val id: String, val placement: AuthPlacement, val name
 
 /**
  * The credentials of the first alternative whose providers all return one; empty when none does (the server
- * decides). Each provider is called at most once; null and "" count as no credential.
+ * decides). Each provider is called at most once; null and "" count as no credential. <% if (it.auth.custom) { %>A CUSTOM scheme's
+ * credential comes from [customAuth] (by scheme id).<% } else { %>No scheme needs [customAuth].<% } %>
  */
-internal suspend fun resolveAuth(alternatives: List<List<AuthScheme>>): List<Pair<AuthScheme, Any>> {
+internal suspend fun resolveAuth(
+    alternatives: List<List<AuthScheme>>,
+    customAuth: (suspend (String) -> (HttpRequestBuilder.() -> Unit)?)? = null,
+): List<Pair<AuthScheme, Any>> {
     val values = HashMap<String, Any?>()
     for (alternative in alternatives) {
         val found = ArrayList<Pair<AuthScheme, Any>>()
         for (scheme in alternative) {
+<% if (it.auth.custom) { -%>
+            val value = if (scheme.id in values) values[scheme.id] else {
+                if (scheme.placement == AuthPlacement.CUSTOM) customAuth?.invoke(scheme.id)?.let(::CustomCredential) else scheme.provider?.invoke()
+            }.also { values[scheme.id] = it }
+<% } else { -%>
             val value = if (scheme.id in values) values[scheme.id] else scheme.provider?.invoke().also { values[scheme.id] = it }
+<% } -%>
             if (value == null || value == "") break
             found += scheme to value
         }
@@ -226,9 +317,58 @@ internal suspend fun resolveAuth(alternatives: List<List<AuthScheme>>): List<Pai
     return emptyList()
 }
 
-/** Sends resolved credentials: they replace a header or query parameter of the same name; cookies are added. */
-internal fun HttpRequestBuilder.applyAuth(credentials: List<Pair<AuthScheme, Any>>) {
-    for ((scheme, value) in credentials) {
+<% if (it.auth.custom) { -%>
+/** A custom scheme's credential: what `customAuth` applies to the request. */
+internal class CustomCredential(val configure: HttpRequestBuilder.() -> Unit)
+
+<% } -%>
+/**
+ * The credentials of one call: resolved from its alternatives (again before a retry) and sent by [applyAuth]. After a
+ * 401, [checkRetry] asks `onUnauthorized` (once per call) whether to send the request again.
+ */
+internal class AuthCall(
+    private val alternatives: List<List<AuthScheme>>,
+    private val customAuth: (suspend (String) -> (HttpRequestBuilder.() -> Unit)?)?,
+    private val onUnauthorized: (suspend (List<String>, HttpResponse) -> Boolean)?,
+) {
+    var credentials: List<Pair<AuthScheme, Any>> = emptyList()
+        private set
+    private var retried = false
+
+    suspend fun resolve(): AuthCall {
+        credentials = resolveAuth(alternatives, customAuth)
+        return this
+    }
+
+    /** On the first 401 that `onUnauthorized` agrees to retry, throws [AuthRetry] out of the response callback. */
+    suspend fun checkRetry(response: HttpResponse) {
+        val handler = onUnauthorized ?: return
+        if (retried || response.status.value != 401) return
+        retried = true
+        if (handler(credentials.map { it.first.id }, response)) throw AuthRetry()
+    }
+
+    /** Sends with resolved credentials; after [AuthRetry], resolves them again and sends once more. */
+    suspend fun <T> retrying(send: suspend () -> T): T {
+        resolve()
+        try {
+            return send()
+        } catch (retry: AuthRetry) {
+            // fall through: resend once
+        }
+        resolve()
+        return send()
+    }
+}
+
+/** Signals a retry after 401 out of a response callback. */
+internal class AuthRetry : RuntimeException("Retrying after 401 Unauthorized") {
+    override fun fillInStackTrace(): Throwable = this
+}
+
+/** Sends a call's resolved credentials: they replace a header or query parameter of the same name; cookies are added. */
+internal fun HttpRequestBuilder.applyAuth(call: AuthCall) {
+    for ((scheme, value) in call.credentials) {
         when (scheme.placement) {
             AuthPlacement.BEARER -> headers[HttpHeaders.Authorization] = "Bearer $value"
 <% if (it.auth.basic) { -%>
@@ -240,11 +380,20 @@ internal fun HttpRequestBuilder.applyAuth(credentials: List<Pair<AuthScheme, Any
             AuthPlacement.HEADER -> headers[scheme.name] = value.toString()
             AuthPlacement.QUERY -> url.parameters[scheme.name] = value.toString()
             AuthPlacement.COOKIE -> cookie(scheme.name, value.toString())
+<% if (it.auth.custom) { -%>
+            AuthPlacement.CUSTOM -> (value as CustomCredential).configure(this)
+<% } -%>
         }
     }
 }
 <% } -%>
 
+<% if (it.pageLinks) { -%>
+/** A page's next link as an absolute URL: relative links resolve against the client's base URL (as a directory). */
+internal fun resolvePageLink(baseUrl: String, link: String): String =
+    URLBuilder(if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/").takeFrom(link).buildString()
+
+<% } -%>
 /** Shared scoped execution. Closing the statement also releases an unread response on failure or cancellation. */
 internal suspend fun <T> executeApiRequest(
     http: HttpClient,

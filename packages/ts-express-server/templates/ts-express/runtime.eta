@@ -10,6 +10,11 @@ export interface RequestLike {
 export interface HandlerContext {
   req: Request;
   res: Response;
+  /**
+   * Server-sent event operations: the request's `Last-Event-ID` header, the `id` of the last event a reconnecting
+   * client received (resume after it); undefined on a first connection.
+   */
+  lastEventId?: string | undefined;
 }
 
 /** What an auth verifier sees: the request, and the response for HTTP calls (absent for WebSocket upgrades). */
@@ -24,6 +29,10 @@ export interface RouterOptions {
   bodyLimit?: string | number;
   /** Check handler results against their zod schemas before writing them (default: the generator's `features.validate-responses`). */
   validateResponses?: boolean;
+<% if (it.apiVersion) { -%>
+  /** Check the API version of requests to versioned services (400 when the configured header/query parameter is missing or different; default true, false accepts any). */
+  validateApiVersion?: boolean;
+<% } -%>
   /**
    * Errors that are not `HttpError`s (or request parse failures) go to Express's next error handler unless this
    * writes a response; returning normally means it did.
@@ -57,10 +66,32 @@ export interface BodyParsers {
   raw: RequestHandler;
 }
 
+<% if (it.exact) { -%>
+/** JSON bodies read as text and parsed with `parseJson`, so big numbers keep their exact text (`big-numbers`). */
+function exactJson(limit: string | number): RequestHandler {
+  const read = text({ type: ["application/json", "application/*+json"], limit, defaultCharset: "utf-8" });
+  return (req, res, next) =>
+    read(req, res, (error?: unknown) => {
+      if (error) return next(error);
+      if (typeof req.body !== "string") return next();
+      if (req.body.trim() === "") {
+        req.body = undefined;
+        return next();
+      }
+      try {
+        req.body = parseJson(req.body);
+        next();
+      } catch (failure) {
+        next(Object.assign(new SyntaxError((failure as Error).message), { status: 400, statusCode: 400, expose: true, type: "entity.parse.failed" }));
+      }
+    });
+}
+
+<% } -%>
 export function bodyParsers(options: RouterOptions): BodyParsers {
   const limit = options.bodyLimit ?? "1mb";
   return {
-    json: json({ type: ["application/json", "application/*+json"], limit }),
+    json: <%= it.exact ? "exactJson(limit)" : 'json({ type: ["application/json", "application/*+json"], limit })' %>,
     text: text({ type: "text/*", limit }),
     raw: raw({ type: () => true, limit }),
   };
@@ -72,7 +103,7 @@ export function bodyParsers(options: RouterOptions): BodyParsers {
  * How a raw parameter value decodes: one scalar kind, or a "|"-joined set for scalar unions (numeric text becomes a
  * number, "true"/"false" a boolean, when the set has them; else the text when it has "string").
  */
-export type ParamKind = "string" | "number" | "boolean" | "date" | "unixDate" | "json" | `${"string" | "number" | "boolean"}|${string}`;
+export type ParamKind = "string" | "number" | "boolean" | "date" | "unixDate" | "json"<%= it.exact ? ' | "bigint" | "integer" | "decimal"' : "" %> | `${"string" | "number" | "boolean"}|${string}`;
 
 function fail(where: string, problem: string): never {
   throw new RequestValidationError(`${where} ${problem}`);
@@ -92,9 +123,17 @@ export function decodeValue(raw: string, kind: ParamKind, where: string): unknow
       const value = kind === "unixDate" ? new Date(Number(raw) * 1000) : new Date(raw);
       return raw.trim() === "" || Number.isNaN(value.getTime()) ? fail(where, "must be a date") : value;
     }
+<% if (it.exact) { -%>
+    case "bigint":
+      return /^-?\d+$/.test(raw.trim()) ? BigInt(raw.trim()) : fail(where, "must be an integer");
+    case "integer":
+      return /^-?\d+$/.test(raw.trim()) ? raw.trim() : fail(where, "must be an integer");
+    case "decimal":
+      return /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(raw.trim()) ? raw.trim() : fail(where, "must be a number");
+<% } -%>
     case "json":
       try {
-        return JSON.parse(raw);
+        return <%= it.exact ? "parseJson" : "JSON.parse" %>(raw);
       } catch {
         return fail(where, "must be JSON");
       }
@@ -163,6 +202,24 @@ export function headerParam(req: RequestLike, name: string): string | undefined 
   return Array.isArray(value) ? value.join(", ") : value;
 }
 
+<% if (it.apiVersion) { -%>
+/** Where requests carry the version a service serves, and the version. */
+export interface ApiVersionCheck {
+  in: "header" | "query";
+  name: string;
+  version: string;
+}
+
+/** Rejects (400, `RequestValidationError`) a request whose version header/query parameter is missing or not the served one; `check` undefined (validation off) accepts any. */
+export function requireApiVersion(req: RequestLike, check: ApiVersionCheck | undefined): void {
+  if (check === undefined) return;
+  const label = `${check.name} ${check.in === "header" ? "header" : "query parameter"}`;
+  const actual = check.in === "header" ? headerParam(req, check.name) : queryParam(req, check.name);
+  if (actual === undefined) throw new RequestValidationError(`Missing ${label}: expected "${check.version}"`);
+  if (actual !== check.version) throw new RequestValidationError(`Unsupported ${label}: expected "${check.version}"`);
+}
+
+<% } -%>
 /** Items of a comma-separated header value. */
 export function headerList(req: RequestLike, name: string): string[] | undefined {
   const value = headerParam(req, name);
@@ -466,12 +523,16 @@ export function encodeWith(schema: Schema.Codec<unknown, unknown>, value: unknow
 
 // ── Auth ───────────────────────────────────────────────────────────────────────
 
-/** A scheme an operation accepts: bearer (also OAuth2 / OpenID Connect), basic, or an API key. */
+/**
+ * A scheme an operation accepts: bearer (also OAuth2 / OpenID Connect), basic, an API key, or a `custom` scheme the
+ * server cannot read itself (checked only by its CustomAuthVerifier; `challenge`: its http scheme name).
+ */
 export interface AuthScheme {
   id: string;
-  kind: "bearer" | "basic" | "apiKey";
+  kind: "bearer" | "basic" | "apiKey" | "custom";
   in?: "header" | "query" | "cookie";
   name?: string;
+  challenge?: string;
 }
 
 export interface BasicCredentials {
@@ -481,6 +542,12 @@ export interface BasicCredentials {
 
 /** Checks one credential; resolve true to accept it (store what you learn, e.g. on `ctx.res.locals`). */
 export type AuthVerifier<T> = (credential: T, ctx: AuthContext) => boolean | Promise<boolean>;
+
+/**
+ * Checks a custom scheme by reading the request itself: true accepts, false rejects a credential that was sent,
+ * undefined means none of this scheme was sent (so a NoAuth alternative can still admit the call).
+ */
+export type CustomAuthVerifier = (ctx: AuthContext) => boolean | undefined | Promise<boolean | undefined>;
 
 function credential(req: RequestLike, scheme: AuthScheme): string | BasicCredentials | undefined {
   if (scheme.kind === "apiKey") {
@@ -499,14 +566,23 @@ function credential(req: RequestLike, scheme: AuthScheme): string | BasicCredent
 /**
  * Authorizes a call: some alternative (in order) must have every scheme's credential present and accepted by its
  * verifier. An empty alternative (NoAuth) admits calls that send none of the credentials; a credential that is sent
- * must still be accepted. Otherwise a 401 (with `WWW-Authenticate` for bearer and basic schemes) is thrown.
+ * must still be accepted. A custom scheme is checked by its CustomAuthVerifier alone; without one it fails.
+ * Otherwise a 401 (with `WWW-Authenticate` for bearer, basic and custom http schemes) is thrown.
  */
-export async function authorize(ctx: AuthContext, alternatives: readonly (readonly AuthScheme[])[], verifiers: object): Promise<void> {
+export async function authorize(ctx: AuthContext, alternatives: readonly (readonly AuthScheme[])[], verifiers: object = {}): Promise<void> {
   let presented = false;
   for (const alternative of alternatives) {
     if (alternative.length === 0) continue;
     let ok = true;
     for (const scheme of alternative) {
+      if (scheme.kind === "custom") {
+        const check = (verifiers as Record<string, CustomAuthVerifier | undefined>)[scheme.id];
+        const result = check ? await check(ctx) : undefined;
+        if (result !== undefined) presented = true;
+        if (result === true) continue;
+        ok = false;
+        break;
+      }
       const value = credential(ctx.req, scheme);
       if (value !== undefined) presented = true;
       const verify = (verifiers as Record<string, AuthVerifier<unknown> | undefined>)[scheme.id];
@@ -518,7 +594,9 @@ export async function authorize(ctx: AuthContext, alternatives: readonly (readon
     if (ok) return;
   }
   if (!presented && alternatives.some((a) => a.length === 0)) return;
-  const challenges = [...new Set(alternatives.flat().filter((s) => s.kind !== "apiKey").map((s) => (s.kind === "bearer" ? "Bearer" : "Basic")))];
+  const challenges = [
+    ...new Set(alternatives.flat().flatMap((s) => (s.kind === "bearer" ? ["Bearer"] : s.kind === "basic" ? ["Basic"] : s.kind === "custom" && s.challenge ? [s.challenge] : []))),
+  ];
   if (challenges.length > 0) ctx.res?.setHeader("www-authenticate", challenges.join(", "));
   throw new HttpError(401, { message: "Unauthorized" }, "Unauthorized");
 }
@@ -531,7 +609,7 @@ export function wireValue(value: unknown, kind: ParamKind = "string"): string {
     return kind === "unixDate" ? String(Math.floor(value.getTime() / 1000)) : kind === "date" ? value.toISOString() : value.toUTCString();
   }
   if (Array.isArray(value)) return value.map((item) => wireValue(item, kind)).join(", ");
-  return kind === "json" ? JSON.stringify(value) : String(value);
+  return kind === "json" ? <%= it.exact ? "stringifyJson" : "JSON.stringify" %>(value) : String(value);
 }
 
 /** Sets a response header unless the value is undefined. */
@@ -646,8 +724,20 @@ export interface EventSpec {
   terminal?: boolean;
 }
 
-function sseFrame(event: string | undefined, data: string, id?: string): string {
-  return (event !== undefined && event !== "message" ? `event: ${event}\n` : "") + (id !== undefined ? `id: ${id}\n` : "") + data.split(/\r\n|\r|\n/).map((line) => `data: ${line}\n`).join("") + "\n";
+/**
+ * Optional fields of a server-sent event a handler yields: `id` (sent as `id:`, what a reconnecting client sends back as
+ * `Last-Event-ID`) and `retry` (`retry:`, the client's reconnection delay in milliseconds).
+ */
+export interface SseFields {
+  id?: string;
+  retry?: number;
+}
+
+function sseFrame(event: string | undefined, data: string, id?: unknown, retry?: unknown): string {
+  // CR and LF would end the id line early and forge fields; clients ignore an id containing NUL.
+  const idLine = typeof id === "string" && !id.includes("\0") ? `id: ${id.replace(/[\r\n]/g, "")}\n` : "";
+  const retryLine = typeof retry === "number" && Number.isSafeInteger(retry) && retry >= 0 ? `retry: ${retry}\n` : "";
+  return (event !== undefined && event !== "message" ? `event: ${event}\n` : "") + idLine + retryLine + data.split(/\r\n|\r|\n/).map((line) => `data: ${line}\n`).join("") + "\n";
 }
 
 /** Writes a multipart response: each part's values (repeated parts once per value) with their headers. */
@@ -668,7 +758,7 @@ function multipart(parts: readonly PartSpec[], value: Record<string, unknown>, b
           const name = (blob as { name?: unknown }).name;
           filename = typeof name === "string" && name !== "" ? name : undefined;
         } else if (part.kind === "json") {
-          data = Buffer.from(JSON.stringify(item));
+          data = Buffer.from(<%= it.exact ? "stringifyJson" : "JSON.stringify" %>(item));
           type = part.contentType ?? "application/json";
         } else {
           data = Buffer.from(item instanceof Date ? item.toISOString() : String(item));
@@ -704,7 +794,7 @@ export async function send(res: Response, status: number, kind: BodyKind, body: 
   }
   switch (kind) {
     case "json":
-      res.type(contentType ?? "application/json").send(JSON.stringify(body));
+      res.type(contentType ?? "application/json").send(<%= it.exact ? "stringifyJson" : "JSON.stringify" %>(body));
       return;
     case "text":
       res.type(contentType ?? "text/plain").send(body instanceof Date ? body.toISOString() : String(body));
@@ -732,13 +822,13 @@ export async function send(res: Response, status: number, kind: BodyKind, body: 
       res.flushHeaders();
       const specs = options.events;
       await stream(res, body ?? [], (item) => {
-        const event = item as { event?: string; data?: unknown; id?: string };
-        if (!specs) return sseFrame(event.event, String(event.data ?? ""), event.id);
+        const event = item as { event?: string; data?: unknown } & SseFields;
+        if (!specs) return sseFrame(event.event, String(event.data ?? ""), event.id, event.retry);
         const named = specs.filter((s) => s.event === (event.event ?? "message"));
-        const wire = (s: EventSpec) => (s.literal !== undefined ? s.literal : s.data === "json" ? JSON.stringify(event.data) : String(event.data));
+        const wire = (s: EventSpec) => (s.literal !== undefined ? s.literal : s.data === "json" ? <%= it.exact ? "stringifyJson" : "JSON.stringify" %>(event.data) : String(event.data));
         const spec = named.find((s) => s.literal !== undefined && s.literal === wire({ ...s, literal: undefined })) ?? named.find((s) => s.literal === undefined) ?? named[0];
         if (!spec) return undefined;
-        const frame = sseFrame(spec.event, wire(spec), event.id);
+        const frame = sseFrame(spec.event, wire(spec), event.id, event.retry);
         if (!spec.terminal) return frame;
         res.write(frame);
         (res as { flush?: () => void }).flush?.();
@@ -754,7 +844,7 @@ export async function send(res: Response, status: number, kind: BodyKind, body: 
       const charset = /charset\s*=\s*"?([^";]+)"?/i.exec(type)?.[1]?.trim().toLowerCase() ?? "utf-8";
       let first = true;
       await stream(res, body ?? [], (item) => {
-        if (kind === "jsonl") return JSON.stringify(options.encode ? options.encode(item) : item) + "\n";
+        if (kind === "jsonl") return <%= it.exact ? "stringifyJson" : "JSON.stringify" %>(options.encode ? options.encode(item) : item) + "\n";
         if (kind !== "textStream") return Buffer.from(item as Uint8Array);
         const chunk = encodeText(String(item), charset, first);
         first = false;
@@ -781,7 +871,11 @@ export function errorHandler(options: RouterOptions, encoders: readonly ErrorEnc
       }
       const encoder = encoders.find(([cls]) => error instanceof cls);
       try {
+<% if (it.exact) { -%>
+        res.type("application/json").send(stringifyJson(encoder ? encoder[1](error.body) : error.body));
+<% } else { -%>
         res.json(encoder ? encoder[1](error.body) : error.body);
+<% } -%>
       } catch (failure) {
         next(failure);
       }

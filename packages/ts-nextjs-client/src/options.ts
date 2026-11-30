@@ -1,4 +1,4 @@
-import { defineFeatures, type MovedOptions } from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption, type MovedOptions } from "@abhigyakrishna/tspgen-core";
 
 export const nextClientFeatures = defineFeatures({
   effect: {
@@ -19,6 +19,11 @@ export const nextClientFeatures = defineFeatures({
     default: true,
     description:
       "hooks.ts: React context, <Service>ClientProvider, use<Service>Client and the query/mutation hooks. false keeps only the server-safe queries.ts (needs react-query).",
+  },
+  paging: {
+    default: true,
+    description:
+      "<op>Pages / <op>Items async iterators (Effect: Streams; React Query: useInfinite hooks) for @list operations, following next links, continuation tokens, offsets or page indexes.",
   },
   validate: {
     default: true,
@@ -48,6 +53,8 @@ export interface NextClientOptions {
   "error-model"?: string;
   /** React Query: first element of every generated query key. */
   "query-key-prefix"?: string;
+  /** Send the selected version of a @versioned service in this header or query parameter (absent: nothing is sent). */
+  "api-version"?: ApiVersionOption;
   /** On/off gates; every key is filled from its default. */
   features: NextClientFeatures;
 }
@@ -76,6 +83,7 @@ export const nextClientOptionsSchema = {
       type: "string",
       description: "Model (TypeScript name or TypeSpec id) whose fields the flat client's error class exposes.",
     },
+    "api-version": apiVersionOptionSchema,
     "query-key-prefix": {
       type: "string",
       description: 'React Query: prepended as the first element of every generated query key (e.g. "api" → ["api", "PetStore", …]).',

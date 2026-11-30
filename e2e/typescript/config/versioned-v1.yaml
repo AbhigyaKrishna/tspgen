@@ -7,4 +7,5 @@ options:
     features:
       zod: true
     targets:
-      - "@abhigyakrishna/tspgen-ts-nextjs-client": {}
+      - "@abhigyakrishna/tspgen-ts-nextjs-client":
+          api-version: { in: header, name: X-Api-Version }

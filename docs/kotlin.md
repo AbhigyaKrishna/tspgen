@@ -91,21 +91,22 @@ date/time/duration bounds compare logical values, including normalized offsets f
 KDoc and deprecation metadata are emitted for model members, union variants, services, clients and
 operations; documented or deprecated parameters appear in the method's `@param` KDoc.
 
-Enable these API-changing representations explicitly:
+These API-changing representations are on by default since 0.3.2 (set a gate to `false` for the legacy output):
 
 ```yaml
 features:
-  numeric-enums: true       # closed numeric/mixed enums with primitive-kind JSON codecs
-  open-enums: true          # extensible string value classes and known constants
-  precise-numbers: true     # exact integer/numeric/decimal JSON numbers; @encode(string) retained
-  optional-presence: true   # OptionalValue for optional nullable properties
-  strict-optionals: true    # OptionalValue for all optional fields; reject non-nullable nulls
-  untagged-unions: true     # JSON wrappers; ambiguous input is rejected
-  lifecycle-models: true    # separate HTTP request/response lifecycle shapes
-  raw-streams: true         # custom HTTP stream wire chunks; application owns record framing
+  numeric-enums: true       # default on: closed numeric/mixed enums with primitive-kind JSON codecs
+  open-enums: true          # default on: extensible string value classes and known constants
+  precise-numbers: true     # default on: exact integer/numeric/decimal JSON numbers; @encode(string) retained
+  strict-optionals: true    # default on: OptionalValue for all optional fields; reject non-nullable nulls
+  untagged-unions: true     # default on: JSON wrappers; ambiguous input is rejected
+  optional-presence: true   # off by default: OptionalValue for optional nullable properties
+  lifecycle-models: true    # off by default: separate HTTP request/response lifecycle shapes
+  raw-streams: true         # off by default: custom HTTP stream wire chunks; application owns record framing
 ```
 
-All eight default false to preserve existing generated APIs. With `lifecycle-models`, a read-only `id` is
+The five lossless gates default true; `optional-presence`, `lifecycle-models` and `raw-streams` default false.
+See [upgrading](upgrading.md) to restore the pre-0.3.2 output. With `lifecycle-models`, a read-only `id` is
 absent from create payloads and a create-only `password` is absent from read payloads. Projections follow
 HTTP request visibility and `@returnTypeVisibility`, including nested references and collection items.
 Templates requiring distinct shapes specialize per use. In TypeSpec 1.16, PATCH properties retain their
@@ -113,7 +114,8 @@ declared optionality by default; declare a partial update model with `?` fields.
 
 See [type mapping](type-mapping.md) for encodings and number mappings, [uploads](uploads.md) for typed
 file/multipart responses and tuple uploads, and [streaming](server-sent-events.md#json-lines-kotlin) for
-JSON Lines. The [compatibility matrix](compatibility.md) records the target-specific limits.
+JSON Lines. The [compatibility matrix](compatibility.md) records the target-specific limits. `@list` operations get
+`<op>Pages` / `<op>Items` Flow helpers in the Ktor client; see [pagination](pagination.md).
 
 ## Server
 
@@ -198,7 +200,8 @@ omitting a list selects everything, while an empty list selects nothing. Unknown
 are errors and do not replace previous generated output. Service and operation
 filters intersect. With `all`, filters select operations but retain declared models.
 
-Two Kotlin model features are opt-in because they change generated public types:
+Two Kotlin model features change generated public types: `optional-presence` is opt-in and
+`untagged-unions` is on by default (since 0.3.2; `false` restores `JsonElement`):
 
 ```yaml
 features:

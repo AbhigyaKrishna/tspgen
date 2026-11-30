@@ -20,6 +20,8 @@ export interface ServerOperation extends KtOperation {
   upload?: ServerUpload;
   /** How a server-sent event stream is written; set only on streaming operations. */
   sse?: SseMode;
+  /** `features.sse-resume` on a single typed event stream: the service returns `Flow<SseEnvelope<Events>>`. */
+  sseEvents?: boolean;
 }
 
 function plain(name: string): string {

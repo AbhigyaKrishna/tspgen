@@ -3,6 +3,9 @@
 <%~ include("ktor-server/websocket-route", it) -%>
 <% } else { -%>
     <%= op.webSocket ? "webSocket" : op.verb %><%~ path ? "(" + it.h.str(path) + ")" : "" %> {
+<% if (it.unit.apiVersion && !op.webSocket && !it.unit.apiVersion.skip.includes(op.id)) { -%>
+        call.<%= it.unit.apiVersion.fn %>()
+<% } -%>
 <% for (const p of op.params) { -%>
         val <%= p.name %> = <%~ s.paramExpr(p) %>
 <% } -%>

@@ -39,8 +39,14 @@ class ShopAuth(
     val session: (suspend () -> String?)? = null,
     /** API key, sent as the \`X-Partner\` header. */
     val partner: (suspend () -> String?)? = null,
+    /** Credentials of schemes the client cannot send itself (e.g. http Digest), by scheme id: returns what to apply to the request (headers, query parameters), or null when it has none. */
+    val customAuth: (suspend (scheme: String) -> (HttpRequestBuilder.() -> Unit)?)? = null,
+    /** Called once per request answered 401 (\`schemes\`: the ids sent), e.g. to refresh a token; true sends it once more with credentials resolved again. Streamed request bodies and WebSockets are not retried. */
+    val onUnauthorized: (suspend (schemes: List<String>, response: HttpResponse) -> Boolean)? = null,
 )
 `);
+    expect(api).toContain("import io.ktor.client.request.HttpRequestBuilder\n");
+    expect(api).toContain("import io.ktor.client.statement.HttpResponse\n");
   });
 
   it("resolves each operation's alternatives and applies them last in the request", async () => {
@@ -54,21 +60,23 @@ class ShopAuth(
     private val authPlan2 = listOf(listOf(AuthScheme("BasicAuth", AuthPlacement.BASIC, "Authorization", auth?.basicAuth)), listOf(AuthScheme("Key", AuthPlacement.QUERY, "api-key", auth?.key)))
     private val authPlan3 = listOf(listOf(AuthScheme("Session", AuthPlacement.COOKIE, "sid", auth?.session), AuthScheme("Partner", AuthPlacement.HEADER, "X-Partner", auth?.partner)))
     suspend fun list(): List<String> {
-        val credentials = resolveAuth(this@ItemsClient.authPlan1)
-        return executeApiRequest(http, baseUrl, HttpMethod.Get, listOf("items"), {
+        val credentials = AuthCall(this@ItemsClient.authPlan1, auth?.customAuth, auth?.onUnauthorized)
+        return credentials.retrying { executeApiRequest(http, baseUrl, HttpMethod.Get, listOf("items"), {
             applyAuth(credentials)
         }, { response ->
+            credentials.checkRetry(response)
 `);
+    expect(items).toMatch(/\n        \}\) \}\n    \}\n/);
     // NoAuth only: nothing resolved.
     expect(items).toContain(`    suspend fun create() {
         return executeApiRequest(http, baseUrl, HttpMethod.Post, listOf("items"), {`);
     // A | B | NoAuth: the NoAuth alternative is what remains when neither is satisfied.
     expect(items).toContain(
-      `        val credentials = resolveAuth(this@ItemsClient.authPlan2)\n`,
+      `        val credentials = AuthCall(this@ItemsClient.authPlan2, auth?.customAuth, auth?.onUnauthorized)\n`,
     );
     // A & B.
     expect(items).toContain(
-      `        val credentials = resolveAuth(this@ItemsClient.authPlan3)\n`,
+      `        val credentials = AuthCall(this@ItemsClient.authPlan3, auth?.customAuth, auth?.onUnauthorized)\n`,
     );
   });
 
@@ -76,7 +84,10 @@ class ShopAuth(
     const support = (await client().compile(authSpec)).outputs[`${DIR}/ClientSupport.kt`];
     expect(support).toContain(`data class BasicCredentials(val username: String, val password: String)`);
     expect(support).toContain("internal enum class AuthPlacement { BEARER, BASIC, HEADER, QUERY, COOKIE }\n");
-    expect(support).toContain(`internal suspend fun resolveAuth(alternatives: List<List<AuthScheme>>): List<Pair<AuthScheme, Any>> {
+    expect(support).toContain(`internal suspend fun resolveAuth(
+    alternatives: List<List<AuthScheme>>,
+    customAuth: (suspend (String) -> (HttpRequestBuilder.() -> Unit)?)? = null,
+): List<Pair<AuthScheme, Any>> {
     val values = HashMap<String, Any?>()
     for (alternative in alternatives) {
         val found = ArrayList<Pair<AuthScheme, Any>>()
@@ -93,6 +104,9 @@ class ShopAuth(
                 val basic = value as BasicCredentials
                 headers[HttpHeaders.Authorization] = "Basic " + java.util.Base64.getEncoder().encodeToString("\${basic.username}:\${basic.password}".toByteArray())
             }`);
+    expect(support).toContain("internal class AuthCall(");
+    expect(support).toContain("        if (handler(credentials.map { it.first.id }, response)) throw AuthRetry()");
+    expect(support).not.toContain("CustomCredential");
     for (const i of ["io.ktor.client.request.HttpRequestBuilder", "io.ktor.client.request.cookie", "io.ktor.http.HttpHeaders"]) {
       expect(support).toContain(`import ${i}\n`);
     }
@@ -111,11 +125,11 @@ class ShopAuth(
     expect(plain[`${DIR}/ClientSupport.kt`]).not.toContain("resolveAuth");
     const off = (await client({ features: { auth: false } }).compile(authSpec)).outputs;
     expect(off[`${DIR}/ShopApiClient.kt`]).not.toContain("ShopAuth");
-    expect(off[`${DIR}/ItemsClient.kt`]).not.toContain("resolveAuth");
+    expect(off[`${DIR}/ItemsClient.kt`]).not.toContain("AuthCall");
     expect(off[`${DIR}/ClientSupport.kt`]).not.toContain("AuthScheme");
   });
 
-  it("warns about unsupported schemes and drops the alternatives needing them", async () => {
+  it("warns about schemes it cannot send and sends their alternatives through customAuth", async () => {
     const [{ outputs }, diagnostics] = await client().compileAndDiagnose(`
       @service namespace S;
       model Digest { type: AuthType.http; scheme: "Digest" }
@@ -127,13 +141,31 @@ class ShopAuth(
     expectDiagnostics(diagnostics, {
       code: "@abhigyakrishna/tspgen-core/unsupported-auth-scheme",
       severity: "warning",
-      message: "Auth scheme 'Digest' (http Digest) is not supported by the Ktor client; alternatives needing it are ignored.",
+      message: "Auth scheme 'Digest' (http Digest) has no built-in support in the Ktor client; alternatives needing it are only used through the `customAuth` hook of SAuth.",
     });
     const a = outputs[`${DIR}/AClient.kt`];
-    expect(a).toContain(`private val authPlan1 = listOf(listOf(AuthScheme("BearerAuth", AuthPlacement.BEARER, "Authorization", auth?.bearerAuth)))`);
-    expect(a).toContain("resolveAuth(this@AClient.authPlan1)");
-    expect(a.match(/resolveAuth/g)).toHaveLength(1);
-    expect(outputs[`${DIR}/SApiClient.kt`]).not.toContain("digest");
+    expect(a).toContain(
+      `private val authPlan1 = listOf(listOf(AuthScheme("Digest", AuthPlacement.CUSTOM, "Digest", null)), listOf(AuthScheme("BearerAuth", AuthPlacement.BEARER, "Authorization", auth?.bearerAuth)))`,
+    );
+    expect(a).toContain(`private val authPlan2 = listOf(listOf(AuthScheme("Digest", AuthPlacement.CUSTOM, "Digest", null)))`);
+    expect(a).toContain("AuthCall(this@AClient.authPlan2, auth?.customAuth, auth?.onUnauthorized)");
+    // Custom schemes have no provider property.
+    expect(outputs[`${DIR}/SApiClient.kt`]).not.toContain("val digest");
+    const support = outputs[`${DIR}/ClientSupport.kt`];
+    expect(support).toContain("HEADER, QUERY, COOKIE, CUSTOM }");
+    expect(support).toContain("            AuthPlacement.CUSTOM -> (value as CustomCredential).configure(this)\n");
+  });
+
+  it("names the hooks after the providers when a scheme takes their name", async () => {
+    const [{ outputs }] = await client().compileAndDiagnose(`
+      @service @useAuth(CustomAuth) namespace S;
+      model CustomAuth is ApiKeyAuth<ApiKeyLocation.header, "X-Custom">;
+      @route("/a") op a(): void;
+    `);
+    const api = outputs[`${DIR}/SApiClient.kt`];
+    expect(api).toContain("    val customAuth: (suspend () -> String?)? = null,");
+    expect(api).toContain("    val customAuth2: (suspend (scheme: String) -> (HttpRequestBuilder.() -> Unit)?)? = null,");
+    expect(outputs[`${DIR}/SClient.kt`]).toContain("AuthCall(this@SClient.authPlan1, auth?.customAuth2, auth?.onUnauthorized)");
   });
 
   it("warns when credentials collide on one header", async () => {
@@ -171,7 +203,8 @@ class ShopAuth(
       `)
     ).outputs[`${DIR}/SClient.kt`];
     expect(items).toContain(`AuthScheme("BearerAuth", AuthPlacement.BEARER, "Authorization", this@SClient.auth?.bearerAuth)`);
-    expect(items).toContain("        val authCredentials = resolveAuth(this@SClient.authPlan1)\n");
+    expect(items).toContain("        val authCredentials = AuthCall(this@SClient.authPlan1, this@SClient.auth?.customAuth, this@SClient.auth?.onUnauthorized)\n");
+    expect(items).toContain("            authCredentials.checkRetry(response)\n");
     expect(items).toContain("            applyAuth(authCredentials)\n");
   });
 
@@ -183,19 +216,36 @@ class ShopAuth(
         @route("/feed") op feed(): SSEStream<Ticks>;
       `)
     ).outputs[`${DIR}/SClient.kt`];
+    // Resolved per connection: inside sse.connect, so a reconnect (and a 401 retry) asks the providers again.
     expect(feed).toContain(`    fun feed(): Flow<Ticks> = flow {
         val json = http.apiJson
-        val credentials = resolveAuth(this@SClient.authPlan1)
-        http.prepareRequest {
-            expectSuccess = false
-            method = HttpMethod.Get
-            url {
-                takeFrom(baseUrl)
-                appendPathSegments("feed", encodeSlash = true)
-            }
-            header(HttpHeaders.Accept, "text/event-stream")
-            applyAuth(credentials)
-        }.execute { response ->`);
+        val sse = TspgenSseState(sseReconnect, HttpMethod.Get)
+        sse.connect {
+            val credentials = AuthCall(this@SClient.authPlan1, auth?.customAuth, auth?.onUnauthorized)
+            credentials.retrying { http.prepareRequest {
+                expectSuccess = false
+                method = HttpMethod.Get
+                url {
+                    takeFrom(baseUrl)
+                    appendPathSegments("feed", encodeSlash = true)
+                }
+                header(HttpHeaders.Accept, "text/event-stream")
+                // A reconnecting stream resumes after the last event it received.
+                sse.lastEventId?.takeIf { it.isNotEmpty() }?.let { headers["Last-Event-ID"] = it }
+                applyAuth(credentials)
+            }.execute { response ->
+                credentials.checkRetry(response)`);
+  });
+
+  it("does not retry streamed request bodies or WebSockets", async () => {
+    const [{ outputs }, diagnostics] = await sseClient().compileAndDiagnose(`
+      @service @useAuth(BearerAuth) namespace S;
+      model Pet { name: string }
+      @route("/ingest") @post op ingest(...TypeSpec.Http.Streams.JsonlStream<Pet>): void;
+    `);
+    const ingest = Object.values(outputs).find((content) => content.includes("fun ingest("));
+    expect(ingest, diagnostics.map((d) => d.message).join("; ")).toBeDefined();
+    expect(ingest).toMatch(/AuthCall\(this@\w+Client\.authPlan1, auth\?\.customAuth, null\)/);
   });
 
   it("follows visibility: internal", async () => {

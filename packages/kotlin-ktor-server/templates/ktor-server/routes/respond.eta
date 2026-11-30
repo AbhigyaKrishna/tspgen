@@ -29,7 +29,7 @@
                 call.respondJsonLines(<%~ status %>, <%~ it.h.str(v.contentType ?? "application/jsonl") %>, result.body, <%~ it.h.jsonSerializer(v.stream.type) %>)
 <% } else if (v.stream) { -%>
                 call.response.status(<%~ status %>)
-                <%~ s.streamLine(it.op, "result.body") %>
+                <%~ s.streamLine(it.op, "result.body", true) %>
 <% } else if (v.body) { -%>
                 <%~ s.respond(status, v.body, "result.body") %>
 <% } else { -%>

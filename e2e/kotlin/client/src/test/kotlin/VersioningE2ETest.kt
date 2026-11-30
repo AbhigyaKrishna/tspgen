@@ -1,5 +1,6 @@
 package com.example.library
 
+import com.example.library.v1.api.ApiException as V1ApiException
 import com.example.library.v1.api.NotFoundException as V1NotFoundException
 import com.example.library.v1.client.LibraryApiClient as V1Client
 import com.example.library.v1.client.libraryDefaults as v1Defaults
@@ -21,12 +22,17 @@ import com.example.library.v2.models.Page as V2Page
 import com.example.library.v2.models.Review
 import com.example.library.v2.server.BooksService as V2BooksService
 import com.example.library.v2.server.libraryModule as v2Module
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class V1Books : V1BooksService {
     val books = linkedMapOf(1L to V1Book(1, "Dune", V1Genre.FICTION, shelf = "A1", author = "Herbert", pages = 412))
@@ -68,6 +74,38 @@ class VersioningE2ETest {
     fun v1WireFormatUsesOldNames() {
         val json = Json.encodeToString(V1Book.serializer(), V1Book(1, "Dune", V1Genre.FICTION, author = "Herbert", pages = 1))
         assertEquals(setOf("id", "name", "genre", "author", "pages"), Json.parseToJsonElement(json).jsonObject.keys)
+    }
+
+    @Test
+    fun serverRejectsRequestsWithoutTheServedVersion() = testApplication {
+        application { v2Module(V2Books()) }
+        val http = createClient { }
+        val missing = http.get("/books/1")
+        assertEquals(HttpStatusCode.BadRequest, missing.status)
+        val missingBody = missing.bodyAsText()
+        assertTrue(missingBody.contains("Missing X-Api-Version header"), missingBody)
+        val other = http.get("/books/1") { header("X-Api-Version", "2024-01-01") }
+        assertEquals(HttpStatusCode.BadRequest, other.status)
+        val otherBody = other.bodyAsText()
+        assertTrue(otherBody.contains("Unsupported X-Api-Version header"), otherBody)
+        assertEquals(HttpStatusCode.OK, http.get("/books/1") { header("X-Api-Version", "2024-06-01") }.status)
+    }
+
+    @Test
+    fun clientSendsItsVersionAndTheConstructorOverridesIt() = testApplication {
+        application { v1Module(V1Books()) }
+        val http = createClient { v1Defaults() }
+        // The default is the generated version: the v1 server accepts it ...
+        assertEquals("Dune", V1Client(http, "http://localhost").books.get(1).name)
+        // ... and rejects another one, or none.
+        assertEquals(400, assertFailsWith<V1ApiException> { V1Client(http, "http://localhost", apiVersion = "2024-06-01").books.get(1) }.status)
+        assertEquals(400, assertFailsWith<V1ApiException> { V1Client(http, "http://localhost", apiVersion = null).books.get(1) }.status)
+    }
+
+    @Test
+    fun serverValidationCanBeSwitchedOff() = testApplication {
+        application { v2Module(V2Books(), validateApiVersion = false) }
+        assertEquals(HttpStatusCode.OK, createClient { }.get("/books/1").status)
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.example.petstore.api.ApiErrorException
 import com.example.petstore.api.NotFoundException
 import com.example.petstore.client.PetStoreApiClient
 import com.example.petstore.client.PetStoreJson
+import com.example.petstore.client.SseReconnect
 import com.example.petstore.client.petStoreDefaults
 import com.example.petstore.models.FeedFilter
 import com.example.petstore.models.Pet
@@ -23,6 +24,8 @@ import io.ktor.http.contentType
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.response.respond
 import io.ktor.server.application.install
 import io.ktor.server.auth.Authentication
 import io.ktor.server.auth.bearer
@@ -277,5 +280,54 @@ class SseE2ETest {
             http.close()
             server.stopSuspend(0, 0)
         }
+    }
+    /** Reconnection (opt-in): a stream that ends before its terminal event resumes with Last-Event-ID after retry:. */
+    @Test
+    fun clientReconnectsWithLastEventId() = testApplication {
+        val seen = java.util.Collections.synchronizedList(mutableListOf<String?>())
+        val rawCalls = java.util.concurrent.atomic.AtomicInteger()
+        application {
+            routing {
+                get("/feed") {
+                    val last = call.request.headers["Last-Event-ID"]
+                    seen += last
+                    val body = when (last) {
+                        null -> "retry: 1\nid: 1\nevent: count\ndata: 1\n\n"
+                        "1" -> "id: 2\nevent: count\ndata: 2\n\n"
+                        else -> "data: [done]\n\nevent: count\ndata: 99\n\n"
+                    }
+                    call.respondBytesWriter(ContentType.Text.EventStream) { writeByteArray(body.encodeToByteArray()) }
+                }
+                get("/feed/raw") {
+                    when (rawCalls.incrementAndGet()) {
+                        1 -> call.respond(HttpStatusCode.ServiceUnavailable)
+                        2 -> call.respondBytesWriter(ContentType.Text.EventStream) { writeByteArray("retry: 1\nid: 5\ndata: x\n\n".encodeToByteArray()) }
+                        else -> call.respondBytesWriter(ContentType.Text.EventStream) {}
+                    }
+                }
+            }
+        }
+        // Without sseReconnect the stream ends with its connection.
+        val plain = PetStoreApiClient(createClient { petStoreDefaults() }, "http://localhost")
+        assertEquals(listOf(PetEvents.Count(1)), plain.feed.watch().toList())
+        seen.clear()
+        // A 60 s backoff: only the server's retry: 1 lets this finish in time.
+        val api = PetStoreApiClient(createClient { petStoreDefaults() }, "http://localhost", sseReconnect = SseReconnect(initialDelayMillis = 60_000))
+        withTimeout(20_000) {
+            assertEquals(listOf(PetEvents.Count(1), PetEvents.Count(2), PetEvents.Done), api.feed.watch().toList())
+        }
+        assertEquals(listOf(null, "1", "2"), seen.toList())
+        // A 503 is retried; untyped messages report their retry:; the stream gives up after maxAttempts empty reconnects.
+        val retrying = PetStoreApiClient(createClient { petStoreDefaults() }, "http://localhost", sseReconnect = SseReconnect(maxAttempts = 1, initialDelayMillis = 1))
+        withTimeout(20_000) {
+            assertEquals(listOf(SseMessage("x", null, "5", 1)), retrying.feed.raw(1).toList())
+        }
+        assertEquals(3, rawCalls.get())
+    }
+
+    @Test
+    fun untypedMessagesSendIdAndRetry() = feedApp(RetryFeed()) { api ->
+        assertEquals("data: a\nid: 1\nretry: 1500\n\ndata: b\n\n", client.get("/feed/raw?count=0").bodyAsText())
+        assertEquals(listOf(SseMessage("a", null, "1", 1500), SseMessage("b", null, "1")), api.feed.raw(0).toList())
     }
 }

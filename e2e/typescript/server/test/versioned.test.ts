@@ -74,6 +74,36 @@ describe("versioned.tsp: version 2024-01-01", () => {
   });
 });
 
+describe("versioned.tsp: api-version validation", () => {
+  it("clients send the version their server expects", async () => {
+    expect(await clientV1({ baseUrl: v1.base }).books.get({ id: 1 })).toMatchObject({ id: 1 });
+    expect(await clientV2({ baseUrl: v2.base }).books.get({ id: 2 })).toMatchObject({ id: 2 });
+  });
+
+  it("answers 400 when the header is missing", async () => {
+    const res = await fetch(v2.base + "/books/2");
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ message: 'Missing X-Api-Version header: expected "2024-06-01"' });
+  });
+
+  it("answers 400 when a client sends the other version", async () => {
+    const res = await fetch(v1.base + "/books/1", { headers: { "x-api-version": "2024-06-01" } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ message: 'Unsupported X-Api-Version header: expected "2024-01-01"' });
+    await expect(clientV1({ baseUrl: v1.base, apiVersion: "2024-06-01" }).books.get({ id: 1 })).rejects.toMatchObject({ status: 400 });
+    await expect(clientV1({ baseUrl: v1.base, apiVersion: false }).books.get({ id: 1 })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("can be switched off with validateApiVersion", async () => {
+    const lax = await serve(routerV2({ books: { list: () => ({ items: [] }), get: () => ({ id: 2, title: "Odes", genre: "poetry", pages: 90 }), reviews: () => [] } }, { validateApiVersion: false }));
+    try {
+      expect((await fetch(lax.base + "/books/2")).status).toBe(200);
+    } finally {
+      await lax.close();
+    }
+  });
+});
+
 describe("versioned.tsp: version 2024-06-01", () => {
   const api = () => clientV2({ baseUrl: v2.base });
 
@@ -96,7 +126,7 @@ describe("versioned.tsp: version 2024-06-01", () => {
   });
 
   it("ignores v2-only query parameters on the v1 server", async () => {
-    const res = await fetch(v1.base + "/books?genre=poetry");
+    const res = await fetch(v1.base + "/books?genre=poetry", { headers: { "x-api-version": "2024-01-01" } });
     expect(res.status).toBe(200); // genre is not a v1 parameter: ignored
   });
 });

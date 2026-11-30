@@ -303,6 +303,9 @@ server-sent event streams `EventSpec`, `RawEvent`, `readEvents`, `decodeEvents`,
 `AsyncGenerator`, `AsyncIterable`, `ReadableStream`, `TextDecoder` or `Uint8Array`, with `features.validate` zod's `z` (same
 code, its own message) — rename it with `@TS.name`. With `@useAuth`, an operation named `auth` clashes with a client
 member. `Headers`, `Blob`, `File` and `FormData` are read through `globalThis`, so models may use those names.
+`@list` operations get `<op>Pages` / `<op>Items` async iterators in both styles (Effect: Streams; React Query:
+`useInfinite…` hooks); see [pagination](pagination.md).
+
 Besides JSON, the flat style reads server-sent event and JSON Lines streams (see [Server-sent events](server-sent-events.md)),
 files, raw bytes and multipart responses (see [uploads](uploads.md)); with those, `readBytes`, `readFile`, `readMultipart`,
 `readParts`, `dispositionName`, `readJsonLines` and `jsonLinesBody` are module-local names in `client.ts` too.
@@ -335,6 +338,53 @@ with `date-type: date`.
 **Paths** follow the operation's RFC 6570 URI template: simple (`{id}`), reserved (`{+path}`, slashes kept), segment
 (`{/id}`), label (`{.ext}`) and matrix (`{;color}`) expressions. An optional path parameter that is `undefined`
 expands to nothing (`/seg{/id}/x` → `/seg/x`); in the flat style it stays positional (`segment(undefined)`).
+
+## Exact large numbers (`big-numbers`)
+
+By default `int64`, `uint64`, `integer` and `numeric` are `number`s, so values beyond 2^53 (or beyond a double's
+precision) are silently rounded, and `decimal`/`decimal128` are JSON strings. The `big-numbers` option keeps them exact:
+
+| `big-numbers` | `int64`, `uint64`, `integer` | `numeric`, `decimal`, `decimal128` |
+|---|---|---|
+| `number` (default) | `number` | `number` / `string` (decimals as JSON strings), unchanged |
+| `bigint` | `bigint` | `string` holding the exact decimal text |
+| `string` | `string` holding the exact integer text | `string` holding the exact decimal text |
+
+`safeint`, the fixed-width `int8`–`int32`/`uint8`–`uint32` and floats stay `number`. The wire stays a JSON **number**
+(decimals too, matching Kotlin's `features.precise-numbers`); `@encode(string)` keeps a JSON string (with `bigint` an
+`@encode(string)` `int64` is a `bigint` decoded from that string). Needs `features.zod` or `features.effect` (else
+`unsupported-feature` and numbers stay numbers); the Next.js client needs zod.
+
+How it works, schema-driven: the codecs file (`models/codecs.ts`, or `types.ts` with `layout: single-file`) declares
+`parseJson` / `stringifyJson`, the zod codecs `bigIntNumber`, `bigIntString`, `integerText`, `decimalText` (Effect:
+`BigIntNumberEffect`, …) and `exactKeys` / `exactKeysEffect`. `parseJson` is `JSON.parse` with a reviver reading the
+source text (`(key, value, context) => context.source`, Node 21+ and current browsers; elsewhere a small lossless parser
+is used): values stay plain JSON, and the text of every number JavaScript would round or write differently is recorded
+per parsed object/array. Objects, arrays, records and tuples that hold a big-number position are wrapped in
+`exactKeys(schema, keys)`, which hands the recorded text (a `JsonNumber`) to exactly those keys; every other number
+is untouched. Encoding turns big values into `JsonNumber`s, which `stringifyJson` writes as bare numbers
+(`JSON.rawJSON` where available, else placeholders replaced in the output). `12.50` decodes as `"12.50"` and is
+sent back as `12.50`. A JSON string holding a number is accepted when decoding (lenient), never written.
+
+`@minValue`/`@maxValue` (and the exclusive bounds) on big numbers, decimals included, are checked exactly with
+`compareDecimal`; `uint64` also rejects negatives. These schemas are codecs, so (like `date-type: date`) they always
+run: grouped clients decode even with `validate: false`, request bodies are `z.encode`d before sending.
+
+- **Clients** (grouped and flat): responses, typed error bodies, JSON Lines, SSE data and multipart JSON parts are read
+  with `parseJson`, bodies written with `stringifyJson`; path/query/header/cookie parameters send the exact text
+  (`String(bigint)`); `bigint` response headers are read with `BigInt`.
+- **React Query**: TanStack hashes query keys with `JSON.stringify`, which throws on `bigint`, so with `bigint` the
+  generated key factories store each `bigint` as `{ bigint: "<digits>" }` (use the generated keys, not hand-built
+  ones). Cached data holds real `bigint`s; dehydrating the cache to JSON yourself needs a serializer that supports them
+  (Next.js `HydrationBoundary` from a Server Component uses React's serialization, which does).
+- **Server Actions**: React's Server Action serialization transports `bigint` arguments and results natively; the
+  generated actions validate inputs by encoding (bounds included).
+- **Express server**: JSON request bodies are read as text and parsed with `parseJson` (a parse failure is a 400),
+  responses and error bodies written with `stringifyJson`; `bigint` path/query/header parameters are `BigInt`s
+  (`string` mode: checked integer/decimal text), checked by their schemas.
+- Limitation: a big number used as a **type argument** of a generic model (`Page<int64>`) is decoded from the rounded
+  number — the generic schema cannot know which of its keys hold one. A lossy **top-level** number body is returned by
+  `parseJson` as a `JsonNumber`, so a non-big top-level number beyond double precision would fail its schema.
 
 ## Express server
 

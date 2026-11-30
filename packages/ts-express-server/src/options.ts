@@ -1,4 +1,4 @@
-import { defineFeatures } from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption } from "@abhigyakrishna/tspgen-core";
 
 export const expressServerFeatures = defineFeatures({
   validate: {
@@ -18,6 +18,8 @@ export type ExpressServerFeatures = Record<keyof typeof expressServerFeatures.de
 export interface ExpressServerOptions {
   /** Generated schemas requests are validated with; default zod when features.zod is on, else Effect when features.effect is. */
   "schema-library"?: "zod" | "effect";
+  /** Versioned services: answer 400 to requests whose header/query value is not the served version (absent: no check). */
+  "api-version"?: ApiVersionOption;
   /** On/off gates; every key is filled from its default. */
   features: ExpressServerFeatures;
 }
@@ -26,6 +28,7 @@ export const expressServerOptionsSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
+    "api-version": apiVersionOptionSchema,
     "schema-library": {
       type: "string",
       enum: ["zod", "effect"],

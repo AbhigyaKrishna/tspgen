@@ -2,6 +2,8 @@ import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { HEADER, server } from "./tester.js";
 
+const legacy = { "precise-numbers": false, "numeric-enums": false, "open-enums": false, "strict-optionals": false, "untagged-unions": false };
+
 const graphSpec = `
   using TspGen;
   @service namespace Shop;
@@ -35,7 +37,7 @@ const ROUTES = "server/com/acme/server/GraphRoutes.kt";
 
 describe("ktor server house-style options", () => {
   it("names interfaces with the suffix, places units in mapped packages and skips the module", async () => {
-    const { outputs } = await server(house, { packages: [{ namespace: "Shop.Graph", package: "com.acme.graph" }] }).compile(graphSpec);
+    const { outputs } = await server(house, { packages: [{ namespace: "Shop.Graph", package: "com.acme.graph" }], features: legacy }).compile(graphSpec);
     expect(Object.keys(outputs).filter((p) => p.startsWith("server/")).sort()).toEqual([
       "server/com/acme/graph/GraphApi.kt",
       "server/com/acme/graph/GraphRoutes.kt",

@@ -36,7 +36,7 @@ describe("server-sent events (grouped client)", () => {
     const { outputs } = await sseNextjs({}, { features: { zod: true } }).compile(sseSpec);
     const feed = outputs["client/feed.ts"];
     expect(feed).toContain(`  async *watch(params: FeedWatchParams, options?: RequestOptions): AsyncIterable<ChannelEvents> {
-    const res = await request(
+    yield* sseStream<ChannelEvents>(
       this.config,
       {
         method: "GET",
@@ -45,18 +45,20 @@ describe("server-sent events (grouped client)", () => {
         accept: "text/event-stream",
       },
       options,
+      ${EVENTS},
+      (res) => toError(res, { default: (status, body) => new OopsError(status, body as Oops) }),
+      z.lazy(() => ChannelEventsSchema),
     );
-    if (res.ok) return yield* streamEvents(this.config, res, ${EVENTS}, z.lazy(() => ChannelEventsSchema));
-    throw await toError(res, {
-      default: (status, body) => new OopsError(status, body as Oops),
-    });
   }`);
     expect(feed).toContain(`  async *raw(options?: RequestOptions): AsyncIterable<SseMessage> {`);
-    expect(feed).toContain(`    if (res.ok) return yield* streamEvents(this.config, res, undefined);`);
-    expect(feed).toContain(`import { parse, request, streamEvents, toError } from "./core";`);
+    expect(feed).toContain(`      options,\n      undefined,\n      (res) => toError(res, {}),\n    );`);
+    expect(feed).toContain(`import { parse, request, sseStream, toError } from "./core";`);
     const core = outputs["client/core.ts"];
-    expect(core).toContain("export async function* readEvents(body: ReadableStream<Uint8Array> | null): AsyncGenerator<RawEvent, void, undefined> {");
+    expect(core).toContain("export async function* readEvents(body: ReadableStream<Uint8Array> | null, state?: SseState): AsyncGenerator<RawEvent, void, undefined> {");
     expect(core).toContain("export async function* streamEvents<T>(");
+    expect(core).toContain("export async function* sseStream<T>(");
+    expect(core).toContain("  sseReconnect?: SseReconnect;");
+    expect(core).toContain(`  if (spec.lastEventId !== undefined) headers.set("last-event-id", spec.lastEventId);`);
     expect(core).toContain(`  if (spec.accept !== undefined && !headers.has("accept")) headers.set("accept", spec.accept);`);
   });
 
@@ -92,15 +94,16 @@ describe("server-sent events (flat client)", () => {
     const { outputs } = await sseNextjs(flat, { layout: "single-file" }).compile(sseSpec);
     const client = outputs["client.ts"];
     expect(client).toContain(`  async *watch(query: { room: string }, init?: RequestOptions): AsyncIterable<ChannelEvents> {
-    const response = await this.request("GET", \`/feed\${toQuery(query)}\`, undefined, { ...init, accept: "text/event-stream" });
-    yield* decodeEvents(response.body, ${EVENTS}) as AsyncIterable<ChannelEvents>;
+    const events = reconnectEvents(this.sseReconnect, "GET", init?.signal, (lastEventId) => this.request("GET", \`/feed\${toQuery(query)}\`, undefined, { ...init, accept: "text/event-stream", lastEventId }), (response, state) => decodeEvents(response.body, ${EVENTS}, state));
+    yield* events as AsyncIterable<ChannelEvents>;
   }`);
     expect(client).toContain(`  async *publish(id: string, u: UserConnect, init?: RequestOptions): AsyncIterable<ChannelEvents> {
-    const response = await this.request("POST", \`/feed/\${encodeURIComponent(String(id))}\`, u, { ...init, accept: "text/event-stream" });`);
-    expect(client).toContain(`    yield* decodeEvents(response.body, undefined) as AsyncIterable<SseMessage>;`);
+    const events = reconnectEvents(this.sseReconnect, "POST", init?.signal, (lastEventId) => this.request("POST", \`/feed/\${encodeURIComponent(String(id))}\`, u, { ...init, accept: "text/event-stream", lastEventId }), (response, state) => decodeEvents(response.body, ${EVENTS}, state));`);
+    expect(client).toContain(`(response, state) => decodeEvents(response.body, undefined, state));\n    yield* events as AsyncIterable<SseMessage>;`);
+    expect(client).toContain("  sseReconnect?: SseReconnect;");
     // The flat methods' shared init parameter: request() takes the stream's Accept header next to the caller's options.
     expect(client).toContain(
-      "  private async request(method: string, path: string, body?: unknown, init: RequestOptions & { accept?: string } = {}): Promise<Response> {\n    const { accept, ...options } = init;\n",
+      "  private async request(method: string, path: string, body?: unknown, init: RequestOptions & { accept?: string; lastEventId?: string | undefined } = {}): Promise<Response> {\n    const { accept, lastEventId, ...options } = init;\n",
     );
     expect(client).toContain(`    if (accept !== undefined && !headers.has("accept")) headers.set("accept", accept);`);
     expect(client).toContain("      ...safeInit(options),\n      method,\n");

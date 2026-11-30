@@ -103,6 +103,85 @@ export function wireScalarUse(name: string, wire: WireEncoding): TsTypeUse | und
   return undefined;
 }
 
+/** `big-numbers` option. */
+export type BigNumbers = "number" | "bigint" | "string";
+
+/** zod codecs (and `<Name>Effect` Effect schemas) `big-numbers` declares in the codecs file. */
+export const BIG_CODECS = ["bigIntNumber", "bigIntString", "integerText", "decimalText"] as const;
+export type BigCodec = (typeof BIG_CODECS)[number];
+
+const BIG_INTEGER = /^(u?int64|integer)$/;
+
+/**
+ * The scalar's `big-numbers` codec, or undefined when it keeps its default mapping: `int64`/`uint64`/`integer` as
+ * `bigint` (mode "bigint") or integer text (mode "string"), `numeric` and `decimal`/`decimal128` as exact decimal
+ * text. `stringEncoded` (`@encode(string)`): only a "bigint" integer changes (its JSON string decodes to a `bigint`).
+ */
+export function bigCodecOf(name: string, mode: BigNumbers | undefined, stringEncoded: boolean): BigCodec | undefined {
+  if (!mode || mode === "number") return undefined;
+  if (BIG_INTEGER.test(name)) {
+    if (stringEncoded) return mode === "bigint" ? "bigIntString" : undefined;
+    return mode === "bigint" ? "bigIntNumber" : "integerText";
+  }
+  if (name === "numeric" && !stringEncoded) return "decimalText";
+  if (name.startsWith("decimal") && !stringEncoded) return "decimalText";
+  return undefined;
+}
+
+/** A big-number scalar use: a codec from the codecs file `file`; `exact` unless its wire form is a JSON string. */
+export function bigUse(codec: BigCodec, file: string, unsigned: boolean): TsTypeUse {
+  const bigint = codec === "bigIntNumber" || codec === "bigIntString";
+  const effect = effectName(codec);
+  const nonNegative = unsigned
+    ? bigint
+      ? [".refine((v) => v >= 0n, \"Expected a non-negative integer\")", ".check(Schema.makeFilter((v: bigint) => v >= 0n))"]
+      : [".refine((v) => !v.startsWith(\"-\"), \"Expected a non-negative integer\")", ".check(Schema.makeFilter((v: string) => !v.startsWith(\"-\")))"]
+    : ["", ""];
+  return {
+    text: bigint ? "bigint" : "string",
+    imports: [],
+    schema: codec + nonNegative[0],
+    schemaImports: [{ name: codec, from: file, typeOnly: false, root: "models" }],
+    effectSchema: effect + nonNegative[1],
+    effectImports: [{ name: effect, from: file, typeOnly: false, root: "models" }],
+    codec: true,
+    big: bigint ? "bigint" : "text",
+    ...(codec === "bigIntString" ? {} : { exact: true as const }),
+  };
+}
+
+/** Names the codecs file exports for big numbers. */
+const CODECS_FILE_NAMES = new Set<string>([...BIG_CODECS, ...BIG_CODECS.map(effectName), "exactKeys", "exactKeysEffect", "compareDecimal"]);
+
+function effectName(codec: string): string {
+  return `${codec[0]!.toUpperCase()}${codec.slice(1)}Effect`;
+}
+
+/** An import of `name` from the codecs file some big-number use in `uses` already imports from. */
+export function codecsHelperImports(uses: readonly TsTypeUse[], name: string): TsImport[] {
+  const from = uses.flatMap((u) => [...u.schemaImports, ...(u.effectImports ?? [])]).find((i) => CODECS_FILE_NAMES.has(i.name));
+  return from ? [{ ...from, name }] : [];
+}
+
+/** `exactKeys(schema, keys)` / `exactKeysEffect(...)` around a container whose `keys` ("*": every key) may hold exact numbers. */
+function exactContainer(use: TsTypeUse, members: readonly TsTypeUse[], keys: readonly string[] | "*"): TsTypeUse {
+  const list = keys === "*" ? '"*"' : JSON.stringify(keys);
+  return {
+    ...use,
+    schema: `exactKeys(${use.schema}, ${list})`,
+    schemaImports: [...use.schemaImports, ...codecsHelperImports(members, "exactKeys")],
+    ...(use.effectSchema
+      ? { effectSchema: `exactKeysEffect(${use.effectSchema}, ${list})`, effectImports: [...(use.effectImports ?? []), ...codecsHelperImports(members, "exactKeysEffect")] }
+      : {}),
+  };
+}
+
+/** Strips the leaf-only markers a container does not inherit. */
+function dropBig<T extends TsTypeUse>(use: T): Omit<T, "exact" | "big"> {
+  const { exact: _exact, big: _big, ...rest } = use;
+  return rest;
+}
+
 /** Codecs `date-type: date` declares in the codecs file, by `utcDateTime` wire encoding. */
 export const DATE_CODECS = {
   rfc3339: "dateTimeCodec",
@@ -150,7 +229,7 @@ export function dateUse(file: string, wire: DateWire = "rfc3339"): TsTypeUse {
 
 /** A fixed-position tuple: `[A, B]`, `z.tuple([...])`, `Schema.Tuple([...])`. */
 export function tupleOf(items: readonly TsTypeUse[]): TsTypeUse {
-  return {
+  const use: TsTypeUse = {
     text: `[${items.map((t) => t.text).join(", ")}]`,
     imports: items.flatMap((t) => t.imports),
     schema: `z.tuple([${items.map((t) => t.schema).join(", ")}])`,
@@ -159,6 +238,8 @@ export function tupleOf(items: readonly TsTypeUse[]): TsTypeUse {
     effectImports: items.flatMap((t) => t.effectImports ?? []),
     ...codecOf(items),
   };
+  const exact = items.flatMap((t, i) => (t.exact ? [String(i)] : []));
+  return exact.length ? exactContainer(use, items, exact) : use;
 }
 
 /** `codec: true` when any of `uses` is one, else nothing (keeps non-codec uses free of the key). */
@@ -237,21 +318,23 @@ function dropDate<T extends TsTypeUse>(use: T): Omit<T, "date" | "dateWire"> {
 }
 
 export function arrayOf(item: TsTypeUse): TsTypeUse {
-  return {
-    ...dropDate(item),
+  const use: TsTypeUse = {
+    ...dropBig(dropDate(item)),
     text: `${wrap(item.text)}[]`,
     schema: `z.array(${item.schema})`,
     effectSchema: `Schema.mutable(Schema.Array(${item.effectSchema}))`,
   };
+  return item.exact ? exactContainer(use, [item], "*") : use;
 }
 
 export function recordOf(value: TsTypeUse): TsTypeUse {
-  return {
-    ...dropDate(value),
+  const use: TsTypeUse = {
+    ...dropBig(dropDate(value)),
     text: `Record<string, ${value.text}>`,
     schema: `z.record(z.string(), ${value.schema})`,
     effectSchema: `Schema.Record(Schema.String, Schema.mutableKey(${value.effectSchema}))`,
   };
+  return value.exact ? exactContainer(use, [value], "*") : use;
 }
 
 export function nullable(type: TsTypeUse): TsTypeUse {
@@ -273,6 +356,7 @@ export function unionOf(types: TsTypeUse[]): TsTypeUse {
     effectSchema: `Schema.Union([${types.map((t) => t.effectSchema).join(", ")}])`,
     effectImports: types.flatMap((t) => t.effectImports ?? []),
     ...codecOf(types),
+    ...(types.some((t) => t.exact) ? { exact: true as const } : {}),
   };
 }
 
@@ -296,8 +380,9 @@ export function genericOf(base: TsTypeUse, args: readonly TsTypeUse[]): TsTypeUs
   };
 }
 
-export function objectUse(fields: ObjectField[]): TsTypeUse {
-  return {
+/** `exact`: wrap in `exactKeys` when a field may hold an exact number (false for objects not read from JSON, e.g. events). */
+export function objectUse(fields: ObjectField[], exact = true): TsTypeUse {
+  const use: TsTypeUse = {
     text: `{ ${fields.map((f) => `${f.key}${f.optional ? "?" : ""}: ${f.type.text}`).join("; ")} }`,
     imports: fields.flatMap((f) => f.type.imports),
     schema: `z.object({ ${fields.map((f) => `${f.key}: ${f.type.schema}${f.optional ? ".exactOptional()" : ""}`).join(", ")} })`,
@@ -306,4 +391,6 @@ export function objectUse(fields: ObjectField[]): TsTypeUse {
     effectImports: fields.flatMap((f) => f.type.effectImports ?? []),
     ...codecOf(fields.map((f) => f.type)),
   };
+  const keys = fields.filter((f) => f.type.exact).map((f) => (f.key.startsWith('"') ? (JSON.parse(f.key) as string) : f.key));
+  return exact && keys.length ? exactContainer(use, fields.map((f) => f.type), keys) : use;
 }

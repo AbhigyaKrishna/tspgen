@@ -1,0 +1,286 @@
+import type { TsOperation, TsPaging, TsPagingField, TsPagingParam } from "@abhigyakrishna/tspgen-typescript";
+
+const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+const str = (value: string) => JSON.stringify(value);
+
+/** `root.key` / `root["key"]`, optionally through `?.`. */
+export function access(root: string, key: string, optional = false): string {
+  if (IDENTIFIER.test(key)) return `${root}${optional ? "?." : "."}${key}`;
+  return `${root}${optional ? "?." : ""}[${str(key)}]`;
+}
+
+/** `...{ key: value }`, spread only when the value is defined (exactOptionalPropertyTypes). */
+function setMember(key: string, value: string): string {
+  return `...(${value} === undefined ? {} : { ${member(key, value)} })`;
+}
+
+/** `{ key: value }` member text. */
+function member(key: string, value: string): string {
+  return `${IDENTIFIER.test(key) ? key : str(key)}: ${value}`;
+}
+
+/** Reads a paging field of a page (`page.links?.next`) and whether the result may be undefined/null. */
+export function readField(field: TsPagingField, root: string): { expr: string; nullable: boolean } {
+  let expr = root;
+  let nullable = false;
+  for (const segment of field.path) {
+    expr = access(expr, segment.key, nullable);
+    nullable ||= segment.nullable;
+  }
+  return { expr, nullable };
+}
+
+/** How a client method takes its inputs, so paging can read and replace one of them. */
+export interface CallShape {
+  /** The method's arguments before its options, the paging input set to `value` when given. */
+  args(value?: string): string[];
+  /** The caller's value of the paging input. */
+  read(): string;
+  /** The type of the paging input (a TanStack Query page param). */
+  inputType(): string;
+  /** The page size the caller asked for, when the operation declares one. */
+  pageSize?: string;
+}
+
+export type PagingStrategy = "link" | "token" | "offset" | "pageIndex";
+
+export interface TsPagingPlan {
+  strategy: PagingStrategy;
+  paging: TsPaging;
+  /** The input the strategy steps (token, offset or page index); absent for links. */
+  input?: TsPagingParam;
+  /** Method names: `<op>Pages`, `<op>Items` and, for next links, `<op>FromLink`. */
+  pages: string;
+  items: string;
+  link?: string;
+}
+
+/**
+ * The paging helpers `op` gets: undefined when it has no paging to follow (or none at all), `{ reason }` when its shape
+ * is one the client cannot express (reported as unsupported-paging). `taken`: the group's/client's member names.
+ */
+export function pagingPlan(op: TsOperation, taken: Set<string>): TsPagingPlan | { reason: string } | undefined {
+  const paging = op.paging;
+  if (!paging || op.webSocket) return undefined;
+  const strategy: PagingStrategy | undefined = paging.nextLink ? "link" : paging.continuationToken ? "token" : paging.offset ? "offset" : paging.pageIndex ? "pageIndex" : undefined;
+  if (!strategy) return undefined;
+  const r = op.result;
+  if (r.kind !== "single" || r.stream || r.read || r.type.text === "void") {
+    return { reason: "returns several success responses, response headers or no JSON body, which the client does not read as one page" };
+  }
+  const fields = [paging.items, paging.nextLink, paging.continuationToken?.response].filter((f): f is TsPagingField => f !== undefined);
+  if (fields.some((f) => f.location !== "body")) return { reason: "reads a paging value from a response header" };
+  const input = strategy === "token" ? paging.continuationToken!.request : strategy === "offset" ? paging.offset : strategy === "pageIndex" ? paging.pageIndex : undefined;
+  if (input?.location === "body" && (!op.body || op.body.kind !== "single" || op.body.binary || op.body.text || op.body.jsonLines || op.body.rawStream)) {
+    return { reason: "sends its paging input in a non-JSON body" };
+  }
+  if (input && (strategy === "offset" || strategy === "pageIndex")) {
+    const param = op.params.find((p) => p.name === input.name);
+    if (input.location === "body" || !param || param.type.text.replace(/ \| (undefined|null)$/g, "") !== "number") {
+      return { reason: `declares its @${strategy} outside the parameters or with a type other than number` };
+    }
+  }
+  const name = (suffix: string) => {
+    const base = `${op.name}${suffix}`;
+    let candidate = base;
+    for (let i = 2; taken.has(candidate); i++) candidate = `${base}${i}`;
+    taken.add(candidate);
+    return candidate;
+  };
+  return {
+    strategy,
+    paging,
+    ...(input ? { input } : {}),
+    pages: name("Pages"),
+    items: name("Items"),
+    ...(strategy === "link" ? { link: name("FromLink") } : {}),
+  };
+}
+
+/** The page size input usable for stopping (a parameter, not a body property). */
+export function pageSizeParam(plan: TsPagingPlan): TsPagingParam | undefined {
+  const size = plan.paging.pageSize;
+  return size && size.location !== "body" ? size : undefined;
+}
+
+/** The items of `page` as an array expression. */
+export function itemsExpr(plan: TsPagingPlan, page: string): string {
+  const { expr, nullable } = readField(plan.paging.items, page);
+  return nullable ? `(${expr} ?? [])` : expr;
+}
+
+/**
+ * Body lines of `<op>Pages` (an async generator): `call(args)` is the awaited method call for one page,
+ * `linkCall(link)` the call fetching the page at a next link.
+ */
+export function pagesLines(plan: TsPagingPlan, shape: CallShape, call: (args: string[]) => string, linkCall: (link: string) => string, opName: string): string[] {
+  const empty = (v: string) => `${v} === undefined || ${v} === null || String(${v}) === ""`;
+  if (plan.strategy === "link") {
+    const next = readField(plan.paging.nextLink!, "page").expr;
+    return [
+      `let page = await ${call(shape.args())};`,
+      "yield page;",
+      "const seen = new Set<string>();",
+      "for (;;) {",
+      `  const next = ${next};`,
+      `  if (${empty("next")}) return;`,
+      "  const link = String(next);",
+      `  if (seen.has(link)) throw new Error(\`${opName} returned the next link \${link} twice\`);`,
+      "  seen.add(link);",
+      `  page = await ${linkCall("link")};`,
+      "  yield page;",
+      "}",
+    ];
+  }
+  if (plan.strategy === "token") {
+    const next = readField(plan.paging.continuationToken!.response, "page").expr;
+    return [
+      `let cursor = ${shape.read()};`,
+      "const seen = new Set<string>();",
+      "for (;;) {",
+      `  const page = await ${call(shape.args("cursor"))};`,
+      "  yield page;",
+      `  const next = ${next};`,
+      `  if (${empty("next")}) return;`,
+      `  if (seen.has(String(next))) throw new Error(\`${opName} returned the continuation token \${String(next)} twice\`);`,
+      "  seen.add(String(next));",
+      "  cursor = next;",
+      "}",
+    ];
+  }
+  return [
+    `let position = ${shape.read()} ?? 0;`,
+    "for (;;) {",
+    `  const page = await ${call(shape.args("position"))};`,
+    "  yield page;",
+    `  const count = ${itemsExpr(plan, "page")}.length;`,
+    "  if (count === 0) return;",
+    ...(shape.pageSize ? [`  const size = ${shape.pageSize};`, "  if (size !== undefined && size !== null && count < size) return;"] : []),
+    `  position += ${plan.strategy === "offset" ? "count" : "1"};`,
+    "}",
+  ];
+}
+
+/**
+ * The TanStack Query `useInfiniteQuery` options of a paging operation: `call(args)` calls the client method,
+ * `linkCall(pageParam)` the next-link method.
+ */
+export function infiniteOptions(plan: TsPagingPlan, shape: CallShape, call: (args: string[]) => string, linkCall: (link: string) => string): { pageParam: string; lines: string[] } {
+  if (plan.strategy === "link") {
+    const next = readField(plan.paging.nextLink!, "page").expr;
+    return {
+      pageParam: "string | undefined",
+      lines: [
+        `queryFn: ({ pageParam, signal }) => (pageParam === undefined ? ${call(shape.args())} : ${linkCall("pageParam")}),`,
+        "initialPageParam: undefined as string | undefined,",
+        "getNextPageParam: (page) => {",
+        `  const next = ${next};`,
+        '  return next === undefined || next === null || String(next) === "" ? undefined : String(next);',
+        "},",
+      ],
+    };
+  }
+  if (plan.strategy === "token") {
+    const next = readField(plan.paging.continuationToken!.response, "page").expr;
+    return {
+      pageParam: shape.inputType(),
+      lines: [
+        `queryFn: ({ pageParam, signal }) => ${call(shape.args("pageParam"))},`,
+        `initialPageParam: ${shape.read()},`,
+        "getNextPageParam: (page, _pages, last) => {",
+        `  const next = ${next};`,
+        '  return next === undefined || next === null || String(next) === "" || next === last ? undefined : next;',
+        "},",
+      ],
+    };
+  }
+  return {
+    pageParam: "number",
+    lines: [
+      `queryFn: ({ pageParam, signal }) => ${call(shape.args("pageParam"))},`,
+      `initialPageParam: ${shape.read()} ?? 0,`,
+      "getNextPageParam: (page, _pages, last) => {",
+      `  const count = ${itemsExpr(plan, "page")}.length;`,
+      ...(shape.pageSize ? [`  const size = ${shape.pageSize};`] : []),
+      `  return count === 0${shape.pageSize ? " || (size !== undefined && size !== null && count < size)" : ""} ? undefined : last + ${plan.strategy === "offset" ? "count" : "1"};`,
+      "},",
+    ],
+  };
+}
+
+/**
+ * Grouped style: the method takes one params object (`params`, of type `paramsType`; none when the operation has no
+ * inputs) before its options.
+ */
+export function groupedShape(op: TsOperation, plan: TsPagingPlan, params: string, paramsType: string, hasParams: boolean): CallShape {
+  const input = plan.input;
+  const body = op.body;
+  const size = pageSizeParam(plan);
+  return {
+    args(value) {
+      if (!hasParams) return [];
+      if (value === undefined || !input) return [params];
+      if (input.location === "body") {
+        return [`{ ...${params}, ${member(body!.name, `{ ...${access(params, body!.name)}, ${setMember(input.name, value)} }`)} }`];
+      }
+      return [`{ ...${params}, ${setMember(input.name, value)} }`];
+    },
+    read() {
+      if (!input) return "undefined";
+      if (input.location === "body") return access(access(params, body!.name), input.name, body!.optional);
+      return access(params, input.name);
+    },
+    inputType() {
+      if (!input) return "undefined";
+      if (input.location === "body") return `NonNullable<${paramsType}[${str(body!.name)}]>[${str(input.name)}]`;
+      return `${paramsType}[${str(input.name)}]`;
+    },
+    ...(size ? { pageSize: access(params, size.name) } : {}),
+  };
+}
+
+/**
+ * Flat style: positional arguments (path parameters, body, query object, header object, cookie object) under the
+ * given local names; `varsType` is the type whose keys (`query`, `body`, path parameter names) hold them, for page
+ * param types.
+ */
+export function flatShape(
+  op: TsOperation,
+  plan: TsPagingPlan,
+  slots: { path: { name: string; local: string }[]; body?: string; query?: string; headers?: string; cookies?: string },
+  optionalObjects: boolean,
+  varsType?: string,
+): CallShape {
+  const input = plan.input;
+  const size = pageSizeParam(plan);
+  const objectOf = (location: TsPagingParam["location"]) =>
+    location === "query" ? slots.query : location === "header" ? slots.headers : location === "cookie" ? slots.cookies : location === "body" ? slots.body : undefined;
+  const varsKey = (location: TsPagingParam["location"]) => (location === "query" ? "query" : location === "header" ? "headers" : location === "cookie" ? "cookies" : "body");
+  const readParam = (p: TsPagingParam) => {
+    if (p.location === "path") return slots.path.find((x) => x.name === p.name)?.local ?? p.name;
+    const key = p.location === "body" ? p.name : p.wireName;
+    return access(objectOf(p.location)!, key, optionalObjects || p.location === "body" && op.body?.optional === true);
+  };
+  return {
+    args(value) {
+      const replace = (slot: string, location: TsPagingParam["location"]) => {
+        if (value === undefined || !input || input.location !== location) return slot;
+        return `{ ...${slot}, ${setMember(input.location === "body" ? input.name : input.wireName, value)} }`;
+      };
+      return [
+        ...slots.path.map((p) => (value !== undefined && input?.location === "path" && input.name === p.name ? value : p.local)),
+        ...(slots.body ? [replace(slots.body, "body")] : []),
+        ...(slots.query ? [replace(slots.query, "query")] : []),
+        ...(slots.headers ? [replace(slots.headers, "header")] : []),
+        ...(slots.cookies ? [replace(slots.cookies, "cookie")] : []),
+      ];
+    },
+    read: () => (input ? readParam(input) : "undefined"),
+    inputType() {
+      if (!input || !varsType) return "unknown";
+      if (input.location === "path") return `${varsType}[${str(input.name)}]`;
+      return `NonNullable<${varsType}[${str(varsKey(input.location))}]>[${str(input.location === "body" ? input.name : input.wireName)}]`;
+    },
+    ...(size ? { pageSize: readParam(size) } : {}),
+  };
+}

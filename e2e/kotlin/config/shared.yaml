@@ -4,6 +4,9 @@ options:
   "@abhigyakrishna/tspgen-kotlin":
     emitter-output-dir: "{project-root}/../generated/shared"
     package: "com.example.shared"
+    features:
+      # Fixtures predate the 0.3.2 strict-optionals default (OptionalValue<T> fields); see docs/upgrading.md.
+      strict-optionals: false
     targets:
       - "@abhigyakrishna/tspgen-kotlin-ktor-server":
           output-dir: "{project-root}/../server/generated/shared"

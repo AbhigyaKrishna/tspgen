@@ -1,0 +1,32 @@
+<% const p = it.p; -%>
+
+  /**
+<% if (p.strategy === "link") { -%>
+   * Every page of {@link <%= p.op %>}: the first page, then each page its next link points to (resolved against the base
+   * URL, with the same headers and credentials) until a page has none. A link seen twice throws.
+<% } else if (p.strategy === "token") { -%>
+   * Every page of {@link <%= p.op %>}, sending each page's continuation token back until a page has none. A token seen
+   * twice throws.
+<% } else { -%>
+   * Every page of {@link <%= p.op %>}, advancing the <%= p.strategy === "offset" ? "offset by each page's item count" : "page index by one" %> until a page is empty<%= p.pageSize ? " or shorter than the page size" : "" %>.
+<% } -%>
+   */
+  async *<%= p.pages %>(<%~ p.signature %>): AsyncGenerator<<%~ p.pageType %>, void, undefined> {
+<% for (const line of p.pagesLines) { -%>
+    <%~ line %>
+<% } -%>
+  }
+
+  /** Every item of every page of {@link <%= p.op %>} (see {@link <%= p.pages %>}). */
+  async *<%= p.items %>(<%~ p.signature %>): AsyncGenerator<<%~ p.itemType %>, void, undefined> {
+    <%~ p.itemsLine %>
+  }
+<% if (p.link) { -%>
+
+  /** The page of {@link <%= p.op %>} a next link points to: absolute, or relative to the base URL. */
+  async <%= p.link.name %>(link: string, <%~ p.signature %>): Promise<<%~ p.pageType %>> {
+<% for (const line of p.link.lines) { -%>
+    <%~ line %>
+<% } -%>
+  }
+<% } -%>

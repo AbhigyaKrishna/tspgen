@@ -1,4 +1,4 @@
-<% const d = it.decl; const ext = d.extends.length > 0; const tps = d.typeParameters ?? []; const tp = tps.length ? "<" + tps.join(", ") + ">" : ""; const alias = d.declaration === "type"; const tail = d.additional ? ".catchall(" + d.additional.schema + ")" : ext ? ".loose()" : ""; -%>
+<% const d = it.decl; const ext = d.extends.length > 0; const tps = d.typeParameters ?? []; const tp = tps.length ? "<" + tps.join(", ") + ">" : ""; const alias = d.declaration === "type"; const tail = d.additional ? ".catchall(" + d.additional.schema + ")" : ext ? ".loose()" : ""; const exact = it.h.exactArgs(d); const open = exact ? "exactKeys(z.object({" : "z.object({"; const close = exact ? "})" + tail + ", " + exact + ")" : "})" + tail; -%>
 <%~ it.h.jsdoc(d.docs, "", d.deprecated, undefined, d.jsdoc) %><% if (alias) { %>export type <%= d.name %><%= tp %> = <%= ext ? d.extends.map((e) => e.text).join(" & ") + " & " : "" %>{
 <% } else { %>export interface <%= d.name %><%= tp %><%= ext ? " extends " + d.extends.map((e) => e.text).join(", ") : "" %> {
 <% } -%>
@@ -13,19 +13,19 @@
 <% if (it.zod && tps.length) { -%>
 
 export function <%= d.name %>Schema<%= tp %>(<%= tps.map((t) => t + "Schema: z.ZodType<" + t + ">").join(", ") %>): z.ZodType<<%= d.name %><%= tp %>> {
-  return z.object({
+  return <%= open %>
 <% for (const p of d.properties) { -%>
     <%= p.key %>: <%= it.h.zodProperty(p) %>,
 <% } -%>
-  })<%= tail %> as unknown as z.ZodType<<%= d.name %><%= tp %>>;
+  <%= close %> as unknown as z.ZodType<<%= d.name %><%= tp %>>;
 }
 <% } else if (it.zod) { -%>
 
-export const <%= d.name %>Schema<%= ext || d.additional ? "" : ": z.ZodType<" + d.name + ">" %> = z.object({
+export const <%= d.name %>Schema<%= ext || d.additional ? "" : ": z.ZodType<" + d.name + ">" %> = <%= open %>
 <% for (const p of d.properties) { -%>
   <%= p.key %>: <%= it.h.zodProperty(p) %>,
 <% } -%>
-})<%= tail %><%= ext || d.additional ? " as unknown as z.ZodType<" + d.name + ">" : "" %>;
+<%= close %><%= ext || d.additional ? " as unknown as z.ZodType<" + d.name + ">" : "" %>;
 <% } -%>
 <% if (it.effect) { -%>
 

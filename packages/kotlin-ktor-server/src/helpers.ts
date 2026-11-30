@@ -218,9 +218,9 @@ export const ktorServerHelpers = {
     return serializer ? `call.respondJson(${status}, ${serializer}, ${value})` : `call.respond(${status}, ${value})`;
   },
 
-  /** The route statement streaming a server-sent event operation's flow. */
-  streamLine(op: ServerOperation, call: string): string {
-    return streamLine(op.sse ?? "text-writer", call);
+  /** The route statement streaming a server-sent event operation's flow (`variant`: a result variant's body). */
+  streamLine(op: ServerOperation, call: string, variant = false): string {
+    return streamLine(op.sse ?? "text-writer", call, !variant && op.sseEvents === true);
   },
 
   handlerParams(op: KtOperation, options: KtorServerOptions): string {

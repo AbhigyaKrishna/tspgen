@@ -36,5 +36,27 @@ export function <%= s.useClient %>(): <%= s.client %> {
   return useMutation({ ...options, mutationFn: (<%= op.vars ? "vars: " + op.vars : "" %>) => client.<%= op.name %>(<%= op.args.join(", ") %>) });
 }
 <% } -%>
+<% for (const op of g.infinite) { -%>
+
+/** Pages of {@link <%= s.client %>.<%= op.op %>} as a TanStack infinite query: `fetchNextPage` loads the next page. */
+export function <%= op.hook %>(
+<% if (op.vars) { -%>
+  <%~ op.varsDecl %>,
+<% } -%>
+  options?: Omit<
+    UseInfiniteQueryOptions<<%~ op.data %>, Error, InfiniteData<<%~ op.data %>, <%~ op.pageParam %>>, readonly unknown[], <%~ op.pageParam %>>,
+    "queryKey" | "queryFn" | "initialPageParam" | "getNextPageParam"
+  >,
+) {
+  const client = <%= s.useClient %>();
+  return useInfiniteQuery({
+    queryKey: <%~ op.key %>,
+<% for (const line of op.lines) { -%>
+    <%~ line %>
+<% } -%>
+    ...options,
+  });
+}
+<% } -%>
 <% } -%>
 <% }) -%>

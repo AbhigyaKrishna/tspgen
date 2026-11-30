@@ -125,12 +125,14 @@ package com.acme.models
 
 /**
  * One server-sent event of an untyped event stream: its \`event:\` name (absent for the default "message" type),
- * \`data:\` lines (joined with "\\n") and \`id:\`.
+ * \`data:\` lines (joined with "\\n"), \`id:\` and \`retry:\` (the reconnection delay in milliseconds). A server sends a
+ * message's \`id\` and \`retry\` with it; a client reports the last \`id:\` received and the event's \`retry:\`.
  */
 data class SseMessage(
     val data: String,
     val event: String? = null,
     val id: String? = null,
+    val retry: Long? = null,
 )
 `);
   });

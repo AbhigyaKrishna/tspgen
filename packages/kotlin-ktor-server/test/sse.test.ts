@@ -78,7 +78,7 @@ fun Route.feedRoutes(service: FeedService) {
         ChannelEvents.Done -> TspgenSseFrame(null, "[done]", terminal = true)
     }
 `);
-    expect(support).toContain("internal fun SseMessage.sseFrame(): TspgenSseFrame = TspgenSseFrame(event, data, id)\n");
+    expect(support).toContain("internal fun SseMessage.sseFrame(): TspgenSseFrame = TspgenSseFrame(event, data, id, retry = retry)\n");
     expect(support).toContain("val serverJson: Json = Json(DefaultJson) {\n    encodeDefaults = false\n    serializersModule = modelSerializersModule\n}\n");
     expect(support).toContain(`    map(frame).transformWhile {
         emit(it)
@@ -91,6 +91,7 @@ fun Route.feedRoutes(service: FeedService) {
             f.event?.let { text.append("event: ").append(it).append('\\n') }
             for (line in f.data.split("\\r\\n", "\\r", "\\n")) text.append("data: ").append(line).append('\\n')
             f.id?.let { text.append("id: ").append(it).append('\\n') }
+            f.retry?.let { text.append("retry: ").append(it).append('\\n') }
             writeStringUtf8(text.append('\\n').toString())
             flush()
         }
@@ -100,7 +101,7 @@ fun Route.feedRoutes(service: FeedService) {
     response.header("X-Accel-Buffering", "no")
     respond(
         SSEServerContent(this, {
-            events.sseFrames(frame).collect { send(ServerSentEvent(data = it.data, event = it.event, id = it.id)) }
+            events.sseFrames(frame).collect { send(ServerSentEvent(data = it.data, event = it.event, id = it.id, retry = it.retry)) }
         }),
     )`);
     for (const i of [
@@ -118,7 +119,8 @@ fun Route.feedRoutes(service: FeedService) {
     // Flow is written qualified in ServerSupport.kt, so a model named Flow cannot clash with it.
     expect(support).not.toContain("import kotlinx.coroutines.flow.Flow\n");
     // CR/LF in event names and ids cannot end the line and forge fields or events; ids with NUL are dropped.
-    expect(support).toContain(`internal class TspgenSseFrame(event: String?, val data: String, id: String? = null, val terminal: Boolean = false) {
+    expect(support).toContain(`internal class TspgenSseFrame(event: String?, val data: String, id: String? = null, val terminal: Boolean = false, retry: Long? = null) {
+    val retry: Long? = retry?.takeIf { it >= 0 }
     val event: String? = event?.filterNot { it == '\\r' || it == '\\n' }?.ifEmpty { null }
     val id: String? = id?.takeUnless { '\\u0000' in it }?.filterNot { it == '\\r' || it == '\\n' }
 }`);
@@ -296,5 +298,46 @@ fun Route.feedRoutes(service: FeedService) {
     const support = (await sseServer({ "sse-headers": {} }).compile(spec)).outputs[`${DIR}/ServerSupport.kt`];
     expect(support).not.toContain("response.header(");
     expect(support).not.toContain("import io.ktor.server.response.header\n");
+  });
+  it("features.sse-resume: passes Last-Event-ID to the service and sends SseEnvelope ids and retries", async () => {
+    const { outputs } = await sseServer({ features: { "sse-resume": true } }).compile(spec.replace("@path id: string", "@query id: string"));
+    expect(outputs[`${DIR}/FeedService.kt`]).toContain(`interface FeedService {
+    suspend fun watch(room: String, lastEventId: String?): Flow<SseEnvelope<ChannelEvents>>
+    suspend fun viaPlugin(id: String, lastEventId: String?): Flow<SseEnvelope<ChannelEvents>>
+    suspend fun raw(lastEventId: String?): Flow<SseMessage>
+}`);
+    const routes = outputs[`${DIR}/FeedRoutes.kt`];
+    expect(routes).toContain(`        val lastEventId = call.request.headers["Last-Event-ID"]
+        call.respondEventStream(service.watch(room, lastEventId)) { it.value.sseFrame().withFields(it.id, it.retry) }`);
+    expect(routes).toContain("call.respondSse(service.viaPlugin(id, lastEventId)) { it.value.sseFrame().withFields(it.id, it.retry) }");
+    expect(routes).toContain("call.respondEventStream(service.raw(lastEventId)) { it.sseFrame() }");
+    const support = outputs[`${DIR}/ServerSupport.kt`];
+    expect(support).toContain("data class SseEnvelope<out T>(val value: T, val id: String? = null, val retry: Long? = null)\n");
+    expect(support).toContain(`internal fun TspgenSseFrame.withFields(id: String?, retry: Long?): TspgenSseFrame =
+    TspgenSseFrame(event, data, id ?: this.id, terminal, retry ?: this.retry)`);
+  });
+
+  it("features.sse-resume keeps a declared lastEventId parameter and scoped stream results", async () => {
+    const { outputs } = await sseServer({ features: { "sse-resume": true } }).compile(`
+      @service namespace S;
+      @events union E { @Events.contentType("text/plain") tick: int32 }
+      @route("/t") interface T {
+        @get one(@header("Last-Event-ID") lastEventId?: string): SSEStream<E>;
+        @get @route("/two") two(): { @statusCode _: 200; @header trace: string; ...SSEStream<E> } | { @statusCode _: 204 };
+      }
+    `);
+    const service = outputs[`${DIR}/TService.kt`];
+    // The declared header parameter is the only lastEventId.
+    expect(service).toContain("suspend fun one(lastEventId: String?): Flow<SseEnvelope<E>>");
+    expect(outputs[`${DIR}/TRoutes.kt`]).toContain(`        val lastEventId = call.headerParam("Last-Event-ID")
+        call.respondEventStream(service.one(lastEventId))`);
+    expect(service).toContain("suspend fun two(lastEventId: String?): TwoResult");
+    expect(outputs[`${DIR}/TRoutes.kt`]).toContain("call.respondEventStream(result.body) { it.sseFrame() }");
+  });
+
+  it("keeps service signatures without features.sse-resume", async () => {
+    const { outputs } = await sseServer().compile(spec);
+    expect(outputs[`${DIR}/FeedService.kt`]).not.toContain("lastEventId");
+    expect(outputs[`${DIR}/ServerSupport.kt`]).not.toContain("SseEnvelope");
   });
 });

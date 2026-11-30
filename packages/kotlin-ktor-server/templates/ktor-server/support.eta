@@ -476,15 +476,28 @@ internal suspend fun ApplicationCall.receiveFile(limit: Long): HttpFile {
 
 
 /**
- * One server-sent event as written: `event:` (none for the default "message" type), `data:` and `id:`. CR and LF
- * would end the `event:` / `id:` line early and let the rest forge fields or whole events, so they are removed; an
- * id containing NUL is dropped (clients ignore it).
+ * One server-sent event as written: `event:` (none for the default "message" type), `data:`, `id:` and `retry:`. CR
+ * and LF would end the `event:` / `id:` line early and let the rest forge fields or whole events, so they are removed;
+ * an id containing NUL is dropped (clients ignore it), as is a negative retry.
  */
-internal class TspgenSseFrame(event: String?, val data: String, id: String? = null, val terminal: Boolean = false) {
+internal class TspgenSseFrame(event: String?, val data: String, id: String? = null, val terminal: Boolean = false, retry: Long? = null) {
+    val retry: Long? = retry?.takeIf { it >= 0 }
     val event: String? = event?.filterNot { it == '\r' || it == '\n' }?.ifEmpty { null }
     val id: String? = id?.takeUnless { '\u0000' in it }?.filterNot { it == '\r' || it == '\n' }
 }
 
+<% if (it.sse.wrapped) { -%>
+/**
+ * A typed server-sent event with the fields a reconnecting client uses (`features.sse-resume`): [id] is sent as `id:`
+ * (what the client sends back as `Last-Event-ID`), [retry] as `retry:` (its reconnection delay in milliseconds).
+ */
+<%= it.h.visibility(it) %>data class SseEnvelope<out T>(val value: T, val id: String? = null, val retry: Long? = null)
+
+/** This frame with [id] and [retry] (when set) added. */
+internal fun TspgenSseFrame.withFields(id: String?, retry: Long?): TspgenSseFrame =
+    TspgenSseFrame(event, data, id ?: this.id, terminal, retry ?: this.retry)
+
+<% } -%>
 /** The frames of [events] up to and including the first terminal one: the stream ends after it. */
 internal fun <T> kotlinx.coroutines.flow.Flow<T>.sseFrames(frame: (T) -> TspgenSseFrame): kotlinx.coroutines.flow.Flow<TspgenSseFrame> =
     map(frame).transformWhile {
@@ -508,6 +521,7 @@ internal suspend fun <T> ApplicationCall.respondEventStream(events: kotlinx.coro
             f.event?.let { text.append("event: ").append(it).append('\n') }
             for (line in f.data.split("\r\n", "\r", "\n")) text.append("data: ").append(line).append('\n')
             f.id?.let { text.append("id: ").append(it).append('\n') }
+            f.retry?.let { text.append("retry: ").append(it).append('\n') }
             writeStringUtf8(text.append('\n').toString())
             flush()
         }
@@ -528,7 +542,7 @@ internal suspend fun <T> ApplicationCall.respondSse(events: kotlinx.coroutines.f
 <% } -%>
     respond(
         SSEServerContent(this, {
-            events.sseFrames(frame).collect { send(ServerSentEvent(data = it.data, event = it.event, id = it.id)) }
+            events.sseFrames(frame).collect { send(ServerSentEvent(data = it.data, event = it.event, id = it.id, retry = it.retry)) }
         }),
     )
 }

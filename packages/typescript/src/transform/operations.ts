@@ -1,4 +1,4 @@
-import type { ApiIR, OperationIR, PartIR, ResponseIR, StatusCodes, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, OperationIR, PagingFieldIR, PagingIR, PagingParamIR, PartIR, ResponseIR, StatusCodes, TypeRef } from "@abhigyakrishna/tspgen-core";
 import { declarationScopes, decoratorArg, isFixedStatus, mergeScopes, metaScopes, type MetaScopes } from "@abhigyakrishna/tspgen-core";
 import { camel, typeName } from "../naming.js";
 import { constrain } from "./constraints.js";
@@ -8,6 +8,9 @@ import type {
   TsErrorClass,
   TsHeader,
   TsOperation,
+  TsPaging,
+  TsPagingField,
+  TsPagingParam,
   TsParam,
   TsPart,
   TsRead,
@@ -125,6 +128,30 @@ export class ApiBuilder {
     return [...this.errorClasses.values()];
   }
 
+  private paging(paging: PagingIR, params: TsParam[]): TsPaging {
+    const field = (f: PagingFieldIR): TsPagingField => ({
+      location: f.location,
+      path: f.path.map((s) => ({ key: s.wireName, nullable: f.location === "header" || this.types.propertyNullable(s.model, s.name) })),
+      ...(f.header ? { header: f.header } : {}),
+    });
+    const param = (p: PagingParamIR): TsPagingParam => ({
+      location: p.location,
+      name: p.location === "body" ? p.wireName : (params.find((x) => x.name === camel(p.name))?.name ?? camel(p.name)),
+      wireName: p.wireName,
+    });
+    return {
+      itemType: this.types.typeUse(paging.itemType),
+      items: field(paging.items),
+      ...(paging.nextLink ? { nextLink: field(paging.nextLink) } : {}),
+      ...(paging.continuationToken
+        ? { continuationToken: { response: field(paging.continuationToken.response), request: param(paging.continuationToken.request) } }
+        : {}),
+      ...(paging.offset ? { offset: param(paging.offset) } : {}),
+      ...(paging.pageIndex ? { pageIndex: param(paging.pageIndex) } : {}),
+      ...(paging.pageSize ? { pageSize: param(paging.pageSize) } : {}),
+    };
+  }
+
   private operation(op: OperationIR, groupName: string, groupScopes: MetaScopes): TsOperation {
     const params: TsParam[] = op.params.map((p) => {
       const inner = p.type.kind === "nullable" ? p.type.of : p.type;
@@ -181,6 +208,7 @@ export class ApiBuilder {
       result: this.result(name, groupName, responses.filter((r) => !r.isError)),
       errors: this.options.errors === "thrown" ? [] : responses.filter((r) => r.isError).map((r) => this.error(r)),
       ...(op.auth ? { auth: op.auth } : {}),
+      ...(op.paging ? { paging: this.paging(op.paging, params) } : {}),
     };
     if (op.body) {
       const preferred = camel(op.body.name ?? "body");

@@ -22,17 +22,17 @@
 export interface <%= n.auth(s) %> {
 <% for (const m of it.authMembers) { -%>
   /** <%~ m.docs %> */
-  <%~ m.key %>: <%~ m.type %>;
+  <%~ m.key %><%= m.optional ? "?" : "" %>: <%~ m.type %>;
 <% } -%>
 }
 <% } -%>
 <% if (it.routes.length > 0) { -%>
 
-export type <%= n.routerOptions(s) %> = RouterOptions<% if (it.authMembers.length > 0) { %> & { auth: <%= n.auth(s) %> }<% } %>;
+export type <%= n.routerOptions(s) %> = RouterOptions<% if (it.authMembers.length > 0) { %> & { auth<%= it.authOptional ? "?" : "" %>: <%= n.auth(s) %> }<% } %>;
 <% } -%>
 <% if (it.sockets.length > 0) { -%>
 
-export type <%= n.socketOptions(s) %> = WebSocketOptions<% if (it.authMembers.length > 0) { %> & { auth: <%= n.auth(s) %> }<% } %>;
+export type <%= n.socketOptions(s) %> = WebSocketOptions<% if (it.authMembers.length > 0) { %> & { auth<%= it.authOptional ? "?" : "" %>: <%= n.auth(s) %> }<% } %>;
 <% } -%>
 
 <% for (const decl of it.hoisted) { -%>
@@ -49,10 +49,13 @@ const errorEncoders: ErrorEncoder[] = [
 
 <% } -%>
 /** An Express router serving <%= s.name %>: mount it with `app.use(<%= n.router(s) %>(handlers<%= it.authMembers.length > 0 ? ", { auth }" : "" %>))`. */
-export function <%= n.router(s) %>(handlers: <%= n.serviceHandlers(s) %>, options: <%= n.routerOptions(s) %><%= it.authMembers.length > 0 ? "" : " = {}" %>): Router {
+export function <%= n.router(s) %>(handlers: <%= n.serviceHandlers(s) %>, options: <%= n.routerOptions(s) %><%= it.authMembers.length > 0 && !it.authOptional ? "" : " = {}" %>): Router {
   const router = Router();
 <% if (it.parsers) { -%>
   const parsers = bodyParsers(options);
+<% } -%>
+<% if (it.apiVersion) { -%>
+  const apiVersion = options.validateApiVersion === false ? undefined : ({ in: <%~ JSON.stringify(it.apiVersion.in) %>, name: <%~ JSON.stringify(it.apiVersion.name) %>, version: <%~ JSON.stringify(it.apiVersion.version) %> } as const);
 <% } -%>
 <% if (it.schemaLib) { -%>
   const validateResponses = options.validateResponses ?? <%= it.validateResponses %>;
@@ -67,7 +70,7 @@ export function <%= n.router(s) %>(handlers: <%= n.serviceHandlers(s) %>, option
 <% if (it.sockets.length > 0) { -%>
 
 /** Serves <%= s.name %>'s WebSocket operations on `server`'s upgrade requests. */
-export function <%= n.attach(s) %>(server: Server, handlers: <%= n.serviceHandlers(s) %>, options: <%= n.socketOptions(s) %><%= it.authMembers.length > 0 ? "" : " = {}" %>): WebSocketServer {
+export function <%= n.attach(s) %>(server: Server, handlers: <%= n.serviceHandlers(s) %>, options: <%= n.socketOptions(s) %><%= it.authMembers.length > 0 && !it.authOptional ? "" : " = {}" %>): WebSocketServer {
   return attachWebSockets(server, [
 <% for (const socket of it.sockets) { -%>
 <%~ socket.split("\n").map((l) => "    " + l).join("\n") %>

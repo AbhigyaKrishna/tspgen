@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emitter } from "./tester.js";
+import { legacyEmitter as emitter } from "./tester.js";
 
 const source = `
   @service namespace S;

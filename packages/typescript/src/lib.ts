@@ -18,6 +18,7 @@ export interface TypeScriptEmitterOptions extends LanguageEmitterOptions {
   "enum-style"?: "union-const" | "union" | "enum" | "const-array";
   declaration?: "interface" | "type";
   "date-type"?: "string" | "date";
+  "big-numbers"?: "number" | "bigint" | "string";
 }
 
 export const TYPESCRIPT_EMITTER = "@abhigyakrishna/tspgen-typescript";
@@ -114,6 +115,16 @@ const optionsSchema = {
       default: "string",
       description:
         'utcDateTime as "string" (default, ISO-8601) or "date" (Date, decoded/encoded by a zod codec; needs features.zod). offsetDateTime, plainDate, plainTime and duration stay strings.',
+    },
+    "big-numbers": {
+      type: "string",
+      enum: ["number", "bigint", "string"],
+      nullable: true,
+      default: "number",
+      description:
+        'int64/uint64/integer/numeric/decimal: "number" (default; int64 & co. are numbers, precision beyond 2^53 is lost), ' +
+        '"bigint" (int64/uint64/integer as bigint, numeric/decimal as exact decimal strings) or "string" (all as exact decimal strings). ' +
+        "The wire stays a JSON number (decoded/encoded losslessly by codecs); needs features.zod or features.effect.",
     },
     ...movedOptionSchemas(typescriptMovedOptions),
     targets: {

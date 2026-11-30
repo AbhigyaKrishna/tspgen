@@ -64,7 +64,7 @@ function dispositionName(disposition: string | null): string | undefined {
         return entry.filename !== undefined && typeof globalThis.File !== "undefined" ? new globalThis.File([blob], entry.filename, { type: blob.type }) : blob;
       }
       const text = new TextDecoder().decode(entry.data);
-      return part.kind === "json" ? JSON.parse(text) : text;
+      return part.kind === "json" ? <%= it.exact ? "parseJson" : "JSON.parse" %>(text) : text;
     });
     result[part.key ?? part.name] = part.multi ? values : values[0];
   }
@@ -155,12 +155,12 @@ const MAX_JSON_LINE = 1 << 24;
       while ((newline = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, newline).replace(/\r$/, "");
         buffer = buffer.slice(newline + 1);
-        if (line.trim() !== "") yield JSON.parse(line);
+        if (line.trim() !== "") yield <%= it.exact ? "parseJson" : "JSON.parse" %>(line);
       }
       if (buffer.length > MAX_JSON_LINE) throw new Error(`JSON Lines line longer than ${MAX_JSON_LINE} characters`);
     }
     buffer += decoder.decode();
-    if (buffer.trim() !== "") yield JSON.parse(buffer.replace(/\r$/, ""));
+    if (buffer.trim() !== "") yield <%= it.exact ? "parseJson" : "JSON.parse" %>(buffer.replace(/\r$/, ""));
   } finally {
     await reader.cancel().catch(() => undefined);
   }
@@ -177,7 +177,7 @@ const MAX_JSON_LINE = 1 << 24;
     async pull(controller) {
       const next = await iterator.next();
       if (next.done) controller.close();
-      else controller.enqueue(encoder.encode(`${JSON.stringify(next.value)}\n`));
+      else controller.enqueue(encoder.encode(`${<%= it.exact ? "stringifyJson" : "JSON.stringify" %>(next.value)}\n`));
     },
     async cancel() {
       await iterator.return?.();

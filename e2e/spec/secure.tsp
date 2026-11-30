@@ -18,6 +18,16 @@ namespace SecureStore {
 
   model PartnerKey is ApiKeyAuth<ApiKeyLocation.header, "X-Partner">;
 
+  /**
+   * A custom http scheme (an `X-Signature` header in these tests) no generator sends or checks itself: clients use
+   * their customAuth hook, the Express server a custom verifier, the Ktor server an installed provider.
+   */
+  #suppress "@abhigyakrishna/tspgen-core/unsupported-auth-scheme" "sent and checked through the generated hooks"
+  model SignatureAuth {
+    type: Http.AuthType.http;
+    scheme: "Signature";
+  }
+
   @route("/secure")
   interface Secure {
     /** Service-level @useAuth: a valid bearer token is required. */
@@ -76,6 +86,19 @@ namespace SecureStore {
     @get @useAuth(NoAuth) list(): Greeting;
     @post create(): Greeting;
     @delete @useAuth([BearerAuth, PartnerKey]) purge(): Greeting;
+  }
+
+  /** A custom scheme, alone or as an alternative. */
+  @route("/signed")
+  interface Signed {
+    /** The custom scheme or a bearer token. */
+    @get @useAuth(SignatureAuth | BearerAuth) either(): Greeting;
+
+    /** Only the custom scheme. */
+    @get
+    @route("/only")
+    @useAuth(SignatureAuth)
+    only(): Greeting;
   }
 
   @TypeSpec.Events.events

@@ -1,4 +1,4 @@
-import { metaStrings, reportDiagnostic, type ExtensionRegistry, type FileSpec } from "@abhigyakrishna/tspgen-core";
+import { constantCase, declaresApiVersionParam, metaStrings, reportDiagnostic, type ApiVersionOption, type ExtensionRegistry, type FileSpec } from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program, type Type } from "@typespec/compiler";
 import {
   camel,
@@ -20,7 +20,7 @@ import type { KtorServerOptions } from "./options.js";
 import { commonPrefix, routeTree, type RouteFunction } from "./routes.js";
 import { builtinStyles, resolveStyle, type RoutingStyle } from "./styles.js";
 import { buildUnits, type ServerUnit } from "./units.js";
-import { frameFunction, sseFunctions, sseImports, sseMode, ssePlan } from "./sse.js";
+import { frameFunction, sseFunctions, sseImports, sseMode, ssePlan, withSseResume } from "./sse.js";
 import { serverJsonLines, type ServerRuntime } from "./runtime.js";
 import { multipartMode, PartClasses, planUpload, uploadLimit, type SupportNeed } from "./uploads.js";
 import { withWebSocket } from "./websocket.js";
@@ -165,9 +165,10 @@ const UPLOAD_SUPPORT: Record<SupportNeed, { imports: (ir: KotlinIR) => string[];
 
 const SUPPORT_NEEDS: readonly SupportNeed[] = ["limit", "parts", "json", "buffered", "files", "streaming", "channel", "file"];
 
-function withSse(program: Program, op: ServerOperation, options: KtorServerOptions): ServerOperation {
+function withSse(program: Program, op: ServerOperation, options: KtorServerOptions, supportPkg: string): ServerOperation {
   if (!op.responses.some((response) => !response.isError && response.stream && (!response.stream.protocol || response.stream.protocol === "sse"))) return op;
-  return { ...op, sse: sseMode(program, op, options.sse ?? "text-writer") };
+  const sse: ServerOperation = { ...op, sse: sseMode(program, op, options.sse ?? "text-writer") };
+  return options.features["sse-resume"] ? withSseResume(sse, supportPkg) : sse;
 }
 
 function withUpload(
@@ -455,14 +456,17 @@ export function planServerFiles(
   const partClasses = new PartClasses(supportPkg);
   // A generated type named Flow: kotlinx's Flow is written qualified in the streaming upload path.
   const flowClash = ir.declarations.some((d) => d.name === "Flow");
+  const apiVersions = new Map(ir.services.map((service) => [service.id, apiVersionPlan(ir, options, service)]));
   const serviceUnits = ir.services.map((service) =>
     buildUnits(service, options.grouping, options["service-suffix"]).map((unit) => ({
       ...unit,
+      ...apiVersionUnit(apiVersions.get(service.id), unit, options),
       operations: unit.operations.map((op) =>
         withSse(
           program,
           withUpload(program, withWebSocket(withContext(program, withRoute(program, op, options["routing-style"] === "resources" ? "resources" : "dsl"), op.meta["kotlin:ktor-server"] ?? {})), options, partClasses, flowClash),
           options,
+          supportPkg,
         ),
       ),
     })),
@@ -550,7 +554,7 @@ export function planServerFiles(
               headers: runtime.sseHeaders,
               frames: [
                 ...sse.events.map((d) => frameFunction(d).join("\n")),
-                ...(sse.sseMessage ? ["internal fun SseMessage.sseFrame(): TspgenSseFrame = TspgenSseFrame(event, data, id)"] : []),
+                ...(sse.sseMessage ? ["internal fun SseMessage.sseFrame(): TspgenSseFrame = TspgenSseFrame(event, data, id, retry = retry)"] : []),
               ],
             },
           }
@@ -579,18 +583,23 @@ export function planServerFiles(
       combinations.push(extra.combination);
       combinationImports.push(...extra.imports);
     }
+    const apiVersion = apiVersions.get(service.id);
+    if (apiVersion) files.push(apiVersionFile(service, apiVersion, supportPkg, dirOf(supportPkg)));
     checkDslOnly(options, units, extras);
     checkAuthRendering(program, options, style, units, extras, overridden);
     const functions = new Map(units.map((unit) => [unit, routeFunctions(unit, options, extras)]));
     for (const unit of units) {
       const pkg = unit.package ?? supportPkg;
-      const support = pkg === supportPkg ? [] : supportFunctions.map((f) => `${supportPkg}.${f}`);
+      const support = [
+        ...(pkg === supportPkg ? [] : supportFunctions.map((f) => `${supportPkg}.${f}`)),
+        ...(pkg !== supportPkg && apiVersion ? [`${supportPkg}.${apiVersion.fn}`] : []),
+      ];
       files.push(
         serviceFile(unit, pkg, dirOf(pkg), options, extras),
         routesFile(ir, unit, pkg, dirOf(pkg), options, style, extras, support, functions.get(unit)!),
       );
     }
-    if (runtime.module) files.push(moduleFile(ir, service, units, functions, supportPkg, dirOf(supportPkg), style, runtime));
+    if (runtime.module) files.push(moduleFile(ir, service, units, functions, supportPkg, dirOf(supportPkg), style, runtime, apiVersion));
     if (runtime.errors) files.push(errorsFile(ir, service, units, supportPkg, dirOf(supportPkg), runtime));
   }
   if (combinations.length) files.push({
@@ -628,6 +637,56 @@ function serviceFile(
       unit,
       options,
       extras,
+    },
+  };
+}
+
+/** `api-version` of a versioned service: what the generated check compares and answers. */
+interface ServerApiVersion extends ApiVersionOption {
+  value: string;
+  fn: string;
+  key: string;
+  constant: string;
+  missing: string;
+  mismatch: string;
+}
+
+function apiVersionPlan(ir: KotlinIR, options: KtorServerOptions, service: KtService): ServerApiVersion | undefined {
+  const option = options["api-version"];
+  const version = ir.api.services.find((s) => s.id === service.id)?.version;
+  if (!option || !version) return undefined;
+  const label = `${option.name} ${option.in === "header" ? "header" : "query parameter"}`;
+  return {
+    ...option,
+    value: version.value,
+    fn: `require${service.name}ApiVersion`,
+    key: `${service.name}ApiVersionValidation`,
+    constant: `${constantCase(service.name)}_SERVED_API_VERSION`,
+    missing: `Missing ${label}: expected "${version.value}"`,
+    mismatch: `Unsupported ${label}: expected "${version.value}"`,
+  };
+}
+
+function apiVersionUnit(version: ServerApiVersion | undefined, unit: ServerUnit, options: KtorServerOptions): Pick<ServerUnit, "apiVersion"> {
+  if (!version) return {};
+  const option = options["api-version"]!;
+  return { apiVersion: { fn: version.fn, skip: unit.operations.filter((op) => declaresApiVersionParam(op.params, option)).map((op) => op.id) } };
+}
+
+/** `<Service>ApiVersion.kt`: the validation attribute, the served version and the per-call check. */
+function apiVersionFile(service: KtService, version: ServerApiVersion, pkg: string, dir: string): FileSpec {
+  return {
+    path: `${dir}/${service.name}ApiVersion.kt`,
+    template: "kotlin/file",
+    data: {
+      package: pkg,
+      imports: organizeImports(
+        ["io.ktor.server.application.ApplicationCall", "io.ktor.server.application.application", "io.ktor.server.plugins.BadRequestException", "io.ktor.util.AttributeKey"],
+        pkg,
+      ),
+      body: "ktor-server/api-version",
+      service: service.name,
+      version,
     },
   };
 }
@@ -710,6 +769,7 @@ function moduleFile(
   dir: string,
   style: RoutingStyle,
   runtime: ServerRuntime,
+  apiVersion?: ServerApiVersion,
 ): FileSpec {
   // The SSE plugin when an operation streams through it.
   const sse = units.some((u) => u.operations.some((op) => op.sse === "plugin")) ? ["io.ktor.server.sse.SSE"] : [];
@@ -739,6 +799,7 @@ function moduleFile(
       mounts: units.map((u) => functions.get(u)!.map((f) => f.name)),
       installs,
       statusPages: runtime.statusPages,
+      apiVersion,
       moduleFn: `${base}Module`,
       apiRoutesFn: `${base}ApiRoutes`,
       errorsFn: `${base}Errors`,

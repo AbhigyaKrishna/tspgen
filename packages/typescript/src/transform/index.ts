@@ -28,6 +28,8 @@ export interface TsTransformOptions {
   /** Resolved language features (declaration-level overrides). */
   features?: ResolvedFeatures<string>;
   dateType?: "string" | "date";
+  /** `big-numbers` option. */
+  bigNumbers?: "number" | "bigint" | "string";
   /** `features.defaults`. */
   defaults?: boolean;
 }
@@ -44,6 +46,7 @@ export function resolveTsOptions(options: Record<string, unknown>, features?: Re
     enumStyle: (["union", "enum", "const-array"] as const).find((s) => s === options["enum-style"]) ?? "union-const",
     declaration: options.declaration === "type" ? "type" : "interface",
     dateType: options["date-type"] === "date" ? "date" : "string",
+    bigNumbers: options["big-numbers"] === "bigint" ? "bigint" : options["big-numbers"] === "string" ? "string" : "number",
     defaults: features?.values.defaults === true,
     ...(features ? { features } : {}),
   };
@@ -60,6 +63,16 @@ export function transformToTs(program: Program, api: ApiIR, options: TsTransform
     });
   }
   const dateType = options.dateType === "date" && options.zod ? "date" : "string";
+  const schemas = options.zod || options.effect === true;
+  if (options.bigNumbers && options.bigNumbers !== "number" && !schemas) {
+    reportCoreDiagnostic(program, {
+      code: "unsupported-feature",
+      messageId: "option",
+      format: { key: `big-numbers: ${options.bigNumbers}`, reason: "without features.zod or features.effect; int64 & co. stay numbers" },
+      target: NoTarget,
+    });
+  }
+  const bigNumbers = schemas ? (options.bigNumbers ?? "number") : "number";
   const builder = new DeclarationBuilder(program, api, {
     layout,
     zod: options.zod,
@@ -67,6 +80,7 @@ export function transformToTs(program: Program, api: ApiIR, options: TsTransform
     enumStyle: options.enumStyle ?? "union-const",
     declaration: options.declaration ?? "interface",
     dateType,
+    bigNumbers,
     defaults: options.defaults === true,
     ...(options.features ? { features: options.features } : {}),
   });
@@ -91,6 +105,8 @@ export function transformToTs(program: Program, api: ApiIR, options: TsTransform
     importExtension: options.importExtension,
     layout,
     dateType,
+    bigNumbers,
+    ...(builder.bigNumbersUsed ? { exactJson: true } : {}),
     ...(builder.codecsUsed ? { codecsFile: builder.codecsFile, codecs: builder.codecs } : {}),
     barrel: options.barrel !== false,
     apiVersions: options.apiVersion === false ? [] : versionConstants(program, api, declarations),

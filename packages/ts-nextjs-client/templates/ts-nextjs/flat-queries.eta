@@ -7,6 +7,19 @@ export interface <%= op.vars %> {
 }
 
 <% } } } -%>
+<% if (it.bigintKeys) { -%>
+/**
+ * A query-key part with every `bigint` as `{ bigint: "<digits>" }`: TanStack Query hashes keys with JSON.stringify,
+ * which throws on `bigint` (`big-numbers: bigint`).
+ */
+function keyPart(value: unknown): unknown {
+  if (typeof value === "bigint") return { bigint: value.toString() };
+  if (Array.isArray(value)) return value.map(keyPart);
+  if (typeof value === "object" && value !== null) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, keyPart(v)]));
+  return value;
+}
+
+<% } -%>
 <% it.services.forEach((s, si) => { -%>
 <% if (si > 0) { -%>
 
@@ -17,7 +30,7 @@ export const <%= s.keys %> = {
   <%= g.prop %>: {
     all: [<%~ key(s.name, g.prop) %>] as const,
 <% for (const op of g.queries) { -%>
-<%~ it.h.jsdoc(undefined, "    ", op.deprecated) %>    <%= op.name %>: (<%~ op.varsDecl %>) => [<%~ key(s.name, g.prop, op.name) %><%= op.vars ? ", vars" : "" %>] as const,
+<%~ it.h.jsdoc(undefined, "    ", op.deprecated) %>    <%= op.name %>: (<%~ op.varsDecl %>) => [<%~ key(s.name, g.prop, op.name) %><%= op.vars ? (it.bigintKeys ? ", keyPart(vars)" : ", vars") : "" %>] as const,
 <% } -%>
   },
 <% } -%>

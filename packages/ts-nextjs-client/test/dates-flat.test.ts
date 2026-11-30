@@ -125,7 +125,10 @@ function toText(value: unknown): string {
       @route("/ticks") op ticks(): SSEStream<Ticks>;
     `);
     expect(outputs["client.ts"]).toContain(
-      '    for await (const event of decodeEvents(response.body, [{ event: "tick", data: "json" }])) yield z.lazy(() => TicksSchema).parse(event);',
+      '(response, state) => decodeEvents(response.body, [{ event: "tick", data: "json" }], state));',
+    );
+    expect(outputs["client.ts"]).toContain(
+      "z.lazy(() => TicksSchema).parse(",
     );
     const { FeedClient } = await import(pathToFileURL(join(write("sse", outputs), "client.ts")).href);
     const fetch = vi.fn(async () => new Response(`event: tick\ndata: {"at":"${AT}"}\n\n`, { headers: { "content-type": "text/event-stream" } }));

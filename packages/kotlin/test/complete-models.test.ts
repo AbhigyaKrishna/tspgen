@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emitter } from "./tester.js";
+import { emitter, legacyEmitter } from "./tester.js";
 
 const models = "models/com/acme/models";
 
@@ -86,7 +86,7 @@ describe("Kotlin model wire contracts", () => {
     expect(outputs[`${models}/Numbers.kt`]).toContain("val count: BigInteger");
     expect(outputs[`${models}/Numbers.kt`]).toContain("val exact: BigDecimal");
     expect(outputs[`${models}/NumberSerializers.kt`]).toContain("BigIntegerAsStringSerializer");
-    const legacy = await emitter().compile(`@service namespace S; model Numbers { count: integer; exact: numeric; }`);
+    const legacy = await legacyEmitter().compile(`@service namespace S; model Numbers { count: integer; exact: numeric; }`);
     expect(legacy.outputs[`${models}/Numbers.kt`]).toContain("val count: Long");
     expect(legacy.outputs[`${models}/Numbers.kt`]).toContain("val exact: Double");
   });

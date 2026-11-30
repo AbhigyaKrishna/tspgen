@@ -1,6 +1,12 @@
 import { jsonSerializer, kotlinString as str, serializerExpr, serializerImports, type KtEvent, type KtEvents, type KtOperation, type KtStream } from "@abhigyakrishna/tspgen-kotlin";
 import { decode } from "./helpers.js";
 
+/** A single server-sent event stream (not JSON Lines nor raw): its cold Flow reconnects as the client's `sseReconnect` says. */
+export function isSse(op: KtOperation): boolean {
+  const stream = streamOf(op);
+  return stream !== undefined && (!stream.protocol || stream.protocol === "sse");
+}
+
 /** The stream of a server-sent event operation, if it is one. */
 export function streamOf(op: KtOperation): KtStream | undefined {
   return op.result.kind === "single" ? op.result.stream : undefined;
@@ -130,7 +136,7 @@ export function preludeLines(stream: KtStream): string[] {
 
 /** Statements of a streaming client method after the response arrived: decode and emit each event. */
 export function emitLines(stream: KtStream): string[] {
-  if (!stream.events) return ["emit(SseMessage(event.data, event.event, event.id))", "true"];
+  if (!stream.events) return ["emit(SseMessage(event.data, event.event, event.id, event.retry))", "true"];
   const json = usesJson(stream.events) ? ", json" : "";
   return [
     `val value = ${decodeFunction(stream.events)}(event${json}) ?: return@readSse true`,

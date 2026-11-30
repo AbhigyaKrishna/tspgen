@@ -81,7 +81,9 @@ export const tsHelpers = {
       return `${p.key}: ${p.readonly ? schema : `Schema.mutableKey(${schema})`}`;
     });
     const indent = d.typeParameters?.length ? "  " : "";
-    const schema = `Schema.Struct({\n${fields.map((field) => `${indent}  ${field},`).join("\n")}\n${indent}})`;
+    const struct = `Schema.Struct({\n${fields.map((field) => `${indent}  ${field},`).join("\n")}\n${indent}})`;
+    const exact = tsHelpers.exactArgs(d);
+    const schema = exact && !d.extends.length && !d.additional ? `exactKeysEffect(${struct}, ${exact})` : struct;
     // External supertypes have no runtime schema, matching the Zod schema's opaque extension.
     if (!d.extends.length && !d.additional) return schema;
     const typeParameters = d.typeParameters?.length ? `<${d.typeParameters.join(", ")}>` : "";
@@ -89,7 +91,20 @@ export const tsHelpers = {
     const declared = JSON.stringify(d.properties.map((p) => p.wireName));
     const key = d.additional && d.properties.length > 0 ? `Schema.String.check(Schema.makeFilter((key: string) => !${declared}.includes(key)))` : "Schema.String";
     const rest = d.additional ? `Schema.mutableKey(${d.additional.effectSchema})` : "Schema.Unknown";
-    return `Schema.StructWithRest(${schema}, [Schema.Record(${key}, ${rest})]) as unknown as Schema.Codec<${d.name}${typeParameters}, unknown>`;
+    const withRest = `Schema.StructWithRest(${schema}, [Schema.Record(${key}, ${rest})])`;
+    return `${exact ? `exactKeysEffect(${withRest}, ${exact})` : withRest} as unknown as Schema.Codec<${d.name}${typeParameters}, unknown>`;
+  },
+  /**
+   * `exactKeys` arguments of an interface whose properties may hold exact numbers (`big-numbers`): their wire names,
+   * or `"*"` (minus the other declared keys) when the additional properties may; undefined when none may.
+   */
+  exactArgs(d: TsInterface): string | undefined {
+    if (d.additional?.exact) {
+      const except = d.properties.filter((p) => !p.type.exact).map((p) => p.wireName);
+      return except.length ? `"*", ${JSON.stringify(except)}` : '"*"';
+    }
+    const keys = d.properties.filter((p) => p.type.exact).map((p) => p.wireName);
+    return keys.length ? JSON.stringify(keys) : undefined;
   },
   /** A property's zod schema: `.default(…)` (features.defaults), `.exactOptional()`, or as is. */
   zodProperty(p: TsProperty): string {

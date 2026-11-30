@@ -5,6 +5,39 @@ export type HeadersInput = HeadersInit | (() => HeadersInit | Promise<HeadersIni
 /** Supplies a credential, or undefined when there is none; may be async (e.g. a token read from cookies()). */
 export type AuthProvider<T> = () => T | undefined | Promise<T | undefined>;
 
+/** A credential: a static value, or a provider called for each request that needs it. */
+export type AuthCredential<T> = T | AuthProvider<T>;
+
+/**
+ * What `customAuth` sees for a scheme the client cannot send itself (e.g. http `Digest`, a signature scheme): the
+ * request's method and URL, and fresh `headers` and `query` parameters to fill in; they are sent like generated
+ * credentials (overriding the configured headers; per-call headers override them).
+ */
+export interface CustomAuthRequest {
+  method: string;
+  url: string;
+  headers: Headers;
+  query: URLSearchParams;
+}
+
+/** Supplies a custom scheme's credential (`scheme`: its id) on `request`; resolve false when it has none. */
+export type CustomAuth = (scheme: string, request: CustomAuthRequest) => boolean | void | Promise<boolean | void>;
+
+/** A 401 answer to a request that needed credentials: the response, its URL and method, and the schemes sent. */
+export interface UnauthorizedContext {
+  response: Response;
+  method: string;
+  url: string;
+  /** Scheme ids of the alternative that was sent; empty when no credentials were. */
+  schemes: string[];
+}
+
+/**
+ * Called once per request on a 401 (e.g. to refresh a token); the request is then sent once more with credentials
+ * resolved again, unless it resolves false. Requests with streamed bodies are not retried.
+ */
+export type UnauthorizedHandler = (context: UnauthorizedContext) => boolean | void | Promise<boolean | void>;
+
 /** Credentials of an http Basic scheme. */
 export interface BasicCredentials {
   username: string;
@@ -28,9 +61,14 @@ export interface ClientConfig {
 <% if (it.auth) { -%>
   /**
    * Credential providers by auth scheme id: an operation's `@useAuth` credentials are sent when its providers
-   * return them, overriding `headers` (per-call `RequestOptions.headers` override them in turn).
+   * return them, overriding `headers` (per-call `RequestOptions.headers` override them in turn). Each is a static
+   * value or a provider (sync or async) called per request.
    */
   auth?: Auth;
+  /** Sends the credentials of schemes the client cannot send itself (see CustomAuth). */
+  customAuth?: CustomAuth;
+  /** Refresh hook: on a 401, called once, then the request is retried once (see UnauthorizedHandler). */
+  onUnauthorized?: UnauthorizedHandler;
 <% } -%>
 <% if (it.dates) { -%>
   /** Validate response bodies with the generated zod schemas when available (default true); schemas decoding dates always run. */
@@ -38,9 +76,20 @@ export interface ClientConfig {
   /** Validate response bodies with the generated zod schemas when available (default true). */
 <% } -%>
   validate?: boolean;
+<% if (it.apiVersion) { -%>
+  /**
+   * Value of the <%= it.apiVersion.name %> <%= it.apiVersion.in === "header" ? "header" : "query parameter" %> of versioned services: the version the client was generated for unless set;
+   * a string replaces it, false sends none. A parameter an operation declares itself wins.
+   */
+  apiVersion?: string | false;
+<% } -%>
 <% if (it.webSockets) { -%>
   /** Opens WebSocket operations (default: `globalThis.WebSocket`; see WebSocketFactory). */
   webSocket?: WebSocketFactory;
+<% } -%>
+<% if (it.sseOps) { -%>
+  /** Re-open dropped server-sent event streams (see SseReconnect); streams end with their connection when unset. */
+  sseReconnect?: SseReconnect;
 <% } -%>
 }
 
@@ -61,7 +110,7 @@ export interface RequestOptions extends RequestDefaults {
   headers?: HeadersInit;
 }
 
-type Scalar = string | number | boolean<%= it.dates ? " | Date" : "" %> | null | undefined;
+type Scalar = string | number | boolean<%= it.exact ? " | bigint" : "" %><%= it.dates ? " | Date" : "" %> | null | undefined;
 
 export type ParamValue = Scalar | readonly Scalar[];
 <% if (it.uploads) { -%>
@@ -80,15 +129,27 @@ export interface PartSpec {
 export interface RequestSpec {
   method: string;
   path: string;
+<% if (it.links) { -%>
+  /** `path` is a next link: absolute, or relative to the base URL (as a directory). */
+  link?: boolean;
+<% } -%>
   /** [name, value, explode] */
   query?: ReadonlyArray<readonly [string, ParamValue, boolean]>;
   headers?: Record<string, ParamValue>;
   cookies?: Record<string, ParamValue>;
   body?: unknown;
   contentType?: string;
+<% if (it.apiVersion) { -%>
+  /** The API version the service was generated for (sent as <%= it.apiVersion.name %> unless the client's `apiVersion` says otherwise). */
+  apiVersion?: string;
+<% } -%>
 <% if (it.streams || it.jsonLinesResponses || it.rawStreamResponses?.length) { -%>
   /** Accept header, unless the call's headers set one (streamed responses). */
   accept?: string;
+<% } -%>
+<% if (it.sseOps) { -%>
+  /** `Last-Event-ID` of a reconnecting event stream (over the call's headers). */
+  lastEventId?: string;
 <% } -%>
 <% if (it.binary) { -%>
   /** Raw binary body: `body` (a Uint8Array, ArrayBuffer or Blob) is sent as is. */
@@ -151,7 +212,7 @@ export function toFormData(value: object, parts: readonly PartSpec[]): FormData 
         const name = typeof File !== "undefined" && blob instanceof File ? blob.name : part.name;
         form.append(part.name, blob.type === "" && part.contentType ? new Blob([blob], { type: part.contentType }) : blob, name);
       } else if (part.kind === "json") {
-        form.append(part.name, new Blob([JSON.stringify(item)], { type: part.contentType ?? "application/json" }));
+        form.append(part.name, new Blob([<%= it.exact ? "stringifyJson" : "JSON.stringify" %>(item)], { type: part.contentType ?? "application/json" }));
       } else {
         form.append(part.name, <%= it.dates ? "toText" : "String" %>(item));
       }
@@ -170,6 +231,14 @@ function resolveUrl(baseUrl: string, path: string): URL {
   const origin = (globalThis as { location?: { origin: string } }).location?.origin;
   return new URL(baseUrl.replace(/\/+$/, "") + path, origin);
 }
+<% if (it.links) { -%>
+
+/** A next link: absolute, or relative to the base URL (as a directory). */
+function resolveLink(baseUrl: string, link: string): URL {
+  const origin = (globalThis as { location?: { origin: string } }).location?.origin;
+  return new URL(link, new URL(baseUrl.replace(/\/*$/, "/"), origin));
+}
+<% } -%>
 
 /**
  * `options` without `method`, `body`, `headers` or `window`: `RequestOptions` excludes them at the type level, but a
@@ -186,8 +255,11 @@ function safeInit(options: RequestOptions): RequestOptions {
 }
 
 /** The URL (query parameters, query credentials) and headers (client, credentials, call, parameters, cookies) of a request. */
-async function target(config: ClientConfig, spec: RequestSpec, callHeaders: HeadersInit | undefined): Promise<{ url: URL; headers: Headers }> {
-  const url = resolveUrl(config.baseUrl, spec.path);
+async function target(config: ClientConfig, spec: RequestSpec, callHeaders: HeadersInit | undefined): Promise<{ url: URL; headers: Headers<%= it.auth ? "; schemes: string[]" : "" %> }> {
+  const url = <% if (it.links) { %>spec.link ? resolveLink(config.baseUrl, spec.path) : <% } %>resolveUrl(config.baseUrl, spec.path);
+<% if (it.apiVersion) { -%>
+  const apiVersion = config.apiVersion === undefined ? spec.apiVersion : config.apiVersion;
+<% } -%>
   for (const [name, value, explode] of spec.query ?? []) {
     if (Array.isArray(value) && explode) {
       for (const item of value) url.searchParams.append(name, <%= it.dates ? "toText" : "String" %>(item));
@@ -196,10 +268,18 @@ async function target(config: ClientConfig, spec: RequestSpec, callHeaders: Head
     const encoded = encode(value);
     if (encoded !== undefined) url.searchParams.append(name, encoded);
   }
+<% if (it.apiVersion?.in === "query") { -%>
+  // An operation's own parameter of that name wins.
+  if (apiVersion && !url.searchParams.has(<%~ JSON.stringify(it.apiVersion.name) %>)) url.searchParams.append(<%~ JSON.stringify(it.apiVersion.name) %>, apiVersion);
+<% } -%>
   const headers = new Headers(typeof config.headers === "function" ? await config.headers() : config.headers);
+<% if (it.apiVersion?.in === "header") { -%>
+  // Per-call headers and the operation's own header parameter override it.
+  if (apiVersion) headers.set(<%~ JSON.stringify(it.apiVersion.name) %>, apiVersion);
+<% } -%>
 <% if (it.auth) { -%>
   // Credentials override the configured headers; per-call headers override credentials.
-  const credentials = spec.auth ? await resolveAuth(config.auth, spec.auth) : undefined;
+  const credentials = spec.auth ? await resolveAuth(config.auth, spec.auth, config.customAuth, spec.method, url.href) : undefined;
   for (const [name, headerValue] of credentials?.headers ?? []) headers.set(name, headerValue);
 <% } -%>
   new Headers(callHeaders).forEach((headerValue, headerName) => headers.set(headerName, headerValue));
@@ -218,13 +298,30 @@ async function target(config: ClientConfig, spec: RequestSpec, callHeaders: Head
   }
 <% } -%>
   if (cookies.length > 0) headers.append("cookie", cookies.join("; "));
+<% if (it.auth) { -%>
+  return { url, headers, schemes: credentials?.schemes ?? [] };
+<% } else { -%>
   return { url, headers };
+<% } -%>
 }
 
+<% if (it.auth) { -%>
+export function request(config: ClientConfig, spec: RequestSpec, options: RequestOptions = {}): Promise<Response> {
+  return send(config, spec, options, false);
+}
+
+/** Sends a request; on a 401 to one needing credentials, asks `onUnauthorized` and sends it once more (`retried`). */
+async function send(config: ClientConfig, spec: RequestSpec, options: RequestOptions, retried: boolean): Promise<Response> {
+  const { url, headers, schemes } = await target(config, spec, options.headers);
+<% } else { -%>
 export async function request(config: ClientConfig, spec: RequestSpec, options: RequestOptions = {}): Promise<Response> {
   const { url, headers } = await target(config, spec, options.headers);
+<% } -%>
 <% if (it.streams || it.jsonLinesResponses || it.rawStreamResponses?.length) { -%>
   if (spec.accept !== undefined && !headers.has("accept")) headers.set("accept", spec.accept);
+<% } -%>
+<% if (it.sseOps) { -%>
+  if (spec.lastEventId !== undefined) headers.set("last-event-id", spec.lastEventId);
 <% } -%>
 <% const rawBodies = it.uploads || it.binary || it.jsonLinesRequests || it.rawStreamRequests; -%>
 <% if (rawBodies) { -%>
@@ -272,7 +369,7 @@ export async function request(config: ClientConfig, spec: RequestSpec, options: 
 <% } -%>
     const contentType = spec.contentType ?? "application/json";
     headers.set("content-type", contentType);
-    body = contentType.includes("json") || typeof spec.body !== "string" ? JSON.stringify(spec.body) : spec.body;
+    body = contentType.includes("json") || typeof spec.body !== "string" ? <%= it.exact ? "stringifyJson" : "JSON.stringify" %>(spec.body) : spec.body;
   }
   // Client-wide init, then the call's options (@meta next defaults included); method, headers and body are the client's.
   const init: RequestInit & { next?: NextFetchOptions } = { ...config.init, ...safeInit(options), method: spec.method, headers };
@@ -281,11 +378,20 @@ export async function request(config: ClientConfig, spec: RequestSpec, options: 
   // A streamed request body needs half-duplex fetch (Node, Chromium over HTTP/2).
   if (streamed) (init as RequestInit & { duplex?: "half" }).duplex = "half";
 <% } -%>
+<% if (it.auth) { -%>
+  const response = await (config.fetch ?? fetch)(url, init);
+  // A streamed body cannot be sent twice.
+  if (response.status !== 401 || retried || !spec.auth || !config.onUnauthorized<%= streaming ? " || streamed" : "" %>) return response;
+  if ((await config.onUnauthorized({ response, method: spec.method, url: url.href, schemes })) === false) return response;
+  await response.body?.cancel().catch(() => undefined);
+  return send(config, spec, options, true);
+<% } else { -%>
   return (config.fetch ?? fetch)(url, init);
+<% } -%>
 }
 <% if (streaming) { -%>
 
-<%~ include("ts-nextjs/readers", { exported: false, reads: [], jsonLinesRequests: it.jsonLinesRequests, rawStreamRequests: it.rawStreamRequests, jsonLinesResponses: false, rawStreamResponses: [], sharedCharset: (it.rawStreamResponses ?? []).includes("text") }).trimEnd() %>
+<%~ include("ts-nextjs/readers", { exact: it.exact, exported: false, reads: [], jsonLinesRequests: it.jsonLinesRequests, rawStreamRequests: it.rawStreamRequests, jsonLinesResponses: false, rawStreamResponses: [], sharedCharset: (it.rawStreamResponses ?? []).includes("text") }).trimEnd() %>
 <% } -%>
 
 <% if (it.webSockets) { -%>
@@ -303,7 +409,7 @@ export async function openWebSocket(config: ClientConfig, spec: RequestSpec, opt
 export async function readBody(res: Response): Promise<unknown> {
   const raw = await res.text();
   if (!raw) return undefined;
-  return (res.headers.get("content-type") ?? "").includes("json") ? JSON.parse(raw) : raw;
+  return (res.headers.get("content-type") ?? "").includes("json") ? <%= it.exact ? "parseJson" : "JSON.parse" %>(raw) : raw;
 }
 
 <% if (it.dates) { -%>
@@ -319,7 +425,7 @@ export async function parse<T>(config: ClientConfig, res: Response, schema?: Sch
 }
 <% } -%>
 
-<%~ include("ts-nextjs/readers", { exported: true, reads: it.reads ?? [], jsonLinesRequests: false, jsonLinesResponses: it.jsonLinesResponses, rawStreamResponses: it.rawStreamResponses ?? [], rawStreamRequests: false }) %>/** Whether the response is an RFC 9457 `application/problem+json` body. */
+<%~ include("ts-nextjs/readers", { exact: it.exact, exported: true, reads: it.reads ?? [], jsonLinesRequests: false, jsonLinesResponses: it.jsonLinesResponses, rawStreamResponses: it.rawStreamResponses ?? [], rawStreamRequests: false }) %>/** Whether the response is an RFC 9457 `application/problem+json` body. */
 function isProblem(res: Response): boolean {
   return (res.headers.get("content-type") ?? "").trim().toLowerCase().startsWith("application/problem+json");
 }
@@ -361,7 +467,7 @@ export function optionalEntry<K extends string, T>(key: K, value: T | undefined)
 }
 <% if (it.streams) { -%>
 
-<%~ include("ts-nextjs/sse-runtime", { exported: true }) %>
+<%~ include("ts-nextjs/sse-runtime", { exact: it.exact, exported: true }) %>
 
 /**
  * Yields the events of a streaming response (see decodeEvents), validated with `schema` unless the config turns
@@ -386,6 +492,37 @@ export async function* streamEvents<T>(
   }
 }
 <% } -%>
+<% } -%>
+<% if (it.sseOps) { -%>
+
+/**
+ * Yields the events of a server-sent event operation: sends `spec` (on the first iteration), throws `fail`'s error for
+ * an error status, then decodes like streamEvents; reconnects as `config.sseReconnect` says (see reconnectEvents).
+ */
+export async function* sseStream<T>(
+  config: ClientConfig,
+  spec: RequestSpec,
+  options: RequestOptions | undefined,
+  specs: readonly EventSpec[] | undefined,
+  fail: (res: Response) => Promise<Error>,
+  schema?: Schema<T>,
+<% if (it.dates) { -%>
+  codec = false,
+): AsyncGenerator<T, void, undefined> {
+  const check = schema && (codec || config.validate !== false) ? schema : undefined;
+<% } else { -%>
+): AsyncGenerator<T, void, undefined> {
+  const check = schema && config.validate !== false ? schema : undefined;
+<% } -%>
+  const open = async (lastEventId: string | undefined) => {
+    const res = await request(config, lastEventId === undefined ? spec : { ...spec, lastEventId }, options);
+    if (!res.ok) throw await fail(res);
+    return res;
+  };
+  for await (const value of reconnectEvents(config.sseReconnect, spec.method, options?.signal, open, (res, state) => decodeEvents(res.body, specs, state))) {
+    yield check ? check.parse(value) : (value as T);
+  }
+}
 <% } -%>
 <% if (it.jsonLinesResponses) { -%>
 

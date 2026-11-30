@@ -30,11 +30,28 @@ export const <%= name %>Schema: z.ZodType<<%= name %>> = z.object({
       {
         method: "GET",
         path: <%~ n.pathExpr(op) %>,
-<% for (const line of n.specLines(op, it.auth?.descriptor(op))) { -%>
+<% for (const line of n.specLines(op, it.auth?.descriptor(op), it.apiVersion, it.exact)) { -%>
         <%~ line %>
 <% } -%>
       },
       options,
+    );
+  }
+<% continue; } -%>
+<% if (n.isSse(op)) { -%>
+  async *<%= op.name %>(<%= n.signature(g, op) %>): <%= op.result.type.text %> {
+    yield* sseStream<<%~ op.result.stream.type.text %>>(
+      this.config,
+      {
+        method: "<%= op.verb.toUpperCase() %>",
+        path: <%~ n.pathExpr(op) %>,
+<% for (const line of n.specLines(op, it.auth?.descriptor(op), it.apiVersion)) { -%>
+        <%~ line %>
+<% } -%>
+      },
+<% for (const arg of n.sseArgs(op, it.zod, n.optionsExpr(it.extras[op.id]))) { -%>
+      <%~ arg %>,
+<% } -%>
     );
   }
 <% continue; } -%>
@@ -48,7 +65,7 @@ export const <%= name %>Schema: z.ZodType<<%= name %>> = z.object({
       {
         method: "<%= op.verb.toUpperCase() %>",
         path: <%~ n.pathExpr(op) %>,
-<% for (const line of n.specLines(op, it.auth?.descriptor(op))) { -%>
+<% for (const line of n.specLines(op, it.auth?.descriptor(op), it.apiVersion, it.exact)) { -%>
         <%~ line %>
 <% } -%>
       },
@@ -68,5 +85,8 @@ export const <%= name %>Schema: z.ZodType<<%= name %>> = z.object({
     });
 <% } -%>
   }
+<% if (it.paging?.[op.id]) { -%>
+<%~ include("ts-nextjs/paging-methods", { p: it.paging[op.id] }) -%>
+<% } -%>
 <% } -%>
 }

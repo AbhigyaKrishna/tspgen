@@ -5,8 +5,7 @@ options:
     emitter-output-dir: "{project-root}/../generated/client-models"
     package: "com.example.clientmodels"
     features:
-      optional-presence: true
-      untagged-unions: true
+      optional-presence: true # untagged-unions is on by default since 0.3.2
     targets:
       - "@abhigyakrishna/tspgen-kotlin-ktor-client":
           output-dir: "{project-root}/../client/generated/client-models"

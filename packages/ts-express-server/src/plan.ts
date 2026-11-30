@@ -1,5 +1,7 @@
 import {
   authKind,
+  declaresApiVersionParam,
+  type ApiVersionOption,
   authSchemeTarget,
   isDefaultStatus,
   isFixedStatus,
@@ -147,10 +149,19 @@ export function paramKind(type: TsTypeUse | string, json = false): string {
   if (json) return "json";
   const text = typeof type === "string" ? type : type.text;
   if (typeof type !== "string" && type.date) return type.dateWire === "unixTimestamp" ? "unixDate" : "date";
+  if (typeof type !== "string" && type.big) return bigKind(type.schema) ?? "string";
   if (text === "globalThis.Date") return "date";
   const kinds = scalarKinds(text);
   if (kinds.size === 0) return "string";
   return ["string", "number", "boolean"].filter((k) => kinds.has(k)).join("|");
+}
+
+/** `big-numbers` parameter kind of a schema naming a big-number codec: "bigint", "integer" (exact text) or "decimal". */
+function bigKind(schema: string): string | undefined {
+  if (/\bbigInt(Number|String)(Effect)?\b|\bBigInt(Number|String)Effect\b/.test(schema)) return "bigint";
+  if (/\b(integerText|IntegerTextEffect)\b/.test(schema)) return "integer";
+  if (/\b(decimalText|DecimalTextEffect)\b/.test(schema)) return "decimal";
+  return undefined;
 }
 
 /** The item type text of an array parameter, or undefined for a single value. */
@@ -183,9 +194,9 @@ function isWebSocket(program: Program, op: TsOperation): boolean {
   return true;
 }
 
-/** Auth schemes of a service the server can check, by id. */
+/** Auth schemes of a service, by id: those the server reads itself, and `custom` ones only a verifier can check. */
 interface ServerAuth {
-  schemes: Map<string, { auth: AuthIR; kind: "bearer" | "basic" | "apiKey" }>;
+  schemes: Map<string, { auth: AuthIR; kind: "bearer" | "basic" | "apiKey" | "custom" }>;
   /** The `authorize` alternatives of an operation, or undefined without `@useAuth`. */
   alternatives(op: TsOperation): string | undefined;
 }
@@ -195,13 +206,17 @@ function serverAuth(program: Program, s: TsService): ServerAuth | undefined {
   for (const auth of s.auth) {
     if (auth.type === "noAuth") continue;
     const kind = authKind(auth);
-    if (kind) {
-      schemes.set(auth.id, { auth, kind });
-      continue;
-    }
+    schemes.set(auth.id, { auth, kind: kind ?? "custom" });
+    if (kind) continue;
     reportCoreDiagnostic(program, {
       code: "unsupported-auth-scheme",
-      format: { scheme: auth.id, kind: auth.type === "http" ? ("http " + (auth.scheme ?? "")).trim() : auth.type, target: TARGET },
+      messageId: "hook",
+      format: {
+        scheme: auth.id,
+        kind: auth.type === "http" ? ("http " + (auth.scheme ?? "")).trim() : auth.type,
+        target: TARGET,
+        hook: "a custom verifier (auth." + auth.id + ")",
+      },
       target: authSchemeTarget(program, s.id, auth),
     });
   }
@@ -211,13 +226,14 @@ function serverAuth(program: Program, s: TsService): ServerAuth | undefined {
     schemes,
     alternatives(op) {
       if (!op.auth || op.auth.options.length === 0) return undefined;
-      // Alternatives needing an unsupported scheme can never be satisfied: they are dropped (fail closed).
-      const options = op.auth.options.filter((o) => o.length === 0 || o.every((id) => schemes.has(id)));
+      // A custom scheme is only satisfied by its verifier: without one, its alternatives fail (closed).
+      const options = op.auth.options;
       if (options.every((o) => o.length === 0)) return undefined;
       return "[" + options.map((o) => "[" + [...new Set(o)].map((id) => {
         const { auth, kind } = schemes.get(id)!;
         const location = kind === "apiKey" ? ", in: " + str(auth.in ?? "header") + ", name: " + str(auth.name ?? "") : "";
-        return "{ id: " + str(id) + ", kind: " + str(kind) + location + " }";
+        const challenge = kind === "custom" && auth.type === "http" && auth.scheme ? ", challenge: " + str(auth.scheme) : "";
+        return "{ id: " + str(id) + ", kind: " + str(kind) + location + challenge + " }";
       }).join(", ") + "]").join(", ") + "]";
     },
   };
@@ -232,6 +248,8 @@ interface Ctx {
   hoisted: string[];
   /** Runtime types the file uses. */
   types: Set<string>;
+  /** `api-version` of a versioned service: where the version travels and the served version. */
+  apiVersion?: ApiVersionOption & { version: string };
 }
 
 /** Why an operation cannot be served, or undefined. */
@@ -359,7 +377,8 @@ function decodeExpr(p: TsParam, route: ExpressRoute, use: Set<string>): string {
   const item = itemText(p);
   if (item !== undefined) {
     use.add("decodeList");
-    return "decodeList(" + rawExpr(p, true, route, use) + ", " + str(paramKind(item)) + ", " + str(where(p)) + ", " + !p.optional + ")";
+    const kind = (item === "bigint" || item === "string") && p.type.codec ? (bigKind(p.type.schema) ?? paramKind(item)) : paramKind(item);
+    return "decodeList(" + rawExpr(p, true, route, use) + ", " + str(kind) + ", " + str(where(p)) + ", " + !p.optional + ")";
   }
   use.add("decodeParam");
   return "decodeParam(" + rawExpr(p, false, route, use) + ", " + str(paramKind(p.type, p.json)) + ", " + str(where(p)) + ", " + !p.optional + ")";
@@ -377,8 +396,10 @@ function paramLines(g: TsGroup, op: TsOperation, route: ExpressRoute, c: Ctx): s
     // Decoded dates are checked by the runtime; the schema checks every other value.
     const schema = names.paramsSchema(g, op);
     const props = op.params.map((p) => {
-      const inner = p.type.codec || p.type.date ? d.passthrough(p.type) : d.schema(p.type);
-      if (!(p.type.codec || p.type.date)) c.imports.push(...d.imports(p.type));
+      // Big numbers (decoded to bigint / exact text) are checked by their schema, which accepts the decoded value.
+      const decoded = (p.type.codec && !p.type.big) || p.type.date;
+      const inner = decoded ? d.passthrough(p.type) : d.schema(p.type);
+      if (!decoded) c.imports.push(...d.imports(p.type));
       return key(p.name) + ": " + (p.optional ? d.optional(inner) : inner);
     });
     c.hoisted.push("const " + schema + " = " + d.object(props) + ";");
@@ -442,6 +463,13 @@ function bodyRead(g: TsGroup, op: TsOperation, c: Ctx): { middleware?: string; e
   return { middleware: "parsers.json", expr: raw + " as " + body.type.text + opt };
 }
 
+/** `requireApiVersion` (400 unless the request carries the served version), unless the operation declares the parameter itself. */
+function versionLine(op: TsOperation, c: Ctx): string[] {
+  if (!c.apiVersion || declaresApiVersionParam(op.params, c.apiVersion)) return [];
+  c.use.add("requireApiVersion");
+  return ["requireApiVersion(req, apiVersion);"];
+}
+
 function authLine(op: TsOperation, auth: ServerAuth | undefined, c: Ctx, ctx: string): string[] {
   const alternatives = auth?.alternatives(op);
   if (alternatives === undefined) return [];
@@ -459,7 +487,7 @@ function routeArg(route: ExpressRoute): string {
 }
 
 function httpRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: ServerAuth | undefined, c: Ctx): Route {
-  const lines: string[] = [...authLine(op, auth, c, "ctx"), ...paramLines(g, op, route, c)];
+  const lines: string[] = [...authLine(op, auth, c, "ctx"), ...versionLine(op, c), ...paramLines(g, op, route, c)];
   const handler = "handlers." + names.groupProperty(g) + "." + op.name;
   let middleware: string | undefined;
   let bodyExpr: string | undefined;
@@ -505,7 +533,9 @@ function httpRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: Serve
     }
   }
   const header = "router." + op.verb + "(" + routeArg(route) + ", " + [...(middleware ? [middleware] : []), "async (req, res) => {"].join(", ");
-  return { route, lines: [header, "  const ctx: HandlerContext = { req, res };", ...lines.map((l) => "  " + l), "});"] };
+  // Event streams see the Last-Event-ID a reconnecting client sends.
+  const ctxFields = "req, res" + (streamsEvents(op) ? ", lastEventId: req.get(\"last-event-id\")" : "");
+  return { route, lines: [header, "  const ctx: HandlerContext = { " + ctxFields + " };", ...lines.map((l) => "  " + l), "});"] };
 }
 
 function socketRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: ServerAuth | undefined, c: Ctx): string[] {
@@ -546,18 +576,29 @@ function jsdoc(docs?: string, indent = "", deprecated?: string): string {
   return indent + "/**\n" + lines.map((l) => indent + " *" + (l ? " " + l : "")).join("\n") + "\n" + indent + " */\n";
 }
 
-/** The type a handler returns: streams may be any (async) iterable or a ReadableStream. */
+/** Whether the operation responds with server-sent events (alone or as a result variant). */
+function streamsEvents(op: TsOperation): boolean {
+  const sse = (s: TsStream | undefined) => s !== undefined && (s.protocol === undefined || s.protocol === "sse");
+  return op.result.kind === "single" ? sse(op.result.stream) : op.result.decl.variants.some((v) => sse(v.stream));
+}
+
+/** A single server-sent event stream: its events may carry `id` / `retry` (SseFields). */
+function singleEvents(op: TsOperation): boolean {
+  return op.result.kind === "single" && op.result.stream !== undefined && (op.result.stream.protocol === undefined || op.result.stream.protocol === "sse");
+}
+
+/** The type a handler returns: streams may be any (async) iterable or a ReadableStream; events may carry SseFields. */
 function returnType(op: TsOperation): string {
   const r = op.result;
   if (r.kind === "single" && r.stream) {
-    const item = r.stream.type.text;
+    const item = singleEvents(op) ? "(" + r.stream.type.text + ") & SseFields" : r.stream.type.text;
     return "AsyncIterable<" + item + "> | Iterable<" + item + ">" + (rawStreamOf(r.stream) ? " | ReadableStream<" + item + ">" : "");
   }
   return r.type.text;
 }
 
-function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boolean, validateResponses: boolean): { spec: FileSpec; sockets: boolean } | undefined {
-  const c: Ctx = { ir, validate, use: new Set(), imports: [], hoisted: [], types: new Set() };
+function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boolean, validateResponses: boolean, apiVersion?: Ctx["apiVersion"]): { spec: FileSpec; sockets: boolean } | undefined {
+  const c: Ctx = { ir, validate, use: new Set(), imports: [], hoisted: [], types: new Set(), ...(apiVersion ? { apiVersion } : {}) };
   const auth = serverAuth(program, s);
   const groups: ExpressGroup[] = [];
   const routes: Route[] = [];
@@ -610,11 +651,13 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
     ...(ordered.length > 0 ? [external("Router", "express"), runtime("errorHandler"), runtime("HandlerContext", true), runtime("RouterOptions", true)] : []),
     ...(parsers ? [runtime("bodyParsers")] : []),
     ...(encoders.size > 0 ? [runtime("ErrorEncoder", true)] : []),
-    ...(auth ? [runtime("AuthVerifier", true)] : []),
+    ...(schemes.some((x) => x.kind !== "custom") ? [runtime("AuthVerifier", true)] : []),
+    ...(schemes.some((x) => x.kind === "custom") ? [runtime("CustomAuthVerifier", true)] : []),
     ...(schemes.some((x) => x.kind === "basic") ? [runtime("BasicCredentials", true)] : []),
     ...(sockets.length > 0 ? [external("WebSocket", "ws", true), external("Server", "node:http", true), ws("attachWebSockets"), ws("UpgradeContext", true), ws("WebSocketOptions", true), ws("WebSocketServer", true)] : []),
     ...[...c.use].map((n) => runtime(n)),
     ...[...c.types].map((n) => runtime(n, true)),
+    ...(groups.some((eg) => eg.operations.some((op) => !socketOps.has(op) && singleEvents(op))) ? [runtime("SseFields", true)] : []),
     ...c.imports,
   ];
   const handlerSignature = (g: TsGroup, op: TsOperation) => {
@@ -623,8 +666,14 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
     const result = returnType(op);
     return op.name + "(" + params + "ctx: HandlerContext): Promise<" + result + "> | " + result + ";";
   };
-  const authMembers = schemes.map(({ auth: a, kind }) => ({
+  const authMembers = schemes.map(({ auth: a, kind }) => kind === "custom" ? {
     key: propertyKey(a.id),
+    optional: true,
+    type: "CustomAuthVerifier",
+    docs: "Checks the " + (a.type === "http" ? "http " + (a.scheme ?? "") : a.type) + " scheme, which the server cannot read itself; without it, alternatives needing it fail.",
+  } : ({
+    key: propertyKey(a.id),
+    optional: false,
     type: "AuthVerifier<" + (kind === "basic" ? "BasicCredentials" : "string") + ">",
     docs: kind === "basic" ? "Checks HTTP Basic credentials." : kind === "bearer" ? "Checks a bearer token (Authorization: Bearer …)." : "Checks the API key sent in the " + (a.in ?? "header") + " '" + (a.name ?? "") + "'.",
   }));
@@ -639,12 +688,22 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
       parsers,
       encoders: [...encoders.values()],
       validateResponses,
+      apiVersion: routes.length > 0 ? apiVersion : undefined,
       authMembers,
+      // Only custom schemes: every verifier is optional, and so is `auth`.
+      authOptional: authMembers.every((m) => m.optional),
       names,
       jsdoc,
       handlerSignature,
     }),
   };
+}
+
+/** The version a versioned service serves, with where requests carry it, when `api-version` is set. */
+function apiVersionOf(ir: TsIR, options: ExpressServerOptions, service: TsService): Ctx["apiVersion"] {
+  const option = options["api-version"];
+  const version = ir.api.services.find((s) => s.id === service.id)?.version?.value;
+  return option && version !== undefined ? { ...option, version } : undefined;
 }
 
 export function planExpressFiles(tsIR: TsIR, options: ExpressServerOptions, ctx: TargetContext): FileSpec[] {
@@ -670,17 +729,21 @@ export function planExpressFiles(tsIR: TsIR, options: ExpressServerOptions, ctx:
   const validateResponses = options.features["validate-responses"] && dialect !== undefined;
   const services = ir.services.filter((s) => s.groups.length > 0);
   const planned = services.flatMap((s) => {
-    const result = serviceFile(ctx.program, ir, s, validate, validateResponses);
+    const result = serviceFile(ctx.program, ir, s, validate, validateResponses, apiVersionOf(ir, options, s));
     return result ? [{ service: s, ...result }] : [];
   });
   if (planned.length === 0) return [];
   const sockets = planned.some((p) => p.sockets);
+  const apiVersioned = services.some((s) => apiVersionOf(ir, options, s) !== undefined);
+  // `big-numbers`: JSON is parsed and written with the codecs file's lossless parseJson/stringifyJson.
+  const exact = ir.exactJson === true && ir.codecsFile !== undefined;
+  const codecs = (name: string): TsImport => ({ name, from: ir.codecsFile!, typeOnly: false, root: "models" });
   return [
     file(
       RUNTIME,
       ir,
       [
-        external("json", "express"),
+        ...(exact ? [] : [external("json", "express")]),
         external("raw", "express"),
         external("text", "express"),
         external("ErrorRequestHandler", "express", true),
@@ -691,8 +754,10 @@ export function planExpressFiles(tsIR: TsIR, options: ExpressServerOptions, ctx:
         external("IncomingHttpHeaders", "node:http", true),
         HTTP_ERROR,
         ...(dialect ? [dialect.base] : []),
+        ...(exact ? [codecs("parseJson"), codecs("stringifyJson")] : []),
       ],
       "ts-express/runtime",
+      { apiVersion: apiVersioned, exact },
     ),
     ...(sockets
       ? [

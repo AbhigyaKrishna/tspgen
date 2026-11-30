@@ -4,6 +4,11 @@ options:
   "@abhigyakrishna/tspgen-kotlin":
     emitter-output-dir: "{project-root}/../generated/mapping"
     package: "com.example.ledger"
+    features:
+      # Fixtures predate the 0.3.2 strict-optionals default (OptionalValue<T> fields); see docs/upgrading.md.
+      strict-optionals: false
+      # The wire-format assertions are for legacy decimals (JSON strings); precise-numbers sends JSON numbers.
+      precise-numbers: false
     scalar-style: value-class
     targets:
       - "@abhigyakrishna/tspgen-kotlin-ktor-server":

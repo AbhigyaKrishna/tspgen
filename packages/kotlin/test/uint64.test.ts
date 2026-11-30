@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emitter } from "./tester.js";
+import { legacyEmitter as emitter } from "./tester.js";
 
 describe("uint64", () => {
   it("maps to ULong with unsigned defaults and bounds", async () => {

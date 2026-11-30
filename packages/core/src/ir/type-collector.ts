@@ -210,6 +210,25 @@ export class TypeCollector {
     return { kind: "named", id };
   }
 
+  /**
+   * Id of an already collected model (or of the generic model an instance of it uses), without collecting anything;
+   * undefined for a model not collected (an operation's parameters, a response envelope with headers).
+   */
+  knownId(model: Model): string | undefined {
+    const source = this.spreadSource(model) ?? model;
+    for (const ids of this.idMaps.values()) {
+      const id = ids.get(source);
+      if (id) return id;
+    }
+    const generic = this.options.payloadVisibility ? undefined : this.genericTemplate(source);
+    if (!generic) return undefined;
+    for (const ids of this.idMaps.values()) {
+      const id = ids.get(generic.declaration);
+      if (id) return id;
+    }
+    return undefined;
+  }
+
   /** The TypeSpec type collected under `id`, if any. */
   sourceOf(id: string): Type | undefined {
     for (const ids of this.idMaps.values()) for (const [type, typeId] of ids) if (typeId === id) return type;

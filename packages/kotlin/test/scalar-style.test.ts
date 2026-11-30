@@ -1,6 +1,6 @@
 import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
-import { emitter } from "./tester.js";
+import { legacyEmitter as emitter } from "./tester.js";
 
 const spec = `
   @service namespace S;

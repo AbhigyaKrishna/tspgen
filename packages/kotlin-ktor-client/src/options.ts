@@ -1,4 +1,4 @@
-import { defineFeatures } from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption } from "@abhigyakrishna/tspgen-core";
 
 export const ktorClientFeatures = defineFeatures({
   streaming: {
@@ -14,6 +14,10 @@ export const ktorClientFeatures = defineFeatures({
     description:
       "Write optional properties equal to their default in request bodies (kotlinx's encodeDefaults); required ones are always written.",
   },
+  paging: {
+    default: true,
+    description: "Add <op>Pages / <op>Items Flow helpers to @list operations, following next links, continuation tokens, offsets or page indexes.",
+  },
   auth: {
     default: true,
     description: "Generate a <Service>Auth credential-provider parameter from @useAuth.",
@@ -27,6 +31,8 @@ export interface KtorClientOptions {
   "sse-max-size": number;
   "max-response-size"?: number;
   "max-error-size"?: number;
+  /** Send the selected version of a @versioned service in this header or query parameter (absent: nothing is sent). */
+  "api-version"?: ApiVersionOption;
   /** On/off gates; every key is filled from its default by core's loadTargets. */
   features: KtorClientFeatures;
 }
@@ -52,6 +58,7 @@ export const ktorClientOptionsSchema = {
         },
       ]),
     ),
+    "api-version": apiVersionOptionSchema,
     "sse-max-size": {
       type: "integer",
       minimum: 1024,

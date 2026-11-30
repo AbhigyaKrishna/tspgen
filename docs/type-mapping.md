@@ -7,11 +7,11 @@ with `@encode(string)`, which both languages honour.
 | TypeSpec | TypeScript | zod | Kotlin |
 |---|---|---|---|
 | `int8` / `int16` / `int32` | `number` | `z.number().int()` | `Byte` / `Short` / `Int` |
-| `int64`, `integer`, `safeint` | `number` | `z.number().int()` | `Long` |
+| `int64`, `integer`, `safeint` | `number` (`int64`/`integer`: `bigint` or exact `string` with `big-numbers`) | `z.number().int()` / `bigIntNumber` / `integerText` | `Long` |
 | `uint8` / `uint16` / `uint32` | `number` | `z.number().int()` | `Short` / `Int` / `Long` (widened to hold the unsigned range) |
-| `uint64` | `number` | `z.number().int()` | `ULong` |
+| `uint64` | `number` (`bigint` or exact `string` with `big-numbers`) | `z.number().int()` / `bigIntNumber` / `integerText` | `ULong` |
 | `float32`, `float64`, `float`, `numeric` | `number` | `z.number()` | `Float`/`Double` |
-| `decimal`, `decimal128` | `string` | `z.string().regex(/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/)` | `BigDecimal` (`decimal: big-decimal`, default) or `String` (`decimal: string`); exact JSON numbers with `features.precise-numbers`, legacy JSON strings otherwise |
+| `decimal`, `decimal128` | `string` | `z.string().regex(/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/)` | `BigDecimal` (`decimal: big-decimal`, default) or `String` (`decimal: string`); exact JSON numbers by default (`features.precise-numbers`, on since 0.3.2), legacy JSON strings with `precise-numbers: false` |
 | `@encode(string)` on `int64`, `integer`, `safeint` | `string` | `z.string().regex(/^-?\d+$/)` | `Long` with `@Serializable(with = LongAsStringSerializer::class)` |
 | `@encode(string)` on `uint64` | `string` | `z.string().regex(/^\d+$/)` (no leading `-`) | `ULong` with generated `@Serializable(with = ULongAsStringSerializer::class)` |
 | `utcDateTime` | `string`, or `Date` with `date-type: date` | `z.iso.datetime({ offset: true })` / `dateTimeCodec` | `Instant` |
@@ -41,6 +41,12 @@ durations are numbers (integers for integer wire types), `@encode(base64url)` by
 `Date` for every encoding: `httpDateCodec` and `unixTimestampCodec` (in `models/codecs.ts`) decode/encode RFC 7231 and
 Unix-seconds wire values, and the clients send such parameters as `toUTCString()` / epoch seconds and read such
 headers back. Delimited array **parameters** stay typed arrays and are joined with their delimiter when sent.
+
+**TypeScript `big-numbers`** (`number` default, `bigint`, `string`): `int64`/`uint64`/`integer` become `bigint`
+(or exact integer strings) and `numeric`/`decimal`/`decimal128` exact decimal strings, while the wire stays a JSON
+number — decoded and encoded losslessly by codecs (`parseJson` reads number source text, `stringifyJson` writes
+`JSON.rawJSON`), only at the declared positions. `@encode(string)` still selects a JSON string. Bounds are compared
+exactly (no `unsupported-bounds` warning for decimals in this mode). See [TypeScript](typescript.md#exact-large-numbers-big-numbers).
 
 **TypeScript `features.defaults`** (default false): zod (`.default(…)`) and Effect (`withDecodingDefaultKey`) schemas
 fill a missing property with its declared default. Defaults stay JSDoc-only for `@TS.type` overrides, schemas that
@@ -105,7 +111,7 @@ A `Base` model reached only through `@meta("typescript", #{ supertypes: #[...] }
 cast onto the schema rather than validated, so a `Date` field inherited that way is typed `Date` but not decoded by
 the schema.
 
-**Kotlin legacy `decimal: big-decimal`** (default without `features.precise-numbers`) generates `BigDecimalSerializer` in `ModelSerializers.kt`: it writes
+**Kotlin legacy `decimal: big-decimal`** (only with `features.precise-numbers: false`; exact numbers are the default since 0.3.2) generates `BigDecimalSerializer` in `ModelSerializers.kt`: it writes
 `toPlainString()` as a JSON string and reads a JSON string or number. Round-tripping a decimal through `BigDecimal`
 can change its scale or textual representation (e.g. trailing zeros, exponent form), so a value forwarded
 unmodified is not guaranteed to serialize back byte-for-byte; `decimal: string` keeps the original string as-is.
@@ -135,7 +141,7 @@ classes (`decimal`/`decimal128`) already write a JSON string in legacy mode. In 
 `@encode(string)` selects a string codec, including on a value-class use.
 
 
-**Kotlin exact numbers.** `features.precise-numbers: true` maps `integer` to `java.math.BigInteger`
+**Kotlin exact numbers.** `features.precise-numbers` (default true since 0.3.2) maps `integer` to `java.math.BigInteger`
 and `numeric` to `java.math.BigDecimal`, with exact JSON-number serializers. `decimal`/`decimal128`
 also write JSON numbers in this mode, retaining the `decimal` option's Kotlin type. `decimal: string`
 preserves the numeric token text; `BigDecimal` preserves its value but may normalize exponent notation.
@@ -144,6 +150,6 @@ Decoders reject the wrong primitive kind. Fixed-width types retain their normal 
 beyond the JVM integer range use exact numeric types automatically. Nested defaults and numeric bounds
 retain exact values as well, and temporal bounds compare parsed logical values.
 
-**Kotlin closed and open enums.** `features.numeric-enums: true` emits numeric and mixed enums with JSON
-codecs that distinguish `1` from `"1"`. `features.open-enums: true` emits extensible string unions as value
-classes with known constants and accepts future strings. Both gates default false to preserve existing APIs.
+**Kotlin closed and open enums.** `features.numeric-enums` (default true since 0.3.2) emits numeric and mixed enums with JSON
+codecs that distinguish `1` from `"1"`. `features.open-enums` (default true since 0.3.2) emits extensible string unions as value
+classes with known constants and accepts future strings. Set either gate to `false` to restore the legacy numeric aliases / string typealiases.

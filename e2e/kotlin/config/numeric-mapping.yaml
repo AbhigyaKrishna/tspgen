@@ -6,5 +6,4 @@ options:
     package: "com.example.numericmapping"
     decimal: string
     date-time: kotlin.time
-    features:
-      precise-numbers: true
+    # precise-numbers is on by default since 0.3.2

@@ -29,10 +29,11 @@ The contract covers constrained models, enums, encoded JSON names, timestamps,
 decimals, defaults, nullability, generic pages, typed errors, escaped paths,
 query/header parameters, collection bodies, discriminated inheritance, scalar
 unions, and additional properties. Tests follow each emitter's supported
-behavior: Go and Kotlin retain additional properties, while TypeScript's current
-models and Zod schemas omit them. TypeScript defaults remain schema documentation
-rather than inserted values. Kotlin's scalar union uses its documented
-`JsonElement` representation.
+behavior: all three languages retain additional properties (TypeScript through
+index signatures and Zod `.catchall`). TypeScript fills property defaults only
+when `features.defaults` is enabled; the shared suite leaves it off, so defaults
+remain schema documentation there. See the
+[compatibility matrix](../docs/compatibility.md) for the per-language detail.
 
 The pet-store and versioning contracts are also shared by Kotlin and TypeScript.
 Other fixtures in `spec/` cover uploads, streaming, authentication, model mapping,

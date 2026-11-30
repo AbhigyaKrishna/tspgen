@@ -1,12 +1,14 @@
-import { metaStrings, type FileSpec } from "@abhigyakrishna/tspgen-core";
+import { metaStrings, reportDiagnostic, type FileSpec } from "@abhigyakrishna/tspgen-core";
+import { NoTarget } from "@typespec/compiler";
 import type { Program } from "@typespec/compiler";
-import { camel, codecImports, organizeImports, serializerExpr, serializerImports, type KotlinIR, type KtGroup } from "@abhigyakrishna/tspgen-kotlin";
+import { camel, codecImports, organizeImports, serializerExpr, serializerImports, type KotlinIR, type KtGroup, type KtService } from "@abhigyakrishna/tspgen-kotlin";
 import { serviceAuth, type ServiceAuth } from "./auth.js";
 import type { KtorClientOptions } from "./options.js";
 import { clientJsonExpr, DEFAULT_CLIENT_RUNTIME, type ClientRuntime } from "./runtime.js";
-import { hasBracketQuery, multipartResponseImports, serializerCallImports, usesSerializers } from "./helpers.js";
-import { eventFunctions, responseStreams, streamsOf, supportImports, usesJson } from "./sse.js";
+import { hasBracketQuery, multipartResponseImports, sendsApiVersion, serializerCallImports, usesSerializers, type ApiVersionSend } from "./helpers.js";
+import { eventFunctions, isSse, responseStreams, streamsOf, supportImports, usesJson } from "./sse.js";
 import { webSocketOperation } from "./websocket.js";
+import { pagingPlan, type KtorPagingPlan } from "./paging.js";
 
 const SUPPORT_IMPORTS = [
   "io.ktor.client.statement.HttpResponse",
@@ -30,7 +32,15 @@ const API_CLIENT_IMPORTS = [
   "kotlinx.serialization.json.Json",
 ];
 
-function groupImports(ir: KotlinIR, group: KtGroup, runtime: ClientRuntime, webSockets: Set<string>): string[] {
+/** The API version a service's clients send (versioned services only), with the Kotlin expression reading it from `group`'s client. */
+function apiVersionOf(ir: KotlinIR, options: KtorClientOptions, service: KtService, group?: KtGroup): (ApiVersionSend & { value: string }) | undefined {
+  const option = options["api-version"];
+  const version = ir.api.services.find((s) => s.id === service.id)?.version;
+  if (!option || !version) return undefined;
+  return { ...option, value: version.value, expr: group ? `this@${group.name}Client.apiVersion` : "apiVersion" };
+}
+
+function groupImports(ir: KotlinIR, group: KtGroup, runtime: ClientRuntime, webSockets: Set<string>, version?: ApiVersionSend): string[] {
   const ops = group.operations;
   const jsonLines = ops.some((operation) => operation.body?.jsonLines || responseStreams(operation).some(stream => stream.protocol === "jsonl"));
   const httpOperations = ops.filter((op) => !webSockets.has(op.id));
@@ -57,7 +67,7 @@ function groupImports(ir: KotlinIR, group: KtGroup, runtime: ClientRuntime, webS
     ...(httpOperations.length > 0 ? ["io.ktor.client.call.body", "io.ktor.http.HttpMethod", `${ir.apiPackage}.ApiException`] : []),
     ...(scopedStreams ? ["io.ktor.client.plugins.expectSuccess", "io.ktor.http.appendPathSegments", "io.ktor.http.takeFrom"] : []),
     ...(httpOperations.some((o) => o.result.kind === "single") ? ["io.ktor.http.isSuccess"] : []),
-    ...(ops.some((o) => o.params.some((p) => p.location === "header") || o.body?.kind === "file" || responseStreams(o).length > 0)
+    ...(ops.some((o) => o.params.some((p) => p.location === "header") || o.body?.kind === "file" || responseStreams(o).length > 0 || (version?.in === "header" && sendsApiVersion(o, version)))
       ? ["io.ktor.client.request.header"]
       : []),
     ...(ops.some((o) => responseStreams(o).length > 0)
@@ -118,7 +128,23 @@ export function planClientFiles(
   const apiJson = bounded || multipart || multipartResponses || jsonLines || streams.events.some(usesJson) || serializers;
   const auths = new Map<string, ServiceAuth | undefined>(services.map((s) => [s.id, runtime.auth ? serviceAuth(program, s) : undefined]));
   const used = [...auths.values()].filter((a): a is ServiceAuth => a !== undefined);
+  // Paging helpers by operation id, planned once per group below (their names avoid the group's methods).
+  const paging = new Map<string, KtorPagingPlan>();
+  if (options.features.paging) {
+    for (const group of services.flatMap((s) => s.groups)) {
+      const taken = new Set(group.operations.flatMap((op) => [op.name.replaceAll("`", ""), `${op.name.replaceAll("`", "")}Stream`]));
+      for (const op of group.operations) {
+        if (webSockets.has(op.id)) continue;
+        const plan = pagingPlan(op, taken);
+        if (plan && "reason" in plan) {
+          reportDiagnostic(program, { code: "unsupported-paging", format: { operation: op.id, reason: `${plan.reason} (Kotlin Ktor client)` }, target: NoTarget });
+        } else if (plan) paging.set(op.id, plan);
+      }
+    }
+  }
+  const pageLinks = [...paging.values()].some((p) => p.strategy === "link");
   const basic = used.some((a) => a.basic);
+  const custom = used.some((a) => a.custom);
   const files: FileSpec[] = [
     {
       path: `${dir}/ClientSupport.kt`,
@@ -180,6 +206,7 @@ export function planClientFiles(
               ? ["io.ktor.client.request.HttpRequestBuilder", "io.ktor.client.request.cookie", "io.ktor.http.HttpHeaders"]
               : []),
             ...(jsonPartSerializers ? ["kotlinx.serialization.KSerializer"] : []),
+            ...(pageLinks ? ["io.ktor.http.URLBuilder"] : []),
           ],
           pkg,
         ),
@@ -193,6 +220,7 @@ export function planClientFiles(
         maxResponseSize: runtime.maxResponseSize ?? 0,
         maxErrorSize: runtime.maxErrorSize ?? 0,
         jsonPartSerializers,
+        pageLinks,
         fileParts,
         apiJson,
         defaultJson: `${services[0].name}Json`,
@@ -205,10 +233,12 @@ export function planClientFiles(
               },
             }
           : {}),
-        ...(used.length > 0 ? { auth: { basic } } : {}),
+        ...(used.length > 0 ? { auth: { basic, custom } } : {}),
       },
     },
   ];
+  // Groups with a single server-sent event stream take the API client's `sseReconnect`.
+  const sseGroup = (group: (typeof services)[number]["groups"][number]) => group.operations.some((op) => isSse(op) && !webSockets.has(op.id) && op.result.kind === "single");
   for (const service of services) {
     const auth = auths.get(service.id);
     for (const group of service.groups) {
@@ -219,6 +249,7 @@ export function planClientFiles(
             annotations: metaStrings(program, op.meta["kotlin:ktor-client"] ?? {}, "annotations", op.id),
             webSocket: webSockets.has(op.id),
             streamName: `${op.name.replaceAll("`", "")}Stream`,
+            ...(paging.has(op.id) ? { paging: paging.get(op.id) } : {}),
             ...(auth ? { auth: auth.op(op, `${group.name}Client`) } : {}),
           },
         ]),
@@ -248,7 +279,11 @@ export function planClientFiles(
         template: "kotlin/file",
         data: {
           package: pkg,
-          imports: organizeImports(groupImports(ir, group, runtime, webSockets), pkg),
+          imports: organizeImports([
+            ...groupImports(ir, group, runtime, webSockets, apiVersionOf(ir, options, service, group)),
+            ...group.operations.flatMap((op) => paging.get(op.id)?.imports ?? []),
+            ...(group.operations.some((op) => paging.get(op.id)?.strategy === "link") ? ["io.ktor.http.HttpMethod", "io.ktor.client.call.body", `${ir.apiPackage}.ApiException`, "io.ktor.http.isSuccess"] : []),
+          ], pkg),
           body: "ktor-client/client",
           group,
           extras,
@@ -256,6 +291,8 @@ export function planClientFiles(
           bounded,
           streaming: runtime.streaming,
           auth: auth?.className,
+          apiVersion: apiVersionOf(ir, options, service, group),
+          sseReconnect: sseGroup(group),
         },
       });
     }
@@ -267,6 +304,7 @@ export function planClientFiles(
         imports: organizeImports(
           [
             ...API_CLIENT_IMPORTS,
+            ...(auth ? ["io.ktor.client.request.HttpRequestBuilder", "io.ktor.client.statement.HttpResponse"] : []),
             ...(service.groups.some((group) => group.operations.some((op) => webSockets.has(op.id)))
               ? ["io.ktor.client.plugins.websocket.WebSockets", "io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter"]
               : []),
@@ -282,7 +320,9 @@ export function planClientFiles(
         auth,
         service,
         clientName: `${service.name}ApiClient`,
+        sseGroups: service.groups.filter(sseGroup).map((group) => group.name),
         defaultsFn: `${camel(service.name)}Defaults`,
+        apiVersion: apiVersionOf(ir, options, service),
       },
     });
   }

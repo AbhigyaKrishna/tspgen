@@ -44,7 +44,12 @@ import {
   unionOf,
   UNKNOWN,
   wireScalarUse,
+  bigCodecOf,
+  bigUse,
+  BIG_CODECS,
   DATE_CODECS,
+  type BigCodec,
+  type BigNumbers,
   type DateWire,
 } from "./type-map.js";
 
@@ -80,6 +85,8 @@ export interface DeclarationOptions {
   declaration?: "interface" | "type";
   features?: ResolvedFeatures<string>;
   dateType?: "string" | "date";
+  /** `big-numbers`: int64 & co. as `bigint`/exact text, decoded from (and encoded to) exact JSON numbers. */
+  bigNumbers?: BigNumbers;
   /** `features.defaults`: schemas fill missing optional properties with their declared defaults. */
   defaults?: boolean;
 }
@@ -97,6 +104,7 @@ export class DeclarationBuilder {
   /** Ids of declarations whose zod schema contains a codec (see `computeCodecs`). */
   private readonly codecIds = new Set<string>();
   private readonly datesUsed = new Set<string>();
+  private readonly bigUsed = new Set<BigCodec>();
 
   constructor(
     private readonly program: Program,
@@ -135,12 +143,17 @@ export class DeclarationBuilder {
 
   /** Whether some type use so far is a `Date` (so `dateTimeCodec` is generated). */
   get codecsUsed(): boolean {
-    return this.datesUsed.size > 0;
+    return this.datesUsed.size > 0 || this.bigUsed.size > 0;
+  }
+
+  /** Whether some type use so far is a `big-numbers` codec (JSON is then parsed/serialized with `parseJson`/`stringifyJson`). */
+  get bigNumbersUsed(): boolean {
+    return this.bigUsed.size > 0;
   }
 
   /** The date codecs used so far, in declaration order. */
   get codecs(): string[] {
-    return Object.values(DATE_CODECS).filter((c) => this.datesUsed.has(c));
+    return [...Object.values(DATE_CODECS).filter((c) => this.datesUsed.has(c)), ...BIG_CODECS.filter((c) => this.bigUsed.has(c))];
   }
 
   /** The TypeScript side of a response stream whose body type is `ref`: its events union, else `SseMessage`. */
@@ -179,6 +192,7 @@ export class DeclarationBuilder {
         { key: "event", wireName: "event", type: scalarUse("string"), optional: true, docs: 'The `event:` name; absent for the default "message" type.', meta: {}, readonly: false, jsdoc: [] },
         { key: "data", wireName: "data", type: scalarUse("string"), optional: false, docs: 'The `data:` lines, joined with "\\n".', meta: {}, readonly: false, jsdoc: [] },
         { key: "id", wireName: "id", type: scalarUse("string"), optional: true, docs: "The last `id:`.", meta: {}, readonly: false, jsdoc: [] },
+        { key: "retry", wireName: "retry", type: scalarUse("int64"), optional: true, docs: "The event's `retry:` reconnection delay in milliseconds.", meta: {}, readonly: false, jsdoc: [] },
       ],
     };
     return { type: declUse("SseMessage", this.sseMessageDecl.file) };
@@ -188,6 +202,13 @@ export class DeclarationBuilder {
   propertyWireName(modelId: string, name: string): string {
     const model = this.types.get(modelId);
     return (model?.kind === "model" ? model.properties.find((p) => p.name === name)?.wireName : undefined) ?? name;
+  }
+
+  /** Whether a model property may be absent or null (optional or nullable); true when the property is unknown. */
+  propertyNullable(modelId: string | undefined, name: string): boolean {
+    const model = modelId ? this.types.get(modelId) : undefined;
+    const prop = model?.kind === "model" ? model.properties.find((p) => p.name === name) : undefined;
+    return prop ? prop.optional || prop.type.kind === "nullable" : true;
   }
 
   /** Whether values of `ref` are JSON objects/arrays rather than scalars (records, models, tuples, object unions). */
@@ -217,7 +238,7 @@ export class DeclarationBuilder {
 
   /** Declarations whose schema decodes: they contain a `Date`, directly or through other declarations. */
   private computeCodecs(own: TypeIR[]): void {
-    if (this.options.dateType !== "date") return;
+    if (this.options.dateType !== "date" && !this.bigMode) return;
     const refs = (t: TypeIR): TypeRef[] => {
       switch (t.kind) {
         case "model":
@@ -245,7 +266,8 @@ export class DeclarationBuilder {
   private refHasCodec(ref: TypeRef): boolean {
     switch (ref.kind) {
       case "scalar":
-        return ref.name === "utcDateTime" && !typeOverride(ref.custom?.decorators);
+        if (typeOverride(ref.custom?.decorators)) return false;
+        return (this.options.dateType === "date" && ref.name === "utcDateTime") || this.bigCodec(ref) !== undefined;
       case "array":
         return !ref.delimiter && this.refHasCodec(ref.of);
       case "map":
@@ -254,6 +276,39 @@ export class DeclarationBuilder {
       case "named":
         if (this.mapped.has(ref.id) || this.generic.has(ref.id)) return false;
         return this.codecIds.has(ref.id) || (ref.args ?? []).some((arg) => this.refHasCodec(arg));
+      default:
+        return false;
+    }
+  }
+
+  private get bigMode(): boolean {
+    return this.options.bigNumbers === "bigint" || this.options.bigNumbers === "string";
+  }
+
+  /** The `big-numbers` codec of a scalar reference, if any. */
+  private bigCodec(ref: Extract<TypeRef, { kind: "scalar" }>): BigCodec | undefined {
+    const wire = ref.wireEncoding;
+    if (wire && wire.name !== "string") return undefined;
+    return bigCodecOf(ref.name, this.options.bigNumbers, ref.encoding === "string" || wire?.name === "string");
+  }
+
+  /**
+   * Whether a value of `ref` may itself be an exact JSON number (a big-number scalar, or a union/alias of one), so its
+   * containing object or array restores the number's source text for it (see `TsTypeUse.exact`).
+   */
+  private refIsExact(ref: TypeRef, seen = new Set<string>()): boolean {
+    switch (ref.kind) {
+      case "scalar":
+        return !typeOverride(ref.custom?.decorators) && this.bigCodec(ref) !== undefined && this.bigCodec(ref) !== "bigIntString";
+      case "nullable":
+        return this.refIsExact(ref.of, seen);
+      case "named": {
+        if (!this.bigMode || seen.has(ref.id) || this.mapped.has(ref.id) || this.generic.has(ref.id)) return false;
+        const type = this.types.get(ref.id);
+        if (type?.kind !== "union" || type.events) return false;
+        seen.add(ref.id);
+        return type.variants.some((v) => this.refIsExact(v.type, seen));
+      }
       default:
         return false;
     }
@@ -270,6 +325,7 @@ export class DeclarationBuilder {
         const decl = this.decls.get(ref.id);
         if (!decl) return UNKNOWN;
         const codec = this.codecIds.has(ref.id);
+        if (args.length === 0 && this.refIsExact(ref)) return { ...declUse(decl.name, decl.file, codec), exact: true };
         return args.length > 0 ? genericDeclUse(decl.name, decl.file, args, codec) : declUse(decl.name, decl.file, codec);
       }
       case "typeParam":
@@ -288,6 +344,11 @@ export class DeclarationBuilder {
           const form: DateWire = wire?.name === "rfc7231" || wire?.name === "unixTimestamp" ? wire.name : "rfc3339";
           this.datesUsed.add(DATE_CODECS[form]);
           return dateUse(this.codecsFile, form);
+        }
+        const big = this.bigCodec(ref);
+        if (big) {
+          this.bigUsed.add(big);
+          return bigUse(big, this.codecsFile, ref.name.startsWith("uint"));
         }
         if (wire) {
           const encoded = wireScalarUse(ref.name, wire);
@@ -476,10 +537,13 @@ export class DeclarationBuilder {
    */
   private eventsUse(u: UnionIR): TsTypeUse {
     const variants = (u.events ?? []).map((e) =>
-      objectUse([
-        { key: "event", type: literalUse(e.name), optional: false },
-        { key: "data", type: this.typeUse(e.payload), optional: false },
-      ]),
+      objectUse(
+        [
+          { key: "event", type: literalUse(e.name), optional: false },
+          { key: "data", type: this.typeUse(e.payload), optional: false },
+        ],
+        false,
+      ),
     );
     if (variants.length === 0) return simple("never", "z.never()", "Schema.Never");
     const union = unionOf(variants);

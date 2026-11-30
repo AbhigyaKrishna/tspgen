@@ -25,18 +25,21 @@ export interface AuthMember {
 /** A service's generated client auth: the `<Service>Auth` members and each operation's descriptor. */
 export interface ClientAuth {
   members: AuthMember[];
+  /** Ids of schemes the client cannot send itself: alternatives needing them go through the `customAuth` hook. */
+  custom: string[];
   /** Whether a member takes basic credentials (`{ username, password }`). */
   basic: boolean;
   /**
    * The operation's `RequestSpec.auth` expression: alternatives (in declared order) of schemes the client can
-   * send; absent when it has none (no `@useAuth`, NoAuth only, or only unsupported schemes).
+   * send, custom ones (`kind: "custom"`, sent by `customAuth`) included; absent when it has none (no `@useAuth`,
+   * NoAuth only).
    */
   descriptor(op: TsOperation): string | undefined;
 }
 
 const str = (value: string) => JSON.stringify(value);
 
-function schemeExpr(auth: AuthIR, kind: AuthKind): string {
+function schemeExpr(auth: AuthIR, kind: AuthKind | "custom"): string {
   const location = kind === "apiKey" ? `, in: ${str(auth.in ?? "header")}, name: ${str(auth.name ?? "")}` : "";
   return `{ id: ${str(auth.id)}, kind: ${str(kind)}${location} }`;
 }
@@ -73,12 +76,14 @@ function checkHeaderConflicts(
 }
 
 /**
- * Client auth of a service, or undefined when it uses no scheme the client can send. Unsupported schemes (http
- * schemes other than Bearer/Basic) warn once per service; alternatives needing them are dropped. An alternative
- * sending two credentials as the same header warns `auth-header-conflict`.
+ * Client auth of a service, or undefined when it uses no auth scheme. Schemes the client cannot send itself (http
+ * schemes other than Bearer/Basic) warn once per service; alternatives needing them are kept as `custom` schemes,
+ * sent only through the `customAuth` hook. An alternative sending two credentials as the same header warns
+ * `auth-header-conflict`.
  */
 export function clientAuth(program: Program, service: TsService, target: string): ClientAuth | undefined {
   const supported = new Map<string, { auth: AuthIR; kind: AuthKind }>();
+  const custom = new Map<string, AuthIR>();
   for (const auth of service.auth) {
     if (auth.type === "noAuth") continue;
     const kind = authKind(auth);
@@ -86,33 +91,46 @@ export function clientAuth(program: Program, service: TsService, target: string)
       supported.set(auth.id, { auth, kind });
       continue;
     }
+    custom.set(auth.id, auth);
     reportDiagnostic(program, {
       code: "unsupported-auth-scheme",
-      format: { scheme: auth.id, kind: auth.type === "http" ? `http ${auth.scheme ?? ""}`.trim() : auth.type, target },
+      messageId: "hook",
+      format: {
+        scheme: auth.id,
+        kind: auth.type === "http" ? `http ${auth.scheme ?? ""}`.trim() : auth.type,
+        target,
+        hook: "the `customAuth` hook of the client config",
+      },
       target: authSchemeTarget(program, service.id, auth),
     });
   }
-  if (supported.size === 0) return undefined;
+  if (supported.size === 0 && custom.size === 0) return undefined;
   checkHeaderConflicts(program, service, supported, target);
   const members = [...supported.values()].map(({ auth, kind }) => ({ key: propertyKey(auth.id), kind, docs: authDocs(auth, kind) }));
+  const scheme = (id: string): string => {
+    const found = supported.get(id);
+    return found ? schemeExpr(found.auth, found.kind) : schemeExpr(custom.get(id)!, "custom");
+  };
   return {
     members,
+    custom: [...custom.keys()],
     basic: members.some((m) => m.kind === "basic"),
     descriptor(op) {
       // An empty (NoAuth) alternative sends nothing; it is what remains when no other one is satisfied.
-      const alternatives = (op.auth?.options ?? []).filter((o) => o.length > 0 && o.every((id) => supported.has(id)));
+      const alternatives = (op.auth?.options ?? []).filter((o) => o.length > 0 && o.every((id) => supported.has(id) || custom.has(id)));
       if (alternatives.length === 0) return undefined;
-      const rendered = alternatives.map(
-        (o) => `[${[...new Set(o)].map((id) => schemeExpr(supported.get(id)!.auth, supported.get(id)!.kind)).join(", ")}]`,
-      );
+      const rendered = alternatives.map((o) => `[${[...new Set(o)].map(scheme).join(", ")}]`);
       return `[${rendered.join(", ")}]`;
     },
   };
 }
 
-/** Type of a `<Service>Auth` member: grouped clients use core's `AuthProvider`, the flat client spells it out. */
+/**
+ * Type of a `<Service>Auth` member: a static credential or a provider called per request. Grouped clients use core's
+ * `AuthCredential`, the flat client spells it out.
+ */
 export function memberType(kind: AuthKind, style: "grouped" | "flat"): string {
-  if (style === "grouped") return kind === "basic" ? "AuthProvider<BasicCredentials>" : "AuthProvider<string>";
+  if (style === "grouped") return kind === "basic" ? "AuthCredential<BasicCredentials>" : "AuthCredential<string>";
   const credential = kind === "basic" ? "{ username: string; password: string }" : "string";
-  return `() => ${credential} | undefined | Promise<${credential} | undefined>`;
+  return `${credential} | (() => ${credential} | undefined | Promise<${credential} | undefined>)`;
 }

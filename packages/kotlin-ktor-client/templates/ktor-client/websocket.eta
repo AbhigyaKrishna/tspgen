@@ -12,17 +12,18 @@ while (taken.has(consumer)) consumer += "Socket";
         <%~ check %>
 <% } -%>
 <% if (auth) { -%>
-        val <%= auth.variable %> = resolveAuth(<%~ auth.alternatives %>)
+        // A WebSocket handshake is not retried after 401.
+        val <%= auth.variable %> = AuthCall(<%~ auth.alternatives %>, <%~ auth.customAuth %>, null).resolve()
 <% } -%>
         executeApiWebSocket(this@<%= it.group.name %>Client.http, this@<%= it.group.name %>Client.baseUrl, listOf(<%~ c.pathSegments(op) %>), {
-<% if (c.queryLines(op).length) { -%>
+<% if (c.queryLines(op, it.apiVersion).length) { -%>
             url {
-<% for (const line of c.queryLines(op)) { -%>
+<% for (const line of c.queryLines(op, it.apiVersion)) { -%>
                 <%~ line %>
 <% } -%>
             }
 <% } -%>
-<% for (const line of c.requestLines(op)) { -%>
+<% for (const line of c.requestLines(op, it.apiVersion)) { -%>
             <%~ line %>
 <% } -%>
 <% if (auth) { -%>

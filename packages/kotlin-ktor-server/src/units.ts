@@ -13,6 +13,8 @@ export interface ServerUnit {
   /** Package mapped from the unit's namespace; the target package is used when absent. */
   package?: string;
   operations: ServerOperation[];
+  /** `api-version`: the function checking the request's version and the operations (ids) that declare the parameter themselves. */
+  apiVersion?: { fn: string; skip: string[] };
 }
 
 export function buildUnits(

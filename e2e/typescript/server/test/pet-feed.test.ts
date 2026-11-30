@@ -44,7 +44,14 @@ beforeAll(async () => {
           })();
         },
         watchPlugin: ({ filter }) => [{ event: "note", data: JSON.stringify(filter) }, { event: "message", data: "[done]" } as const],
-        raw: ({ count }) => Array.from({ length: count }, (_, i) => ({ id: "id" + i, data: "hello " + i, ...(i % 2 ? { event: "odd" } : {}) })),
+        raw: ({ count }, { lastEventId }) => {
+          // count -1: a resumable stream; a reconnecting client sends back the last id it received.
+          if (count === -1) {
+            if (lastEventId === undefined) return [{ id: "r0", retry: 1, data: "first" }];
+            return lastEventId === "r0" ? [{ id: "r1", data: "resumed after " + lastEventId }] : [];
+          }
+          return Array.from({ length: count }, (_, i) => ({ id: "id" + i, data: "hello " + i, ...(i % 2 ? { event: "odd" } : {}) }));
+        },
       },
       pets: { getPet: ({ petId }) => ({ ...pet, id: petId }) },
     }),
@@ -102,5 +109,17 @@ describe("pet-feed.tsp: SSE over generated client and server", () => {
       { id: "id2", data: "hello 2" },
     ]);
     expect(await collect(api.feed.raw({ count: 0 }))).toEqual([]);
+  });
+
+  it("sends id and retry and resumes a reconnecting client after Last-Event-ID", async () => {
+    const res = await fetch(running.base + "/feed/raw?count=-1");
+    expect(await res.text()).toBe("id: r0\nretry: 1\ndata: first\n\n");
+    const resuming = createPetFeedClient({ baseUrl: running.base, sseReconnect: { maxAttempts: 1, initialDelayMs: 60_000 } });
+    expect(await collect(resuming.feed.raw({ count: -1 }))).toEqual([
+      { id: "r0", retry: 1, data: "first" },
+      { id: "r1", data: "resumed after r0" },
+    ]);
+    // Without sseReconnect the stream ends with its connection.
+    expect(await collect(api.feed.raw({ count: -1 }))).toEqual([{ id: "r0", retry: 1, data: "first" }]);
   });
 });

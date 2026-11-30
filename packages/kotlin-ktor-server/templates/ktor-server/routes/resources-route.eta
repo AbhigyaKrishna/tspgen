@@ -1,6 +1,9 @@
 <% const op = it.op; const u = it.unit; const s = it.h.ktorServer; -%>
 <% if (s.needsDslRoute(op)) { %><%~ include("ktor-server/routes/dsl-route", it) %><% } else { -%>
     <%= op.verb %><<%= u.resourcesObject %>.<%= s.resourceName(op) %>> { resource ->
+<% if (u.apiVersion && !u.apiVersion.skip.includes(op.id)) { -%>
+        call.<%= u.apiVersion.fn %>()
+<% } -%>
 <% for (const p of op.params) { -%>
         val <%= p.name %> = <%~ p.location === "path" || p.location === "query" ? "resource." + p.name : s.paramExpr(p) %>
 <% } -%>

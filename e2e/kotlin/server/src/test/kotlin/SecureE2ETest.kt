@@ -9,10 +9,12 @@ import com.example.petstore.models.Ticks
 import com.example.petstore.server.LobbyService
 import com.example.petstore.server.PartnerService
 import com.example.petstore.server.SecureService
+import com.example.petstore.server.SignedService
 import com.example.petstore.server.StreamService
 import com.example.petstore.server.secureStoreModule
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -23,6 +25,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.auth.Authentication
+import io.ktor.server.auth.AuthenticationConfig
 import io.ktor.server.auth.AuthenticationFailedCause
 import io.ktor.server.auth.UserIdPrincipal
 import io.ktor.server.auth.bearer
@@ -39,6 +42,7 @@ import com.example.secure.nest.server.ItemsService as NestItems
 import com.example.secure.nest.server.LobbyService as NestLobby
 import com.example.secure.nest.server.PartnerService as NestPartner
 import com.example.secure.nest.server.SecureService as NestSecure
+import com.example.secure.nest.server.SignedService as NestSigned
 import com.example.secure.nest.server.StreamService as NestStream
 import com.example.secure.nest.models.Ticks as NestTicks
 import com.example.secure.nest.server.secureStoreModule as nestModule
@@ -47,6 +51,7 @@ import com.example.secure.resources.server.ItemsService as ResItems
 import com.example.secure.resources.server.LobbyService as ResLobby
 import com.example.secure.resources.server.PartnerService as ResPartner
 import com.example.secure.resources.server.SecureService as ResSecure
+import com.example.secure.resources.server.SignedService as ResSigned
 import com.example.secure.resources.server.StreamService as ResStream
 import com.example.secure.resources.models.Ticks as ResTicks
 import com.example.secure.resources.server.secureStoreModule as resourcesModule
@@ -69,6 +74,11 @@ class LobbyGreetings : LobbyService {
     override suspend fun members() = Greeting("members")
 }
 
+class SignedGreetings : SignedService {
+    override suspend fun either() = Greeting("signed-either")
+    override suspend fun only() = Greeting("signed-only")
+}
+
 /** Server-sent event streams behind BearerAuth: the text writer (ticks) and the SSE plugin (ticksPlugin). */
 class TickStream : StreamService {
     override suspend fun ticks() = flowOf<Ticks>(Ticks.Tick(1), Ticks.Tick(2))
@@ -81,9 +91,33 @@ class ItemGreetings : DslItems {
     override suspend fun purge() = Greeting("purged")
 }
 
+/**
+ * The custom SignatureAuth scheme (http "Signature", which the generators cannot check themselves): an application
+ * provider accepting the header X-Signature: sig, installed under the scheme id and under SIGNATURE_PROVIDER (the
+ * name secure-resources.yaml maps it to).
+ */
+fun AuthenticationConfig.signatureProvider(name: String) {
+    provider(name) {
+        authenticate { context ->
+            val signature = context.call.request.headers["X-Signature"]
+            if (signature == "sig") {
+                context.principal(UserIdPrincipal("signature"))
+            } else {
+                val cause = if (signature == null) AuthenticationFailedCause.NoCredentials else AuthenticationFailedCause.InvalidCredentials
+                context.challenge(name, cause) { challenge, call ->
+                    call.respond(HttpStatusCode.Unauthorized)
+                    challenge.complete()
+                }
+            }
+        }
+    }
+}
+
 /** Bearer "secret" as BearerAuth; header X-Partner: partner as PartnerKey, mapped to PARTNER_PROVIDER via auth-providers. */
 fun Application.installSecureAuth() {
     install(Authentication) {
+        signatureProvider("SignatureAuth")
+        signatureProvider(SIGNATURE_PROVIDER)
         bearer("BearerAuth") {
             authenticate { credential -> if (credential.token == "secret") UserIdPrincipal("tester") else null }
         }
@@ -104,10 +138,16 @@ fun Application.installSecureAuth() {
     }
 }
 
-/** Credentials a request sends: bearer token and/or partner key (null: not sent). */
-data class Creds(val bearer: String? = null, val partner: String? = null) {
+/** Credentials a request sends: bearer token, partner key and/or custom signature (null: not sent). */
+data class Creds(val bearer: String? = null, val partner: String? = null, val signature: String? = null) {
     override fun toString() =
-        listOfNotNull(bearer?.let { "bearer=$it" }, partner?.let { "partner=$it" }).joinToString().ifEmpty { "anonymous" }
+        listOfNotNull(bearer?.let { "bearer=$it" }, partner?.let { "partner=$it" }, signature?.let { "signature=$it" })
+            .joinToString().ifEmpty { "anonymous" }
+}
+
+/** The generated client's customAuth hook for SignatureAuth: sends the signature as X-Signature. */
+fun signing(signature: String?): suspend (String) -> (HttpRequestBuilder.() -> Unit)? = { scheme ->
+    if (scheme != "SignatureAuth" || signature == null) null else fun HttpRequestBuilder.() { header("X-Signature", signature) }
 }
 
 private val ANONYMOUS = Creds()
@@ -116,6 +156,8 @@ private val BAD_BEARER = Creds(bearer = "wrong")
 private val PARTNER = Creds(partner = "partner")
 private val BAD_PARTNER = Creds(partner = "wrong")
 private val BOTH = Creds(bearer = "secret", partner = "partner")
+private val SIGNED = Creds(signature = "sig")
+private val BAD_SIGNED = Creds(signature = "wrong")
 
 /** Expected status per route and credentials: the same for every routing mode. */
 private val MATRIX: List<Triple<Pair<HttpMethod, String>, Creds, Int>> = buildList {
@@ -142,6 +184,9 @@ private val MATRIX: List<Triple<Pair<HttpMethod, String>, Creds, Int>> = buildLi
     expect(get, "/items", ANONYMOUS to 200)
     expect(HttpMethod.Post, "/items", BEARER to 200, ANONYMOUS to 401, PARTNER to 401)
     expect(HttpMethod.Delete, "/items", BOTH to 200, BEARER to 401, PARTNER to 401)
+    // The custom SignatureAuth scheme, through an installed provider: either it or a bearer token, or it alone.
+    expect(get, "/signed", SIGNED to 200, BEARER to 200, BAD_SIGNED to 401, ANONYMOUS to 401)
+    expect(get, "/signed/only", SIGNED to 200, BEARER to 401, BAD_SIGNED to 401, ANONYMOUS to 401)
     // Server-sent event streams (text writer and SSE plugin) inside the same authenticate(...) wrapper.
     expect(get, "/stream/ticks", BEARER to 200, ANONYMOUS to 401, BAD_BEARER to 401, PARTNER to 401)
     expect(get, "/stream/ticks-plugin", BEARER to 200, ANONYMOUS to 401, BAD_BEARER to 401)
@@ -154,6 +199,7 @@ private suspend fun HttpClient.checkMatrix(mode: String) {
             this.method = method
             creds.bearer?.let { bearerAuth(it) }
             creds.partner?.let { header("X-Partner", it) }
+            creds.signature?.let { header("X-Signature", it) }
         }.status.value
         if (status == expected) null else "$mode: ${method.value} $path [$creds] -> $status, expected $expected"
     }
@@ -175,6 +221,8 @@ private suspend fun SecureStoreApiClient.call(method: HttpMethod, path: String) 
         "GET /items" -> items.list()
         "POST /items" -> items.create()
         "DELETE /items" -> items.purge()
+        "GET /signed" -> signed.either()
+        "GET /signed/only" -> signed.only()
         "GET /stream/ticks" -> stream.ticks().toList()
         "GET /stream/ticks-plugin" -> stream.ticksPlugin().toList()
         else -> error("no client call for ${method.value} $path")
@@ -187,7 +235,7 @@ class SecureE2ETest {
     fun useAuthDrivesAuthenticateWrappers() = testApplication {
         application {
             installSecureAuth()
-            secureStoreModule(Greetings(), PartnerGreetings(), LobbyGreetings(), ItemGreetings(), TickStream())
+            secureStoreModule(Greetings(), PartnerGreetings(), LobbyGreetings(), ItemGreetings(), SignedGreetings(), TickStream())
         }
         fun api(token: String?, partner: String? = null) = SecureStoreApiClient(
             createClient {
@@ -249,14 +297,14 @@ class SecureE2ETest {
     fun generatedClientAuthMatrix() = testApplication {
         application {
             installSecureAuth()
-            secureStoreModule(Greetings(), PartnerGreetings(), LobbyGreetings(), ItemGreetings(), TickStream())
+            secureStoreModule(Greetings(), PartnerGreetings(), LobbyGreetings(), ItemGreetings(), SignedGreetings(), TickStream())
         }
         val failures = MATRIX.mapNotNull { (route, creds, expected) ->
             val (method, path) = route
             val api = SecureStoreApiClient(
                 createClient { secureStoreDefaults() },
                 "http://localhost",
-                SecureStoreAuth(bearerAuth = { creds.bearer }, partnerKey = { creds.partner }),
+                SecureStoreAuth(bearerAuth = { creds.bearer }, partnerKey = { creds.partner }, customAuth = signing(creds.signature)),
             )
             val status = try {
                 api.call(method, path)
@@ -273,7 +321,7 @@ class SecureE2ETest {
     fun providersAreCalledOncePerRequest() = testApplication {
         application {
             installSecureAuth()
-            secureStoreModule(Greetings(), PartnerGreetings(), LobbyGreetings(), ItemGreetings(), TickStream())
+            secureStoreModule(Greetings(), PartnerGreetings(), LobbyGreetings(), ItemGreetings(), SignedGreetings(), TickStream())
         }
         var bearerCalls = 0
         var partnerCalls = 0
@@ -298,11 +346,59 @@ class SecureE2ETest {
         assertEquals(3, bearerCalls)
     }
 
+    /** onUnauthorized: called once per call on a 401; true resends it once with credentials resolved again. */
+    @Test
+    fun refreshesOnceAfterUnauthorized() = testApplication {
+        application {
+            installSecureAuth()
+            secureStoreModule(Greetings(), PartnerGreetings(), LobbyGreetings(), ItemGreetings(), SignedGreetings(), TickStream())
+        }
+        var token = "stale"
+        var refreshes = 0
+        val api = SecureStoreApiClient(
+            createClient { secureStoreDefaults() },
+            "http://localhost",
+            SecureStoreAuth(bearerAuth = { token }, onUnauthorized = { schemes, response ->
+                assertEquals(listOf("BearerAuth"), schemes)
+                assertEquals(401, response.status.value)
+                refreshes++
+                token = "secret"
+                true
+            }),
+        )
+        assertEquals(Greeting("secret"), api.secure.secret())
+        assertEquals(1, refreshes)
+        assertEquals(Greeting("secret"), api.secure.secret())
+        assertEquals(1, refreshes)
+        // A stream is retried before any event is read.
+        token = "stale"
+        assertEquals(listOf<Ticks>(Ticks.Tick(1), Ticks.Tick(2)), api.stream.ticks().toList())
+        assertEquals(2, refreshes)
+
+        // At most one retry per call, and none when the hook answers false.
+        var attempts = 0
+        val hopeless = SecureStoreApiClient(
+            createClient { secureStoreDefaults() },
+            "http://localhost",
+            SecureStoreAuth(bearerAuth = { attempts++; "wrong" }, onUnauthorized = { _, _ -> true }),
+        )
+        assertEquals(401, assertFailsWith<ApiException> { hopeless.secure.secret() }.status)
+        assertEquals(2, attempts)
+        var declined = 0
+        val declining = SecureStoreApiClient(
+            createClient { secureStoreDefaults() },
+            "http://localhost",
+            SecureStoreAuth(bearerAuth = { declined++; "wrong" }, onUnauthorized = { _, _ -> false }),
+        )
+        assertEquals(401, assertFailsWith<ApiException> { declining.secure.secret() }.status)
+        assertEquals(1, declined)
+    }
+
     @Test
     fun dslRoutingAuthMatrix() = testApplication {
         application {
             installSecureAuth()
-            secureStoreModule(Greetings(), PartnerGreetings(), LobbyGreetings(), ItemGreetings(), TickStream())
+            secureStoreModule(Greetings(), PartnerGreetings(), LobbyGreetings(), ItemGreetings(), SignedGreetings(), TickStream())
         }
         client.checkMatrix("dsl")
     }
@@ -331,6 +427,10 @@ class SecureE2ETest {
                     override suspend fun list() = ResGreeting("items")
                     override suspend fun create() = ResGreeting("created")
                     override suspend fun purge() = ResGreeting("purged")
+                },
+                object : ResSigned {
+                    override suspend fun either() = ResGreeting("signed-either")
+                    override suspend fun only() = ResGreeting("signed-only")
                 },
                 object : ResStream {
                     override suspend fun ticks() = flowOf<ResTicks>(ResTicks.Tick(1))
@@ -371,6 +471,10 @@ class SecureE2ETest {
                     override suspend fun list() = NestGreeting("items")
                     override suspend fun create() = NestGreeting("created")
                     override suspend fun purge() = NestGreeting("purged")
+                },
+                object : NestSigned {
+                    override suspend fun either() = NestGreeting("signed-either")
+                    override suspend fun only() = NestGreeting("signed-only")
                 },
                 object : NestStream {
                     override suspend fun ticks() = flowOf<NestTicks>(NestTicks.Tick(1))

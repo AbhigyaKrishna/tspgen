@@ -244,6 +244,58 @@ export interface OperationIR extends DocInfo {
   decorators: DecoratorData;
   /** Resolved `@useAuth` (operation, then interface, then enclosing namespaces); absent when none applies. */
   auth?: AuthRequirementIR;
+  /** A `@list` operation (TypeSpec 1.x paging) whose paging shape clients can follow; absent otherwise. */
+  paging?: PagingIR;
+}
+
+/**
+ * How a `@list` operation pages: where each page carries its items and the links/token to the next page (from the
+ * success response), and which request parameters select a page. A next link or continuation token, when present,
+ * is what clients follow; otherwise they step `offset` (by the item count) or `pageIndex` (by one).
+ */
+export interface PagingIR {
+  /** The `@pageItems` array of the success response body. */
+  items: PagingFieldIR;
+  /** Item type of `items`. */
+  itemType: TypeRef;
+  nextLink?: PagingFieldIR;
+  prevLink?: PagingFieldIR;
+  firstLink?: PagingFieldIR;
+  lastLink?: PagingFieldIR;
+  /** `@continuationToken` on both sides: read from the response, sent back through the request parameter. */
+  continuationToken?: { response: PagingFieldIR; request: PagingParamIR };
+  offset?: PagingParamIR;
+  pageIndex?: PagingParamIR;
+  pageSize?: PagingParamIR;
+}
+
+/** A paging value of the success response: a property path in its body, or one of its headers. */
+export interface PagingFieldIR {
+  location: "body" | "header";
+  /** body: properties from the body root to the value; header: the one header property. */
+  path: PagingSegmentIR[];
+  /** Header field name (location "header"). */
+  header?: string;
+}
+
+/** One property along a paging path. */
+export interface PagingSegmentIR {
+  /** TypeSpec property name. */
+  name: string;
+  /** JSON name (`@encodedName("application/json", …)`, else `name`). */
+  wireName: string;
+  /** Id of the named model declaring the property (its `ModelIR`), when it is one. */
+  model?: string;
+}
+
+/** A paging request input: an operation parameter (`ParamIR.name`), or a property of the request body. */
+export interface PagingParamIR {
+  location: "query" | "header" | "path" | "cookie" | "body";
+  /** `ParamIR.name` of a parameter; the top-level body property's name for "body". */
+  name: string;
+  wireName: string;
+  /** location "body": properties from the body root (one, the only shape supported). */
+  path?: PagingSegmentIR[];
 }
 
 /**

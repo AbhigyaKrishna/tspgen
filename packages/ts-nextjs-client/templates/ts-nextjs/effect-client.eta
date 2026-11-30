@@ -82,6 +82,10 @@ export function create<%= service.name %>EffectClient(config: ConstructorParamet
 <% } -%>
 <% for (const op of group.operations) { if (op.webSocket) continue; -%>
       <%= op.name %>: <%= it.h.nextjs.isStream(op) ? "streamMethod" : "effectMethod" %>(<%= receiver %>.<%= op.name %>.bind(<%= receiver %>), <%= it.optionsIndex(op) %><%= it.schemas ? `, ${it.responseSchema(op)}` : "" %>),
+<% const pg = it.paging[op.id]; if (pg) { -%>
+      <%= pg.pages %>: streamMethod(<%= receiver %>.<%= pg.pages %>.bind(<%= receiver %>), <%= it.optionsIndex(op) %><%= it.schemas ? `, ${it.responseSchema(op)}` : "" %>),
+      <%= pg.items %>: streamMethod(<%= receiver %>.<%= pg.items %>.bind(<%= receiver %>), <%= it.optionsIndex(op) %><%= it.schemas ? `, ${op.paging.itemType.effectSchema}` : "" %>),
+<% } -%>
 <% } -%>
 <% if (!it.flat) { -%>
     },

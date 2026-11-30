@@ -1,5 +1,18 @@
 <% const n = it.h.nextjs; -%>
 <% const key = (...parts) => [...(!it.keyPrefix ? [] : [it.keyPrefix]), ...parts].map((p) => it.h.str(p)).join(", "); -%>
+<% if (it.bigintKeys) { -%>
+/**
+ * A query-key part with every `bigint` as `{ bigint: "<digits>" }`: TanStack Query hashes keys with JSON.stringify,
+ * which throws on `bigint` (`big-numbers: bigint`).
+ */
+function keyPart(value: unknown): unknown {
+  if (typeof value === "bigint") return { bigint: value.toString() };
+  if (Array.isArray(value)) return value.map(keyPart);
+  if (typeof value === "object" && value !== null) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, keyPart(v)]));
+  return value;
+}
+
+<% } -%>
 <% it.services.forEach((s, si) => { -%>
 <% if (si > 0) { -%>
 
@@ -10,7 +23,7 @@ export const <%= n.names.keys(s) %> = {
   <%= prop %>: {
     all: [<%~ key(s.name, prop) %>] as const,
 <% for (const op of it.queryOps(g)) { const params = n.paramsDecl(g, op); -%>
-    <%= op.name %>: (<%= params %>) => [<%~ key(s.name, prop, op.name) %><%= params ? ", params" : "" %>] as const,
+    <%= op.name %>: (<%= params %>) => [<%~ key(s.name, prop, op.name) %><%= params ? (it.bigintKeys ? ", keyPart(params)" : ", params") : "" %>] as const,
 <% } -%>
   },
 <% } -%>

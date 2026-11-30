@@ -66,6 +66,7 @@ export function planEffectFile(
   ir: TsIR & { modelsPrefix?: string },
   options: NextClientOptions,
   ctx: TargetContext,
+  paging: Record<string, { pages: string; items: string }> = {},
 ): FileSpec {
   const flat = options["client-style"] === "flat";
   const path = flat ? "effect" : "client/effect";
@@ -74,7 +75,8 @@ export function planEffectFile(
     : "HttpError";
   const services = ir.services.filter((s) => s.groups.length);
   const operations = services.flatMap((s) => s.groups.flatMap((g) => g.operations));
-  const streams = operations.some(nextjsHelpers.isStream);
+  const pagingOps = operations.filter((op) => paging[op.id] !== undefined && op.paging);
+  const streams = operations.some(nextjsHelpers.isStream) || pagingOps.length > 0;
   const imports: TsImport[] = [
     ...["Data", "Effect", ...(streams ? ["Stream"] : []), ...(ir.effect ? ["Schema"] : [])].map((name) => ({
       name,
@@ -95,6 +97,7 @@ export function planEffectFile(
       typeOnly: false,
     })),
     ...(ir.effect ? operations.flatMap(responseUses).flatMap((t) => t.effectImports ?? []) : []),
+    ...(ir.effect ? pagingOps.flatMap((op) => op.paging!.itemType.effectImports ?? []) : []),
   ];
   checkClientNames(ir, imports, ctx);
   return {
@@ -116,6 +119,7 @@ export function planEffectFile(
             Number(op.params.some((p) => p.location === "query"))
           : Number(nextjsHelpers.hasParams(op)),
       responseSchema,
+      paging,
     },
   };
 }

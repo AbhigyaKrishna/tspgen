@@ -26,3 +26,330 @@ export const unixTimestampCodec = z.codec(z.number().int(), z.date(), {
   encode: (value) => Math.floor(value.getTime() / 1000),
 });
 <% } -%>
+<% const big = ["bigIntNumber", "bigIntString", "integerText", "decimalText"].filter((c) => codecs.includes(c)); -%>
+<% if (big.length) { -%>
+<% if (codecs.some((c) => !big.includes(c))) { -%>
+
+<% } -%>
+/**
+ * An exact JSON number: its source text, kept where a JavaScript `number` would round it (`big-numbers`).
+ * `JSON.stringify` writes it as the bare number (`JSON.rawJSON` where available; see `stringifyJson`).
+ */
+export class JsonNumber {
+  constructor(readonly source: string) {}
+  toString(): string {
+    return this.source;
+  }
+  toJSON(): unknown {
+    return rawNumber(this.source);
+  }
+}
+
+/** A JSON number value: a number, an exact JsonNumber, its text, or a bigint. */
+export type WireNumber = number | JsonNumber | string | bigint;
+
+const JSON_NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/;
+const DECIMAL_TEXT = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/;
+const RAW_PREFIX = "\u0000tspgen-number:";
+const RAW_PLACEHOLDER = /"\\u0000tspgen-number:([^"]*)"/g;
+const nativeRawJson = (JSON as { rawJSON?: (text: string) => unknown }).rawJSON;
+
+function rawNumber(text: string): unknown {
+  return nativeRawJson ? nativeRawJson(text) : RAW_PREFIX + text;
+}
+
+/** [sign, digits, exponent] of a decimal text (digits without leading/trailing zeros, "" for zero); undefined if not one. */
+function decimalParts(text: string): [string, string, number] | undefined {
+  const match = DECIMAL_TEXT.exec(text);
+  if (!match) return undefined;
+  const fraction = match[3] ?? "";
+  let digits = (match[2]! + fraction).replace(/^0+/, "");
+  let exponent = Number(match[4] ?? 0) - fraction.length;
+  while (digits.endsWith("0")) {
+    digits = digits.slice(0, -1);
+    exponent++;
+  }
+  return [digits && match[1] === "-" ? "-" : "", digits, digits ? exponent : 0];
+}
+
+/** Whether source names a different value than the number it parsed to (it exceeds a JavaScript number). */
+function lossy(value: number, source: string): boolean {
+  if (String(value) === source) return false;
+  const a = decimalParts(source);
+  const b = decimalParts(String(value));
+  return !a || !b || a[0] !== b[0] || a[1] !== b[1] || a[2] !== b[2];
+}
+
+/** Exact comparison of two decimal texts: negative, zero or positive (NaN when either is not a number). */
+export function compareDecimal(a: string, b: string): number {
+  const x = decimalParts(a);
+  const y = decimalParts(b);
+  if (!x || !y) return Number.NaN;
+  const sign = (p: [string, string, number]) => (p[1] === "" ? 0 : p[0] === "-" ? -1 : 1);
+  if (sign(x) !== sign(y)) return Math.sign(sign(x) - sign(y));
+  if (sign(x) === 0) return 0;
+  // Same sign: compare magnitudes by order of magnitude, then digit by digit.
+  const magnitude = (p: [string, string, number]) => p[1].length + p[2];
+  let result = magnitude(x) - magnitude(y);
+  if (result === 0) {
+    const length = Math.max(x[1].length, y[1].length);
+    const dx = x[1].padEnd(length, "0");
+    const dy = y[1].padEnd(length, "0");
+    result = dx < dy ? -1 : dx > dy ? 1 : 0;
+  }
+  return result === 0 ? 0 : sign(x) * Math.sign(result);
+}
+
+/** Canonical integer text of a wire number (1e3 → "1000"), or undefined when it is not an integer. */
+export function toIntegerText(value: unknown): string | undefined {
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value === "number") return Number.isInteger(value) ? BigInt(value).toString() : undefined;
+  const text = value instanceof JsonNumber ? value.source : typeof value === "string" ? value : undefined;
+  const parts = text === undefined ? undefined : decimalParts(text);
+  if (!parts || parts[2] < 0) return undefined;
+  return parts[1] === "" ? "0" : parts[0] + parts[1] + "0".repeat(parts[2]);
+}
+
+/** Exact decimal text of a wire number (its JSON source text), or undefined when it is not a finite number. */
+export function toDecimalText(value: unknown): string | undefined {
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : undefined;
+  const text = value instanceof JsonNumber ? value.source : typeof value === "string" ? value : undefined;
+  return text !== undefined && decimalParts(text) ? text : undefined;
+}
+
+/** A JsonNumber for a decimal text, normalized to a valid JSON number (007 → 7). */
+export function toJsonNumber(text: string): JsonNumber {
+  if (JSON_NUMBER.test(text)) return new JsonNumber(text);
+  const parts = decimalParts(text);
+  if (!parts) throw new TypeError("Not a decimal number: " + text);
+  return new JsonNumber(parts[1] === "" ? "0" : parts[0] + parts[1] + "e" + parts[2]);
+}
+
+/** Source texts of numbers not written as JavaScript writes them, by parsed holder (object or array) and key; see parseJson / exactKeys. */
+const sources = new WeakMap<object, Map<string, string>>();
+
+function record(holder: object, key: string, source: string): void {
+  let keys = sources.get(holder);
+  if (!keys) sources.set(holder, (keys = new Map()));
+  keys.set(key, source);
+}
+
+let reviverSource: boolean | undefined;
+
+/** Whether JSON.parse passes revivers the source text of primitives (ES2025 JSON.parse source text access). */
+function hasReviverSource(): boolean {
+  if (reviverSource === undefined) {
+    let found = false;
+    JSON.parse("1", (_key: string, value: unknown, context?: { source?: string }) => {
+      found = context?.source === "1";
+      return value;
+    });
+    reviverSource = found;
+  }
+  return reviverSource;
+}
+
+/**
+ * JSON.parse keeping the source text of numbers (those a JavaScript number would round or write differently): values
+ * stay plain JSON, and big-number schemas (exactKeys) read the recorded text where they expect a big number. A root
+ * number a JavaScript number would round is returned as a JsonNumber. Uses the reviver's source text where supported, else a small lossless parser.
+ */
+export function parseJson(text: string): unknown {
+  if (!hasReviverSource()) return parseLossless(text);
+  let root: string | undefined;
+  const value: unknown = JSON.parse(text, function (this: object, key: string, value: unknown, context?: { source?: string }) {
+    root = undefined;
+    // Every number not written as JavaScript would (12.50, 1e3, 2^53 + 1) is recorded: big-number schemas keep its text.
+    if (typeof value === "number" && context?.source !== undefined && context.source !== String(value)) {
+      record(this, key, context.source);
+      if (lossy(value, context.source)) root = context.source;
+    }
+    return value;
+  });
+  // The reviver's last call is the root's: root is set only when the whole document is a lossy number.
+  return root !== undefined ? new JsonNumber(root) : value;
+}
+
+/** A JSON parser recording lossy numbers like parseJson, for runtimes without reviver source text. */
+function parseLossless(text: string): unknown {
+  let i = 0;
+  const fail = (): never => {
+    throw new SyntaxError("Unexpected token in JSON at position " + i);
+  };
+  const space = () => {
+    while (i < text.length && " \t\n\r".includes(text[i]!)) i++;
+  };
+  const string = (): string => {
+    const match = /"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/y;
+    match.lastIndex = i;
+    const found = match.exec(text) ?? fail();
+    i = match.lastIndex;
+    return JSON.parse(found[0]) as string;
+  };
+  const set = (holder: object, key: string, value: unknown) =>
+    Object.defineProperty(holder, key, { value, enumerable: true, writable: true, configurable: true });
+  const value = (holder: object | undefined, key: string): unknown => {
+    space();
+    const c = text[i];
+    if (c === "{") {
+      i++;
+      const object: Record<string, unknown> = {};
+      space();
+      if (text[i] === "}") return (i++, object);
+      for (;;) {
+        space();
+        if (text[i] !== '"') fail();
+        const name = string();
+        space();
+        if (text[i++] !== ":") fail();
+        set(object, name, value(object, name));
+        space();
+        const next = text[i++];
+        if (next === "}") return object;
+        if (next !== ",") fail();
+      }
+    }
+    if (c === "[") {
+      i++;
+      const array: unknown[] = [];
+      space();
+      if (text[i] === "]") return (i++, array);
+      for (;;) {
+        array.push(value(array, String(array.length)));
+        space();
+        const next = text[i++];
+        if (next === "]") return array;
+        if (next !== ",") fail();
+      }
+    }
+    if (c === '"') return string();
+    for (const [word, literal] of [["true", true], ["false", false], ["null", null]] as const) {
+      if (text.startsWith(word, i)) return ((i += word.length), literal);
+    }
+    const number = /-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?/y;
+    number.lastIndex = i;
+    const source = (number.exec(text) ?? fail())[0];
+    i = number.lastIndex;
+    const parsed = Number(source);
+    if (source === String(parsed)) return parsed;
+    if (!holder) return lossy(parsed, source) ? new JsonNumber(source) : parsed;
+    record(holder, key, source);
+    return parsed;
+  };
+  const result = value(undefined, "");
+  space();
+  if (i < text.length) fail();
+  return result;
+}
+
+/**
+ * JSON.stringify writing JsonNumbers (and any bigint) as bare JSON numbers: JSON.rawJSON where available, else
+ * placeholders replaced in the output.
+ */
+export function stringifyJson(value: unknown): string {
+  const text: string | undefined = JSON.stringify(value, (_key, v: unknown) => (typeof v === "bigint" ? rawNumber(v.toString()) : v));
+  return !nativeRawJson && text !== undefined && text.includes("tspgen-number:") ? text.replace(RAW_PLACEHOLDER, "$1") : (text as string);
+}
+
+/** A copy of a parsed object/array with the recorded exact numbers of keys ("*": all but except) as JsonNumbers. */
+export function restoreExact(value: unknown, keys: readonly string[] | "*", except: readonly string[] = []): unknown {
+  if (typeof value !== "object" || value === null) return value;
+  const recorded = sources.get(value);
+  if (!recorded) return value;
+  const copy = (Array.isArray(value) ? [...value] : { ...value }) as Record<string, unknown>;
+  for (const [key, source] of recorded) {
+    if (keys === "*" ? !except.includes(key) : keys.includes(key)) copy[key] = new JsonNumber(source);
+  }
+  return copy;
+}
+<% if (it.zod) { -%>
+
+/** schema reading the exact text parseJson recorded for keys of the parsed object/array (see restoreExact). */
+export function exactKeys<T extends z.ZodType>(schema: T, keys: readonly string[] | "*", except: readonly string[] = []) {
+  return z.codec(z.unknown(), schema, {
+    decode: (value) => restoreExact(value, keys, except) as z.input<T>,
+    encode: (value) => value,
+  });
+}
+
+<% if (big.some((c) => c !== "bigIntString" && c !== "decimalText")) { -%>
+const wireInteger = z.custom<WireNumber>((value) => toIntegerText(value) !== undefined, "Expected an integer");
+<% } -%>
+<% if (big.includes("decimalText")) { -%>
+const wireDecimal = z.custom<WireNumber>((value) => toDecimalText(value) !== undefined, "Expected a number");
+<% } -%>
+<% if (big.includes("bigIntNumber")) { -%>
+
+/** A JSON-number integer (exact beyond 2^53) as a bigint. */
+export const bigIntNumber = z.codec(wireInteger, z.bigint(), {
+  decode: (value) => BigInt(toIntegerText(value)!),
+  encode: (value) => new JsonNumber(value.toString()),
+});
+<% } -%>
+<% if (big.includes("bigIntString")) { -%>
+
+/** An @encode(string) integer (a JSON string) as a bigint. */
+export const bigIntString = z.codec(z.string().regex(/^-?\d+$/), z.bigint(), {
+  decode: (value) => BigInt(value),
+  encode: (value) => value.toString(),
+});
+<% } -%>
+<% if (big.includes("integerText")) { -%>
+
+/** A JSON-number integer (exact beyond 2^53) as its decimal text. */
+export const integerText = z.codec(wireInteger, z.string().regex(/^-?\d+$/), {
+  decode: (value) => toIntegerText(value)!,
+  encode: (value) => new JsonNumber(value),
+});
+<% } -%>
+<% if (big.includes("decimalText")) { -%>
+
+/** A JSON number (any precision) as its exact decimal text; a JSON string holding one is accepted too. */
+export const decimalText = z.codec(wireDecimal, z.string().regex(/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/), {
+  decode: (value) => toDecimalText(value)!,
+  encode: (value) => toJsonNumber(value),
+});
+<% } -%>
+<% } -%>
+<% if (it.effect) { -%>
+
+/** Effect counterpart of exactKeys. */
+export function exactKeysEffect<T>(schema: Schema.Codec<T, unknown>, keys: readonly string[] | "*", except: readonly string[] = []): Schema.Codec<T, unknown> {
+  const transformation = SchemaTransformation.transform<unknown, unknown>({ decode: (value) => restoreExact(value, keys, except), encode: (value) => value });
+  return Schema.Unknown.pipe(Schema.decodeTo(schema, transformation)) as unknown as Schema.Codec<T, unknown>;
+}
+<% if (big.some((c) => c !== "bigIntString" && c !== "decimalText")) { -%>
+
+const WireIntegerEffect = Schema.declare((value: unknown): value is WireNumber => toIntegerText(value) !== undefined);
+<% } -%>
+<% if (big.includes("decimalText")) { -%>
+
+const WireDecimalEffect = Schema.declare((value: unknown): value is WireNumber => toDecimalText(value) !== undefined);
+<% } -%>
+<% if (big.includes("bigIntNumber")) { -%>
+
+export const BigIntNumberEffect = WireIntegerEffect.pipe(
+  Schema.decodeTo(Schema.BigInt, SchemaTransformation.transform({ decode: (value: WireNumber) => BigInt(toIntegerText(value)!), encode: (value: bigint): WireNumber => new JsonNumber(value.toString()) })),
+);
+<% } -%>
+<% if (big.includes("bigIntString")) { -%>
+
+export const BigIntStringEffect = Schema.String.check(Schema.isPattern(/^-?\d+$/)).pipe(
+  Schema.decodeTo(Schema.BigInt, SchemaTransformation.transform({ decode: (value: string) => BigInt(value), encode: (value: bigint) => value.toString() })),
+);
+<% } -%>
+<% if (big.includes("integerText")) { -%>
+
+export const IntegerTextEffect = WireIntegerEffect.pipe(
+  Schema.decodeTo(Schema.String.check(Schema.isPattern(/^-?\d+$/)), SchemaTransformation.transform({ decode: (value: WireNumber) => toIntegerText(value)!, encode: (value: string): WireNumber => new JsonNumber(value) })),
+);
+<% } -%>
+<% if (big.includes("decimalText")) { -%>
+
+export const DecimalTextEffect = WireDecimalEffect.pipe(
+  Schema.decodeTo(Schema.String.check(Schema.isPattern(/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/)), SchemaTransformation.transform({ decode: (value: WireNumber) => toDecimalText(value)!, encode: (value: string): WireNumber => toJsonNumber(value) })),
+);
+<% } -%>
+<% } -%>
+<% } -%>

@@ -10,11 +10,39 @@
   terminal?: boolean;
 }
 
-/** One server-sent event: `event:` (absent for the default "message" type), `data:` lines joined with "\n", last `id:`. */
+/** One server-sent event: `event:` (absent for the default "message" type), `data:` lines joined with "\n", last `id:`, its `retry:`. */
 <%= ex %>interface RawEvent {
   event?: string;
   data: string;
   id?: string;
+  retry?: number;
+}
+
+/**
+ * Re-opening a dropped event stream (`sseReconnect` in the client configuration). Without it a stream ends when its
+ * connection does. With it, a stream whose connection fails or ends before a terminal event is requested again with
+ * `Last-Event-ID` set to the last event id seen, after the server's last `retry:` delay, else after
+ * `initialDelayMs` doubled per consecutive failed attempt up to `maxDelayMs`. A terminal event, a 204 response,
+ * an error status below 500 or an abort ends the stream; 5xx responses are retried. Only GET and HEAD requests
+ * reconnect unless `allowUnsafeMethods` is set.
+ */
+export interface SseReconnect {
+  /** Consecutive reconnection attempts before giving up (default 5); receiving an event resets the count. */
+  maxAttempts?: number;
+  /** Delay before the first reconnection attempt in milliseconds (default 1000). */
+  initialDelayMs?: number;
+  /** Longest backoff delay in milliseconds (default 30000); a server's `retry:` is used as it is. */
+  maxDelayMs?: number;
+  /** Also reconnect streams of other methods (e.g. POST), which may not be safe to send twice (default false). */
+  allowUnsafeMethods?: boolean;
+}
+
+/** What a stream has read so far: the last event id and `retry:` delay, whether a terminal event or a dropped read ended it. */
+<%= ex %>interface SseState {
+  lastEventId?: string | undefined;
+  retry?: number | undefined;
+  terminated?: boolean | undefined;
+  dropped?: boolean | undefined;
 }
 
 /** Longest line and longest event data (characters) a stream may send; longer ones fail the stream. */
@@ -22,10 +50,11 @@ const MAX_SSE_SIZE = 1 << 20;
 
 /**
  * Parses a text/event-stream body. Lines end with CRLF, LF or CR (also across chunks); a leading byte order mark,
- * comments and `retry:` are skipped; an event without data, or unterminated at the end of the body, is not
- * dispatched; a line or event data over 1 MiB throws. Stopping the iteration cancels the body.
+ * comments are skipped; an event without data, or unterminated at the end of the body, is not dispatched (an
+ * id-only event still updates `state.lastEventId`); `retry:` (digits only) is reported on the event and in `state`;
+ * a line or event data over 1 MiB throws; a failing read sets `state.dropped`. Stopping the iteration cancels the body.
  */
-<%= ex %>async function* readEvents(body: ReadableStream<Uint8Array> | null): AsyncGenerator<RawEvent, void, undefined> {
+<%= ex %>async function* readEvents(body: ReadableStream<Uint8Array> | null, state?: SseState): AsyncGenerator<RawEvent, void, undefined> {
   if (!body) return;
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -35,9 +64,16 @@ const MAX_SSE_SIZE = 1 << 20;
   let size = 0;
   let event: string | undefined;
   let id: string | undefined;
+  let retry: number | undefined;
   try {
     for (;;) {
-      const chunk = await reader.read();
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunk = await reader.read();
+      } catch (error) {
+        if (state) state.dropped = true;
+        throw error;
+      }
       if (chunk.done) return;
       // Multi-byte characters split across chunks are completed by the next chunk.
       const text = decoder.decode(chunk.value, { stream: true });
@@ -56,10 +92,13 @@ const MAX_SSE_SIZE = 1 << 20;
         line = "";
         start = i + 1;
         if (field === "") {
-          if (data.length > 0) yield { data: data.join("\n"), ...(event !== undefined ? { event } : {}), ...(id !== undefined ? { id } : {}) };
+          if (state) state.lastEventId = id;
+          const dispatch = data.length > 0 ? { data: data.join("\n"), ...(event !== undefined ? { event } : {}), ...(id !== undefined ? { id } : {}), ...(retry !== undefined ? { retry } : {}) } : undefined;
           data = [];
           size = 0;
           event = undefined;
+          retry = undefined;
+          if (dispatch) yield dispatch;
           continue;
         }
         if (field.startsWith(":")) continue;
@@ -73,6 +112,10 @@ const MAX_SSE_SIZE = 1 << 20;
         }
         else if (name === "event") event = value || undefined;
         else if (name === "id" && !value.includes("\0")) id = value;
+        else if (name === "retry" && /^[0-9]+$/.test(value)) {
+          retry = Number(value);
+          if (state) state.retry = retry;
+        }
       }
       line += text.slice(start);
       if (line.length > MAX_SSE_SIZE) throw new Error(`Server-sent event line longer than ${MAX_SSE_SIZE} characters`);
@@ -86,8 +129,8 @@ const MAX_SSE_SIZE = 1 << 20;
  * The events of a stream body: with `specs`, `{ event, data }` values picked by event name (literal data first) and
  * decoded, unknown events skipped, ending after a terminal event; without, the raw events.
  */
-<%= ex %>async function* decodeEvents(body: ReadableStream<Uint8Array> | null, specs: readonly EventSpec[] | undefined): AsyncGenerator<unknown, void, undefined> {
-  for await (const raw of readEvents(body)) {
+<%= ex %>async function* decodeEvents(body: ReadableStream<Uint8Array> | null, specs: readonly EventSpec[] | undefined, state?: SseState): AsyncGenerator<unknown, void, undefined> {
+  for await (const raw of readEvents(body, state)) {
     if (!specs) {
       yield raw;
       continue;
@@ -95,7 +138,9 @@ const MAX_SSE_SIZE = 1 << 20;
     const named = specs.filter((s) => s.event === (raw.event ?? "message"));
     const spec = named.find((s) => s.literal !== undefined && s.literal === raw.data) ?? named.find((s) => s.literal === undefined);
     if (!spec) continue;
-    yield { event: spec.event, data: spec.literal !== undefined ? spec.value : decodeData(spec.data, raw.data) };
+    const value = { event: spec.event, data: spec.literal !== undefined ? spec.value : decodeData(spec.data, raw.data) };
+    if (spec.terminal && state) state.terminated = true;
+    yield value;
     if (spec.terminal) return;
   }
 }
@@ -104,7 +149,7 @@ const MAX_SSE_SIZE = 1 << 20;
 function decodeData(kind: EventSpec["data"], data: string): unknown {
   switch (kind) {
     case "json":
-      return JSON.parse(data);
+      return <%= it.exact ? "parseJson" : "JSON.parse" %>(data);
     case "number":
       if (!/^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(data)) throw new Error(`Invalid number in event data: ${JSON.stringify(data)}`);
       return Number(data);
@@ -113,5 +158,73 @@ function decodeData(kind: EventSpec["data"], data: string): unknown {
       return data === "true";
     default:
       return data;
+  }
+}
+
+/** Resolves after `ms`, or rejects with the signal's reason when it aborts first. */
+function sseDelay(ms: number, signal: AbortSignal | null | undefined): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/** An error worth reconnecting after: a network failure (fetch's TypeError) or a 5xx status error. */
+function sseRetryable(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" ? status >= 500 : error instanceof TypeError;
+}
+
+/**
+ * The values `read` yields from the response `open` returns (it throws for error statuses), re-opening the stream as
+ * `settings` say (see SseReconnect) with the last event id; without settings, or for a method that is not safe to
+ * repeat, one request as before. A 204 response ends the stream.
+ */
+<%= ex %>async function* reconnectEvents<T>(
+  settings: SseReconnect | undefined,
+  method: string,
+  signal: AbortSignal | null | undefined,
+  open: (lastEventId: string | undefined) => Promise<Response>,
+  read: (res: Response, state: SseState) => AsyncIterable<T>,
+): AsyncGenerator<T, void, undefined> {
+  const enabled = settings !== undefined && (settings.allowUnsafeMethods === true || method === "GET" || method === "HEAD");
+  const maxAttempts = settings?.maxAttempts ?? 5;
+  const state: SseState = {};
+  let failures = 0;
+  for (;;) {
+    let failure: unknown;
+    let failed = false;
+    try {
+      const res = await open(state.lastEventId || undefined);
+      if (res.status === 204) {
+        await res.body?.cancel().catch(() => undefined);
+        return;
+      }
+      state.dropped = false;
+      for await (const value of read(res, state)) {
+        failures = 0;
+        yield value;
+      }
+      if (!enabled || state.terminated) return;
+    } catch (error) {
+      // A decoding or validation failure, an abort or a client error is not a dropped connection.
+      if (!enabled || signal?.aborted || !(state.dropped || sseRetryable(error))) throw error;
+      failure = error;
+      failed = true;
+    }
+    if (++failures > maxAttempts) {
+      if (failed) throw failure;
+      return;
+    }
+    const backoff = Math.min((settings!.initialDelayMs ?? 1000) * 2 ** (failures - 1), settings!.maxDelayMs ?? 30_000);
+    await sseDelay(state.retry ?? backoff, signal);
   }
 }

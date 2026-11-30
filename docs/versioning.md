@@ -36,8 +36,8 @@ model Pet {
   in `models/<pkg>/models/ApiVersionConstants.kt` (not `ApiVersion.kt`, the file of a version enum named
   `ApiVersion`); TypeScript `export const API_VERSION = "2024-06-01"` at the end of
   `models/index.ts` (or `types.ts` with `layout: single-file`). With several versioned services each gets
-  `<SERVICE>_API_VERSION` (`PET_STORE_API_VERSION`). Clients do not send the version by themselves (use a
-  header/query parameter declared in the spec, or `ClientConfig` / `defaultRequest` headers). The version enum
+  `<SERVICE>_API_VERSION` (`PET_STORE_API_VERSION`). Clients do not send the version unless the `api-version` target option is set (see
+  [Sending the version on the wire](#sending-the-version-on-the-wire)). The version enum
   itself is generated only if a model or parameter references it. In TypeScript a generated type named like a
   constant (`@TS.name("API_VERSION")`) is an error (`api-version-name-clash`) and the constant is left out,
   rather than one silently shadowing the other.
@@ -56,3 +56,44 @@ model Pet {
   verb and route in a later version (`@removed(Versions.v2) op getV1` + `@added(Versions.v2) op getV2`) fails
   with `@typespec/http/duplicate-operation`, whatever version is generated. Mark both `@sharedRoute`, or keep
   one operation and change it with `@returnTypeChangedFrom` / `@typeChangedFrom` / `@added` parameters.
+
+## Sending the version on the wire
+
+The `api-version` option of the Kotlin Ktor and TypeScript targets makes the generated code carry the selected
+version of a `@versioned` service in a header or query parameter. Without the option nothing is sent or checked, and
+unversioned services are never affected. The value is the version enum member's value (`"2024-06-01"`, or the
+member name when it has no value), the version selected by the `version` option.
+
+```yaml
+targets:
+  - "@abhigyakrishna/tspgen-kotlin-ktor-client":     { api-version: { in: header, name: X-Api-Version } }
+  - "@abhigyakrishna/tspgen-kotlin-ktor-server":     { api-version: { in: header, name: X-Api-Version } }
+  - "@abhigyakrishna/tspgen-ts-nextjs-client":       { api-version: { in: query, name: api-version } }
+  - "@abhigyakrishna/tspgen-ts-express-server":      { api-version: { in: header, name: X-Api-Version } }
+```
+
+`in` is `header` or `query`; `name` is the header or query parameter name.
+
+**Clients**
+
+- Kotlin Ktor: every group client and the `<Service>ApiClient` take a trailing `apiVersion: String? = "2024-06-01"`
+  constructor parameter; pass another value to send it, or `null` to send nothing.
+- TypeScript (Next.js grouped, flat and Effect clients): `ClientConfig.apiVersion` / `ClientOptions.apiVersion`
+  (`string | false`; Effect clients take the config of the client they wrap). Unset sends the generated version; a
+  string replaces it; `false` sends none. It overrides a header of the same name in the client's static `headers`.
+- An operation that declares a parameter of the same name (header names compare case-insensitively) is not given a
+  second one: the operation's own value is sent (Kotlin: only that parameter; TypeScript: the parameter wins, and the
+  version is sent when the optional parameter is unset). WebSocket operations send the version with their handshake.
+
+**Servers**
+
+- Kotlin Ktor: every operation (WebSocket upgrades aside, and operations that declare the parameter themselves)
+  starts by checking the request; a missing or different value throws `BadRequestException`, which `<svc>Errors()`
+  answers as 400 with the detail `Missing X-Api-Version header: expected "2024-06-01"` (or `Unsupported …`).
+  `<Service>ApiVersion.kt` holds the served version (`<SERVICE>_SERVED_API_VERSION`) and the application attribute
+  `<Service>ApiVersionValidation`; `<svc>Module(…, validateApiVersion = false)` (or putting `false` in that
+  attribute when you install the routes yourself) turns the check off.
+- TypeScript Express: the same check runs in every HTTP route (a `RequestValidationError`, 400, with
+  `{ "message": "Missing X-Api-Version header: expected \"2024-06-01\"" }`); the router options take
+  `validateApiVersion: false` to accept any value.
+- Authentication runs before the version check, so an unauthenticated request answers 401 first.

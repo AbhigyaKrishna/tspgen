@@ -1,0 +1,77 @@
+<% const p = it.paging; const op = it.op; const c = it.h.ktorClient; const auth = it.extras[op.id].auth; const FLOW = "kotlinx.coroutines.flow.Flow"; -%>
+
+    /**
+<% if (p.strategy === "link") { -%>
+     * Every page of [<%= op.name %>]: the first page, then each page its next link points to (resolved against the base
+     * URL, with the same headers and credentials) until a page has none. A link seen twice fails the flow.
+<% } else if (p.strategy === "token") { -%>
+     * Every page of [<%= op.name %>], sending each page's continuation token back until a page has none. A token seen twice
+     * fails the flow.
+<% } else { -%>
+     * Every page of [<%= op.name %>], advancing the <%= p.strategy === "offset" ? "offset by each page's item count" : "page index by one" %> until a page
+     * is empty<%= p.pageSize ? " or shorter than the page size" : "" %>.
+<% } -%>
+     */
+    fun <%= p.pages %>(<%= c.signature(op) %>): <%= FLOW %><<%~ p.pageType %>> = flow {
+<% if (p.strategy === "link") { -%>
+        var currentPage = <%= op.name %>(<%~ p.args() %>)
+        emit(currentPage)
+        val seenLinks = HashSet<String>()
+        while (true) {
+            val nextLink = <%~ p.next.expr("currentPage") %><%= p.next.nullable ? "?" : "" %>.toString()<%= p.next.nullable ? " ?: break" : "" %>
+            if (nextLink.isEmpty()) break
+            check(seenLinks.add(nextLink)) { "<%= op.name.replaceAll("`", "") %> returned the next link $nextLink twice" }
+            currentPage = <%= p.nextPage %>(nextLink<%= p.linkParams.map((n) => `, ${n}`).join("") %>)
+            emit(currentPage)
+        }
+<% } else if (p.strategy === "token") { -%>
+        var pageCursor = <%~ p.initial %>
+        val seenTokens = HashSet<String>()
+        while (true) {
+            val currentPage = <%= op.name %>(<%~ p.args("pageCursor") %>)
+            emit(currentPage)
+            val nextToken = <%~ p.next.expr("currentPage") %><%= p.next.nullable ? " ?: break" : "" %>
+            if (nextToken.toString().isEmpty()) break
+            check(seenTokens.add(nextToken.toString())) { "<%= op.name.replaceAll("`", "") %> returned the continuation token $nextToken twice" }
+            pageCursor = nextToken
+        }
+<% } else { -%>
+        var pagePosition = <%~ p.initial %>
+        while (true) {
+            val currentPage = <%= op.name %>(<%~ p.args("pagePosition") %>)
+            emit(currentPage)
+            val pageCount = <%~ p.itemsOf("currentPage") %>.size
+            if (pageCount == 0) break
+<% if (p.pageSize) { -%>
+            if (<%= p.pageSize.nullable ? `${p.pageSize.name} != null && ` : "" %>pageCount < <%= p.pageSize.name %>) break
+<% } -%>
+            pagePosition += <%= p.strategy === "offset" ? "pageCount" : "1" %>
+        }
+<% } -%>
+    }
+
+    /** Every item of every page of [<%= op.name %>] (see [<%= p.pages %>]). */
+    fun <%= p.items %>(<%= c.signature(op) %>): <%= FLOW %><<%~ p.itemType %>> = flow {
+        <%= p.pages %>(<%~ p.args() %>).collect { itemsPage -> <%~ p.itemsOf("itemsPage") %>.forEach { emit(it) } }
+    }
+<% if (p.strategy === "link") { const headers = op.params.filter((x) => p.linkParams.includes(x.name)); -%>
+
+    private suspend fun <%= p.nextPage %>(link: String<%= headers.map((x) => `, ${x.name}: ${x.type.text}`).join("") %>): <%~ p.pageType %> {
+<% if (auth) { -%>
+        val <%= auth.variable %> = AuthCall(<%~ auth.alternatives %>, <%~ auth.customAuth %>, <%~ auth.onUnauthorized %>)
+<% } -%>
+        return <%= auth ? auth.variable + ".retrying { " : "" %>executeApiRequest(http, resolvePageLink(baseUrl, link), HttpMethod.Get, emptyList(), {
+<% for (const line of c.requestLines({ ...op, body: undefined }, it.apiVersion)) { -%>
+            <%~ line %>
+<% } -%>
+<% if (auth) { -%>
+            applyAuth(<%= auth.variable %>)
+<% } -%>
+        }, { response ->
+<% if (auth) { -%>
+            <%= auth.variable %>.checkRetry(response)
+<% } -%>
+<%~ it.h.indent(include("ktor-client/response", { op, h: it.h, bounded: it.bounded, returnLabel: "@executeApiRequest" }), "    ") %>
+        })<%= auth ? " }" : "" %>
+    }
+<% } -%>

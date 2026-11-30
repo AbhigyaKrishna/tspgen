@@ -1,6 +1,8 @@
 import { reportUnsupportedFeature, type ApiVersionConstant, type FileSpec, type Target } from "@abhigyakrishna/tspgen-core";
 import { relativeSpecifier, renderImports, type TsImport } from "./imports.js";
+import { tsHelpers } from "./helpers.js";
 import type { TsDecl, TsIR } from "./transform/model.js";
+import { codecsHelperImports } from "./transform/type-map.js";
 
 const Z: TsImport = { name: "z", from: "zod", typeOnly: false, external: true };
 
@@ -12,13 +14,23 @@ function declImports(decl: TsDecl, zod: boolean, effect = false): TsImport[] {
     decl.kind === "interface" ? decl.properties.map((p) => p.type) : decl.kind === "alias" ? [decl.type] : [];
   if (decl.kind === "interface" && decl.additional) uses.push(decl.additional);
   const extendsImports = decl.kind === "interface" ? decl.extends.flatMap((e) => e.imports) : [];
+  const exact = decl.kind === "interface" && tsHelpers.exactArgs(decl) !== undefined;
   return [
     ...uses.flatMap((u) => u.imports),
     ...extendsImports,
-    ...(zod ? [Z, ...uses.flatMap((u) => u.schemaImports)] : []),
-    ...(effect ? [{ name: "Schema", from: "effect", typeOnly: false, external: true }, ...uses.flatMap((u) => u.effectImports ?? [])] : []),
+    ...(zod ? [Z, ...uses.flatMap((u) => u.schemaImports), ...(exact ? codecsHelperImports(uses, "exactKeys") : [])] : []),
+    ...(effect ? [{ name: "Schema", from: "effect", typeOnly: false, external: true }, ...uses.flatMap((u) => u.effectImports ?? []), ...(exact ? codecsHelperImports(uses, "exactKeysEffect") : [])] : []),
     ...(effect && decl.kind === "interface" && decl.properties.some((p) => p.defaultValue) ? [{ name: "Effect", from: "effect", typeOnly: false, external: true }] : []),
   ];
+}
+
+const EFFECT_SCHEMA: TsImport = { name: "Schema", from: "effect", typeOnly: false, external: true };
+const EFFECT_TRANSFORMATION: TsImport = { name: "SchemaTransformation", from: "effect", typeOnly: false, external: true };
+
+/** Imports of the codecs file: zod for the date/big-number codecs, Effect for the big-number Effect schemas. */
+function codecsImports(ir: TsIR): TsImport[] {
+  const big = ir.exactJson === true;
+  return [...(ir.zod ? [Z] : []), ...(big && ir.effect ? [EFFECT_SCHEMA, EFFECT_TRANSFORMATION] : [])];
 }
 
 function barrel(file: string, members: string[], ext: string, constants: ApiVersionConstant[] = []): FileSpec {
@@ -62,7 +74,7 @@ export const tsModelsTarget: Target<TsIR> = {
           path: "types.ts",
           template: "ts/file",
           data: {
-            imports: renderImports("types", ir.declarations.flatMap((d) => declImports(d, ir.zod, ir.effect)), ext),
+            imports: renderImports("types", [...ir.declarations.flatMap((d) => declImports(d, ir.zod, ir.effect)), ...(ir.codecsFile === "types" ? codecsImports(ir) : [])], ext),
             body: "ts/types",
             sections: sections(ir.declarations),
             constants: ir.apiVersions,
@@ -90,7 +102,7 @@ export const tsModelsTarget: Target<TsIR> = {
         files.push({
           path: "models/codecs.ts",
           template: "ts/file",
-          data: { imports: renderImports("models/codecs", [Z], ext), body: "ts/codecs", codecs: ir.codecs },
+          data: { imports: renderImports("models/codecs", codecsImports(ir), ext), body: "ts/codecs", codecs: ir.codecs, zod: ir.zod, effect: ir.effect },
         });
       }
       if (!ir.barrel) {

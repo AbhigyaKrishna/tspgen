@@ -1,4 +1,4 @@
-import { isDefaultStatus, isFixedStatus, pathTemplateSegments, statusRank, type PathPiece, type StatusCodes } from "@abhigyakrishna/tspgen-core";
+import { declaresApiVersionParam, isDefaultStatus, isFixedStatus, pathTemplateSegments, statusRank, type PathPiece, type StatusCodes } from "@abhigyakrishna/tspgen-core";
 import {
   camel,
   codecImports,
@@ -18,7 +18,7 @@ import {
   type KtResultVariant,
   type KtTypeUse,
 } from "@abhigyakrishna/tspgen-kotlin";
-import { emitLines, preludeLines, rawReader, responseFlow, scopedStream, streamConsumer, streamOf } from "./sse.js";
+import { emitLines, isSse, preludeLines, rawReader, responseFlow, scopedStream, streamConsumer, streamOf } from "./sse.js";
 
 const BRACKET_QUERY_NAME = /^[^\[\]]+(?:\[[^\[\]]*\])+$/;
 
@@ -31,6 +31,18 @@ function appendQuery(name: string, value: string): string {
   if (!BRACKET_QUERY_NAME.test(name)) return `parameters.append(${str(name)}, ${value})`;
   const key = encodeURIComponent(name).replaceAll("%5B", "[").replaceAll("%5D", "]");
   return `encodedParameters.append(${str(key)}, ${value}.encodeURLParameter())`;
+}
+
+/** The API version a client sends: where, and the Kotlin expression of its (nullable) value. */
+export interface ApiVersionSend {
+  in: "header" | "query";
+  name: string;
+  expr: string;
+}
+
+/** Whether a request of `op` carries the API version: not when the operation declares that parameter itself. */
+export function sendsApiVersion(op: KtOperation, version: ApiVersionSend | undefined): version is ApiVersionSend {
+  return version !== undefined && !declaresApiVersionParam(op.params, version);
 }
 
 const METHODS = { get: "Get", put: "Put", post: "Post", patch: "Patch", delete: "Delete", head: "Head" } as const;
@@ -279,8 +291,8 @@ export const ktorClientHelpers = {
       .join(", ");
   },
 
-  queryLines(op: KtOperation): string[] {
-    return op.params
+  queryLines(op: KtOperation, version?: ApiVersionSend): string[] {
+    const lines = op.params
       .filter((p) => p.location === "query")
       .map((p) => {
         const item = listElement(p.type);
@@ -296,9 +308,11 @@ export const ktorClientHelpers = {
           ? `${p.name}?.let { ${appendQuery(p.wireName, encode("it", p.type))} }`
           : appendQuery(p.wireName, encode(p.name, p.type));
       });
+    if (version?.in === "query" && sendsApiVersion(op, version)) lines.push(`${version.expr}?.let { ${appendQuery(version.name, "it")} }`);
+    return lines;
   },
 
-  requestLines(op: KtOperation): string[] {
+  requestLines(op: KtOperation, version?: ApiVersionSend): string[] {
     const lines = op.params
       .filter((p) => p.location === "header" || p.location === "cookie")
       .map((p) => {
@@ -309,6 +323,7 @@ export const ktorClientHelpers = {
           ? `${p.name}?.let { values -> ${fn}(${wire}, ${valueExpr("values", p.type)}) }`
           : `${p.name}?.let { ${fn}(${wire}, ${encode("it", p.type)}) }`;
       });
+    if (version?.in === "header" && sendsApiVersion(op, version)) lines.unshift(`${version.expr}?.let { header(${str(version.name)}, it) }`);
     const body = op.body;
     if (body) {
       const inner = bodyLines(body);
@@ -350,6 +365,7 @@ export const ktorClientHelpers = {
   },
 
   stream: streamOf,
+  isSse,
   rawReader,
   scopedStream,
   streamConsumer,

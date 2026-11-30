@@ -51,6 +51,11 @@ providers producing several principals should use an application-owned wrapper. 
 requirements use a generated 401 challenge rather than replaying native provider challenge bodies.
 Registration is idempotent and missing providers fail at route installation.
 
+Any scheme, including ones the clients cannot send themselves (an http `Digest` or `Signature` scheme), is just a
+provider name to the Ktor server: install a provider under the scheme id, or map the id to your provider's name with
+`auth-providers` (`{ SignatureAuth: SIGNATURE_PROVIDER }` → `authenticate(SIGNATURE_PROVIDER, "BearerAuth")`). The
+server emits no `unsupported-auth-scheme` warning.
+
 **Next.js clients.** A service using schemes the client can send gets a `<Service>Auth` type of credential
 providers, keyed by scheme id (quoted when not an identifier), passed as `auth` in the grouped client's
 `ClientConfig` (`createPetStoreClient({ baseUrl, auth })`, `configurePetStoreActions({ auth })`) or the flat
@@ -73,7 +78,49 @@ const api = createPetStoreClient({
 | http `Basic` | `{ username, password }` | `Authorization: Basic <base64 of UTF-8 username:password>` |
 | `ApiKeyAuth` | `string` | the named header, query parameter (replacing a same-named one) or cookie (joined with the operation's cookie parameters and a configured `cookie` header; **server-side only**, see below) |
 
-A provider returning `undefined`, `null` or `""` supplies no credential.
+A provider returning `undefined`, `null` or `""` supplies no credential. Instead of a provider, a member may be a
+static value (`BearerAuth: "token"`, `BasicAuth: { username, password }`); providers are called for every request
+that needs them (sync or async), so a rotating token is read fresh each time.
+
+**Refresh on 401.** `onUnauthorized` in `ClientConfig` / `ClientOptions` is called when a request of an operation
+with `@useAuth` answers 401, with `{ response, method, url, schemes }` (`schemes`: the ids of the alternative that
+was sent, empty when none was). Unless it resolves `false`, the request is sent once more with credentials resolved
+again (providers are called again), so a hook that refreshes the token the provider returns is enough:
+
+```ts
+const api = createPetStoreClient({
+  baseUrl,
+  auth: { BearerAuth: () => tokens.access },
+  onUnauthorized: async () => { tokens = await refresh(tokens.refresh); },   // return false to skip the retry
+});
+```
+
+The retry happens at most once per call: a second 401 is returned (or thrown) as usual, and the hook is not called
+again. Requests with streamed bodies (JSON Lines and raw stream uploads, whose iterable or `ReadableStream` cannot be
+read twice) are never retried; JSON, multipart, file and binary bodies are rebuilt and resent. The hook runs for every
+401 response, including operations whose credentials are optional (`A | NoAuth`); NoAuth-only operations are not
+retried. WebSockets are not retried (a refused handshake surfaces as a socket error).
+
+**Custom schemes.** Schemes the client cannot send itself (http schemes other than `Bearer`/`Basic`, such as `Digest`
+or a signature scheme) warn `unsupported-auth-scheme`, pointing at the hook, and are kept in the operations'
+alternatives as `{ id, kind: "custom" }`. `customAuth` supplies them:
+
+```ts
+const api = createPetStoreClient({
+  baseUrl,
+  customAuth: async (scheme, request) => {
+    if (scheme !== "SignatureAuth") return false;            // false: no credential, try the next alternative
+    request.headers.set("x-signature", await sign(request.method, request.url));
+    // request.query.set(...) adds query parameters
+  },
+});
+```
+
+The hook gets the scheme id and `{ method, url, headers, query }`: the request's method and URL (with its query
+parameters, before credentials), and fresh `Headers` / `URLSearchParams` whose entries are sent like other credentials
+(overriding configured headers; per-call headers override them). It is called at most once per scheme and request, and
+only when an alternative needs it; without `customAuth`, alternatives needing a custom scheme are never satisfied (as
+before). It cannot see the body.
 
 **Cookie API keys only work server-side.** `Cookie` is a forbidden request header: browsers silently drop it from
 `fetch`, so an `ApiKeyAuth` in a cookie is only sent from server code (Server Components, Route Handlers, Server
@@ -91,8 +138,8 @@ and the server decides (an optional operation, `A | NoAuth`, still sends `A` whe
 the configured `headers` (so they win over a configured `Authorization`); per-call `RequestOptions.headers` (both
 clients) and header parameters (grouped client) override credentials in turn — unlike the Ktor client, where a
 credential wins over a header parameter of the same name. Uploads, React Query hooks and
-Server Actions go through the same client. Other http schemes (e.g. `Digest`) warn `unsupported-auth-scheme`;
-alternatives needing them are dropped. An alternative sending two credentials as the same header (compared
+Server Actions go through the same client (`configurePetStoreActions({ auth, customAuth, onUnauthorized })`), as does the Effect
+companion. An alternative sending two credentials as the same header (compared
 case-insensitively: `[BearerAuth, BasicAuth]`, or a bearer token with an API key header named `Authorization`)
 warns `auth-header-conflict`, naming the operation and header; only the last credential is sent. An API key sent
 in the query under the name of one of the operation's query parameters replaces that parameter's value and warns
@@ -123,7 +170,48 @@ nothing and the server decides. Bearer/OAuth2/OpenID Connect tokens go in `Autho
 `Authorization: Basic` (UTF-8, base64), API keys in their header, query parameter (replacing a same-named one) or
 cookie. A credential replaces a header or query parameter of the same name (warning `auth-header-conflict`): in
 the Ktor client credentials take precedence over an explicit header parameter, whereas the TypeScript clients let
-per-call headers override credentials. Other http schemes warn `unsupported-auth-scheme`. Ktor's `Auth` plugin or
+per-call headers override credentials. Ktor's `Auth` plugin or
 `defaultRequest` still work: pass no `auth`. Combined with generated credentials, the `Auth` plugin's bearer or
 basic provider sets `Authorization` itself, replacing the generated one, while a `defaultRequest` header is added
 next to it, so both `Authorization` values are sent.
+
+The Ktor client takes the same hooks as the TypeScript clients, as the last two `<Service>Auth` parameters (named
+`customAuth2`, … if a scheme's provider already takes the name):
+
+```kotlin
+val api = PetStoreApiClient(http, baseUrl, PetStoreAuth(
+    bearerAuth = { tokens.access },                          // called per request; { "static" } for a fixed token
+    customAuth = { scheme ->                                 // suspend (String) -> (HttpRequestBuilder.() -> Unit)?
+        if (scheme == "SignatureAuth") fun HttpRequestBuilder.() { header("X-Signature", sign()) } else null
+    },
+    onUnauthorized = { schemes, response -> tokens = refresh(); true },   // true: resend once
+))
+```
+
+`customAuth` returns what to apply to the request (called in the request builder, after parameters, so it sees the
+method, URL and headers) or `null` when it has no credential for that scheme; alternatives needing a custom scheme are
+never satisfied without it. `onUnauthorized` is called on the first 401 of a call (`schemes`: the ids sent); `true`
+resolves the credentials again and resends the request once, `false` returns the 401 as an `ApiException`. Streams
+retry before reading any event, which is when their status is known. Streamed request bodies (`Flow`/channel JSON
+Lines and raw stream uploads) and WebSockets are not retried.
+
+**Express server.** A service using `@useAuth` gets `<Service>Auth`, one verifier per scheme, passed as
+`createPetStoreRouter(handlers, { auth })` (see [typescript.md](typescript.md)). Schemes the server cannot read itself
+(http schemes other than `Bearer`/`Basic`) warn `unsupported-auth-scheme` and get an optional `CustomAuthVerifier`
+member that reads the request itself:
+
+```ts
+const auth: PetStoreAuth = {
+  BearerAuth: (token) => token === process.env.TOKEN,
+  SignatureAuth: ({ req, res }) => {
+    const signature = req.headers["x-signature"];
+    if (signature === undefined) return undefined;          // not sent: a NoAuth alternative may still admit the call
+    return verify(signature);                               // true accepts, false rejects (401)
+  },
+};
+```
+
+The custom scheme takes part in the alternatives like any other (OR of ANDs, NoAuth admitting calls that present no
+credential). Without its verifier an alternative needing it fails, so the remaining alternatives decide; an operation
+requiring only custom schemes answers 401. A 401 challenges with `WWW-Authenticate` for bearer, basic and custom http
+schemes (`Signature`). A service whose schemes are all custom makes `auth` optional.

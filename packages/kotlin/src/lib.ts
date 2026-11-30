@@ -24,15 +24,15 @@ export const kotlinFeatures = defineFeatures({
     description: "Generate lifecycle-specific request/read payloads, including PATCH optionality. Template models are specialized per instance.",
   },
   "precise-numbers": {
-    default: false,
+    default: true,
     description: "Use exact JSON number serializers for integer, numeric, decimal and decimal128; preserve explicit string encodings.",
   },
   "numeric-enums": {
-    default: false,
+    default: true,
     description: "Represent numeric and mixed enums as enum classes with exact JSON serializers instead of numeric aliases.",
   },
   "open-enums": {
-    default: false,
+    default: true,
     description: "Represent extensible string unions as value classes with constants for known values.",
   },
   "optional-presence": {
@@ -40,11 +40,11 @@ export const kotlinFeatures = defineFeatures({
     description: "Represent optional nullable model fields as OptionalValue<T>, distinguishing absent from explicit null.",
   },
   "strict-optionals": {
-    default: false,
+    default: true,
     description: "Represent all optional model fields as OptionalValue<T>, preserving absence and rejecting explicit null for non-nullable fields.",
   },
   "untagged-unions": {
-    default: false,
+    default: true,
     description: "Generate sealed wrappers with JSON serializers for untagged unions. Ambiguous JSON is rejected.",
   },
   ...coreFeatures,

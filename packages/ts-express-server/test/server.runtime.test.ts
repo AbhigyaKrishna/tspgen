@@ -9,6 +9,8 @@ import { streamExpress } from "./tester.js";
 
 const spec = `
   @service namespace Shop;
+  #suppress "@abhigyakrishna/tspgen-core/unsupported-auth-scheme" "checked by a custom verifier under test"
+  model Sig { type: AuthType.http; scheme: "Signature" }
   enum Kind { book, pen }
   model Item { id: int32; name: string; kind: Kind; added?: utcDateTime }
   @error model Missing { @statusCode _: 404; message: string }
@@ -18,6 +20,8 @@ const spec = `
     @post create(@body item: Item): { @statusCode _: 201; @header location: string; @body item: Item } | { @statusCode _: 200; @body item: Item };
     @delete @route("/{id}") remove(@path id: int32): void;
     @useAuth(BearerAuth) @get @route("/secret") secret(): { value: string };
+    @useAuth(Sig | BearerAuth) @get @route("/signed") signed(): { value: string };
+    @useAuth(Sig | NoAuth) @get @route("/maybe") maybe(): { value: string };
     @get @route("/{id}/name") name(@path id: int32): { @header contentType: "text/plain"; @body name: string };
     @put @route("/{id}/blob") upload(@path id: int32, @header contentType: "application/octet-stream", @body data: bytes): { size: int32 };
     @get @route("/feed") feed(): TypeSpec.Http.Streams.JsonlStream<Item>;
@@ -62,6 +66,8 @@ beforeAll(async () => {
           },
           remove: () => undefined,
           secret: () => ({ value: "s3cret" }),
+          signed: () => ({ value: "signed" }),
+          maybe: () => ({ value: "maybe" }),
           name: () => "Dune",
           upload: (params: { data: Uint8Array }) => ({ size: params.data.byteLength }),
           search: (params: { tags: string[]; since: Date }) => {
@@ -79,6 +85,11 @@ beforeAll(async () => {
           BearerAuth: (token: string) => {
             seen.auth = token;
             return token === "good";
+          },
+          // Custom scheme: undefined without the header (not sent), else whether it is valid.
+          Sig: ({ req }: { req: { headers: Record<string, string | string[] | undefined> } }) => {
+            const signature = req.headers["x-signature"];
+            return signature === undefined ? undefined : signature === "ok";
           },
         },
       },
@@ -162,6 +173,19 @@ describe("generated Express server (runtime)", () => {
     expect(await missing.json()).toEqual({ message: "Unauthorized" });
     const refused = await fetch(base + "/items/secret", { headers: { authorization: "Bearer bad" } });
     expect(refused.status).toBe(401);
+  });
+
+  it("checks custom schemes with their verifier, keeping OR semantics and challenges", async () => {
+    expect((await fetch(base + "/items/signed", { headers: { "x-signature": "ok" } })).status).toBe(200);
+    expect((await fetch(base + "/items/signed", { headers: { authorization: "Bearer good" } })).status).toBe(200);
+    const bad = await fetch(base + "/items/signed", { headers: { "x-signature": "bad" } });
+    expect(bad.status).toBe(401);
+    expect(bad.headers.get("www-authenticate")).toBe("Signature, Bearer");
+    expect((await fetch(base + "/items/signed")).status).toBe(401);
+    // Sig | NoAuth: anonymous passes, a signature that is sent must be valid.
+    expect((await fetch(base + "/items/maybe")).status).toBe(200);
+    expect((await fetch(base + "/items/maybe", { headers: { "x-signature": "ok" } })).status).toBe(200);
+    expect((await fetch(base + "/items/maybe", { headers: { "x-signature": "bad" } })).status).toBe(401);
   });
 
   it("splits delimited parameters and writes RFC 7231 date headers", async () => {

@@ -29,9 +29,26 @@ export function sseMode(program: Program, op: ServerOperation, fallback: SseMode
   return fallback;
 }
 
-/** The route statement streaming the service call's flow (`call`): one frame per event. */
-export function streamLine(mode: SseMode, call: string): string {
-  return `call.${mode === "plugin" ? "respondSse" : "respondEventStream"}(${call}) { it.sseFrame() }`;
+/** The route statement streaming the service call's flow (`call`): one frame per event (`SseEnvelope`s carry their id/retry). */
+export function streamLine(mode: SseMode, call: string, wrapped = false): string {
+  const frame = wrapped ? "it.value.sseFrame().withFields(it.id, it.retry)" : "it.sseFrame()";
+  return `call.${mode === "plugin" ? "respondSse" : "respondEventStream"}(${call}) { ${frame} }`;
+}
+
+/**
+ * `features.sse-resume` on a server-sent event operation: a trailing `lastEventId: String?` service parameter read from
+ * the `Last-Event-ID` header (unless the operation already has a parameter of that name), and for a single typed stream
+ * a `Flow<SseEnvelope<Events>>` result (`SseEnvelope`, declared in ServerSupport.kt, carries each event's id and retry).
+ */
+export function withSseResume(op: ServerOperation, supportPkg: string): ServerOperation {
+  const taken = new Set([...op.params.map((p) => p.name.replace(/`/g, "")), ...op.context.map((c) => c.name.replace(/`/g, "")), op.body?.name.replace(/`/g, "")]);
+  const context = taken.has("lastEventId")
+    ? op.context
+    : [...op.context, { name: "lastEventId", type: { text: "String?", imports: [], nullable: true }, expr: 'call.request.headers["Last-Event-ID"]' }];
+  const stream = op.result.kind === "single" ? op.result.stream : undefined;
+  if (op.result.kind !== "single" || !stream?.events || (stream.protocol && stream.protocol !== "sse")) return { ...op, context };
+  const type = { ...op.result.type, text: `Flow<SseEnvelope<${stream.type.text}>>`, imports: [...op.result.type.imports, `${supportPkg}.SseEnvelope`] };
+  return { ...op, context, sseEvents: true, result: { ...op.result, type } };
 }
 
 /** Kotlin expression of an event's `data:` text: JSON through `serverJson`, strings as-is, other text payloads encoded. */
@@ -73,6 +90,8 @@ export interface SsePlan {
   plugin: boolean;
   /** Some event has a JSON payload: it needs `serverJson`. */
   json: boolean;
+  /** Some service returns `SseEnvelope`s (features.sse-resume). */
+  wrapped: boolean;
 }
 
 export function ssePlan(ops: ServerOperation[]): SsePlan | undefined {
@@ -95,6 +114,7 @@ export function ssePlan(ops: ServerOperation[]): SsePlan | undefined {
     textWriter: streams.some((op) => op.sse !== "plugin"),
     plugin: streams.some((op) => op.sse === "plugin"),
     json: all.some((d) => d.events.some((e) => e.json && e.data)),
+    wrapped: streams.some((op) => op.sseEvents === true),
   };
 }
 
@@ -123,6 +143,7 @@ export function sseImports(plan: SsePlan, ir: KotlinIR, headers: boolean): strin
 export function sseFunctions(plan: SsePlan): string[] {
   return [
     "sseFrame",
+    ...(plan.wrapped ? ["withFields"] : []),
     ...(plan.textWriter ? ["respondEventStream"] : []),
     ...(plan.plugin ? ["respondSse"] : []),
   ];

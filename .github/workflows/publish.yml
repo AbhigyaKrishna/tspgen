@@ -20,6 +20,12 @@ jobs:
           cache: pnpm
           registry-url: https://npm.pkg.github.com
           scope: "@abhigyakrishna"
+      # The e2e suites compile and run the generated Kotlin code (jvmToolchain 17).
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27.x'
@@ -29,6 +35,8 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm exec vitest run
+      # Never publish a version whose generated Kotlin, TypeScript or Go code fails to compile or run.
+      - run: pnpm e2e
       # Versions already in the registry are skipped, so re-runs are safe.
       - run: pnpm -r --filter "./packages/*" publish --no-git-checks
         env:

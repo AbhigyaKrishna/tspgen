@@ -1,4 +1,4 @@
-import { reportUnsupportedFeature, type FileSpec, type TargetContext } from "@abhigyakrishna/tspgen-core";
+import { reportDiagnostic as reportCoreDiagnostic, reportUnsupportedFeature, type FileSpec, type TargetContext } from "@abhigyakrishna/tspgen-core";
 import { reportDiagnostic } from "@abhigyakrishna/tspgen-typescript";
 import { NoTarget } from "@typespec/compiler";
 import {
@@ -12,7 +12,9 @@ import {
   type TsService,
   type TsStream,
 } from "@abhigyakrishna/tspgen-typescript";
+import { apiVersionOf } from "./api-version.js";
 import { planEffectFile } from "./effect.js";
+import { checkExactJson, exactJson, exactJsonImports } from "./exact-json.js";
 import { clientAuth, type ClientAuth } from "./auth.js";
 import { nextExtras, type NextOpExtras } from "./extras.js";
 import type { ReactQueryOutput } from "./flat-react-query.js";
@@ -20,6 +22,7 @@ import { planFlatFiles } from "./flat.js";
 import { nextjsHelpers as h } from "./helpers.js";
 import { names } from "./names.js";
 import { markWebSockets } from "./websocket.js";
+import { groupedShape, infiniteOptions, itemsExpr, pagesLines, pagingPlan, type TsPagingPlan } from "./paging.js";
 import type { NextClientOptions } from "./options.js";
 
 const CORE = "client/core";
@@ -57,6 +60,9 @@ function groupImports(ir: TsIR, g: TsGroup): TsImport[] {
     ...variants.flatMap((v) => (v.stream ? [v.stream] : [])),
   ];
   const streams = allStreams.filter((s) => s.protocol === undefined || s.protocol === "sse");
+  // Single event streams go through sseStream (reconnection); event streams of result variants through streamEvents.
+  const sseOps = ops.filter(h.isSse);
+  const variantEvents = variants.some((v) => v.stream && (v.stream.protocol === undefined || v.stream.protocol === "sse"));
   const jsonLines = allStreams.filter((s) => s.protocol === "jsonl");
   const rawStreams = allStreams.filter((s) => s.protocol === "bytes" || s.protocol === "text");
   const reads = [
@@ -74,10 +80,12 @@ function groupImports(ir: TsIR, g: TsGroup): TsImport[] {
   const fields = ops.flatMap((op) => h.fields(op).map((f) => f.type));
   return [
     type("ClientConfig", CORE),
-    ...(ops.length > 0 ? [type("RequestOptions", CORE), value("request", CORE), value("toError", CORE)] : []),
+    ...(ops.length > 0 ? [type("RequestOptions", CORE), value("toError", CORE)] : []),
+    ...(ops.length > sseOps.length ? [value("request", CORE)] : []),
+    ...(sseOps.length > 0 ? [value("sseStream", CORE)] : []),
     ...(sockets.length > 0 ? [type("WebSocketOptions", CORE), value("openWebSocket", CORE), ...sockets.flatMap((op) => h.fields(op).flatMap((f) => [...f.type.imports, ...(ir.zod ? f.type.schemaImports : [])]))] : []),
     ...(bodies.length > 0 ? [value("parse", CORE)] : []),
-    ...(streams.length > 0 ? [value("streamEvents", CORE)] : []),
+    ...(variantEvents ? [value("streamEvents", CORE)] : []),
     ...(jsonLines.length > 0 ? [value("streamJsonLines", CORE)] : []),
     ...(rawStreams.some((s) => s.protocol === "bytes") ? [value("streamBytes", CORE)] : []),
     ...(rawStreams.some((s) => s.protocol === "text") ? [value("streamText", CORE)] : []),
@@ -109,6 +117,7 @@ function groupImports(ir: TsIR, g: TsGroup): TsImport[] {
 
 export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: TargetContext): FileSpec[] {
   const ir: PlanIR = { ...tsIR, modelsPrefix: modelsPrefix(ctx.outputDir, ctx.modelsOutputDir) };
+  checkExactJson(ctx, ir);
   if (options["client-style"] === "flat") return planFlatFiles(ir, options, ctx);
   reportUnsupportedFeature(ctx.program, ctx.features, "validate", 'client-style "grouped"');
   reportUnsupportedFeature(ctx.program, ctx.features, "error-getters", 'client-style "grouped"; use the typed error classes');
@@ -147,11 +156,15 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
     if (found) auth[s.id] = found;
   }
   const auths = Object.values(auth);
+  const paging = options.features.paging ? groupedPaging(ctx, services, auth, ir.zod, extras, (s) => apiVersionOf(ir, options, s)) : {};
+  const links = Object.values(paging).some((p) => p.link !== undefined);
   const files: FileSpec[] = [
-    file(CORE, ir, [HTTP_ERROR_IMPORT], "ts-nextjs/core", {
+    file(CORE, ir, [HTTP_ERROR_IMPORT, ...exactJsonImports(ir)], "ts-nextjs/core", {
+      exact: exactJson(ir),
       withoutUndefined,
       uploads,
       streams,
+      sseOps: ops.some(h.isSse),
       binary: ops.some((op) => op.body?.binary === true),
       webSockets: ops.some((op) => op.webSocket === true),
       jsonLinesRequests: ops.some((op) => op.body?.jsonLines !== undefined),
@@ -160,12 +173,15 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
       rawStreamRequests: ops.some((op) => op.body?.rawStream !== undefined),
       reads: [...new Set(responseReads.filter((r) => r !== undefined))],
       auth: auths.length > 0,
-      dates: ir.dateType === "date",
+      apiVersion: services.some((s) => apiVersionOf(ir, options, s) !== undefined) ? options["api-version"] : undefined,
+      dates: ir.dateType === "date" || exactJson(ir),
+      links,
     }),
   ];
   for (const s of services) {
     for (const g of s.groups) {
-      files.push(file(names.groupFile(g), ir, groupImports(ir, g), "ts-nextjs/group", { group: g, extras, auth: auth[s.id] }));
+      const pagingImports = g.operations.flatMap((op) => (paging[op.id] ? op.paging!.itemType.imports : []));
+      files.push(file(names.groupFile(g), ir, [...groupImports(ir, g), ...pagingImports], "ts-nextjs/group", { group: g, extras, auth: auth[s.id], apiVersion: apiVersionOf(ir, options, s), paging, exact: exactJson(ir) }));
     }
   }
   files.push(
@@ -174,7 +190,7 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
       ir,
       [
         type("ClientConfig", CORE),
-        ...(auths.length > 0 ? [type("AuthProvider", CORE)] : []),
+        ...(auths.some((a) => a.members.length > 0) ? [type("AuthCredential", CORE)] : []),
         ...(auths.some((a) => a.basic) ? [type("BasicCredentials", CORE)] : []),
         ...groups.map((g) => value(names.groupClass(g), names.groupFile(g))),
       ],
@@ -189,11 +205,106 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
   const reactQuery = options.features["react-query"];
   if (!reactQuery) reportUnsupportedFeature(ctx.program, ctx.features, "hooks", "`features.react-query` off");
   if (reactQuery) {
-    files.push(...reactQueryFiles(ir, services, extras, { hooks: options.features.hooks, keyPrefix: options["query-key-prefix"] }));
+    files.push(...reactQueryFiles(ir, services, extras, { hooks: options.features.hooks, keyPrefix: options["query-key-prefix"] }, paging));
   }
   if (actions) files.push(...actionFiles(ir, services, options, auth, options.features["server-only"]));
-  if (options.features.effect) files.push(planEffectFile(ir, options, ctx));
+  if (options.features.effect) files.push(planEffectFile(ir, options, ctx, paging));
   return files;
+}
+
+/** What templates/ts-nextjs/paging-methods.eta renders for one operation (both client styles). */
+export interface PagingView {
+  op: string;
+  strategy: TsPagingPlan["strategy"];
+  pages: string;
+  items: string;
+  signature: string;
+  pageType: string;
+  itemType: string;
+  pagesLines: string[];
+  itemsLine: string;
+  pageSize: boolean;
+  link?: { name: string; lines: string[] };
+  /** grouped style: the React Query infinite hook. */
+  infinite?: { hook: string; pageParam: string; lines: string[]; key: string };
+  plan: TsPagingPlan;
+}
+
+/** Grouped style: paging helpers by operation id; shapes the client cannot page are reported. */
+function groupedPaging(ctx: TargetContext, services: TsService[], auth: Record<string, ClientAuth>, zod: boolean, extras: Record<string, NextOpExtras>, apiVersionFor: (s: TsService) => string | undefined): Record<string, PagingView> {
+  const out: Record<string, PagingView> = {};
+  for (const s of services) {
+    for (const g of s.groups) {
+      const taken = new Set(g.operations.map((op) => op.name));
+      for (const op of g.operations) {
+        const plan = pagingPlan(op, taken);
+        if (plan && "reason" in plan) {
+          reportCoreDiagnostic(ctx.program, { code: "unsupported-paging", format: { operation: op.id, reason: `${plan.reason} (Next.js client)` }, target: NoTarget });
+          continue;
+        }
+        if (!plan) continue;
+        const has = h.hasParams(op);
+        const paramsType = names.params(g, op);
+        const shape = groupedShape(op, plan, "params", paramsType, has);
+        const forward = [...(has ? ["params"] : []), "options"].join(", ");
+        const call = (args: string[]) => `this.${op.name}(${[...args, "options"].join(", ")})`;
+        const linkCall = (link: string) => `this.${plan.link}(${[link, ...(has ? ["params"] : []), "options"].join(", ")})`;
+        const linkOp = { ...op, params: op.params.filter((p) => p.location === "header" || p.location === "cookie") };
+        delete linkOp.body;
+        const factories = h.errorFactories(op);
+        const hookShape = groupedShape(op, plan, "params", paramsType, has);
+        const prop = names.groupProperty(g);
+        out[op.id] = {
+          op: op.name,
+          strategy: plan.strategy,
+          pages: plan.pages,
+          items: plan.items,
+          signature: h.signature(g, op),
+          pageType: op.result.type.text,
+          itemType: op.paging!.itemType.text,
+          pagesLines: pagesLines(plan, shape, call, linkCall, op.name),
+          itemsLine: `for await (const page of this.${plan.pages}(${forward})) yield* ${itemsExpr(plan, "page")};`,
+          pageSize: hookShape.pageSize !== undefined,
+          ...(plan.link
+            ? {
+                link: {
+                  name: plan.link,
+                  lines: [
+                    "const res = await request(",
+                    "  this.config,",
+                    "  {",
+                    '    method: "GET",',
+                    "    path: link,",
+                    "    link: true,",
+                    ...h.specLines(linkOp, auth[s.id]?.descriptor(op), apiVersionFor(s)).map((l) => `    ${l}`),
+                    "  },",
+                    `  ${h.optionsExpr(extras[op.id])},`,
+                    ");",
+                    ...h.successLines(op, zod),
+                    factories.length === 0 ? "throw await toError(res, {});" : `throw await toError(res, { ${factories.join(", ")} });`,
+                  ],
+                },
+              }
+            : {}),
+          infinite: {
+            hook: `useInfinite${g.name}${op.name.charAt(0).toUpperCase()}${op.name.slice(1)}`,
+            key: `[...${names.keys(s)}.${prop}.all, ${JSON.stringify(op.name)}, "infinite"${has ? ", params" : ""}]`,
+            ...(() => {
+              const { pageParam, lines } = infiniteOptions(
+                plan,
+                hookShape,
+                (args) => `client.${prop}.${op.name}(${[...args, "{ signal }"].join(", ")})`,
+                (link) => `client.${prop}.${plan.link}(${[link, ...(has ? ["params"] : []), "{ signal }"].join(", ")})`,
+              );
+              return { pageParam, lines };
+            })(),
+          },
+          plan,
+        };
+      }
+    }
+  }
+  return out;
 }
 
 const QUERIES = "client/react-query/queries";
@@ -203,10 +314,13 @@ function paramsImports(g: TsGroup, ops: TsOperation[]): TsImport[] {
   return ops.filter(h.hasParams).map((op) => type(names.params(g, op), names.groupFile(g)));
 }
 
-function reactQueryFiles(ir: TsIR, services: TsService[], extras: Record<string, NextOpExtras>, rq: ReactQueryOutput): FileSpec[] {
+function reactQueryFiles(ir: TsIR, services: TsService[], extras: Record<string, NextOpExtras>, rq: ReactQueryOutput, paging: Record<string, PagingView>): FileSpec[] {
   const queryOps = (g: TsGroup) => g.operations.filter((op) => h.isQuery(op) && h.isHookable(op));
   const mutationOps = (g: TsGroup) => g.operations.filter((op) => !h.isQuery(op) && h.isHookable(op));
   const groups = services.flatMap((s) => s.groups);
+  // useInfinite hooks: paging operations the hooks cover.
+  const infinite = (g: TsGroup) => g.operations.filter((op) => paging[op.id] !== undefined && h.isHookable(op));
+  const infiniteOps = groups.flatMap(infinite);
   const queries = file(
     QUERIES,
     ir,
@@ -216,7 +330,7 @@ function reactQueryFiles(ir: TsIR, services: TsService[], extras: Record<string,
       ...groups.flatMap((g) => paramsImports(g, queryOps(g))),
     ],
     "ts-nextjs/queries",
-    { services, queryOps, extras, keyPrefix: rq.keyPrefix },
+    { services, queryOps, extras, keyPrefix: rq.keyPrefix, bigintKeys: exactJson(ir) && ir.bigNumbers === "bigint" },
   );
   const hooks = file(
     HOOKS,
@@ -234,9 +348,18 @@ function reactQueryFiles(ir: TsIR, services: TsService[], extras: Record<string,
       ...services.flatMap((s) => [value(names.keys(s), QUERIES), value(names.queries(s), QUERIES)]),
       ...groups.flatMap((g) => [...paramsImports(g, queryOps(g)), ...paramsImports(g, mutationOps(g))]),
       ...groups.flatMap((g) => [...queryOps(g), ...mutationOps(g)].flatMap((op) => op.result.type.imports)),
+      ...(infiniteOps.length > 0
+        ? [
+            { name: "useInfiniteQuery", from: "@tanstack/react-query", typeOnly: false, external: true },
+            { name: "UseInfiniteQueryOptions", from: "@tanstack/react-query", typeOnly: true, external: true },
+            { name: "InfiniteData", from: "@tanstack/react-query", typeOnly: true, external: true },
+          ]
+        : []),
+      ...groups.flatMap((g) => paramsImports(g, infinite(g))),
+      ...infiniteOps.flatMap((op) => op.result.type.imports),
     ],
     "ts-nextjs/hooks",
-    { services, queryOps, mutationOps },
+    { services, queryOps, mutationOps, infinite, paging },
     "use client",
   );
   return rq.hooks ? [queries, hooks] : [queries];

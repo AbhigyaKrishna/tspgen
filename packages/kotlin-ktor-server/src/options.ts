@@ -1,4 +1,4 @@
-import { defineFeatures, type MovedOptions } from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption, type MovedOptions } from "@abhigyakrishna/tspgen-core";
 
 export const ktorServerFeatures = defineFeatures({
   module: { default: true, description: "<Service>Module.kt: content negotiation, StatusPages and routing." },
@@ -27,6 +27,11 @@ export const ktorServerFeatures = defineFeatures({
     default: true,
     description:
       "<Service>Errors.kt: StatusPagesConfig.<svc>Errors(). false: not emitted and the module installs no StatusPages; classify errors with serverErrorOf() in your own.",
+  },
+  "sse-resume": {
+    default: false,
+    description:
+      "Server-sent event operations take a trailing lastEventId: String? parameter (the Last-Event-ID request header), and a single typed event stream returns Flow<SseEnvelope<Events>>, whose id and retry are sent as id: and retry:.",
   },
   "explicit-nulls": {
     default: true,
@@ -57,6 +62,8 @@ export interface KtorServerOptions {
   package?: string;
   "error-body": "problem" | "none";
   "sse-headers": Record<string, string>;
+  /** Versioned services: answer 400 to requests whose header/query value is not the served version (absent: no check). */
+  "api-version"?: ApiVersionOption;
   /** On/off gates; every key is filled from its default. */
   features: KtorServerFeatures;
 }
@@ -121,6 +128,7 @@ export const ktorServerOptionsSchema = {
       description:
         "Default responder of <svc>Errors() for errors without a declared body (unmapped ApiException, 400, 413, 415): problem (RFC 9457 application/problem+json) or none (status only).",
     },
+    "api-version": apiVersionOptionSchema,
     "sse-headers": {
       type: "object",
       propertyNames: { pattern: "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" },

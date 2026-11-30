@@ -78,9 +78,10 @@ beforeAll(async () => {
         return { size: body.photo.size, name: body.photo.name ?? "", pet: body.pet, count: body.count, tags: body.tags ?? [] };
       },
       bundle: () => ({ caption: "hi", photo: new File([new Uint8Array([7, 8, 9])], "p.png", { type: "image/png" }) }),
-      events: async function* () {
-        yield { event: "pet", data: { name: "Rex", born: "2024-01-01T00:00:00.000Z" }, id: "1" };
-        yield { event: "note", data: "two\nlines" };
+      events: async function* (ctx: { lastEventId?: string }) {
+        seen.lastEventId = ctx.lastEventId;
+        yield { event: "pet", data: { name: "Rex", born: "2024-01-01T00:00:00.000Z" }, id: "1", retry: 2000 };
+        yield { event: "note", data: "two\nlines", id: "2\r\nevent: forged" };
         yield { event: "message", data: "[done]" };
         yield { event: "note", data: "never" };
       },
@@ -195,8 +196,17 @@ describe("generated Express server transports (runtime)", () => {
     const res = await fetch(base + "/media/events");
     expect(res.headers.get("content-type")).toMatch(/^text\/event-stream/);
     expect(await res.text()).toBe(
-      'event: pet\nid: 1\ndata: {"name":"Rex","born":"2024-01-01T00:00:00.000Z"}\n\n' + "event: note\ndata: two\ndata: lines\n\n" + "data: [done]\n\n",
+      'event: pet\nid: 1\nretry: 2000\ndata: {"name":"Rex","born":"2024-01-01T00:00:00.000Z"}\n\n' +
+        "event: note\nid: 2event: forged\ndata: two\ndata: lines\n\n" +
+        "data: [done]\n\n",
     );
+    expect(seen.lastEventId).toBeUndefined();
+  });
+
+  it("hands an event stream's handler the Last-Event-ID a reconnecting client sends", async () => {
+    const res = await fetch(base + "/media/events", { headers: { "last-event-id": "41" } });
+    await res.text();
+    expect(seen.lastEventId).toBe("41");
   });
 
   it("reads JSON Lines and raw text request streams", async () => {

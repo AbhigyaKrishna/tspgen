@@ -2,7 +2,10 @@
 /**
  * Installs content negotiation<%= it.statusPages ? ", error handling" : "" %> and all <%= it.service.name %> routes.
  */
-<%= it.h.visibility(it) %>fun Application.<%= it.moduleFn %>(<%= params %>) {
+<%= it.h.visibility(it) %>fun Application.<%= it.moduleFn %>(<%= params %><%= it.apiVersion ? `${params ? ", " : ""}validateApiVersion: Boolean = true` : "" %>) {
+<% if (it.apiVersion) { -%>
+    attributes.put(<%= it.apiVersion.key %>, validateApiVersion)
+<% } -%>
     install(ContentNegotiation) {
         json(serverJson)
     }

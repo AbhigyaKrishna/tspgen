@@ -5,6 +5,8 @@ options:
     emitter-output-dir: "{project-root}/../generated/lifecycle"
     package: "com.example.lifecycle"
     features:
+      # Fixtures predate the 0.3.2 strict-optionals default (OptionalValue<T> fields); see docs/upgrading.md.
+      strict-optionals: false
       lifecycle-models: true
     targets:
       - "@abhigyakrishna/tspgen-kotlin-ktor-server":

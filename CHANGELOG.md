@@ -4,6 +4,46 @@ All packages (`@abhigyakrishna/tspgen-core`, `-kotlin`, `-kotlin-ktor-server`, `
 `-typescript`, `-ts-nextjs-client`, `-ts-express-server`, `-go`, `-go-nethttp-client`, `-go-nethttp-server`, `-go-gin-server`)
 are released together with the same version.
 
+## 0.3.2 — Unreleased
+
+### Breaking
+
+- Kotlin emitter: `precise-numbers`, `numeric-enums`, `open-enums`, `strict-optionals` and `untagged-unions` now
+  default to `true`. `integer`/`numeric` become `BigInteger`/`BigDecimal` and decimals are sent as JSON numbers;
+  numeric and mixed enums become enum classes; open string unions become value classes; optional model fields become
+  `OptionalValue<T>`; untagged unions become sealed wrappers instead of `JsonElement`. Set any of them to `false` for
+  the previous output (see [upgrading](docs/upgrading.md)).
+- Express server: an operation whose only auth schemes are unsupported was served without any check; it now answers
+  401 unless a `CustomAuthVerifier` is supplied.
+
+### Added
+
+- Pagination: `@list` operations (`@pageItems`, `@nextLink`, `@continuationToken`, `@offset`, `@pageIndex`,
+  `@pageSize`) are described in `OperationIR.paging`; unsupported shapes warn `unsupported-paging`. The Ktor client
+  generates `<op>Pages` / `<op>Items` Flows; the Next.js client `<op>Pages` / `<op>Items` async iterators and
+  `<op>FromLink` (grouped and flat), Effect Streams and TanStack `useInfinite…` hooks. A repeated link or token fails
+  the iteration. `features.paging` (default on) on both clients. See [pagination](docs/pagination.md).
+- SSE reconnection (opt-in): Ktor (`SseReconnect`) and Next.js (`sseReconnect`, also Effect Streams) clients reopen
+  dropped streams with `Last-Event-ID`, honour `retry:`, back off exponentially, retry 5xx but not 4xx, stop at terminal
+  events and 204, respect cancellation, and reconnect only GET/HEAD unless `allowUnsafeMethods`. `SseMessage` gains
+  `retry`. Express SSE handlers get `ctx.lastEventId` and may yield `id`/`retry` (`SseFields`); Ktor server
+  `features.sse-resume` adds a `lastEventId` parameter and `Flow<SseEnvelope<T>>` results.
+- `api-version` target option (`{ in: header | query, name }`): Ktor and Next.js clients send the selected version of a
+  `@versioned` service (runtime override, `null`/`false` sends none); Ktor and Express servers validate it (400;
+  `validateApiVersion` switches it off).
+- Authentication: client credentials may be static values or per-request (async) providers; `onUnauthorized` refreshes
+  after a 401 and resends once (not streamed bodies or WebSockets); schemes without built-in support go through a
+  `customAuth` hook instead of being dropped (Ktor and Next.js clients). Express accepts a `CustomAuthVerifier` per
+  unsupported scheme, with `WWW-Authenticate` challenges for custom http schemes.
+- TypeScript `big-numbers` option (`number` default, `bigint`, `string`): exact `int64`/`uint64`/`integer` (and
+  `numeric`/`decimal` as exact text) while the wire stays a JSON number, decoded and encoded losslessly by the zod and
+  Effect codecs; exact `@minValue`/`@maxValue` checks. Supported by the Next.js client (grouped, flat, Server Actions,
+  React Query with bigint-safe query keys, Effect) and the Express server. In big mode decimals are sent as JSON numbers.
+
+### Changed
+
+- The publish workflow runs the e2e suites before publishing; the unit-test timeout is 120 s.
+
 ## 0.3.1 — 2026-11-30
 
 ### Added

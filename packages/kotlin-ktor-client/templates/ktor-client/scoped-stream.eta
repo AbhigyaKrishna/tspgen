@@ -4,9 +4,9 @@
         <%~ check %>
 <% } -%>
 <% if (auth) { -%>
-        val <%= auth.variable %> = resolveAuth(<%~ auth.alternatives %>)
+        val <%= auth.variable %> = AuthCall(<%~ auth.alternatives %>, <%~ auth.customAuth %>, <%~ auth.onUnauthorized %>)
 <% } -%>
-        http.prepareRequest {
+        <%= auth ? auth.variable + ".retrying { " : "" %>http.prepareRequest {
             expectSuccess = false
             method = HttpMethod.<%= c.method(op.verb) %>
             url {
@@ -14,18 +14,21 @@
 <% if (segments) { -%>
                 appendPathSegments(<%~ segments %>, encodeSlash = true)
 <% } -%>
-<% for (const line of c.queryLines(op)) { -%>
+<% for (const line of c.queryLines(op, it.apiVersion)) { -%>
                 <%~ line %>
 <% } -%>
             }
             header(HttpHeaders.Accept, <%~ it.h.str([...new Set(op.responses.filter(response => !response.isError).map(response => response.contentType).filter(Boolean))].join(", ")) %>)
-<% for (const line of c.requestLines(op)) { -%>
+<% for (const line of c.requestLines(op, it.apiVersion)) { -%>
             <%~ line %>
 <% } -%>
 <% if (auth) { -%>
             applyAuth(<%= auth.variable %>)
 <% } -%>
         }.execute { response ->
+<% if (auth) { -%>
+            <%= auth.variable %>.checkRetry(response)
+<% } -%>
 <% if (c.typedErrors(op)) { -%>
             if (response.isProblem()) throw ApiException(response.status.value, response.errorMessage())
 <% } -%>
@@ -40,5 +43,5 @@
             } finally {
                 <%= consumer %>Active = false
             }
-        }
+        }<%= auth ? " }" : "" %>
     }
