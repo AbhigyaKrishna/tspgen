@@ -6,7 +6,6 @@ import {
   relativeSpecifier,
   RESERVED_WORDS,
   renderImports,
-  reportDiagnostic,
   type TsImport,
   type TsInterface,
   type TsIR,
@@ -15,6 +14,7 @@ import {
   type TsParam,
   type TsStream,
 } from "@abhigyakrishna/tspgen-typescript";
+import { reportDiagnostic } from "./lib.js";
 import { NoTarget } from "@typespec/compiler";
 import { apiVersionOf } from "./api-version.js";
 import { planEffectFile } from "./effect.js";

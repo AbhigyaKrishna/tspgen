@@ -24,3 +24,4 @@ export { planFlatFiles, type FlatErrorClass, type FlatMethod } from "./flat.js";
 export { names } from "./names.js";
 export { nextClientFeatures, nextClientMovedOptions, nextClientOptionsSchema, type NextClientFeatures, type NextClientOptions } from "./options.js";
 export { planNextFiles, type NextOpExtras } from "./plan.js";
+export { $lib } from "./lib.js";

@@ -4,6 +4,14 @@ import { reportDiagnostic } from "../lib.js";
 import type { TypeCollector } from "./type-collector.js";
 import type { PagingFieldIR, PagingIR, PagingParamIR, PagingSegmentIR } from "./types.js";
 
+/** How a client follows pages: by next link, continuation token, offset or page index. */
+export type PagingStrategy = "link" | "token" | "offset" | "pageIndex";
+
+/** The strategy a client follows `paging` with (in that order of preference); undefined when it has none. */
+export function pagingStrategy(paging: { nextLink?: unknown; continuationToken?: unknown; offset?: unknown; pageIndex?: unknown }): PagingStrategy | undefined {
+  return paging.nextLink ? "link" : paging.continuationToken ? "token" : paging.offset ? "offset" : paging.pageIndex ? "pageIndex" : undefined;
+}
+
 /**
  * The paging description of a `@list` operation (`getPagingOperation`), or undefined: not a `@list` operation, the
  * compiler rejected it (it reports why), or its shape is one clients cannot follow (reported as `unsupported-paging`).

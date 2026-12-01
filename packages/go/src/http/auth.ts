@@ -1,4 +1,4 @@
-import { apiVersionOptionSchema, declaresApiVersionParam, type ApiVersionOption, type AuthIR } from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, authKind as coreAuthKind, declaresApiVersionParam, type ApiVersionOption, type AuthIR } from "@abhigyakrishna/tspgen-core";
 import { goName } from "../naming.js";
 import { GO_LIBRARIES } from "../libraries.js";
 import type { GoIR, GoOperation } from "../transform/model.js";
@@ -17,17 +17,9 @@ export interface GoAuthScheme {
   description: string;
 }
 
+/** Core's `authKind`, plus "custom" for http schemes other than Bearer and Basic (the Go targets accept those). */
 export function authKind(scheme: AuthIR): GoAuthKind | undefined {
-  switch (scheme.type) {
-    case "http": {
-      const name = scheme.scheme?.toLowerCase();
-      return name === "bearer" ? "bearer" : name === "basic" ? "basic" : "custom";
-    }
-    case "oauth2":
-    case "openIdConnect": return "bearer";
-    case "apiKey": return "apiKey";
-    default: return undefined;
-  }
+  return coreAuthKind(scheme) ?? (scheme.type === "http" ? "custom" : undefined);
 }
 
 /** The auth schemes the operations use, in service declaration order. */

@@ -12,6 +12,7 @@ export const typescriptLanguage: LanguageModule<TsIR> = {
   helpers: tsHelpers,
   features: typescriptFeatures,
   movedOptions: typescriptMovedOptions,
+  ir: { tuples: true, wireEncodings: true, exactLiterals: true, fileResponses: true, multipartResponses: true, jsonLines: true, streamingResponses: true, rawStreams: true, payloadVisibility: true },
   transform: (api, ctx) => transformToTs(ctx.program, api, resolveTsOptions(ctx.options, ctx.features)),
   format: (_path, content) => content.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim() + "\n",
 };

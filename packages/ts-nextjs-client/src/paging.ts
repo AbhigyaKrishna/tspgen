@@ -1,3 +1,4 @@
+import { pagingStrategy, type PagingStrategy } from "@abhigyakrishna/tspgen-core";
 import type { TsOperation, TsPaging, TsPagingField, TsPagingParam } from "@abhigyakrishna/tspgen-typescript";
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
@@ -42,7 +43,7 @@ export interface CallShape {
   pageSize?: string;
 }
 
-export type PagingStrategy = "link" | "token" | "offset" | "pageIndex";
+export type { PagingStrategy } from "@abhigyakrishna/tspgen-core";
 
 export interface TsPagingPlan {
   strategy: PagingStrategy;
@@ -62,7 +63,7 @@ export interface TsPagingPlan {
 export function pagingPlan(op: TsOperation, taken: Set<string>): TsPagingPlan | { reason: string } | undefined {
   const paging = op.paging;
   if (!paging || op.webSocket) return undefined;
-  const strategy: PagingStrategy | undefined = paging.nextLink ? "link" : paging.continuationToken ? "token" : paging.offset ? "offset" : paging.pageIndex ? "pageIndex" : undefined;
+  const strategy: PagingStrategy | undefined = pagingStrategy(paging);
   if (!strategy) return undefined;
   const r = op.result;
   if (r.kind !== "single" || r.stream || r.read || r.type.text === "void") {

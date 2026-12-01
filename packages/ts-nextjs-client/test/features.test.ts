@@ -86,7 +86,7 @@ describe("features.hooks", () => {
     for (const name of ["useReadQuery", "useCreateMutation", "ShopClientProvider", "useShopClient", "ShopClientContext", "ReactNode", "useQuery"]) {
       const spec = `${flatSpec}\n@TS.name("${name}") model Clash { x: string }`;
       const [, on] = await nextjs({ "client-style": "flat" }, HOUSE).compileAndDiagnose(spec);
-      expectDiagnostics(on, { code: "@abhigyakrishna/tspgen-typescript/flat-client-name-clash" });
+      expectDiagnostics(on, { code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash" });
       const [{ outputs }, off] = await nextjs({ "client-style": "flat", features: { hooks: false } }, HOUSE).compileAndDiagnose(spec);
       expect(off).toEqual([]);
       expect(outputs["queries.ts"]).toBeDefined();
@@ -95,7 +95,7 @@ describe("features.hooks", () => {
     for (const name of ["ReadVars", "shopKeys", "shopQueries", "queryOptions"]) {
       const spec = `${flatSpec}\n@TS.name("${name}") model Clash { x: string }`;
       const [, off] = await nextjs({ "client-style": "flat", features: { hooks: false } }, HOUSE).compileAndDiagnose(spec);
-      expectDiagnostics(off, { code: "@abhigyakrishna/tspgen-typescript/flat-client-name-clash" });
+      expectDiagnostics(off, { code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash" });
     }
   });
 

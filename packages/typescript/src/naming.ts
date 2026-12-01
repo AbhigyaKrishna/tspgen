@@ -1,14 +1,7 @@
 import { pascal } from "@abhigyakrishna/tspgen-core";
 
-export function typeName(value: string): string {
-  const name = pascal(value);
-  return /^[0-9]/.test(name) ? `T${name}` : name;
-}
-
-export function camel(value: string): string {
-  const name = pascal(value).replace(/^[A-Z]+(?=[A-Z][a-z]|$)|^[A-Z]/, (m) => m.toLowerCase());
-  return /^[0-9]/.test(name) ? `v${name}` : name;
-}
+/** Shared with every language: see `typeName` and `camel` in `@abhigyakrishna/tspgen-core`. */
+export { camel, typeName } from "@abhigyakrishna/tspgen-core";
 
 /** Name for a key of an enum's const object. */
 export function memberName(value: string): string {

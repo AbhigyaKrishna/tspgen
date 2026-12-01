@@ -3,6 +3,18 @@ export function pascal(value: string): string {
   return value.replace(/(^|[^A-Za-z0-9]+)([A-Za-z0-9])/g, (_m, _sep, c: string) => c.toUpperCase());
 }
 
+/** PascalCase type name; a leading digit gets a `T` prefix: "pet store" → "PetStore", "2fa" → "T2fa". */
+export function typeName(value: string): string {
+  const name = pascal(value);
+  return /^[0-9]/.test(name) ? `T${name}` : name;
+}
+
+/** camelCase member name; a leading digit gets a `v` prefix: "Pet store" → "petStore", "URLPath" → "urlPath". */
+export function camel(value: string): string {
+  const name = pascal(value).replace(/^[A-Z]+(?=[A-Z][a-z]|$)|^[A-Z]/, (m) => m.toLowerCase());
+  return /^[0-9]/.test(name) ? `v${name}` : name;
+}
+
 /** "PetStore" → "PET_STORE", "petStore v2" → "PET_STORE_V2". */
 export function constantCase(value: string): string {
   return value

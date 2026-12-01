@@ -2,12 +2,12 @@ import type { FileSpec, TargetContext } from "@abhigyakrishna/tspgen-core";
 import {
   propertyKey,
   renderImports,
-  reportDiagnostic,
   type TsImport,
   type TsIR,
   type TsOperation,
   type TsTypeUse,
 } from "@abhigyakrishna/tspgen-typescript";
+import { reportDiagnostic } from "./lib.js";
 import { NoTarget } from "@typespec/compiler";
 import { nextjsHelpers } from "./helpers.js";
 import { names } from "./names.js";

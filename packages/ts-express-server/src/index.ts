@@ -20,3 +20,4 @@ export { names } from "./names.js";
 export { expressServerFeatures, expressServerOptionsSchema, type ExpressServerFeatures, type ExpressServerOptions } from "./options.js";
 export { compareRoutes, expressRoute, type ExpressRoute } from "./paths.js";
 export { paramKind, planExpressFiles, RUNTIME, WEBSOCKET, type ExpressGroup } from "./plan.js";
+export { $lib } from "./lib.js";

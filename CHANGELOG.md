@@ -4,6 +4,25 @@ All packages (`@abhigyakrishna/tspgen-core`, `-kotlin`, `-kotlin-ktor-server`, `
 `-typescript`, `-ts-nextjs-client`, `-ts-express-server`, `-go`, `-go-nethttp-client`, `-go-nethttp-server`, `-go-gin-server`)
 are released together with the same version.
 
+## Unreleased
+
+### Breaking
+
+- Next.js client and Express server diagnostics moved from `@abhigyakrishna/tspgen-typescript/*` to their target
+  packages: `@abhigyakrishna/tspgen-ts-nextjs-client/` (`duplicate-operation-name`, `flat-client-unsupported`,
+  `unknown-error-model`, `flat-client-name-clash`, `effect-client-name-clash`, `flat-react-query-name-clash`,
+  `flat-react-query-skipped`, `non-json-body`) and `@abhigyakrishna/tspgen-ts-express-server/express-server-unsupported`.
+  Update any `#suppress` directives or diagnostic filters that name them.
+- Language authors: core no longer chooses `ApiIR` shapes by language name. A `LanguageModule` declares them with
+  `ir` (`IrCapabilities`). Without it, a language gets none of the optional shapes.
+
+### Added
+
+- [Architecture guide](docs/architecture.md) and a test that enforces the core → language → framework layers.
+- Core helpers shared by languages and targets: `camel`, `typeName`, `pagingStrategy` (with `PagingStrategy`) and the
+  `IrCapabilities` type. The Kotlin and TypeScript packages re-export `camel`/`typeName`. The Go `authKind` now
+  builds on core's.
+
 ## 0.4.0 — 2026-12-01
 
 ### Breaking

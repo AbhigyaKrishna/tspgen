@@ -78,7 +78,7 @@ describe("flat client", () => {
     for (const name of ["RequestOptions", "RequestDefaults", "NextFetchOptions", "HeadersInput"]) {
       const [, diagnostics] = await nextjs(flat, house).compileAndDiagnose(`${shopSpec}\nmodel ${name} { x: string }`);
       expectDiagnostics(diagnostics, {
-        code: "@abhigyakrishna/tspgen-typescript/flat-client-name-clash",
+        code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash",
         message: `Generated type '${name}' clashes with the flat client's own export; rename it with @TS.name or set error-class.`,
       });
     }
@@ -86,7 +86,7 @@ describe("flat client", () => {
       `${shopSpec}\nmodel Omit { x: string }\n@route("/omit") op readOmit(): Omit;`,
     );
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-typescript/flat-client-name-clash",
+      code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash",
       message: "Generated type 'Omit' clashes with a name the flat client uses internally ('Omit'); rename it with @TS.name.",
     });
   });
@@ -329,7 +329,7 @@ export * from "./types";
     ];
     for (const [options, spec, code] of cases) {
       const [, diagnostics] = await nextjs(options, house).compileAndDiagnose(spec);
-      expectDiagnostics(diagnostics, { code: `@abhigyakrishna/tspgen-typescript/${code}` });
+      expectDiagnostics(diagnostics, { code: `@abhigyakrishna/tspgen-ts-nextjs-client/${code}` });
     }
   });
 
@@ -353,7 +353,7 @@ export * from "./types";
     for (const [options, spec, name] of cases) {
       const [result, diagnostics] = await nextjs(options, house).compileAndDiagnose(spec);
       expectDiagnostics(diagnostics, {
-        code: "@abhigyakrishna/tspgen-typescript/flat-client-name-clash",
+        code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash",
         message: `Generated type '${name}' clashes with the flat client's own export; rename it with @TS.name or set error-class.`,
       });
       expect(result.outputs["client.ts"]).toBeUndefined();
@@ -364,7 +364,7 @@ export * from "./types";
     const spec = `${shopSpec}\nmodel Response { ok: boolean }\n@route("/thing") op thing(): Response;`;
     const [result, diagnostics] = await nextjs(flat, house).compileAndDiagnose(spec);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-typescript/flat-client-name-clash",
+      code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash",
       message: "Generated type 'Response' clashes with a name the flat client uses internally ('Response'); rename it with @TS.name.",
     });
     expect(result.outputs["client.ts"]).toBeUndefined();
@@ -574,7 +574,7 @@ function withoutUndefined(value: unknown): unknown {
       @route("/zed") op zed(): Zed;`;
     const diagnostics = await nextjs({ ...flat, features: { validate: true } }, { ...house, features: { zod: true } }).diagnose(spec);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-typescript/flat-client-name-clash",
+      code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash",
       message: "Generated type 'z' clashes with a name the flat client uses internally ('z'); rename it with @TS.name.",
     });
   });
@@ -622,7 +622,7 @@ function withoutUndefined(value: unknown): unknown {
     ];
     for (const [op, reason] of cases) {
       const [result, diagnostics] = await nextjs(flat, house).compileAndDiagnose(`${shopSpec}\n${op}`);
-      expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-typescript/flat-client-unsupported", message: new RegExp(`: ${reason}\\.$`) });
+      expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-unsupported", message: new RegExp(`: ${reason}\\.$`) });
       expect(result.outputs["client.ts"]).toBeUndefined();
     }
   });

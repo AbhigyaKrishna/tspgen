@@ -266,7 +266,7 @@ export const fixed = new ShopClient({
     for (const [name, messageId] of [["ShopAuth", undefined], ["AuthScheme", "local"], ["AuthEntries", "local"]] as const) {
       const [, diagnostics] = await nextjs(flat).compileAndDiagnose(`${flatSpec}\nmodel ${name} { x: string } @route("/n") op n(): ${name};`);
       expectDiagnostics(diagnostics, {
-        code: "@abhigyakrishna/tspgen-typescript/flat-client-name-clash",
+        code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash",
         message: messageId ? /internally/ : /own export/,
       });
     }
@@ -279,7 +279,7 @@ export const fixed = new ShopClient({
 
   it("rejects an operation named auth only when the client has auth", async () => {
     const [, diagnostics] = await nextjs(flat).compileAndDiagnose(`@service @useAuth(BearerAuth) namespace S; @route("/a") op auth(): void;`);
-    expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-typescript/flat-client-unsupported", message: /client member/ });
+    expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-unsupported", message: /client member/ });
     const [, clean] = await nextjs(flat).compileAndDiagnose(`@service namespace S; @route("/a") op auth(): void;`);
     expectDiagnostics(clean, []);
   });

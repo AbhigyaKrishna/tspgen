@@ -1,5 +1,5 @@
 import { reportDiagnostic as reportCoreDiagnostic, reportUnsupportedFeature, type FileSpec, type TargetContext } from "@abhigyakrishna/tspgen-core";
-import { reportDiagnostic } from "@abhigyakrishna/tspgen-typescript";
+import { reportDiagnostic } from "./lib.js";
 import { NoTarget } from "@typespec/compiler";
 import {
   modelsPrefix,

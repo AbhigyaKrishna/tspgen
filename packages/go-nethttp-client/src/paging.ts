@@ -1,4 +1,4 @@
-import type { PagingFieldIR, PagingIR, PagingParamIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import { pagingStrategy, type PagingStrategy, type PagingFieldIR, type PagingIR, type PagingParamIR, type TypeRef } from "@abhigyakrishna/tspgen-core";
 import { goName, typeUse, type GoField, type GoHTTPOperation, type GoIR, type GoOperation } from "@abhigyakrishna/tspgen-go";
 
 export interface GoPaging {
@@ -8,7 +8,7 @@ export interface GoPaging {
   lines: string[];
 }
 
-type Strategy = "link" | "token" | "offset" | "pageIndex";
+type Strategy = PagingStrategy;
 
 interface Access {
   /** Conditions guarding the read, outermost first. */
@@ -57,7 +57,7 @@ export function pagingMethods(
 ): GoPaging | undefined {
   const paging: PagingIR | undefined = source.paging;
   if (!paging) return undefined;
-  const strategy: Strategy | undefined = paging.nextLink ? "link" : paging.continuationToken ? "token" : paging.offset ? "offset" : paging.pageIndex ? "pageIndex" : undefined;
+  const strategy: Strategy | undefined = pagingStrategy(paging);
   const success = source.successes[0]!;
   if (!strategy || !op.simple || success.body?.kind !== "json") return undefined;
   const root = success.body.type;

@@ -1,3 +1,4 @@
+import { pagingStrategy, type PagingStrategy } from "@abhigyakrishna/tspgen-core";
 import type { KtOperation, KtPagingField, KtPagingParam } from "@abhigyakrishna/tspgen-kotlin";
 
 /** What the paging template renders for one `@list` operation (see `pagingPlan`). */
@@ -8,7 +9,7 @@ export interface KtorPagingPlan {
   items: string;
   /** `<op>NextPage` (next-link paging): fetches the page at a link. */
   nextPage?: string;
-  strategy: "link" | "token" | "offset" | "pageIndex";
+  strategy: PagingStrategy;
   pageType: string;
   itemType: string;
   imports: string[];
@@ -49,7 +50,7 @@ const ZERO: Record<string, string> = { Int: "0", Long: "0L" };
 export function pagingPlan(op: KtOperation, taken: Set<string>): KtorPagingPlan | { reason: string } | undefined {
   const paging = op.paging;
   if (!paging) return undefined;
-  const strategy = paging.nextLink ? "link" : paging.continuationToken ? "token" : paging.offset ? "offset" : paging.pageIndex ? "pageIndex" : undefined;
+  const strategy = pagingStrategy(paging);
   if (!strategy) return undefined;
   const result = op.result;
   if (result.kind !== "single" || result.stream || result.type.text === "Unit") {

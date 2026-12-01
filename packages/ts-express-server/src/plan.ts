@@ -30,6 +30,7 @@ import {
   type TsStream,
   type TsTypeUse,
 } from "@abhigyakrishna/tspgen-typescript";
+import { reportDiagnostic as reportExpressDiagnostic } from "./lib.js";
 import { NoTarget, type Program } from "@typespec/compiler";
 import { names } from "./names.js";
 import type { ExpressServerOptions } from "./options.js";
@@ -609,7 +610,7 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
     for (const op of g.operations) {
       const reason = unsupportedReason(op);
       if (reason) {
-        reportDiagnostic(program, { code: "express-server-unsupported", format: { operation: op.id, reason }, target: NoTarget });
+        reportExpressDiagnostic(program, { code: "express-server-unsupported", format: { operation: op.id, reason }, target: NoTarget });
         continue;
       }
       const socket = isWebSocket(program, op);

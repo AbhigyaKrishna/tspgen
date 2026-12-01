@@ -186,7 +186,7 @@ export * from "./types";
       const spec = `@service namespace S; model N { a: string }\n@route("/n") op readN(): N;\n${op}`;
       const [result, diagnostics] = await nextjs({ "client-style": "flat", features: { "react-query": true } }, house).compileAndDiagnose(spec);
       expectDiagnostics(diagnostics, {
-        code: "@abhigyakrishna/tspgen-typescript/flat-react-query-skipped",
+        code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-react-query-skipped",
         severity: "warning",
         message: `Operation '${id}' gets no React Query hooks, keys or Vars: path parameter '${key}' clashes with the '${key}' key of its React Query variables.`,
       });
@@ -329,7 +329,7 @@ export function Component(): void {
     for (const [spec, first, second, name] of cases) {
       const [result, diagnostics] = await nextjs({ "client-style": "flat", features: { "react-query": true } }, house).compileAndDiagnose(spec);
       expectDiagnostics(diagnostics, {
-        code: "@abhigyakrishna/tspgen-typescript/flat-react-query-name-clash",
+        code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-react-query-name-clash",
         message: `'${first}' and '${second}' both generate '${name}' in the flat client's React Query code; rename one (e.g. @TS.name).`,
       });
       expect(result.outputs["client.ts"]).toBeUndefined();
@@ -351,7 +351,7 @@ export function Component(): void {
       const spec = `${rqSpec}\n@TS.name("${tsName}") model Clash { x: string }`;
       const [result, diagnostics] = await nextjs(flat, house).compileAndDiagnose(spec);
       expectDiagnostics(diagnostics, {
-        code: "@abhigyakrishna/tspgen-typescript/flat-client-name-clash",
+        code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash",
         message: exported
           ? `Generated type '${name}' clashes with the flat client's own export; rename it with @TS.name or set error-class.`
           : `Generated type '${name}' clashes with a name the flat client uses internally ('${name}'); rename it with @TS.name.`,

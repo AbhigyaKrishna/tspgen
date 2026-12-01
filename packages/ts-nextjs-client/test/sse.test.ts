@@ -135,7 +135,7 @@ describe("server-sent events (flat client)", () => {
         `using TspGen;\n${sseSpec}\n@TS.name("${name}") model Clash { x: string }`,
       );
       expectDiagnostics(diagnostics, {
-        code: "@abhigyakrishna/tspgen-typescript/flat-client-name-clash",
+        code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash",
         message: `Generated type '${name}' clashes with a name the flat client uses internally ('${name}'); rename it with @TS.name.`,
       });
       expect(result.outputs["client.ts"]).toBeUndefined();

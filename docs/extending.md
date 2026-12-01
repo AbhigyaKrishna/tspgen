@@ -1,5 +1,7 @@
 # Adding a language or library
 
+Read [Architecture](architecture.md) first: it covers the layers, where helpers go, and how diagnostics are split.
+
 - **New server/client library for an existing language:** publish a package whose default export is a
   `Target<KotlinIR>` (`name`, `kind`, `language: "kotlin"`, `templates`, `helpers`, `optionsSchema`,
   `files(ir, ctx)`), then list it under `targets`. See `packages/kotlin-ktor-client` for a compact example. A
@@ -23,5 +25,6 @@
   in a single file. Client targets reuse `httpOperationPlan` and the shared `go/http/*` templates; see the
   [Go internals README](../packages/go/README.md#adding-a-go-target).
 - **New language:** create an emitter package with a `LanguageModule` (`transform(apiIR) → YourIR`,
-  base `templates`, `helpers`, optional `format`) and a built-in models target, and call `runPipeline`
+  base `templates`, `helpers`, optional `format`, and `ir`: the optional `ApiIR` shapes it supports, such as
+  `{ tuples: true, wireEncodings: true }`) and a built-in models target, and call `runPipeline`
   from `$onEmit`. Core (IR, plugins, templates, targets, manifest) is reused unchanged.

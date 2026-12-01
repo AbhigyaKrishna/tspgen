@@ -11,15 +11,8 @@ export function identifier(name: string): string {
   return KEYWORDS.has(name) ? `\`${name}\`` : name;
 }
 
-export function typeName(value: string): string {
-  const name = pascal(value);
-  return /^[0-9]/.test(name) ? `T${name}` : name;
-}
-
-export function camel(value: string): string {
-  const name = pascal(value).replace(/^[A-Z]+(?=[A-Z][a-z]|$)|^[A-Z]/, (m) => m.toLowerCase());
-  return /^[0-9]/.test(name) ? `v${name}` : name;
-}
+/** Shared with every language: see `typeName` and `camel` in `@abhigyakrishna/tspgen-core`. */
+export { camel, typeName } from "@abhigyakrishna/tspgen-core";
 
 export function upperSnake(value: string): string {
   const name = value

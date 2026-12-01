@@ -175,13 +175,13 @@ describe("Effect clients", () => {
       model ShopEffectClient { value: string }
       @route("/value") op get(): ShopEffectClient;
     `);
-    expect(diagnostics.some((d) => d.code === "@abhigyakrishna/tspgen-typescript/effect-client-name-clash")).toBe(true);
+    expect(diagnostics.some((d) => d.code === "@abhigyakrishna/tspgen-ts-nextjs-client/effect-client-name-clash")).toBe(true);
     for (const errorClass of ["Effect", "EffectClientError", "withSignal"]) {
       const clashes = await nextjs(
         { "client-style": "flat", "error-class": errorClass, features },
         { features: { effect: true } },
       ).diagnose(spec);
-      expect(clashes.some((d) => d.code === "@abhigyakrishna/tspgen-typescript/effect-client-name-clash")).toBe(true);
+      expect(clashes.some((d) => d.code === "@abhigyakrishna/tspgen-ts-nextjs-client/effect-client-name-clash")).toBe(true);
     }
   });
 });

@@ -45,6 +45,7 @@ npm install -D @abhigyakrishna/tspgen-ts-express-server && npm install express w
 
 | Guide | Contents |
 |---|---|
+| [Architecture](docs/architecture.md) | Core, language and framework layers; where helpers and diagnostics live |
 | [Implementation compatibility](docs/compatibility.md) | TypeSpec feature support across Kotlin, TypeScript and Go, target differences, limits and implementation evidence |
 | [Kotlin](docs/kotlin.md) | `tspconfig.yaml`, packages, output layout, generics, date/time, sealed unions, Ktor server and client |
 | [TypeScript / Next.js](docs/typescript.md) | Models, zod schemas, grouped and flat Next.js clients, TanStack Query, Server Actions, Express server |

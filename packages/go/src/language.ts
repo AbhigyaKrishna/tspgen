@@ -9,6 +9,7 @@ export const goLanguage: LanguageModule<GoIR> = {
   name: "go",
   emitter: GO_EMITTER,
   features: goFeatures,
+  ir: { tuples: true, wireEncodings: true, stringEncodings: true, fileResponses: true, multipartResponses: true, jsonLines: true, streamingResponses: true, rawStreams: true, payloadVisibility: true },
   templates: resolve(import.meta.dirname, "../templates"),
   transform: (api, ctx) => transformToGo(
     ctx.program,

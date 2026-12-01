@@ -1,5 +1,6 @@
 import type { Program } from "@typespec/compiler";
 import type { FeatureSet, ResolvedFeatures } from "../features.js";
+import type { BuildOptions } from "../ir/build.js";
 import type { ApiIR } from "../ir/types.js";
 import type { MovedOptions } from "../moved-options.js";
 import type { ExtensionRegistry } from "../plugins/registry.js";
@@ -31,6 +32,26 @@ export interface LanguageContext {
   features: ResolvedFeatures<string>;
 }
 
+/**
+ * The optional ApiIR shapes a language can represent. Core preserves each one only for a language declaring it;
+ * otherwise the shape is lowered to something every language understands (a tuple to an array, a wire encoding to
+ * its default, …). `payloadVisibility` and `rawStreams` are further gated by the `lifecycle-models` and
+ * `raw-streams` features, which a language declaring them must define.
+ */
+export type IrCapabilities = Pick<
+  BuildOptions,
+  | "wireEncodings"
+  | "stringEncodings"
+  | "tuples"
+  | "fileResponses"
+  | "multipartResponses"
+  | "jsonLines"
+  | "streamingResponses"
+  | "rawStreams"
+  | "exactLiterals"
+  | "payloadVisibility"
+>;
+
 /** A language: maps ApiIR to its own IR and provides base templates/helpers. */
 export interface LanguageModule<L = unknown> {
   name: string;
@@ -38,6 +59,8 @@ export interface LanguageModule<L = unknown> {
   emitter?: string;
   /** The language's features (spread `coreFeatures` into them); core features only when absent. */
   features?: FeatureSet<string>;
+  /** The optional ApiIR shapes this language represents; none when absent. */
+  ir?: IrCapabilities;
   /** The language emitter's option keys moved in 0.2.0 (core's are checked too). */
   movedOptions?: MovedOptions;
   /** Absolute path of the language's template directory (lowest-priority layer). */

@@ -10,7 +10,7 @@ import type { ApiIR } from "../ir/types.js";
 import type { ResolvedService } from "../ir/versioning.js";
 import { resolveMeta } from "../meta.js";
 import type { TspGenPlugin } from "../plugins/plugin.js";
-import type { LanguageModule } from "../targets/target.js";
+import type { IrCapabilities, LanguageModule } from "../targets/target.js";
 
 /**
  * Resolves core, language and plugin features against `emitterOptions.features`; undefined after `emitterFeatures`
@@ -39,16 +39,15 @@ export function buildFeaturedApiIR(
   program: Program,
   features: ResolvedFeatures<string>,
   language: string,
+  capabilities: IrCapabilities,
   services: ResolvedService[],
   sse?: SseLibraries,
   selection: SelectionOptions = {},
 ): ApiIR {
   const api = selectApi(program, buildApiIR(program, {
-    ...(language === "kotlin" ? { tuples: true, fileResponses: true, multipartResponses: true, jsonLines: true, streamingResponses: true, exactLiterals: true, wireEncodings: true } : {}),
-    ...(language === "typescript" ? { tuples: true, wireEncodings: true, fileResponses: true, multipartResponses: true, jsonLines: true, streamingResponses: true, exactLiterals: true } : {}),
-    ...(language === "go" ? { tuples: true, stringEncodings: true, wireEncodings: true, fileResponses: true, multipartResponses: true, jsonLines: true, streamingResponses: true } : {}),
-    ...((language === "kotlin" || language === "typescript" || language === "go") && features.values["lifecycle-models"] ? { payloadVisibility: true } : {}),
-    ...((language === "kotlin" || language === "typescript" || language === "go") && features.values["raw-streams"] ? { rawStreams: true } : {}),
+    ...capabilities,
+    payloadVisibility: capabilities.payloadVisibility === true && features.values["lifecycle-models"] === true,
+    rawStreams: capabilities.rawStreams === true && features.values["raw-streams"] === true,
     generics: (declaration: Model) =>
       features.at(
         "generics",
