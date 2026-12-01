@@ -1,6 +1,6 @@
 {
   "name": "@abhigyakrishna/tspgen-go-gin-server",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/AbhigyaKrishna/tspgen.git", "directory": "packages/go-gin-server" },
   "publishConfig": { "registry": "https://npm.pkg.github.com" },
