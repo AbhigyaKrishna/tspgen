@@ -12,9 +12,9 @@ The core is language-neutral; languages and server/client libraries plug in as s
 | `@abhigyakrishna/tspgen-typescript` | The TypeSpec emitter for TypeScript: interfaces, literal-union enums, optional Zod and Effect schemas, result/error types, `@TS.*` decorators |
 | `@abhigyakrishna/tspgen-ts-nextjs-client` | Target: Next.js client SDK — typed `fetch` client, optional Effect client, TanStack Query hooks, Server Actions |
 | `@abhigyakrishna/tspgen-ts-express-server` | Target: Express 5 server — handler interfaces, routers, auth verifiers, uploads, streams, SSE and `ws` WebSockets; validation with the generated zod or Effect schemas |
-| `@abhigyakrishna/tspgen-go` | Go emitter: JSON models in their own Go module (initial implementation) |
-| `@abhigyakrishna/tspgen-go-nethttp-client` | Target: Go `net/http` client in its own module (initial implementation) |
-| `@abhigyakrishna/tspgen-go-nethttp-server` | Target: Go `net/http` server in its own module (initial implementation) |
+| `@abhigyakrishna/tspgen-go` | Go emitter: JSON models (structs, enums, union, tuple and string-encoded codecs) in their own Go module |
+| `@abhigyakrishna/tspgen-go-nethttp-client` | Target: Go `net/http` client in its own module — auth, uploads, streams, SSE, pagination, WebSockets |
+| `@abhigyakrishna/tspgen-go-nethttp-server` | Target: Go `net/http` server in its own module — service interfaces, auth verifiers, uploads, streams, SSE, WebSockets |
 | `@abhigyakrishna/tspgen-go-gin-server` | Target: Gin server in its own module, with service interfaces and route registration |
 
 ## Usage
@@ -71,8 +71,9 @@ pnpm e2e         # Go + Kotlin client/server suites; TypeScript client suite
 ```
 
 The e2e build needs JDK 17+ and Go 1.27+ (with a C compiler for the Go race detector).
-The Go suite generates models and a client, then exercises both net/http and Gin servers over real HTTP.
-All suites import their TypeSpec contracts from [`e2e/spec`](e2e/spec); see the
+The Go suite generates models and a client (pet store, paging, server-sent event, and a Go-specific auth, upload and WebSocket spec), then exercises both
+net/http and Gin servers over real HTTP.
+Suites import their TypeSpec contracts from [`e2e/spec`](e2e/spec) (Go adds [`e2e/go/spec-go`](e2e/go/spec-go)); see the
 [e2e guide](e2e/README.md) for the shared feature contract and coverage.
 After `pnpm build`, run it alone with `pnpm --filter tspgen-e2e-go test`.
 If Gradle cannot download over IPv6 on your network, run

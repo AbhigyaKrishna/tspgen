@@ -1,3 +1,4 @@
 type <%= it.request.name %> struct {
-<% for (const field of it.request.fields) { %>	<%= field.name %> <%= field.type %>
+<% for (const field of it.request.fields) { %><% for (const line of field.docs ?? []) { %>	// <%= line %>
+<% } %>	<%= field.name %> <%= field.type %>
 <% } %>}

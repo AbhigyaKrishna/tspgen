@@ -1,0 +1,16 @@
+emit:
+  - "@abhigyakrishna/tspgen-go"
+options:
+  "@abhigyakrishna/tspgen-go":
+    emitter-output-dir: "{project-root}/../generated/paging"
+    module: example.com/e2e/paging/models
+    targets:
+      - "@abhigyakrishna/tspgen-go-nethttp-client":
+          output-dir: "{project-root}/../client/generated/paging"
+          module: example.com/e2e/paging/client
+      - "@abhigyakrishna/tspgen-go-nethttp-server":
+          output-dir: "{project-root}/../server/generated/paging/nethttp"
+          module: example.com/e2e/paging/nethttp
+      - "@abhigyakrishna/tspgen-go-gin-server":
+          output-dir: "{project-root}/../server/generated/paging/gin"
+          module: example.com/e2e/paging/gin

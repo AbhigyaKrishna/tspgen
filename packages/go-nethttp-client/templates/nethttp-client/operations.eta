@@ -1,6 +1,12 @@
 <% for (const op of it.operations) { %><%~ include("go/http/request", { ...it, request: op.request }) %>
 
-<% } %>
+<% if (op.response) { %><%~ include("go/http/response", { ...it, response: op.response }) %>
+
+<% } %><% for (const form of op.forms) { %><%~ include("go/http/form", { ...it, form }) %>
+
+<% } %><% for (const event of op.events) { %><%~ include("go/http/event", { ...it, event }) %>
+
+<% } %><% } %>
 <% for (const error of it.errors) { %><%~ include("go/http/error", { ...it, error }) %>
 
 <% } %>

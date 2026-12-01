@@ -114,6 +114,11 @@ new PetStoreClient({ baseUrl, sseReconnect: {} });          // flat client: Clie
 val api = PetStoreApiClient(http, baseUrl, sseReconnect = SseReconnect(maxAttempts = 5, initialDelayMillis = 1000))
 ```
 
+```go
+api := client.NewClient(baseURL)
+api.SSEReconnect = &client.SSEReconnect{MaxAttempts: 5, InitialDelay: time.Second}
+```
+
 With `sseReconnect` (`SseReconnect`, exported from the client; in Kotlin a data class in the client package taken by
 the API client and the group clients that stream events), a single event stream (`SSEStream<…>` or an untyped
 `text/event-stream` result, not result variants) whose connection fails (a network error: fetch's `TypeError` or a
@@ -132,8 +137,14 @@ stream across process restarts) and replaced on reconnects. Effect clients recon
 wrap. Typed events stay `{ event, data }` / sealed values; `SseMessage` reports `id` (the last id) and `retry` (the
 event's `retry:`). Credentials are resolved again for every connection.
 
+Go clients follow the same rules with `Client.SSEReconnect` (`MaxAttempts`, `InitialDelay`, `MaxDelay`,
+`AllowUnsafeMethods`); the stream is a `*Stream[T]` whose `Next` reconnects transparently, and a context cancellation
+ends it. See [Go HTTP features](go.md#http-features).
+
 Servers:
 
+- **Go.** Handlers put the request's `Last-Event-ID` into the context: read it with `server.LastEventID(ctx)`. Typed
+  events set `ID` and `Retry` on the generated `<Op>Event`; untyped streams yield `server.SSEMessage` values.
 - **Express.** Every event-stream route puts the request's `Last-Event-ID` on the handler context
   (`ctx.lastEventId`, undefined on a first connection). A single event stream's handler may yield events with
   `id` and `retry` (`(PetEvents) & SseFields`; `SseMessage` has both), written as `id:` and `retry:`; CR/LF are

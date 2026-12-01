@@ -3,6 +3,7 @@ import { sourceFileName } from "./naming.js";
 import { goOperations, type GoDecl, type GoIR } from "./transform.js";
 import { modelDeclaration, modelImports } from "./models/declarations.js";
 import { goSourceFile } from "./source.js";
+import { libraryRequirements } from "./libraries.js";
 
 /** File stems of the models package's own generated files. */
 const RUNTIME_FILES = ["runtime", "api_version"];
@@ -33,10 +34,14 @@ export const goModelsTarget: Target<GoIR> = {
       files.push({
         path: "models/go.mod",
         template: "go/mod",
-        data: { module: ir.module, goVersion: ir.options.goVersion },
+        data: { module: ir.module, goVersion: ir.options.goVersion, requires: libraryRequirements(ir.libraries) },
       });
     }
-    files.push({ path: "models/runtime.go", template: "go/runtime", data: { package: ir.packageName } });
+    files.push({ path: "models/runtime.go", template: "go/runtime", data: {
+      package: ir.packageName, stringScalars: ir.stringScalars, presence: ir.options.optionalPresence,
+      shopspring: ir.libraries.includes("github.com/shopspring/decimal"),
+      wireTypes: ir.wireTypes,
+    } });
     const versions = ctx.features.values["api-version"] !== false ? apiVersionConstants(ir.api) : [];
     if (ir.options.layout === "single-file") {
       files.push(modelFile(ir, "models/models.go", ir.declarations, versions));

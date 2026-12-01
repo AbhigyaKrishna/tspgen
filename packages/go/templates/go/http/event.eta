@@ -1,0 +1,49 @@
+<% const event = it.event; const w = it.wire; %>// <%= event.name %> is one typed server-sent event: the variant field that is set names the event. Event and Data
+// hold the raw event of a variant the generator does not know.
+type <%= event.name %> struct {
+	Event string
+	Data  string
+	ID    string
+	Retry int
+<% for (const variant of event.variants) { %>	<%= variant.field %> <%= variant.type %>
+<% } %>}
+
+<% if (it.role === "client") { %>func decode<%= event.name %>(message SSEMessage) (event <%= event.name %>, terminal bool, err error) {
+	event.Event, event.Data, event.ID, event.Retry = message.Event, message.Data, message.ID, message.Retry
+<% for (const variant of event.variants) { %>	if message.Event == <%= JSON.stringify(variant.name) %> {
+<% if (variant.literal !== undefined) { %>		if message.Data == <%= JSON.stringify(variant.literal) %> {
+			event.<%= variant.field %> = true
+			return event, <%= variant.terminal %>, nil
+		}
+		err = fmt.Errorf("event %s: unexpected data", message.Event)
+<% } else { %>		var value <%= variant.type.replace(/^\*/, "") %>
+<% if (variant.json) { %>		if decodeErr := models.DecodeJSON([]byte(message.Data), &value, <%= w.ignoreUnknown %>, <%= w.validate %>, <%= w.defaults %>, <%= JSON.stringify(variant.shape) %>); decodeErr == nil {
+<% } else { %>		if decodeErr := models.DecodeParameter(message.Data, &value); decodeErr == nil {
+<% } %>			event.<%= variant.field %> = &value
+			return event, <%= variant.terminal %>, nil
+		} else {
+			err = fmt.Errorf("event %s: %w", message.Event, decodeErr)
+		}
+<% } %>	}
+<% } %>	return event, false, err
+}
+<% } else { %>func encode<%= event.name %>(event <%= event.name %>) (SSEMessage, error) {
+	message := SSEMessage{Event: event.Event, Data: event.Data, ID: event.ID, Retry: event.Retry}
+	switch {
+<% for (const variant of event.variants) { %><% if (variant.literal !== undefined) { %>	case event.<%= variant.field %>:
+		message.Event, message.Data = <%= JSON.stringify(variant.name) %>, <%= JSON.stringify(variant.literal) %>
+<% } else { %>	case event.<%= variant.field %> != nil:
+<% if (variant.json) { %>		payload, err := models.EncodeJSON(event.<%= variant.field %>, <%= w.encodeDefaults %>, <%= w.explicitNulls %>)
+		if err != nil {
+			return message, err
+		}
+		message.Event, message.Data = <%= JSON.stringify(variant.name) %>, string(payload)
+<% } else { %>		raw, err := models.EncodeParameter(event.<%= variant.field %>)
+		if err != nil {
+			return message, err
+		}
+		message.Event, message.Data = <%= JSON.stringify(variant.name) %>, raw
+<% } %><% } %><% } %>	}
+	return message, nil
+}
+<% } %>

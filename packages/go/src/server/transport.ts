@@ -1,69 +1,42 @@
-import { MINIMUM_GO_VERSION } from "../version.js";
+import type { GoServerRoute } from "./routes.js";
 
-export type GoServerFramework = "nethttp" | "gin";
-
-/** Only the router and response APIs differ; binding and service contracts are shared. */
+/**
+ * What a Go server target (net/http, Gin, …) supplies to the shared server kit: router and handler shape, route syntax,
+ * path parameter access and its templates. Binding, validation, auth and the service contracts are shared.
+ */
 export interface GoServerTransport {
-  framework: GoServerFramework;
+  /** Display name in diagnostics ("HTTP", "Gin"). */
+  name: string;
   minimumVersion: string;
+  /** Modules the generated server depends on; the server module must differ from them. */
+  dependencies: string[];
   routerType: string;
+  /** Type of the call-access argument (`features.call-access`) and the expression passing it. */
   callType: string;
-  request: string;
   call: string;
-  response: string;
-  reject: string;
-  readJSON: string;
-  readJSONArguments: string[];
-  serviceError: string;
-  writeJSON: string;
-  statusMethod: string;
+  /** Template rendering one route registration around the shared handler body. */
   handlerTemplate: string;
+  /** Template rendering NewHandler and the router's runtime helpers. */
   runtimeTemplate: string;
   moduleTemplate: string;
+  /** Imports of the router's runtime (beyond the shared kit's). */
   imports: string[];
-}
-
-const transports: Record<GoServerFramework, GoServerTransport> = {
-  nethttp: {
-    framework: "nethttp",
-    minimumVersion: MINIMUM_GO_VERSION,
-    routerType: "*http.ServeMux",
-    callType: "*http.Request",
-    request: "r",
-    call: "r",
-    response: "w",
-    reject: "rejectHTTP",
-    readJSON: "readHTTPJSON",
-    readJSONArguments: ["w", "r"],
-    serviceError: "serviceHTTPError",
-    writeJSON: "writeHTTPJSON",
-    statusMethod: "WriteHeader",
-    handlerTemplate: "go/server/nethttp-handler",
-    runtimeTemplate: "go/server/nethttp-runtime",
-    moduleTemplate: "go/dependent-mod",
-    imports: [],
-  },
-  gin: {
-    framework: "gin",
-    minimumVersion: "1.25.0",
-    routerType: "gin.IRoutes",
-    callType: "*gin.Context",
-    request: "c.Request",
-    call: "c",
-    response: "c",
-    reject: "reject",
-    readJSON: "readJSONBody",
-    readJSONArguments: ["c"],
-    serviceError: "serviceError",
-    writeJSON: "writeJSON",
-    statusMethod: "Status",
-    handlerTemplate: "go/server/gin-handler",
-    runtimeTemplate: "go/server/gin-runtime",
-    moduleTemplate: "gin/mod",
-    imports: ["net/url", "github.com/gin-gonic/gin"],
-  },
-};
-
-export function serverTransport(framework: GoServerFramework): GoServerTransport {
-  return transports[framework];
+  /** Runtime identifiers the transport declares. */
+  reservedNames: string[];
+  /** A line above each Register function, or undefined. */
+  registerComment?: string;
+  /** Statements opening a handler (binding w and r). */
+  prelude: string[];
+  /** Statements after a rejected request. */
+  abort: string[];
+  /** Statements recording a failure for application middleware. */
+  record: (error: string) => string[];
+  /** Route segment matching a parameter: one segment, or the rest of the path (`rest`). */
+  routeParam: (key: string, rest: boolean) => string;
+  /** The final route pattern (e.g. net/http's `{$}` for an exact trailing slash). */
+  finishRoute: (path: string) => string;
+  /** Go expression reading a path parameter's raw text; `fallible` when it returns (string, error). */
+  pathValue: (key: string, rest: boolean) => { expression: string; fallible: boolean };
+  /** Whether two accepted routes cannot coexist in the router (checked before rendering). */
+  conflicts?: (first: GoServerRoute, second: GoServerRoute) => boolean;
 }

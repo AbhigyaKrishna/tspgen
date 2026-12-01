@@ -1,14 +1,15 @@
+import { goDocs } from "../docs.js";
 import {
   constantCase, declarationScopes, resolveMeta,
-  type ApiIR, type ModelIR, type PropertyIR, type TypeIR, type TypeRef,
+  type ApiIR, type DocInfo, type ModelIR, type PropertyIR, type TypeIR, type TypeRef,
 } from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic } from "../lib.js";
 import { goName, validJSONTagName, validModule, validPackage } from "../naming.js";
 import { resolveGoOptions, type GoOptions } from "../options.js";
-import { MINIMUM_GO_VERSION, supportedGoVersion } from "../version.js";
+import { atLeastGo, MINIMUM_GO_VERSION, supportedGoVersion } from "../version.js";
 import type { GoDecl, GoEnum, GoField, GoIR, GoStruct, GoUnionTag } from "./model.js";
-import { goType, goTypeName, isEnumUnion, pointer, typeIndex } from "./type-map.js";
+import { goType, goTypeName, isEnumUnion, pointer, stringScalars, typeIndex, libraryImports, wireTypes } from "./type-map.js";
 import { unsupported } from "./diagnostics.js";
 import { discriminatorTags, isDiscriminated, unionDeclaration } from "./unions.js";
 
@@ -17,12 +18,17 @@ const MODEL_RUNTIME_NAMES = [
   "EncodeParameter", "ValidateValue", "ApplyDefaults", "CheckProperty",
 ];
 
-type ReserveName = (name: string, owner: string) => void;
+/** Runtime declarations of features.optional-presence. */
+const OPTIONAL_RUNTIME_NAMES = ["Optional", "OptionalOf", "OptionalNull"];
+/** `omitzero` JSON tags (absent `Optional[T]` fields) need Go 1.24. */
+const OPTIONAL_PRESENCE_GO_VERSION = "1.24";
+
+type ReserveName = ((name: string, owner: string) => void) & { owner?: (name: string) => string | undefined };
 type EnumSource = Extract<TypeIR, { kind: "enum" | "union" }>;
 
 function declarationNames(program: Program): ReserveName {
   const owners = new Map(MODEL_RUNTIME_NAMES.map((name) => [name, "generated models runtime"]));
-  return (name, owner) => {
+  const reserve: ReserveName = (name, owner) => {
     const first = owners.get(name);
     if (first) {
       reportDiagnostic(program, { code: "duplicate-name", format: { name, first, second: owner }, target: NoTarget });
@@ -30,6 +36,8 @@ function declarationNames(program: Program): ReserveName {
     }
     owners.set(name, owner);
   };
+  reserve.owner = (name) => owners.get(name);
+  return reserve;
 }
 
 function modelAncestors(model: ModelIR, types: Map<string, TypeIR>): ModelIR[] {
@@ -58,17 +66,37 @@ function modelField(property: PropertyIR, api: ApiIR, program: Program, owner: s
   if (!validJSONTagName(property.wireName)) {
     unsupported(program, id, `encoding/json cannot use ${JSON.stringify(property.wireName)} as a struct tag name`);
   }
+  if (property.optional && property.type.kind === "nullable" && options.optionalPresence) {
+    const inner = goType(property.type.of, api, "", program, id, options);
+    return {
+      ...modelFieldInfo(property, options),
+      type: { text: `Optional[${inner.text}]`, pointer: false, imports: inner.imports ?? [] },
+      presence: true,
+    };
+  }
   const resolvedType = goType(property.type, api, "", program, id, options);
   const preservesAbsence = property.optional && options.optionalFields === "pointers";
   return {
-    name: goName(property.name, options.naming),
+    ...modelFieldInfo(property, options),
     type: preservesAbsence ? pointer(resolvedType) : resolvedType,
+  };
+}
+
+/** `{ docs }` with deprecation folded in (see `goDocs`), or nothing. */
+function withDocs(info: DocInfo): { docs?: string } {
+  const docs = goDocs(info);
+  return docs ? { docs } : {};
+}
+
+function modelFieldInfo(property: PropertyIR, options: GoOptions): Omit<GoField, "type"> {
+  return {
+    name: goName(property.name, options.naming),
     wireName: property.wireName,
     optional: property.optional,
     ref: property.type,
     ...(property.constraints ? { constraints: property.constraints } : {}),
     ...(property.default !== undefined ? { default: property.default } : {}),
-    ...(property.docs ? { docs: property.docs } : {}),
+    ...withDocs(property),
   };
 }
 
@@ -107,26 +135,35 @@ function modelDeclaration(
   const meta = resolveMeta(declarationScopes(model.decorators, model.namespaceDecorators), "go");
   const validation = options.features?.at("validation", meta, "model") ?? options.validation;
   const validator = options.features?.at("validator", meta, "model") ?? options.validator;
-  const defaults = options.features?.at("defaults", meta, "model") ?? options.defaults;
+  const tuple = model.tuple === true;
+  // Tuple items have no defaults, so tuples get no `New<Name>` constructor (it could clash with union constructors).
+  const defaults = !tuple && (options.features?.at("defaults", meta, "model") ?? options.defaults);
   const additional = additionalField(model, api, program, options);
   const fields = modelFields(model, api, program, options, validation, tags, additional !== undefined);
-  if (defaults) reserve(`New${name}`, `${model.id} constructor`);
+  // Tuple items have no property decorators: a constrained custom scalar item carries its own constraints.
+  if (tuple) {
+    for (const field of fields) {
+      const ref = field.ref.kind === "nullable" ? field.ref.of : field.ref;
+      if (!field.constraints && ref.kind === "scalar" && ref.custom?.constraints) field.constraints = ref.custom.constraints;
+    }
+  }
   return {
     kind: "struct", id: model.id, name, namespace: model.namespace.join("."), fields, tags,
     ...(additional ? { additional } : {}),
     typeParameters: model.typeParameters?.map((parameter) => goName(parameter, options.naming)) ?? [],
-    validation, validator, defaults,
-    ...(model.docs ? { docs: model.docs } : {}),
+    tuple, validation, validator, defaults,
+    ...withDocs(model),
   };
 }
 
 function enumMembers(source: EnumSource, options: GoOptions): GoEnum["members"] {
   if (source.kind === "enum") {
-    return source.members.map((member) => ({ name: goName(member.name, options.naming), value: member.value }));
+    return source.members.map((member) => ({ name: goName(member.name, options.naming), value: member.value, ...withDocs(member) }));
   }
   return source.variants.filter((variant) => variant.type.kind === "literal").map((variant, index) => ({
     name: goName(variant.name ?? String(index), options.naming),
     value: (variant.type as Extract<TypeRef, { kind: "literal" }>).value as string | number,
+    ...withDocs(variant),
   }));
 }
 
@@ -143,17 +180,27 @@ function enumDeclaration(source: EnumSource, program: Program, options: GoOption
     reserve(`${name}${member.name}`, `${source.id}.${member.name}`);
   }
   if (!members.length) unsupported(program, source.id, "empty enums are not supported");
-  if (members.some((member) => typeof member.value !== typeof members[0]?.value)) {
-    unsupported(program, source.id, "mixed enum value types are not supported");
+  // Mixed members keep their text in a string type; the codec writes numeric members as JSON numbers.
+  const mixed = members.some((member) => typeof member.value !== typeof members[0]?.value);
+  if (mixed) {
+    const kinds = new Map<string, string>();
+    for (const member of members) {
+      const text = String(member.value);
+      const kind = typeof member.value;
+      if (kinds.has(text) && kinds.get(text) !== kind) {
+        unsupported(program, source.id, `mixed enum values ${JSON.stringify(text)} and ${text} share the same text`);
+      }
+      kinds.set(text, kind);
+    }
   }
-  const base = enumBase(members);
+  const base = mixed ? "string" : enumBase(members);
   const meta = resolveMeta(declarationScopes(source.decorators, source.namespaceDecorators), "go");
   const open = source.kind === "union" && source.variants.some((variant) => variant.type.kind === "scalar");
   const unknown = !open && base === "string" && (options.features?.at("enum-unknown", meta, source.kind) ?? options.enumUnknown);
   if (unknown) reserve(`${name}UNKNOWN`, `${source.id} unknown sentinel`);
   return {
-    kind: "enum", id: source.id, name, namespace: source.namespace.join("."), base, members, open, unknown,
-    ...(source.docs ? { docs: source.docs } : {}),
+    kind: "enum", id: source.id, name, namespace: source.namespace.join("."), base, members, open, unknown, mixed,
+    ...withDocs(source),
   };
 }
 
@@ -162,11 +209,15 @@ function scalarAliases(api: ApiIR, program: Program, options: GoOptions, reserve
   return api.customScalars.map((scalar) => {
     const name = goTypeName(scalar, options);
     reserve(name, scalar.id);
-    const ref: TypeRef = { kind: "scalar", name: scalar.root, ...(scalar.encoding ? { encoding: scalar.encoding } : {}) };
+    const ref: TypeRef = {
+      kind: "scalar", name: scalar.root,
+      ...(scalar.encoding ? { encoding: scalar.encoding } : {}),
+      ...(scalar.wireEncoding ? { wireEncoding: scalar.wireEncoding } : {}),
+    };
     const type = goType(ref, api, "", program, scalar.id, options);
     return {
       kind: "alias", id: scalar.id, name, namespace: scalar.namespace.join("."), type,
-      ...(scalar.docs ? { docs: scalar.docs } : {}),
+      ...withDocs(scalar),
     };
   });
 }
@@ -181,6 +232,12 @@ function validateModelsConfiguration(program: Program, packageName: string, modu
   if (!supportedGoVersion(options.goVersion, MINIMUM_GO_VERSION)) {
     unsupported(program, "go-version", `Go ${MINIMUM_GO_VERSION} or newer is required`);
   }
+  if (options.optionalPresence && !atLeastGo(options.goVersion, OPTIONAL_PRESENCE_GO_VERSION)) {
+    unsupported(
+      program, "features.optional-presence",
+      `Optional[T] fields need encoding/json omitzero: set go-version to ${OPTIONAL_PRESENCE_GO_VERSION} or newer`,
+    );
+  }
 }
 
 export function transformToGo(
@@ -192,11 +249,18 @@ export function transformToGo(
 ): GoIR {
   validateModelsConfiguration(program, packageName, module, options);
   const reserve = declarationNames(program);
+  const scalars = stringScalars(api, options);
+  for (const scalar of scalars) reserve(scalar.name, "generated models runtime");
+  const wires = wireTypes(api, options);
+  for (const name of wires) reserve(name, "generated models runtime");
+  if (options.optionalPresence) for (const name of OPTIONAL_RUNTIME_NAMES) reserve(name, "generated models runtime");
   const declarations: GoDecl[] = [];
   const tags = discriminatorTags(api, program);
   for (const source of api.types) {
     // @events unions only type SSE streams, which Go targets reject as operations.
     if (source.kind === "union" && source.events) continue;
+    // Multipart body models become per-operation form structs in the HTTP packages.
+    if (source.kind === "model" && source.multipart) continue;
     // A std `Record<T>` base only contributes its map: derived structs flatten it into `AdditionalProperties`.
     if (source.kind === "model" && source.namespace.join(".") === "TypeSpec" && source.id.startsWith("Record<")) continue;
     reserve(goTypeName(source, options), source.id);
@@ -210,6 +274,14 @@ export function transformToGo(
       declarations.push(unionDeclaration(source, api, program, options, reserve));
     }
   }
+  // Model constructors come last: an anonymous variant model (`UObj` of union `U`'s `obj`) shares its name with the
+  // union's variant constructor (`NewUObj`), which keeps it; the model is then built with `&UObj{}` and ApplyDefaults.
+  for (const decl of declarations) {
+    if (decl.kind !== "struct" || !decl.defaults) continue;
+    const constructor = `New${decl.name}`;
+    if (reserve.owner?.(constructor)?.endsWith(" constructor") && decl.id.startsWith("$anon")) decl.hasConstructor = false;
+    else reserve(constructor, `${decl.id} constructor`);
+  }
   declarations.push(...scalarAliases(api, program, options, reserve));
-  return { api, packageName, module, declarations, options };
+  return { api, packageName, module, declarations, options, stringScalars: scalars, libraries: libraryImports(api, options), wireTypes: wires };
 }

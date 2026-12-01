@@ -51,3 +51,81 @@ func EncodeParameter(input any) (string, error) {
 	}
 	return fmt.Sprint(value.Interface()), nil
 }
+
+// EncodeParameterValues encodes a parameter as HTTP text values. A slice's items are separate values when explode
+// is set, otherwise one value joined by delimiter; other values use EncodeParameter.
+func EncodeParameterValues(input any, explode bool, delimiter string) ([]string, error) {
+	value := dereference(reflect.ValueOf(input))
+	if absent(value) {
+		return nil, errors.New("parameter must not be null")
+	}
+	if value.Kind() != reflect.Slice || value.Type().Elem().Kind() == reflect.Uint8 {
+		raw, err := EncodeParameter(value.Interface())
+		if err != nil {
+			return nil, err
+		}
+		return []string{raw}, nil
+	}
+	items := make([]string, value.Len())
+	for i := range items {
+		raw, err := EncodeParameter(value.Index(i).Interface())
+		if err != nil {
+			return nil, fmt.Errorf("item %d: %w", i, err)
+		}
+		items[i] = raw
+	}
+	if explode {
+		return items, nil
+	}
+	return []string{strings.Join(items, delimiter)}, nil
+}
+
+// DecodeParameterValues decodes HTTP text values into target. A slice target takes one item per value when explode
+// is set, otherwise the items of the first value split by delimiter; other targets use DecodeParameter.
+func DecodeParameterValues(raws []string, target any, explode bool, delimiter string) error {
+	value := reflect.ValueOf(target)
+	if value.Kind() != reflect.Pointer || value.IsNil() {
+		return errors.New("parameter target must be a nonnil pointer")
+	}
+	value = value.Elem()
+	for value.Kind() == reflect.Pointer {
+		if value.IsNil() {
+			value.Set(reflect.New(value.Type().Elem()))
+		}
+		value = value.Elem()
+	}
+	if value.Kind() != reflect.Slice || value.Type().Elem().Kind() == reflect.Uint8 {
+		if len(raws) == 0 {
+			return errors.New("missing parameter value")
+		}
+		return DecodeParameter(raws[0], value.Addr().Interface())
+	}
+	items := raws
+	if !explode {
+		items = nil
+		if len(raws) > 0 && raws[0] != "" {
+			items = strings.Split(raws[0], delimiter)
+		}
+	}
+	slice := reflect.MakeSlice(value.Type(), len(items), len(items))
+	for i, item := range items {
+		if err := DecodeParameter(item, slice.Index(i).Addr().Interface()); err != nil {
+			return fmt.Errorf("item %d: %w", i, err)
+		}
+	}
+	value.Set(slice)
+	return nil
+}
+
+// SplitHeaderValues splits comma-separated header field values into trimmed list items.
+func SplitHeaderValues(values []string) []string {
+	var items []string
+	for _, value := range values {
+		for _, item := range strings.Split(value, ",") {
+			if item = strings.TrimSpace(item); item != "" {
+				items = append(items, item)
+			}
+		}
+	}
+	return items
+}

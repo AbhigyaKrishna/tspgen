@@ -46,8 +46,9 @@ export function buildFeaturedApiIR(
   const api = selectApi(program, buildApiIR(program, {
     ...(language === "kotlin" ? { tuples: true, fileResponses: true, multipartResponses: true, jsonLines: true, streamingResponses: true, exactLiterals: true, wireEncodings: true } : {}),
     ...(language === "typescript" ? { tuples: true, wireEncodings: true, fileResponses: true, multipartResponses: true, jsonLines: true, streamingResponses: true, exactLiterals: true } : {}),
-    ...((language === "kotlin" || language === "typescript") && features.values["lifecycle-models"] ? { payloadVisibility: true } : {}),
-    ...((language === "kotlin" || language === "typescript") && features.values["raw-streams"] ? { rawStreams: true } : {}),
+    ...(language === "go" ? { tuples: true, stringEncodings: true, wireEncodings: true, fileResponses: true, multipartResponses: true, jsonLines: true, streamingResponses: true } : {}),
+    ...((language === "kotlin" || language === "typescript" || language === "go") && features.values["lifecycle-models"] ? { payloadVisibility: true } : {}),
+    ...((language === "kotlin" || language === "typescript" || language === "go") && features.values["raw-streams"] ? { rawStreams: true } : {}),
     generics: (declaration: Model) =>
       features.at(
         "generics",

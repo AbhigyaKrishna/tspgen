@@ -35,6 +35,8 @@ export interface CustomScalarIR extends DocInfo {
    */
   encoding?: "string";
   wireEncoding?: WireEncodingIR;
+  /** `@format` nearest along the scalar's base chain (e.g. "uuid"). */
+  format?: string;
   /** Constraints inherited from the scalar's base chain; nearest declaration wins. */
   constraints?: ConstraintsIR;
   decorators: DecoratorData;

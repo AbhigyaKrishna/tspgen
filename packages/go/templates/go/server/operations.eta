@@ -1,13 +1,22 @@
-<% for (const op of it.operations) { %><%~ include("go/http/request", { ...it, request: op.request }) %>
+<% for (const op of it.operations.filter(op => op.primary)) { %><%~ include("go/http/request", { ...it, request: op.request }) %>
 
-<% } %>
+<% if (op.response) { %><%~ include("go/http/response", { ...it, response: op.response }) %>
+
+<% } %><% for (const form of op.forms) { %><%~ include("go/http/form", { ...it, form }) %>
+
+<% } %><% for (const event of op.events) { %><%~ include("go/http/event", { ...it, event, role: "server" }) %>
+
+<% } %><% } %>
 <% for (const error of it.errors) { %><%~ include("go/http/error", { ...it, error }) %>
 
 <% } %>type <%= it.service %> interface {
-<% for (const op of it.operations) { %>	<%= op.name %>(<%= op.parameters.map(param => `${param.name} ${param.type}`).join(", ") %>) (<% if (op.responseType) { %><%= op.responseType %>, <% } %>error)
+<% for (const op of it.operations.filter(op => op.primary)) { %><% for (const line of op.docs) { %>	// <%= line %>
+<% } %>	<%= op.name %>(<%= op.parameters.map(param => `${param.name} ${param.type}`).join(", ") %>) (<% if (op.responseType) { %><%= op.responseType %>, <% } %>error)
 <% } %>}
 
-<% if (it.transport.framework === "gin") { %>// Configure the engine with UseEscapedPath = true before mounting these routes.
-<% } %>func <%= it.register %>(router <%= it.transport.routerType %>, service <%= it.service %>) {
+<% if (it.transport.registerComment) { %>// <%= it.transport.registerComment %>
+<% } %>func <%= it.register %>(router <%= it.transport.routerType %>, service <%= it.service %>, opts ...Option) {
+	o := newServerOptions(opts)
+	_ = o
 <% for (const op of it.operations) { %><%~ include(it.transport.handlerTemplate, { ...it, op }) %>
 <% } %>}

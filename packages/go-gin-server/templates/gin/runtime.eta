@@ -1,0 +1,58 @@
+<% if (it.handler) { %>func NewHandler(service <%= it.service %>, opts ...Option) *gin.Engine {
+	router := gin.New()
+	router.Use(gin.Recovery())
+	router.UseEscapedPath = true
+	router.UnescapePathValues = false
+	router.HandleMethodNotAllowed = true
+<% if (it.opentelemetry) { %>	router.Use(openTelemetry(<%= JSON.stringify(it.service) %>))
+<% } %>	RegisterRoutes(router, service, opts...)
+	return router
+}
+
+<% } %>func escapedRoute(path string) string {
+	// Catch-all wildcards (*name) stay unescaped; routes never contain a literal "*".
+	return strings.ReplaceAll((&url.URL{Path: path}).EscapedPath(), "%2A", "*")
+}
+
+func pathValue(c *gin.Context, key string) (string, error) {
+	pattern := strings.Split(c.FullPath(), "/")
+	path := strings.Split(c.Request.URL.EscapedPath(), "/")
+	for i := len(pattern) - 1; i >= 0; i-- {
+		if pattern[i] == ":" + key && i < len(path) {
+			return url.PathUnescape(path[i])
+		}
+	}
+	return "", errors.New("missing path parameter")
+}
+
+// pathRest returns the unescaped remainder of the path matched by the catch-all *key.
+func pathRest(c *gin.Context, key string) (string, error) {
+	pattern := strings.Split(c.FullPath(), "/")
+	path := strings.Split(c.Request.URL.EscapedPath(), "/")
+	for i := range pattern {
+		if pattern[i] == "*"+key && i <= len(path) {
+			return url.PathUnescape(strings.Join(path[i:], "/"))
+		}
+	}
+	return "", errors.New("missing path parameter")
+}
+<% if (it.handler && it.opentelemetry) { %>
+type ginContextKey struct{}
+
+// openTelemetry traces each request with otelhttp, naming spans by the matched Gin route.
+func openTelemetry(operation string) gin.HandlerFunc {
+	traced := otelhttp.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c := r.Context().Value(ginContextKey{}).(*gin.Context)
+		c.Request = r
+		c.Next()
+	}), operation, otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
+		if c, ok := r.Context().Value(ginContextKey{}).(*gin.Context); ok && c.FullPath() != "" {
+			return r.Method + " " + c.FullPath()
+		}
+		return r.Method
+	}))
+	return func(c *gin.Context) {
+		traced.ServeHTTP(c.Writer, c.Request.WithContext(context.WithValue(c.Request.Context(), ginContextKey{}, c)))
+	}
+}
+<% } %>

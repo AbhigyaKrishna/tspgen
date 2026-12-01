@@ -33,11 +33,23 @@ export const goFeatures = defineFeatures({
   "enum-unknown": {
     default: false,
     override: "declaration",
-    description: "String enums decode unknown wire values to an UNKNOWN sentinel accepted by validation (encoding it fails). Unions keep payloads matching no variant in an Unknown field, re-encoded unchanged and rejected by validation.",
+    description: "String and mixed string/numeric enums decode unknown wire values to an UNKNOWN sentinel accepted by validation (encoding it fails). Unions keep payloads matching no variant in an Unknown field, re-encoded unchanged and rejected by validation.",
   },
   "go-mod": {
     default: true,
     description: "Generate the models go.mod. Client/server targets have their own go-mod feature.",
+  },
+  "raw-streams": {
+    default: false,
+    description: "Expose custom declared HTTP streams (HttpStream with bytes or string bodies) as io.Reader request bodies and streamed response bodies; application code owns record framing.",
+  },
+  "optional-presence": {
+    default: false,
+    description: "Represent optional nullable model fields as Optional[T] (omitzero), distinguishing an absent property from an explicit null. Requires go-version 1.24 or newer.",
+  },
+  "lifecycle-models": {
+    default: false,
+    description: "Generate lifecycle-specific request/read payload models (HTTP visibility, PATCH optionality); templates are specialized per instance.",
   },
 });
 
@@ -50,6 +62,9 @@ export interface GoEmitterOptions extends LanguageEmitterOptions {
   "type-names"?: Record<string, string>;
   "date-time"?: GoOptions["dateTime"];
   decimal?: GoOptions["decimal"];
+  uuid?: GoOptions["uuid"];
+  "plain-date"?: GoOptions["plainDate"];
+  duration?: GoOptions["duration"];
   integer?: GoOptions["integer"];
   "scalar-style"?: GoOptions["scalarStyle"];
   "optional-fields"?: GoOptions["optionalFields"];

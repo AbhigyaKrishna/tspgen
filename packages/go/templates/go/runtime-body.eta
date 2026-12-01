@@ -4,3 +4,5 @@
 <%~ include("go/runtime/unions", it) %>
 <%~ include("go/runtime/objects", it) %>
 <%~ include("go/runtime/parameters", it) %>
+<%~ include("go/runtime/wire", it) %>
+<%~ include("go/runtime/values", it) %>

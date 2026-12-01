@@ -12,14 +12,17 @@ TypeScript plans declarations and wire behavior; templates contain the Go source
 | Validation shapes and generic type arguments | `src/validation.ts`, `templates/go/runtime/shapes.eta` |
 | Model tags and declaration planning | `src/models/declarations.ts`, `src/models-target.ts` |
 | Opt-in go-playground validator tags | `src/models/validator.ts` |
-| Shared requests, errors, validation, and file layout | `src/http/` |
-| Server route validation and service contracts | `src/server/routes.ts`, `src/server/operations.ts` |
-| Server transport APIs and file planning | `src/server/transport.ts`, `src/server/plan.ts` |
-| Model and server source | `templates/go/model/`, `templates/go/server/` |
+| Shared HTTP planning (parameters, bodies, responses, auth, API versions, forms, events) | `src/http/`, `templates/go/http/` |
+| Server kit: routes, handlers, service contracts, runtime | `src/server/`, `templates/go/server/` |
+| Server transport contract (what a server target supplies) | `src/server/transport.ts` |
+| Model source | `templates/go/model/` |
+| net/http server transport, route conflicts and templates | `../go-nethttp-server/src/transport.ts`, `../go-nethttp-server/templates/nethttp-server/` |
+| Gin server transport and templates | `../go-gin-server/src/transport.ts`, `../go-gin-server/templates/gin/` |
 | JSON, validation, and parameter runtime | `templates/go/runtime/` |
-| net/http client planning and source | `../go-nethttp-client/src/plan.ts`, `../go-nethttp-client/templates/nethttp-client/` |
+| net/http client options, planning, methods, paging and source | `../go-nethttp-client/src/`, `../go-nethttp-client/templates/nethttp-client/` |
 | Additional properties (object codec, walker hooks) | `src/transform/declarations.ts`, `templates/go/model/struct.eta`, `templates/go/runtime/objects.eta` |
 | Unions and `@discriminator` hierarchies (variant structs, variant discriminator codecs) | `src/transform/unions.ts`, `templates/go/model/union.eta`, `templates/go/runtime/unions.eta` |
+| Tuples, mixed enums, string-encoded scalars, `Optional[T]` presence | `src/transform/declarations.ts`, `src/transform/type-map.ts`, `templates/go/model/`, `templates/go/runtime/values.eta` |
 
 Unions generate variant-pointer structs (`Pet{Cat *Cat; Dog *Dog}`, referenced as `*Pet`). Discriminated variants
 dispatch on the discriminator; discriminated variant models (envelope `none` and `@discriminator` hierarchies) drop the
@@ -37,8 +40,50 @@ need to use them as HTTP parameters. Generated enums instead implement unexporte
 hooks that `DecodeParameter`/`EncodeParameter` check before `TextUnmarshaler`/`TextMarshaler` (an `UnmarshalText` would
 change `encoding/json` decoding); closed enums accept only a member's exact value text, open enums any text.
 
-For an HTTP target, reuse `httpOperationPlan` for request fields, wire types, validation calls, and declared
-errors. Keep router-specific APIs in the transport description and templates. `goSourceFile` composes
+## Adding a Go target
+
+This package holds what every Go target shares: models, `goOperations` (which HTTP shapes Go supports),
+`httpOperationPlan` (request fields, body and response types, forms, events, validation calls, typed errors),
+`authSchemes`/`operationApiVersion`, and the server kit. Library-specific code lives in the target package.
+
+A **server** for a router that hands handlers an `http.ResponseWriter` and `*http.Request` (chi, gorilla/mux,
+Echo, Gin, …) is a `GoServerTransport` plus two templates; the kit generates the service interface, request and
+response types, parameter and body decoding, validation, auth verifiers, streams, multipart, WebSockets and
+`RegisterRoutes`/`NewHandler`:
+
+```ts
+import { goServerFeatures, goServerOptionsSchema, planServerFiles, type GoServerTransport } from "@abhigyakrishna/tspgen-go";
+
+const chiTransport: GoServerTransport = {
+  name: "chi", minimumVersion: "1.22", dependencies: ["github.com/go-chi/chi/v5"],
+  routerType: "chi.Router", callType: "*http.Request", call: "r",
+  handlerTemplate: "chi/handler",     // one route registration around include("go/server/handler-body", it)
+  runtimeTemplate: "chi/runtime",     // NewHandler and router helpers
+  moduleTemplate: "chi/mod",          // go.mod with the router dependency (or "go/dependent-mod")
+  imports: ["github.com/go-chi/chi/v5"], reservedNames: [],
+  prelude: [], abort: [], record: () => [],
+  routeParam: (key, rest) => (rest ? "*" : `{${key}}`),
+  finishRoute: (path) => path,
+  pathValue: (key, rest) => ({ expression: `chi.URLParam(r, ${JSON.stringify(rest ? "*" : key)})`, fallible: false }),
+};
+
+export default {
+  name: "my-go-chi-server", kind: "server", language: "go",
+  templates: resolve(import.meta.dirname, "../templates"),
+  optionsSchema: goServerOptionsSchema, features: goServerFeatures,
+  files: (ir, ctx) => planServerFiles(ir, ctx, chiTransport),
+};
+```
+
+`prelude` binds `w` and `r` when the router passes something else (Gin: `w, r := http.ResponseWriter(c.Writer),
+c.Request`), `abort`/`record` hook rejected requests and failures into the router's middleware, and `conflicts`
+lets the planner reject routes the router cannot hold together (net/http's `serveMuxConflict`). See
+`test/custom-target.test.ts` for a complete third-party target in one file.
+
+A **client** target owns its runtime and method generation (see `../go-nethttp-client/src/`) and reuses
+`goOperations`, `httpOperationPlan` (with role `"client"`), `authSchemes`, `operationApiVersion`, `wireOptions`,
+`goHTTPOptionsSchemaProperties` and the shared `go/http/*` templates (request, response, form, event and error
+declarations, multipart and SSE helpers). `goSourceFile` composes
 template sections and sorted imports; `httpModuleFile` handles module dependencies and the relative
 models directory. The pipeline resolves all includes through its template override layers and runs gofmt.
 

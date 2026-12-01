@@ -80,8 +80,74 @@ describe("Go URI-template paths", () => {
       module: "example.com/paths/models", targets: [{ [target]: { module: "example.com/paths/server" } }],
     }).compileAndDiagnose(spec);
     const messages = diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-operation").map((d) => d.message);
-    expect(messages.some((m) => m.includes("Items.simple") && m.includes("optional path parameters"))).toBe(true);
-    expect(messages.some((m) => m.includes("Items.reserved") && m.includes("{+path}"))).toBe(true);
-    expect(messages.some((m) => m.includes("Items.plain"))).toBe(false);
+    expect(messages.some((m) => m.includes("Items.matrix") && m.includes("{;color}"))).toBe(true);
+    for (const op of ["simple", "segment", "reserved", "both", "plain"]) {
+      expect(messages.some((m) => m.includes(`Items.${op}`))).toBe(false);
+    }
   });
+
+  it.each([["net/http", server], ["gin", gin]])("routes optional and reserved path parameters on the %s server", async (name, target) => {
+    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      module: "example.com/paths/models",
+      "go-version": "1.25",
+      targets: [
+        { [client]: { module: "example.com/paths/client" } },
+        { [target]: { module: "example.com/paths/server" } },
+      ],
+    }).compile(spec.replace(/.*matrix.*\n/, ""));
+    const serverTest = `package server_test
+
+import (
+  "context"
+  "fmt"
+  "net/http/httptest"
+  "reflect"
+  "testing"
+
+  "example.com/paths/client"
+  "example.com/paths/server"
+)
+
+type service struct{ seen *[]string }
+
+func show(value any) string {
+  if v := reflect.ValueOf(value); v.Kind() == reflect.Pointer {
+    if v.IsNil() { return "-" }
+    return fmt.Sprint(v.Elem().Interface())
+  }
+  return fmt.Sprint(value)
+}
+
+func (s service) ItemsSimple(_ context.Context, r server.ItemsSimpleRequest) error { *s.seen = append(*s.seen, "simple:"+show(r.PathId)); return nil }
+func (s service) ItemsSegment(_ context.Context, r server.ItemsSegmentRequest) error { *s.seen = append(*s.seen, "segment:"+show(r.PathId)); return nil }
+func (s service) ItemsReserved(_ context.Context, r server.ItemsReservedRequest) error { *s.seen = append(*s.seen, "reserved:"+r.PathPath); return nil }
+func (s service) ItemsBoth(_ context.Context, r server.ItemsBothRequest) error { *s.seen = append(*s.seen, "both:"+r.PathA+"/"+show(r.PathB)); return nil }
+func (s service) ItemsPlain(_ context.Context, r server.ItemsPlainRequest) error { *s.seen = append(*s.seen, "plain:"+r.PathA); return nil }
+
+func TestRoutes(t *testing.T) {
+  var seen []string
+  httpServer := httptest.NewServer(server.NewHandler(service{&seen}))
+  defer httpServer.Close()
+  api := client.NewClient(httpServer.URL)
+  ctx := context.Background()
+  id, b := "a b", int32(2)
+  calls := []error{
+    api.ItemsSimple(ctx, client.ItemsSimpleRequest{PathId: &id}),
+    api.ItemsSimple(ctx, client.ItemsSimpleRequest{}),
+    api.ItemsSegment(ctx, client.ItemsSegmentRequest{PathId: &id}),
+    api.ItemsSegment(ctx, client.ItemsSegmentRequest{}),
+    api.ItemsReserved(ctx, client.ItemsReservedRequest{PathPath: "dir/file name.txt"}),
+    api.ItemsBoth(ctx, client.ItemsBothRequest{PathA: "x", PathB: &b}),
+    api.ItemsBoth(ctx, client.ItemsBothRequest{PathA: "x"}),
+    api.ItemsPlain(ctx, client.ItemsPlainRequest{PathA: "p/q"}),
+  }
+  for i, err := range calls {
+    if err != nil { t.Fatalf("call %d: %v", i, err) }
+  }
+  want := []string{"simple:a b", "simple:-", "segment:a b", "segment:-", "reserved:dir/file name.txt", "both:x/2", "both:x/-", "plain:p/q"}
+  if !reflect.DeepEqual(seen, want) { t.Fatalf("${name} routes:\\n got %q\\nwant %q", seen, want) }
+}
+`;
+    runGo(outputs, { "server/routes_test.go": serverTest });
+  }, 180000);
 });

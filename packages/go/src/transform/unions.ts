@@ -8,6 +8,7 @@ import { goName } from "../naming.js";
 import type { GoOptions } from "../options.js";
 import { nullShape } from "../validation.js";
 import { unsupported } from "./diagnostics.js";
+import { goDocs } from "../docs.js";
 import type { GoUnion, GoUnionTag, GoUnionVariant } from "./model.js";
 import { goType, goTypeName, isEnumUnion, pointer, typeIndex } from "./type-map.js";
 
@@ -44,11 +45,26 @@ function discriminatorWireName(model: Discriminated, api: ApiIR): string {
   return model.discriminator.property;
 }
 
+/**
+ * Models that write a discriminator selecting `id`: `id` itself, or the leaves of its own `@discriminator` hierarchy
+ * when it is discriminated (a nested hierarchy is generated as a union, so its variants write the outer tags too).
+ */
+function taggedModels(id: string, types: Map<string, ApiIR["types"][number]>, seen = new Set<string>()): string[] {
+  if (seen.has(id)) return [];
+  seen.add(id);
+  const model = types.get(id);
+  if (model?.kind !== "model" || !isDiscriminated(model)) return [id];
+  return [...hierarchyValues(model).keys()].flatMap((child) => taggedModels(child, types, seen));
+}
+
 /** Discriminators each variant model writes, keyed by model id; conflicting values are diagnosed. */
 export function discriminatorTags(api: ApiIR, program: Program): Map<string, GoUnionTag[]> {
   const types = typeIndex(api);
   const tags = new Map<string, GoUnionTag[]>();
-  const add = (id: string, property: string, values: string[], name?: string) => {
+  const add = (target: string, property: string, values: string[], name?: string) => {
+    for (const id of taggedModels(target, types)) addTag(id, property, values, name);
+  };
+  const addTag = (id: string, property: string, values: string[], name?: string) => {
     if (types.get(id)?.kind !== "model") return;
     const list = tags.get(id) ?? [];
     const existing = list.find((tag) => tag.property === property);
@@ -66,11 +82,6 @@ export function discriminatorTags(api: ApiIR, program: Program): Map<string, GoU
     } else if (source.kind === "union" && source.discriminator?.envelope === "none") {
       for (const variant of source.variants) {
         if (variant.type.kind !== "named" || !variant.name) continue;
-        const target = types.get(variant.type.id);
-        if (target?.kind === "model" && isDiscriminated(target)) {
-          unsupported(program, target.id, "nested discriminated models are not supported yet");
-          continue;
-        }
         add(variant.type.id, source.discriminator.property, [variant.name]);
       }
     }
@@ -91,8 +102,12 @@ function jsonKind(ref: TypeRef, api: ApiIR, options: GoOptions): string {
     }
     case "named": {
       const decl = typeIndex(api).get(ref.id);
-      if (decl?.kind === "model") return "{";
-      if (decl?.kind === "enum") return typeof decl.members[0]?.value === "string" ? "\"" : "0";
+      if (decl?.kind === "model") return decl.tuple ? "[" : "{";
+      if (decl?.kind === "enum") {
+        const kinds = new Set(decl.members.map((member) => typeof member.value));
+        if (kinds.size > 1) return "*";
+        return kinds.has("string") ? "\"" : "0";
+      }
       return "*";
     }
     default: return "*";
@@ -167,9 +182,6 @@ function hierarchyVariants(model: Discriminated, api: ApiIR, program: Program, o
   const types = typeIndex(api);
   return [...hierarchyValues(model)].map(([id, values]) => {
     const derived = types.get(id);
-    if (derived?.kind === "model" && derived.discriminator) {
-      unsupported(program, id, "nested discriminated models are not supported yet");
-    }
     const name = derived ? goTypeName(derived, options) : goName(values[0], options.naming);
     const label = `${model.id}.${values[0]}`;
     return { label, variant: unionVariant({ kind: "named", id }, name, values, label, api, program, options) };
@@ -181,7 +193,7 @@ function declaredVariants(source: UnionIR, api: ApiIR, program: Program, options
     const name = variant.name ? goName(variant.name, options.naming) : variantName(variant.type, api, options);
     const values = source.discriminator && variant.name ? [variant.name] : [];
     const label = `${source.id}.${variant.name ?? index}`;
-    return { label, variant: unionVariant(variant.type, name, values, label, api, program, options, variant.docs) };
+    return { label, variant: unionVariant(variant.type, name, values, label, api, program, options, goDocs(variant)) };
   });
 }
 
@@ -215,6 +227,6 @@ export function unionDeclaration(
     kind: "union", id: source.id, name, namespace: source.namespace.join("."), variants, unknown, validation,
     text: !discriminator && variants.length > 0 && variants.every((variant) => variant.text > 0),
     ...(discriminator ? { discriminator } : {}),
-    ...(source.docs ? { docs: source.docs } : {}),
+    ...(goDocs(source) ? { docs: goDocs(source) } : {}),
   };
 }

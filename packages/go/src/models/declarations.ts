@@ -1,17 +1,21 @@
 import type { GoDecl, GoField, GoIR } from "../transform.js";
 import type { GoSourceSection } from "../source.js";
 import { nullShape, propertyCheck, propertyCheckCall } from "../validation.js";
+import { stringEncoded } from "../transform/type-map.js";
 import { additionalValidatorTag, validatorTag } from "./validator.js";
 
 function defaultJSON(field: GoField, ir: GoIR): string {
   const ref = field.ref.kind === "nullable" ? field.ref.of : field.ref;
+  // String-encoded scalars decode their default from the JSON string holding its text.
+  if (stringEncoded(ref) && field.default !== null) return JSON.stringify(String(field.default));
   const stringDecimal = ref.kind === "scalar" && ["decimal", "decimal128"].includes(ref.name)
     && ir.options.decimal === "string" && field.default !== null;
   return JSON.stringify(stringDecimal ? String(field.default) : field.default);
 }
 
 function fieldTag(field: GoField, decl: Extract<GoDecl, { kind: "struct" }>, ir: GoIR): string {
-  const omitEmpty = field.optional && ir.options.omitEmpty ? ",omitempty" : "";
+  // An absent Optional[T] is its zero value; omitempty never omits structs.
+  const omitEmpty = field.presence ? ",omitzero" : field.optional && ir.options.omitEmpty ? ",omitempty" : "";
   const jsonName = field.wireName + (omitEmpty || (field.wireName === "-" ? "," : ""));
   const presence = field.optional ? "optional" : "required";
   const pairs = [
@@ -22,7 +26,8 @@ function fieldTag(field: GoField, decl: Extract<GoDecl, { kind: "struct" }>, ir:
     pairs.push('tspoptionalpointer:"true"');
   }
   if (!decl.validation) pairs.push('tspvalidate:"false"');
-  const validationTag = decl.validator ? validatorTag(field, ir) : "";
+  // validator/v10 cannot look inside Optional[T]; generated Validate methods check present values.
+  const validationTag = decl.validator && !field.presence ? validatorTag(field, ir) : "";
   if (validationTag) pairs.push(`validate:${JSON.stringify(validationTag)}`);
   if (decl.defaults && field.default !== undefined) pairs.push(`default:${JSON.stringify(defaultJSON(field, ir))}`);
   return structTag(pairs);
@@ -67,7 +72,11 @@ export function modelDeclaration(decl: GoDecl, ir: GoIR): GoSourceSection {
     case "alias":
       return { template: "go/model/alias", data: { ...decl, docs } };
     case "enum": {
-      const members = decl.members.map((member) => ({ ...member, name: `${decl.name}${member.name}` }));
+      // Mixed enums hold every member's text in a string type.
+      const members = decl.members.map((member) => ({
+        name: `${decl.name}${member.name}`, value: decl.mixed ? String(member.value) : member.value,
+        ...(member.docs ? { docs: member.docs } : {}),
+      }));
       const unique = [...new Map(members.map((member) => [member.value, member.name])).entries()];
       const cases = unique.map(([, name]) => name);
       // Parameters use the canonical member text, matching union `Members`.
@@ -76,7 +85,10 @@ export function modelDeclaration(decl: GoDecl, ir: GoIR): GoSourceSection {
       if (decl.unknown) validNames.push(`${decl.name}UNKNOWN`);
       return {
         template: "go/model/enum",
-        data: { ...decl, docs, members, cases, texts, validNames, validation: ir.options.validation && !decl.open },
+        data: {
+          ...decl, docs, members, cases, texts, validNames, validation: ir.options.validation && !decl.open,
+          ...(decl.mixed ? { mixedInfo: mixedEnumInfo(decl) } : {}),
+        },
       };
     }
     case "struct": {
@@ -109,11 +121,18 @@ export function modelDeclaration(decl: GoDecl, ir: GoIR): GoSourceSection {
   }
 }
 
+function mixedEnumInfo(decl: Extract<GoDecl, { kind: "enum" }>): string {
+  const texts = (kind: string) => [...new Set(decl.members.filter((member) => typeof member.value === kind)
+    .map((member) => String(member.value)))];
+  return `Name: ${goString(decl.name)}, Strings: ${goStrings(texts("string"))}, Numbers: ${goStrings(texts("number"))}, `
+    + `Unknown: ${decl.unknown}`;
+}
+
 export function modelImports(decl: GoDecl): string[] {
   switch (decl.kind) {
     case "alias": return decl.type.imports ?? [];
     case "struct": return [...decl.fields.flatMap((field) => field.type.imports ?? []), ...(decl.additional?.type.imports ?? [])];
-    case "enum": return decl.unknown ? ["encoding/json"] : [];
+    case "enum": return decl.unknown && !decl.mixed ? ["encoding/json"] : [];
     case "union": return [
       ...decl.variants.flatMap((variant) => variant.type.imports ?? []),
       ...(decl.unknown ? ["encoding/json"] : []),

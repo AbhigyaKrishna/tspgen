@@ -1,0 +1,6 @@
+<% const pattern = JSON.stringify(`${it.op.verb} ${it.op.path}`); %><% if (it.opentelemetry) { %>	// Traced with OpenTelemetry (otelhttp): one span per request, named by the route pattern.
+	router.Handle(<%= pattern %>, otelhttp.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+<%~ include("go/server/handler-body", it) %>	}), <%= pattern %>))
+<% } else { %>	router.HandleFunc(<%= pattern %>, func(w http.ResponseWriter, r *http.Request) {
+<%~ include("go/server/handler-body", it) %>	})
+<% } %>

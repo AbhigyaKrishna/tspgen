@@ -1,0 +1,102 @@
+// File is an HTTP file body or multipart file part.
+type File struct {
+	Filename    string
+	ContentType string
+	Contents    []byte
+}
+
+type formPart struct {
+	filename    string
+	contentType string
+	data        []byte
+}
+
+func fileContentType(file *File, fallback string) string {
+	if file != nil && file.ContentType != "" {
+		return file.ContentType
+	}
+	if fallback == "" || strings.Contains(fallback, "*") {
+		return "application/octet-stream"
+	}
+	return fallback
+}
+
+func dispositionFilename(header string) string {
+	_, params, err := mime.ParseMediaType(header)
+	if err != nil {
+		return ""
+	}
+	return params["filename"]
+}
+
+func writeFilePart(writer *multipart.Writer, name string, file *File, fallback string) error {
+	if file == nil {
+		return nil
+	}
+	filename := file.Filename
+	if filename == "" {
+		filename = name
+	}
+	header := textproto.MIMEHeader{}
+	header.Set("Content-Disposition", mime.FormatMediaType("form-data", map[string]string{"name": name, "filename": filename}))
+	header.Set("Content-Type", fileContentType(file, fallback))
+	part, err := writer.CreatePart(header)
+	if err != nil {
+		return err
+	}
+	_, err = part.Write(file.Contents)
+	return err
+}
+
+func writeValuePart(writer *multipart.Writer, name, contentType string, data []byte) error {
+	header := textproto.MIMEHeader{}
+	header.Set("Content-Disposition", mime.FormatMediaType("form-data", map[string]string{"name": name}))
+	if contentType != "" {
+		header.Set("Content-Type", contentType)
+	}
+	part, err := writer.CreatePart(header)
+	if err != nil {
+		return err
+	}
+	_, err = part.Write(data)
+	return err
+}
+
+func readFormParts(contentType string, body io.Reader) (map[string][]formPart, error) {
+	mediaType, params, err := mime.ParseMediaType(contentType)
+	if err != nil || !strings.HasPrefix(mediaType, "multipart/") || params["boundary"] == "" {
+		return nil, errors.New("expected a multipart body")
+	}
+	reader := multipart.NewReader(body, params["boundary"])
+	parts := map[string][]formPart{}
+	for {
+		part, err := reader.NextPart()
+		if err == io.EOF {
+			return parts, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		data, err := io.ReadAll(part)
+		if err != nil {
+			return nil, err
+		}
+		name := part.FormName()
+		parts[name] = append(parts[name], formPart{filename: part.FileName(), contentType: part.Header.Get("Content-Type"), data: data})
+	}
+}
+
+func isNilValue(value any) bool {
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Invalid:
+		return true
+	case reflect.Pointer, reflect.Slice, reflect.Map, reflect.Interface, reflect.Func:
+		return reflected.IsNil()
+	}
+	return false
+}
+
+func partFile(part formPart) *File {
+	return &File{Filename: part.filename, ContentType: part.contentType, Contents: part.data}
+}

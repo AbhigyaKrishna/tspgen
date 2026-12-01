@@ -16,6 +16,12 @@
     movedOptions: { "old-key": "new-key" },
   } satisfies Target<KotlinIR>;
   ```
+- **New Go server or client:** a Go server target supplies only a `GoServerTransport` (router type, route
+  syntax, path parameter access, templates for route registration and `NewHandler`) to `planServerFiles`; the
+  shared server kit in `@abhigyakrishna/tspgen-go` generates everything else. `packages/go-nethttp-server` and
+  `packages/go-gin-server` are the reference transports, and `packages/go/test/custom-target.test.ts` builds one
+  in a single file. Client targets reuse `httpOperationPlan` and the shared `go/http/*` templates; see the
+  [Go internals README](../packages/go/README.md#adding-a-go-target).
 - **New language:** create an emitter package with a `LanguageModule` (`transform(apiIR) → YourIR`,
   base `templates`, `helpers`, optional `format`) and a built-in models target, and call `runPipeline`
   from `$onEmit`. Core (IR, plugins, templates, targets, manifest) is reused unchanged.

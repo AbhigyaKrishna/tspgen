@@ -8,6 +8,11 @@ import { resolveServices, type ResolvedService, type VersioningApi } from "./ver
 export interface BuildOptions {
   /** Preserve the standard date/time and duration wire encodings. */
   wireEncodings?: boolean;
+  /**
+   * Preserve `@encode(string)` on every numeric and boolean scalar (as `wireEncoding`) without the other wire
+   * encodings; implied by `wireEncodings`.
+   */
+  stringEncodings?: boolean;
   /** Preserve tuple values as named, fixed-position models for languages supporting them. */
   tuples?: boolean;
   /** Preserve HTTP File responses for transports supporting file downloads. */
@@ -54,6 +59,7 @@ export function buildApiIR(program: Program, options: BuildOptions = {}): ApiIR 
     fileResponses: options.fileResponses, jsonLines: options.jsonLines, exactLiterals: options.exactLiterals,
     payloadVisibility: options.payloadVisibility,
     wireEncodings: options.wireEncodings,
+    stringEncodings: options.stringEncodings,
     multipartResponses: options.multipartResponses,
     streamingResponses: options.streamingResponses,
     rawStreams: options.rawStreams,

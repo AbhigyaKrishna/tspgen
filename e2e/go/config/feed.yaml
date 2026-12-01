@@ -1,0 +1,16 @@
+emit:
+  - "@abhigyakrishna/tspgen-go"
+options:
+  "@abhigyakrishna/tspgen-go":
+    emitter-output-dir: "{project-root}/../generated/feed"
+    module: example.com/e2e/feed/models
+    targets:
+      - "@abhigyakrishna/tspgen-go-nethttp-client":
+          output-dir: "{project-root}/../client/generated/feed"
+          module: example.com/e2e/feed/client
+      - "@abhigyakrishna/tspgen-go-nethttp-server":
+          output-dir: "{project-root}/../server/generated/feed/nethttp"
+          module: example.com/e2e/feed/nethttp
+      - "@abhigyakrishna/tspgen-go-gin-server":
+          output-dir: "{project-root}/../server/generated/feed/gin"
+          module: example.com/e2e/feed/gin

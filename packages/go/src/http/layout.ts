@@ -4,18 +4,7 @@ import { resolve } from "node:path";
 import { reportDiagnostic } from "../lib.js";
 import { effectiveGoVersion, type GoHTTPOptions } from "./options.js";
 import { fileName, goName, validModule, validPackage } from "../naming.js";
-import { typeUse } from "../transform/type-map.js";
 import type { GoIR, GoOperation } from "../transform/model.js";
-
-export function operationImports(operations: GoOperation[], ir: GoIR): string[] {
-  const types = operations.flatMap((op) => {
-    const refs = op.params.map((param) => param.type);
-    if (op.body) refs.push(op.body.type);
-    if (op.success.body) refs.push(op.success.body.type);
-    return refs.map((ref) => typeUse(ref, ir));
-  });
-  return [...new Set(types.flatMap((type) => type.imports ?? []))];
-}
 
 export interface OperationUnit {
   name: string;

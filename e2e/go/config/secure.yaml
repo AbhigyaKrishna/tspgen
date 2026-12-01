@@ -1,0 +1,16 @@
+emit:
+  - "@abhigyakrishna/tspgen-go"
+options:
+  "@abhigyakrishna/tspgen-go":
+    emitter-output-dir: "{project-root}/../generated/secure"
+    module: example.com/e2e/secure/models
+    targets:
+      - "@abhigyakrishna/tspgen-go-nethttp-client":
+          output-dir: "{project-root}/../client/generated/secure"
+          module: example.com/e2e/secure/client
+      - "@abhigyakrishna/tspgen-go-nethttp-server":
+          output-dir: "{project-root}/../server/generated/secure/nethttp"
+          module: example.com/e2e/secure/nethttp
+      - "@abhigyakrishna/tspgen-go-gin-server":
+          output-dir: "{project-root}/../server/generated/secure/gin"
+          module: example.com/e2e/secure/gin

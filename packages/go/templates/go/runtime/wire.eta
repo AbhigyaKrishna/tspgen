@@ -1,0 +1,205 @@
+<% const wire = new Set(it.wireTypes ?? []); %>
+<% if (wire.has("HTTPDate")) { %>
+// HTTPDate is a time written as an RFC 7231 HTTP date (@encode(DateTimeKnownEncoding.rfc7231)), always in GMT.
+type HTTPDate struct{ time.Time }
+
+const httpDateLayout = "Mon, 02 Jan 2006 15:04:05 GMT"
+
+func (value HTTPDate) MarshalText() ([]byte, error) {
+	return []byte(value.UTC().Format(httpDateLayout)), nil
+}
+
+func (value *HTTPDate) UnmarshalText(text []byte) error {
+	parsed, err := time.Parse(httpDateLayout, string(text))
+	if err != nil {
+		return &ValidationError{Field: "value", Message: "invalid RFC 7231 date"}
+	}
+	value.Time = parsed
+	return nil
+}
+
+func (value HTTPDate) MarshalJSON() ([]byte, error) {
+	text, _ := value.MarshalText()
+	return json.Marshal(string(text))
+}
+
+func (value *HTTPDate) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return &ValidationError{Field: "value", Message: "must be a JSON string"}
+	}
+	return value.UnmarshalText([]byte(text))
+}
+<% } %><% if (wire.has("UnixTime")) { %>
+// UnixTime is a time written as whole seconds since the Unix epoch (@encode(DateTimeKnownEncoding.unixTimestamp)).
+type UnixTime struct{ time.Time }
+
+func (value UnixTime) MarshalText() ([]byte, error) {
+	return []byte(strconv.FormatInt(value.Unix(), 10)), nil
+}
+
+func (value *UnixTime) UnmarshalText(text []byte) error {
+	seconds, err := strconv.ParseInt(string(text), 10, 64)
+	if err != nil {
+		return &ValidationError{Field: "value", Message: "invalid Unix timestamp"}
+	}
+	value.Time = time.Unix(seconds, 0).UTC()
+	return nil
+}
+
+func (value UnixTime) MarshalJSON() ([]byte, error) { return value.MarshalText() }
+
+func (value *UnixTime) UnmarshalJSON(data []byte) error { return value.UnmarshalText(bytes.TrimSpace(data)) }
+<% } %><% if (wire.has("ISODuration")) { %>
+// ISODuration is a time.Duration written as an ISO 8601 duration ("PT1H30M", "P2DT0.5S"). Years and months have no
+// fixed length and are rejected; a day is 24 hours.
+type ISODuration time.Duration
+
+var isoDurationPattern = regexp.MustCompile(`^(-)?P(?:([0-9]+(?:\.[0-9]+)?)W)?(?:([0-9]+(?:\.[0-9]+)?)D)?(?:T(?:([0-9]+(?:\.[0-9]+)?)H)?(?:([0-9]+(?:\.[0-9]+)?)M)?(?:([0-9]+(?:\.[0-9]+)?)S)?)?$`)
+
+func (value ISODuration) MarshalText() ([]byte, error) {
+	d := time.Duration(value)
+	if d == 0 {
+		return []byte("PT0S"), nil
+	}
+	var builder strings.Builder
+	if d < 0 {
+		builder.WriteByte('-')
+		d = -d
+	}
+	builder.WriteString("PT")
+	if hours := d / time.Hour; hours > 0 {
+		builder.WriteString(strconv.FormatInt(int64(hours), 10) + "H")
+		d -= hours * time.Hour
+	}
+	if minutes := d / time.Minute; minutes > 0 {
+		builder.WriteString(strconv.FormatInt(int64(minutes), 10) + "M")
+		d -= minutes * time.Minute
+	}
+	if d > 0 {
+		builder.WriteString(strconv.FormatFloat(d.Seconds(), 'f', -1, 64) + "S")
+	}
+	return []byte(builder.String()), nil
+}
+
+func (value *ISODuration) UnmarshalText(text []byte) error {
+	match := isoDurationPattern.FindStringSubmatch(string(text))
+	if match == nil || string(text) == "P" || strings.HasSuffix(string(text), "T") {
+		return &ValidationError{Field: "value", Message: "invalid ISO 8601 duration (years and months are not supported)"}
+	}
+	units := []time.Duration{7 * 24 * time.Hour, 24 * time.Hour, time.Hour, time.Minute, time.Second}
+	var total float64
+	for i, unit := range units {
+		if match[i+2] == "" {
+			continue
+		}
+		amount, err := strconv.ParseFloat(match[i+2], 64)
+		if err != nil {
+			return &ValidationError{Field: "value", Message: "invalid ISO 8601 duration"}
+		}
+		total += amount * float64(unit)
+	}
+	if total > math.MaxInt64 {
+		return &ValidationError{Field: "value", Message: "duration out of range"}
+	}
+	if match[1] == "-" {
+		total = -total
+	}
+	*value = ISODuration(time.Duration(math.Round(total)))
+	return nil
+}
+
+func (value ISODuration) MarshalJSON() ([]byte, error) {
+	text, _ := value.MarshalText()
+	return json.Marshal(string(text))
+}
+
+func (value *ISODuration) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return &ValidationError{Field: "value", Message: "must be a JSON string"}
+	}
+	return value.UnmarshalText([]byte(text))
+}
+<% } %><% for (const [name, unit, label] of [["DurationSeconds", "time.Second", "seconds"], ["DurationMilliseconds", "time.Millisecond", "milliseconds"]]) { if (!wire.has(name)) continue; %>
+// <%= name %> is a time.Duration written as a JSON number of <%= label %> (@encode(DurationKnownEncoding.<%= label %>)).
+type <%= name %> time.Duration
+
+func (value <%= name %>) MarshalText() ([]byte, error) {
+	return []byte(strconv.FormatFloat(float64(value)/float64(<%= unit %>), 'f', -1, 64)), nil
+}
+
+func (value *<%= name %>) UnmarshalText(text []byte) error {
+	amount, err := strconv.ParseFloat(string(text), 64)
+	if err != nil || math.IsInf(amount*float64(<%= unit %>), 0) || math.Abs(amount*float64(<%= unit %>)) > math.MaxInt64 {
+		return &ValidationError{Field: "value", Message: "invalid <%= label %> duration"}
+	}
+	*value = <%= name %>(time.Duration(math.Round(amount * float64(<%= unit %>))))
+	return nil
+}
+
+func (value <%= name %>) MarshalJSON() ([]byte, error) { return value.MarshalText() }
+
+func (value *<%= name %>) UnmarshalJSON(data []byte) error { return value.UnmarshalText(bytes.TrimSpace(data)) }
+<% } %><% if (wire.has("Base64URL")) { %>
+// Base64URL is bytes written as unpadded base64url text (@encode(BytesKnownEncoding.base64url)); padded text is accepted.
+type Base64URL []byte
+
+func (value Base64URL) MarshalText() ([]byte, error) {
+	return []byte(base64.RawURLEncoding.EncodeToString(value)), nil
+}
+
+func (value *Base64URL) UnmarshalText(text []byte) error {
+	decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(string(text), "="))
+	if err != nil {
+		return &ValidationError{Field: "value", Message: "invalid base64url"}
+	}
+	*value = decoded
+	return nil
+}
+
+func (value Base64URL) MarshalJSON() ([]byte, error) {
+	text, _ := value.MarshalText()
+	return json.Marshal(string(text))
+}
+
+func (value *Base64URL) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return &ValidationError{Field: "value", Message: "must be a JSON string"}
+	}
+	return value.UnmarshalText([]byte(text))
+}
+<% } %><% for (const [name, delimiter] of [["CommaDelimited", ","], ["PipeDelimited", "|"], ["SpaceDelimited", " "], ["NewlineDelimited", "\n"]]) { if (!wire.has(name)) continue; %>
+// <%= name %> is a list written as one JSON string of its items' text joined by <%= JSON.stringify(delimiter) %>
+// (@encode(ArrayEncoding.<%= name[0].toLowerCase() + name.slice(1) %>)).
+type <%= name %>[T any] []T
+
+func (value <%= name %>[T]) MarshalJSON() ([]byte, error) {
+	if value == nil {
+		return []byte("null"), nil
+	}
+	items, err := EncodeParameterValues([]T(value), false, <%= JSON.stringify(delimiter) %>)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(items[0])
+}
+
+func (value *<%= name %>[T]) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		*value = nil
+		return nil
+	}
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return &ValidationError{Field: "value", Message: "must be a JSON string"}
+	}
+	var items []T
+	if err := DecodeParameterValues([]string{text}, &items, false, <%= JSON.stringify(delimiter) %>); err != nil {
+		return err
+	}
+	*value = items
+	return nil
+}
+<% } %>

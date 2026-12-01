@@ -2,6 +2,10 @@ module <%= it.module %>
 
 go <%= it.goVersion ?? "1.22" %>
 
-require <%= it.modelsModule %> <%= it.modelsVersion %>
-
+<% if (it.requires?.length) { %>require (
+<% for (const dep of it.requires) { %>	<%= dep.module %> <%= dep.version %>
+<% } %>	<%= it.modelsModule %> <%= it.modelsVersion %>
+)
+<% } else { %>require <%= it.modelsModule %> <%= it.modelsVersion %>
+<% } %>
 replace <%= it.modelsModule %> => <%= it.modelsDir %>

@@ -52,8 +52,8 @@ describe("Go union parameters", () => {
     runGo(outputs, { "models/union_unknown_test.go": fixture("union-params-unknown_test.go") });
   }, 180000);
 
-  it("rejects union parameters with non-text variants", async () => {
-    const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+  it("sends model and non-text union parameters as JSON text", async () => {
+    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
       module, targets: [{ [client]: { module: "example.com/params/client" } }],
     }).compileAndDiagnose(`
       @service namespace S;
@@ -68,8 +68,8 @@ describe("Go union parameters", () => {
       @get @route("/d") op four(@query nullable: Nullable): void;
       @get @route("/e") op five(@header binary: Binary): void;
     `);
-    const found = diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-operation");
-    expect(found).toHaveLength(5);
-    expect(found.every((d) => d.message.includes("scalars, enums, or unions of scalar, literal, or enum variants"))).toBe(true);
-  });
+    expect(diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-operation")).toHaveLength(0);
+    expect(outputs["client/client.go"]).toContain("encodeParameter(request.QueryBad, true");
+    runGo(outputs, {});
+  }, 180000);
 });

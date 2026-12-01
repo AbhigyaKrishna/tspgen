@@ -133,8 +133,8 @@ func TestEncodedDiscriminator(t *testing.T) {
     runGo(outputs, {});
   }, 180000);
 
-  it("rejects discriminated models nested in envelope-none unions", async () => {
-    const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compileAndDiagnose(`
+  it("generates discriminated models nested in envelope-none unions", async () => {
+    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compileAndDiagnose(`
       @service namespace S;
       @discriminator("kind") model Pet { kind: string; name: string; }
       model Cat extends Pet { kind: "cat"; }
@@ -143,9 +143,10 @@ func TestEncodedDiscriminator(t *testing.T) {
       model Box { thing: Thing; }
       @get op read(): Box;
     `);
-    const found = diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-type");
-    expect(found.some((d) => d.message.includes("nested discriminated models"))).toBe(true);
-  });
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(outputs["models/models.go"]).toContain('{Property: "type", Values: []string{"pet"}}');
+    runGo(outputs, {});
+  }, 180000);
 
   it("diagnoses names colliding with union and tagged codec members", async () => {
     const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compileAndDiagnose(`
@@ -189,5 +190,16 @@ func TestEncodedDiscriminator(t *testing.T) {
       @post @route("/pets") op echo(@body pet: Pet): Pet;
     `);
     runGo(outputs, { "server/unions_http_test.go": fixture("unions-http_test.go") });
+  }, 180000);
+
+  it("keeps union variant constructors when an anonymous variant model shares their name", async () => {
+    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", { module: "example.com/anon/models" }).compileAndDiagnose(`
+      @service namespace S;
+      union U { obj: { x: int32 = 1 }, s: string }
+      model H { u: U }
+    `);
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(outputs["models/models.go"]).toContain("func NewUObj(value *UObj) *U");
+    runGo(outputs, {});
   }, 180000);
 });

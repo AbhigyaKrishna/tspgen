@@ -4,6 +4,58 @@ All packages (`@abhigyakrishna/tspgen-core`, `-kotlin`, `-kotlin-ktor-server`, `
 `-typescript`, `-ts-nextjs-client`, `-ts-express-server`, `-go`, `-go-nethttp-client`, `-go-nethttp-server`, `-go-gin-server`)
 are released together with the same version.
 
+## Unreleased
+
+### Breaking
+
+- Go HTTP targets: a declared `content-type` header parameter no longer becomes a request field (`HeaderContentType`);
+  the body sets `Content-Type` itself.
+- Go models: multipart body models (models with `HttpPart` properties) are no longer declared in the models package;
+  each operation gets a form struct in the HTTP packages instead.
+- Go target authors: `goServerFiles(ir, ctx, "nethttp" | "gin")` is replaced by `planServerFiles(ir, ctx, transport)`
+  with a `GoServerTransport`; the net/http and Gin transports, route rules and templates moved into their target
+  packages (`serveMuxTransport`, `ginTransport`), and the client options/features (`goClientOptionsSchema`,
+  `goClientFeatures`, `GoClientOptions`) into `@abhigyakrishna/tspgen-go-nethttp-client`.
+
+### Added
+
+- Go HTTP targets (net/http client, net/http and Gin servers) now cover the HTTP features of the Kotlin and TypeScript
+  targets (see [Go HTTP features](docs/go.md#http-features)):
+  - Cookie, array (exploded or delimited) and model/record/union (JSON text) parameters.
+  - Several success responses and response headers through `<Op>Response` (`StatusCode`, typed header fields, a body
+    field per status).
+  - Success responses sharing a status told apart by media type (`Body200JSON`, `Body200OctetStream`).
+  - Text, `bytes`, `Http.File` and model- and tuple-form multipart request and response bodies (`File`, `<Op>Form`).
+  - Server-sent events (typed `<Op>Event` and untyped `SSEMessage`), JSON Lines and, with the new Go emitter
+    `features.raw-streams`, raw streams: iterators on the server, `Stream[T]` on the client. Opt-in client
+    reconnection (`SSEReconnect`) with `Last-Event-ID`; servers expose `LastEventID(ctx)`.
+  - `@useAuth`: client credential providers (`TokenSource`, `BasicCredentials`), `OnUnauthorized` refresh-and-retry-once
+    and `CustomAuth`; server verifiers as `With<Scheme>` options of `NewHandler`/`RegisterRoutes` (which now take
+    `opts ...Option`), with 401 challenges.
+  - Pagination: `<Op>Pages`, `<Op>Items` and `<Op>FromLink` client iterators for `@list` operations.
+  - The `api-version` target option: clients send the version (`APIVersion` override), servers validate it
+    (`WithoutAPIVersionValidation`).
+  - WebSockets with `@meta("go", #{ webSocket: true })`, using `github.com/coder/websocket` (Go 1.23+).
+  - Servers route optional path parameters (one route per combination) and trailing `{+path}` catch-alls.
+- Go optional libraries (see [Go](docs/go.md#optional-libraries)): `decimal: shopspring` (`shopspring/decimal`, exact JSON
+  numbers), `uuid: google` (`google/uuid` for `@format("uuid")` scalars), `plain-date: civil` (`golang-sql/civil`) and
+  `features.opentelemetry` on the net/http client and both servers (`otelhttp`, Go 1.26+). Generated go.mod files require a
+  library only when it is used; `CustomScalarIR.format` records `@format`.
+- Go models: tuple types, mixed string/numeric enums, `@encode(string)` on numbers and booleans, opt-in
+  `features.optional-presence` (`Optional[T]`, Go 1.24+) and `features.lifecycle-models`.
+
+- Go models: nested `@discriminator` hierarchies and discriminated unions of them; `@encode` wire forms (RFC 7231 and
+  Unix-timestamp dates, ISO 8601/seconds/milliseconds durations, base64url bytes, delimited arrays) in models and
+  parameters through `HTTPDate`, `UnixTime`, `ISODuration`, `DurationSeconds`, `DurationMilliseconds`, `Base64URL` and
+  `PipeDelimited[T]`-style runtime types; a `duration: string | time.Duration` option; doc comments with `Deprecated:`
+  paragraphs on types, fields, enum constants, union variants, request fields, client and service methods.
+
+### Fixed
+
+- Go models: an anonymous model used as a union variant (`union U { obj: { … } }`) no longer clashes with the
+  union's variant constructor (`NewUObj`); the union keeps the constructor and the model is built with `&UObj{}`.
+- Go e2e suite: paging (`paging.tsp`) and server-sent events (`pet-feed.tsp`) run against both Go servers.
+
 ## 0.3.2 — 2026-12-01
 
 ### Breaking

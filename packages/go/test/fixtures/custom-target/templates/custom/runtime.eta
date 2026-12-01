@@ -1,0 +1,11 @@
+// Router is any mux accepting Go 1.22 method patterns, such as *http.ServeMux.
+type Router interface {
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+}
+<% if (it.handler) { %>
+func NewHandler(service <%= it.service %>, opts ...Option) http.Handler {
+	mux := http.NewServeMux()
+	RegisterRoutes(mux, service, opts...)
+	return mux
+}
+<% } %>

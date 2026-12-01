@@ -1,6 +1,7 @@
 import type { FileSpec, TargetContext } from "@abhigyakrishna/tspgen-core";
 import { modelsDirectory } from "./layout.js";
 import type { GoHTTPOptions } from "../options.js";
+import { libraryRequirements, type GoModuleRequirement } from "../libraries.js";
 import { localModuleVersion, type GoIR } from "../transform.js";
 
 export function httpModuleFile(
@@ -10,6 +11,7 @@ export function httpModuleFile(
   options: GoHTTPOptions,
   version: string,
   template = "go/dependent-mod",
+  requires: GoModuleRequirement[] = [],
 ): FileSpec {
   return {
     path: `${kind}/go.mod`,
@@ -20,6 +22,12 @@ export function httpModuleFile(
       modelsModule: ir.module,
       modelsVersion: localModuleVersion(ir.module),
       modelsDir: modelsDirectory(ctx, kind),
+      // The HTTP packages use the models' library types (decimal, uuid, civil) in their own declarations.
+      requires: mergeRequirements([...libraryRequirements(ir.libraries), ...requires]),
     },
   };
+}
+
+function mergeRequirements(requires: GoModuleRequirement[]): GoModuleRequirement[] {
+  return [...new Map(requires.map((item) => [item.module, item])).values()].sort((a, b) => a.module.localeCompare(b.module));
 }

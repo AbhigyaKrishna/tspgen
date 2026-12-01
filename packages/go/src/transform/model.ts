@@ -1,4 +1,4 @@
-import type { ApiIR, ConstraintsIR, ParamIR, ResponseIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, AuthRequirementIR, ConstraintsIR, FileBodyIR, PagingIR, ParamIR, PartIR, ResponseIR, TypeRef } from "@abhigyakrishna/tspgen-core";
 import type { GoOptions } from "../options.js";
 
 export interface GoType {
@@ -17,6 +17,8 @@ export interface GoField {
   constraints?: ConstraintsIR;
   default?: unknown;
   docs?: string;
+  /** An optional nullable field typed `Optional[T]` (features.optional-presence). */
+  presence?: boolean;
 }
 
 interface GoDeclaration {
@@ -41,18 +43,24 @@ export interface GoStruct extends GoDeclaration {
   /** The map holding JSON properties the model does not declare (`...Record<T>`, `extends Record<T>`). */
   additional?: { type: GoType; ref: TypeRef };
   typeParameters: string[];
+  /** A tuple value type: fields are fixed positions encoded as a JSON array. */
+  tuple: boolean;
   validation: boolean;
   validator: boolean;
   defaults: boolean;
+  /** `false` when `New<Name>` belongs to a union variant constructor; defaults still apply when decoding. */
+  hasConstructor?: boolean;
 }
 
 export interface GoEnum extends GoDeclaration {
   kind: "enum";
   base: "string" | "int64" | "float64";
-  members: { name: string; value: string | number }[];
+  members: { name: string; value: string | number; docs?: string }[];
   /** A union widened by `string`: any string is valid; the constants name the known values. */
   open: boolean;
   unknown: boolean;
+  /** Members mix string and numeric values: the Go type holds each member's text and the codec keeps its JSON kind. */
+  mixed: boolean;
 }
 
 export interface GoAlias extends GoDeclaration {
@@ -96,6 +104,43 @@ export interface GoIR {
   module: string;
   declarations: GoDecl[];
   options: GoOptions;
+  /** Runtime types for string-encoded scalars (`@encode(string)`) used by the API. */
+  stringScalars: GoStringScalar[];
+  /** Import paths of optional libraries the API's types map to (see `GO_LIBRARIES`). */
+  libraries: string[];
+  /** Runtime `@encode` wire types the API uses (`HTTPDate`, `PipeDelimited`, …). */
+  wireTypes: string[];
+}
+
+/** A runtime named type holding `base` that is encoded as a JSON string. */
+export interface GoStringScalar {
+  name: string;
+  base: string;
+  /** Unbounded `integer` as `json.Number`: decoded text must be an integer. */
+  integer: boolean;
+  /** A library value type (shopspring Decimal) embedded rather than converted. */
+  library?: boolean;
+}
+
+/** How an HTTP body travels: JSON, scalar text, raw bytes, a file, multipart parts, or a stream. */
+export type GoBodyKind = "json" | "text" | "bytes" | "file" | "multipart" | "sse" | "jsonl" | "raw-bytes" | "raw-text";
+
+export interface GoBody {
+  kind: GoBodyKind;
+  docs?: string;
+  type: TypeRef;
+  optional: boolean;
+  contentTypes: string[];
+  constraints?: ConstraintsIR;
+  /** JSON Lines item type. */
+  item?: TypeRef;
+  parts?: PartIR[];
+  file?: FileBodyIR;
+}
+
+export interface GoResponse {
+  response: ResponseIR;
+  body?: GoBody;
 }
 
 export interface GoOperation {
@@ -106,11 +151,22 @@ export interface GoOperation {
   /** RFC 6570 URI template of the path (see `OperationIR.uriTemplate`). */
   uriTemplate?: string;
   params: ParamIR[];
-  body?: { type: TypeRef; optional: boolean; constraints?: ConstraintsIR };
+  body?: GoBody;
+  /** Success responses, lowest status first. */
+  successes: GoResponse[];
+  /** The first success response. */
   success: ResponseIR;
+  /** The first success response's status (a range's start). */
   status: number;
+  /** One fixed-status success without headers: methods return its body directly. */
+  simple: boolean;
   group: string;
   namespace: string;
+  serviceId: string;
   errors: ResponseIR[];
+  auth?: AuthRequirementIR;
+  paging?: PagingIR;
+  /** `@meta("go", #{ webSocket: true })`: a GET handshake upgraded to a WebSocket connection. */
+  webSocket?: boolean;
   docs?: string;
 }

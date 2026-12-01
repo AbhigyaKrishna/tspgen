@@ -215,3 +215,23 @@ The custom scheme takes part in the alternatives like any other (OR of ANDs, NoA
 credential). Without its verifier an alternative needing it fails, so the remaining alternatives decide; an operation
 requiring only custom schemes answers 401. A 401 challenges with `WWW-Authenticate` for bearer, basic and custom http
 schemes (`Signature`). A service whose schemes are all custom makes `auth` optional.
+
+**Go.** The net/http client gets a field per scheme (`BearerAuth TokenSource`, `BasicAuth BasicCredentials`, `PartnerKey
+TokenSource`, … with `StaticToken`/`StaticBasic` helpers or per-request functions), `CustomAuth(req, scheme)` for custom
+http schemes and `OnUnauthorized(ctx, resp)`, which resends the request once with freshly resolved credentials when it
+returns true (not for streamed request bodies or WebSockets). The client sends the first alternative whose credentials
+are all configured and returns an error without sending when none is (a `NoAuth` alternative sends none). The net/http
+and Gin servers take one option per scheme:
+
+```go
+handler := server.NewHandler(service,
+    server.WithBearerAuth(func(r *http.Request, token string) (context.Context, error) { … }),
+    server.WithPartnerKey(func(r *http.Request, key string) (context.Context, error) { … }),
+    server.WithSignatureAuth(func(r *http.Request) (context.Context, error) { … }), // custom scheme: reads the request
+)
+```
+
+A returned context reaches the service (nil keeps the request's). Alternatives work as above: credentials that are sent
+must verify, `NoAuth` admits requests presenting none, and a scheme without a verifier never authenticates. Failures
+answer 401 with `WWW-Authenticate` challenges for bearer, basic and custom http schemes; a verifier error with an
+`HTTPStatus` method (such as `&server.HTTPError{StatusCode: 403}`) sets the status instead. See [Go](go.md#http-features).

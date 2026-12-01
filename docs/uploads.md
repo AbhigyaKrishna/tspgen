@@ -90,6 +90,10 @@ Pick the server mode with the `multipart` target option, or per operation / inte
   operations returning these bodies.
   React Query hooks and Server Actions skip uploads; call the client directly. `Http.File` inside JSON
   remains unsupported in all targets.
+- Go clients and servers use `*File` (`Filename`, `ContentType`, `Contents`) for file bodies, responses and
+  parts, and a per-operation form struct (`<Op>Form`, `<Op>ResponseForm`) for model-form multipart bodies: `*File`
+  file parts, decoded text parts, JSON parts and slices for repeated parts. Tuple-form bodies get `Item1`, `Item2`, … fields (unnamed parts named `part1`, `part2`, …
+  on the wire). Bodies are buffered (servers up to `max-body-size`).
 - Diagnostics: a multipart body model that `extends` a model with parts is an error
   (`unsupported-multipart-base` — TypeSpec ignores inherited parts; spread the base with `...Base` instead) and
   its operation is skipped; `Http.File` inside a JSON model warns `file-in-json` (TypeScript also warns for response bodies); a model

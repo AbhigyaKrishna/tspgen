@@ -178,6 +178,9 @@ importers:
 
   e2e/go:
     dependencies:
+      '@abhigyakrishna/tspgen-core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@abhigyakrishna/tspgen-go':
         specifier: workspace:*
         version: link:../../packages/go
@@ -193,9 +196,18 @@ importers:
       '@typespec/compiler':
         specifier: 1.16.0
         version: 1.16.0(@types/node@24.13.6)
+      '@typespec/events':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
       '@typespec/http':
         specifier: 1.16.0
         version: 1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+      '@typespec/sse':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/events@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))(@typespec/http@1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+      '@typespec/streams':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
       tspgen-e2e-spec:
         specifier: workspace:*
         version: link:../spec
@@ -387,9 +399,21 @@ importers:
       '@typespec/compiler':
         specifier: 1.16.0
         version: 1.16.0(@types/node@24.13.6)
+      '@typespec/events':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
       '@typespec/http':
         specifier: 1.16.0
         version: 1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+      '@typespec/sse':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/events@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))(@typespec/http@1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+      '@typespec/streams':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
+      '@typespec/versioning':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
 
   packages/go-gin-server:
     dependencies:

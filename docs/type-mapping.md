@@ -30,7 +30,7 @@ wire serializers work in generic model properties as well as top-level bodies an
 Integer duration encodings reject fractional units and out-of-range values. Delimited arrays reject empty
 or separator-containing elements when encoding, since these cannot round-trip without a protocol-specific
 escaping convention; an empty string represents an empty list. Bytes remain wire-format strings.
-Unknown custom encoding names warn `unsupported-encoding`. Go retains its existing encoding subset and warnings
+Unknown custom encoding names warn `unsupported-encoding`. Go maps `decimal`, `@format("uuid")` strings and plain dates to library types with its `decimal: shopspring`, `uuid: google` and `plain-date: civil` options (see [Go optional libraries](go.md#optional-libraries)). Go keeps RFC 7231/Unix-timestamp dates, numeric durations, base64url and delimited arrays through runtime types (see [Go encodings](go.md#encodings-nested-hierarchies-and-docs)); custom encoding names warn
 described in the [compatibility matrix](compatibility.md).
 
 **TypeScript wire encodings** type each property as its wire form, with matching zod/Effect schemas:

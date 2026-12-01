@@ -111,3 +111,409 @@ func readHTTPJSON(w http.ResponseWriter, r *http.Request, target any, optional, 
 	}
 	return true
 }
+
+// Option configures RegisterRoutes and NewHandler.
+type Option func(*serverOptions)
+
+type serverOptions struct {
+	validateAPIVersion bool
+<% if (it.usesWebSockets) { %>	webSocket          *websocket.AcceptOptions
+<% } %>
+	verifiers          map[string]func(r *http.Request) (context.Context, error)
+}
+
+func newServerOptions(options []Option) *serverOptions {
+	o := &serverOptions{validateAPIVersion: true, verifiers: map[string]func(*http.Request) (context.Context, error){}}
+	for _, option := range options {
+		option(o)
+	}
+	return o
+}
+<% if (it.usesWebSockets) { %>
+// WithWebSocketOptions configures WebSocket handshakes (allowed origins, subprotocols, compression).
+func WithWebSocketOptions(options *websocket.AcceptOptions) Option {
+	return func(o *serverOptions) { o.webSocket = options }
+}
+<% } %><% if (it.apiVersion) { %>
+// WithoutAPIVersionValidation accepts requests whatever API version they send.
+func WithoutAPIVersionValidation() Option {
+	return func(o *serverOptions) { o.validateAPIVersion = false }
+}
+<% } %>
+func cookieValues(r *http.Request, name string) []string {
+	var values []string
+	for _, cookie := range r.Cookies() {
+		if cookie.Name == name {
+			values = append(values, cookie.Value)
+		}
+	}
+	return values
+}
+
+func encodeParameter(input any, json bool, explode bool, delimiter string) ([]string, error) {
+	if json {
+		payload, err := models.EncodeJSON(input, <%= it.wire.encodeDefaults %>, <%= it.wire.explicitNulls %>)
+		if err != nil {
+			return nil, err
+		}
+		return []string{string(payload)}, nil
+	}
+	return models.EncodeParameterValues(input, explode, delimiter)
+}
+<% if (it.auth.schemes.length) { %>
+var errUnauthorized = errors.New("unauthorized")
+
+<% for (const scheme of it.auth.schemes) { %><% if (scheme.kind === "bearer") { %>
+// With<%= scheme.field %> verifies <%= scheme.description %> credentials. The returned context (nil keeps the request's)
+// reaches the service; an error with an HTTPStatus method sets the response status, any other error answers 401.
+func With<%= scheme.field %>(verify func(r *http.Request, token string) (context.Context, error)) Option {
+	return func(o *serverOptions) {
+		o.verifiers[<%= JSON.stringify(scheme.id) %>] = func(r *http.Request) (context.Context, error) {
+			return verify(r, bearerToken(r))
+		}
+	}
+}
+<% } else if (scheme.kind === "basic") { %>
+// With<%= scheme.field %> verifies HTTP Basic credentials. The returned context (nil keeps the request's) reaches the
+// service; an error with an HTTPStatus method sets the response status, any other error answers 401.
+func With<%= scheme.field %>(verify func(r *http.Request, username, password string) (context.Context, error)) Option {
+	return func(o *serverOptions) {
+		o.verifiers[<%= JSON.stringify(scheme.id) %>] = func(r *http.Request) (context.Context, error) {
+			username, password, _ := r.BasicAuth()
+			return verify(r, username, password)
+		}
+	}
+}
+<% } else if (scheme.kind === "apiKey") { %>
+// With<%= scheme.field %> verifies the <%= scheme.description %>. The returned context (nil keeps the request's)
+// reaches the service; an error with an HTTPStatus method sets the response status, any other error answers 401.
+func With<%= scheme.field %>(verify func(r *http.Request, key string) (context.Context, error)) Option {
+	return func(o *serverOptions) {
+		o.verifiers[<%= JSON.stringify(scheme.id) %>] = func(r *http.Request) (context.Context, error) {
+			return verify(r, credential(r, <%= JSON.stringify(scheme.id) %>))
+		}
+	}
+}
+<% } else { %>
+// With<%= scheme.field %> verifies the <%= scheme.description %>, which the generator cannot check itself; without it
+// the scheme never authenticates. The returned context (nil keeps the request's) reaches the service.
+func With<%= scheme.field %>(verify func(r *http.Request) (context.Context, error)) Option {
+	return func(o *serverOptions) {
+		o.verifiers[<%= JSON.stringify(scheme.id) %>] = verify
+	}
+}
+<% } %><% } %>
+func bearerToken(r *http.Request) string {
+	scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !found || !strings.EqualFold(scheme, "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(token)
+}
+
+// credential returns the credential a request carries for a scheme ("" when absent).
+func credential(r *http.Request, scheme string) string {
+	switch scheme {
+<% for (const scheme of it.auth.schemes) { %>	case <%= JSON.stringify(scheme.id) %>:
+<% if (scheme.kind === "bearer") { %>		return bearerToken(r)
+<% } else if (scheme.kind === "basic") { %>		if username, password, ok := r.BasicAuth(); ok {
+			return username + ":" + password
+		}
+<% } else if (scheme.kind === "apiKey" && scheme.in === "query") { %>		return r.URL.Query().Get(<%= JSON.stringify(scheme.name) %>)
+<% } else if (scheme.kind === "apiKey" && scheme.in === "cookie") { %>		if values := cookieValues(r, <%= JSON.stringify(scheme.name) %>); len(values) > 0 {
+			return values[0]
+		}
+<% } else if (scheme.kind === "apiKey") { %>		return r.Header.Get(<%= JSON.stringify(scheme.name) %>)
+<% } %><% } %>	}
+	return ""
+}
+
+// customSchemes are checked only by an application verifier.
+var customSchemes = map[string]bool{<%= it.auth.schemes.filter(scheme => scheme.kind === "custom").map(scheme => JSON.stringify(scheme.id) + ": true").join(", ") %>}
+
+// authenticate tries each auth option (scheme ids, all required) whose credentials the request carries. Credentials
+// that are sent must verify; an empty option admits requests that send none.
+func (o *serverOptions) authenticate(r *http.Request, options [][]string) (context.Context, error) {
+	anonymous := false
+	var failure error
+	for _, option := range options {
+		if len(option) == 0 {
+			anonymous = true
+			continue
+		}
+		present := true
+		for _, scheme := range option {
+			if credential(r, scheme) == "" && !(customSchemes[scheme] && o.verifiers[scheme] != nil) {
+				present = false
+			}
+		}
+		if !present {
+			continue
+		}
+		ctx := r.Context()
+		var err error
+		for _, scheme := range option {
+			verify := o.verifiers[scheme]
+			if verify == nil {
+				err = errUnauthorized
+				break
+			}
+			next, verifyErr := verify(r.WithContext(ctx))
+			if verifyErr != nil {
+				err = verifyErr
+				break
+			}
+			if next != nil {
+				ctx = next
+			}
+		}
+		if err == nil {
+			return ctx, nil
+		}
+		failure = err
+	}
+	if failure == nil && anonymous {
+		return r.Context(), nil
+	}
+	if failure == nil {
+		failure = errUnauthorized
+	}
+	return nil, failure
+}
+
+func unauthorized(w http.ResponseWriter, err error, challenges []string) {
+	var statusErr interface{ HTTPStatus() int }
+	if errors.As(err, &statusErr) && !isNil(statusErr) && statusErr.HTTPStatus() != http.StatusUnauthorized {
+		serviceHTTPError(w, err)
+		return
+	}
+	for _, challenge := range challenges {
+		w.Header().Add("WWW-Authenticate", challenge)
+	}
+	rejectHTTP(w, http.StatusUnauthorized, http.StatusText(http.StatusUnauthorized))
+}
+<% } %>
+func acceptsMedia(contentType string, accepts []string) bool {
+	if len(accepts) == 0 {
+		return true
+	}
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		mediaType = ""
+	}
+	for _, accept := range accepts {
+		accept, _, _ = strings.Cut(accept, ";")
+		accept = strings.TrimSpace(strings.ToLower(accept))
+		if accept == "*/*" || accept == mediaType || (strings.HasSuffix(accept, "/*") && strings.HasPrefix(mediaType, strings.TrimSuffix(accept, "*"))) {
+			return true
+		}
+	}
+	return false
+}
+
+// readHTTPBody reads a non-JSON request body up to the size limit; nil data means an absent optional body.
+func readHTTPBody(w http.ResponseWriter, r *http.Request, optional bool, accepts []string) ([]byte, bool) {
+	reader := r.Body
+	if reader == nil {
+		reader = http.NoBody
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, reader, <%= it.maxBodySize %>))
+	if err != nil {
+		var sizeErr *http.MaxBytesError
+		if errors.As(err, &sizeErr) {
+			rejectHTTP(w, http.StatusRequestEntityTooLarge, "request body too large")
+		} else {
+			rejectHTTP(w, http.StatusBadRequest, "invalid body")
+		}
+		return nil, false
+	}
+	if len(body) == 0 && r.Header.Get("Content-Type") == "" {
+		if optional {
+			return nil, true
+		}
+		rejectHTTP(w, http.StatusBadRequest, "missing body")
+		return nil, false
+	}
+	if !acceptsMedia(r.Header.Get("Content-Type"), accepts) {
+		rejectHTTP(w, http.StatusUnsupportedMediaType, "unsupported content type")
+		return nil, false
+	}
+	return body, true
+}
+
+func writeHTTPText(w http.ResponseWriter, status int, contentType string, value any) error {
+	raw, err := models.EncodeParameter(value)
+	if err != nil {
+		rejectHTTP(w, http.StatusInternalServerError, http.StatusText(http.StatusInternalServerError))
+		return err
+	}
+	return writeHTTPBytes(w, status, contentType, []byte(raw))
+}
+
+func writeHTTPBytes(w http.ResponseWriter, status int, contentType string, data []byte) error {
+	if contentType == "" || strings.Contains(contentType, "*") {
+		contentType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(status)
+	_, err := w.Write(data)
+	return err
+}
+<% if (!it.usesFiles) { %>
+func isNilValue(value any) bool {
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Invalid:
+		return true
+	case reflect.Pointer, reflect.Slice, reflect.Map, reflect.Interface, reflect.Func:
+		return reflected.IsNil()
+	}
+	return false
+}
+<% } %><% if (it.usesFiles) { %>
+<%~ include("go/http/forms", it) %>
+
+func writeHTTPFile(w http.ResponseWriter, status int, fallback string, file *File) error {
+	if file == nil {
+		w.WriteHeader(status)
+		return nil
+	}
+	if file.Filename != "" {
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": file.Filename}))
+	}
+	return writeHTTPBytes(w, status, fileContentType(file, fallback), file.Contents)
+}
+
+func writeHTTPMultipart(w http.ResponseWriter, status int, contentType string, form interface {
+	writeParts(*multipart.Writer) error
+}) error {
+	var buffer bytes.Buffer
+	writer := multipart.NewWriter(&buffer)
+	if !isNilValue(form) {
+		if err := form.writeParts(writer); err != nil {
+			rejectHTTP(w, http.StatusInternalServerError, http.StatusText(http.StatusInternalServerError))
+			return err
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	mediaType, _, _ := strings.Cut(contentType, ";")
+	if !strings.HasPrefix(mediaType, "multipart/") {
+		mediaType = "multipart/form-data"
+	}
+	w.Header().Set("Content-Type", mediaType+"; boundary="+writer.Boundary())
+	w.WriteHeader(status)
+	_, err := w.Write(buffer.Bytes())
+	return err
+}
+<% } %><% if (it.usesStreams) { %>
+// writeHTTPStream writes each item as it is produced, flushing after every one; it stops when the client goes away.
+func writeHTTPStream[T any](w http.ResponseWriter, r *http.Request, status int, contentType string, items func(yield func(T, error) bool), encode func(T) ([]byte, error)) error {
+	w.Header().Set("Content-Type", contentType)
+	if contentType == "text/event-stream" {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	w.WriteHeader(status)
+	flusher, _ := w.(http.Flusher)
+	if flusher != nil {
+		flusher.Flush()
+	}
+	if items == nil {
+		return nil
+	}
+	var failure error
+	items(func(item T, err error) bool {
+		if err != nil {
+			failure = err
+			return false
+		}
+		if err := r.Context().Err(); err != nil {
+			failure = err
+			return false
+		}
+		data, err := encode(item)
+		if err == nil {
+			_, err = w.Write(data)
+		}
+		if err != nil {
+			failure = err
+			return false
+		}
+		if flusher != nil {
+			flusher.Flush()
+		}
+		return true
+	})
+	return failure
+}
+<% } %><% if (it.usesRaw) { %>
+func writeHTTPRaw(w http.ResponseWriter, status int, contentType string, body io.Reader) error {
+	if closer, ok := body.(io.Closer); ok {
+		defer closer.Close()
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(status)
+	if body == nil {
+		return nil
+	}
+	flusher, _ := w.(http.Flusher)
+	buffer := make([]byte, 32*1024)
+	for {
+		n, err := body.Read(buffer)
+		if n > 0 {
+			if _, writeErr := w.Write(buffer[:n]); writeErr != nil {
+				return writeErr
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+<% } %><% if (it.usesJSONLinesRequests) { %>
+// readJSONLines reads a JSON Lines request body item by item as the service iterates it.
+func readJSONLines[T any](r *http.Request, decode func([]byte, *T) error) func(yield func(T, error) bool) {
+	return func(yield func(T, error) bool) {
+		reader := bufio.NewReader(r.Body)
+		for {
+			line, err := reader.ReadBytes('\n')
+			if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
+				var item T
+				if decodeErr := decode(trimmed, &item); decodeErr != nil {
+					yield(item, decodeErr)
+					return
+				}
+				if !yield(item, nil) {
+					return
+				}
+			}
+			if err == io.EOF {
+				return
+			}
+			if err != nil {
+				var zero T
+				yield(zero, err)
+				return
+			}
+		}
+	}
+}
+<% } %><% if (it.usesSSE) { %>
+<%~ include("go/http/sse", it) %>
+
+type lastEventIDKey struct{}
+
+// LastEventID returns the Last-Event-ID header a reconnecting client sent to a server-sent event operation ("" when
+// none), so the service can resume after that event.
+func LastEventID(ctx context.Context) string {
+	id, _ := ctx.Value(lastEventIDKey{}).(string)
+	return id
+}
+<% } %>

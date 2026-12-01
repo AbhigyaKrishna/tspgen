@@ -56,6 +56,13 @@ for await (const page of client.listPetsPages({ limit: 50 })) console.log(page.i
 
 Toggle with the target's `features.paging` (default on).
 
+## Go (net/http client)
+
+`<Op>Pages(ctx, request)` and `<Op>Items(ctx, request)` return iterators (`func(yield func(T, error) bool)`, usable with
+`for … range` from Go 1.23); a failure is yielded last. Next links are fetched with `<Op>FromLink(ctx, link, request)`,
+which resolves relative links against `BaseURL` and resends the request's headers and credentials. Go helpers are always
+generated (there is no `features.paging` gate).
+
 ## Limitations
 
 - A paging value read from a response header (e.g. a continuation token header) or an operation with several success
@@ -63,4 +70,4 @@ Toggle with the target's `features.paging` (default on).
 - Offsets and page indexes must be `int32`/`int64` parameters (Kotlin `Int`/`Long`, TypeScript `number`).
 - Request continuation tokens nested deeper than a top-level body property are reported as `unsupported-paging`.
 - Helper names avoid clashes with the group's methods by appending a number (`listPages2`).
-- Go clients don't generate paging helpers yet.
+- Go offsets and page indexes must be numeric parameters, and continuation tokens string parameters.

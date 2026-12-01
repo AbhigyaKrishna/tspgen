@@ -3,18 +3,22 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "generate": "tsp compile ../spec/features.tsp --config tspconfig.yaml",
+    "generate": "tsp compile ../spec/features.tsp --config tspconfig.yaml && tsp compile ../spec/paging.tsp --config config/paging.yaml && tsp compile ../spec/pet-feed.tsp --config config/feed.yaml && tsp compile spec-go/secure.tsp --config config/secure.yaml",
     "test": "pnpm generate && GIN_MODE=release go test -mod=readonly -race -count=1 -timeout=60s -v ./client ./server",
     "test:client": "pnpm generate && GIN_MODE=release go test -mod=readonly -race -count=1 -timeout=60s -v ./client",
     "test:server": "pnpm generate && GIN_MODE=release go test -mod=readonly -race -count=1 -timeout=60s -v ./server"
   },
   "dependencies": {
+    "@abhigyakrishna/tspgen-core": "workspace:*",
     "@abhigyakrishna/tspgen-go": "workspace:*",
     "@abhigyakrishna/tspgen-go-gin-server": "workspace:*",
     "@abhigyakrishna/tspgen-go-nethttp-client": "workspace:*",
     "@abhigyakrishna/tspgen-go-nethttp-server": "workspace:*",
     "@typespec/compiler": "1.16.0",
+    "@typespec/events": "0.86.0",
     "@typespec/http": "1.16.0",
+    "@typespec/sse": "0.86.0",
+    "@typespec/streams": "0.86.0",
     "tspgen-e2e-spec": "workspace:*"
   }
 }

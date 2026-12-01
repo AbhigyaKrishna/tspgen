@@ -1,18 +1,24 @@
 import (
 	"bytes"
 	"encoding"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
-)
+<% if (it.shopspring) { %>
+	"github.com/shopspring/decimal"
+<% } %>)
 
 // ValidationError identifies a value that violates the generated contract.
 type ValidationError struct {
@@ -88,6 +94,9 @@ func visitedShape(value reflect.Value, shape string, seen map[shapeVisit]bool) b
 func checkShapeValue(name, shape string, value reflect.Value, seen map[shapeVisit]bool) error {
 	nullable := strings.HasPrefix(shape, "?")
 	shape = strings.TrimPrefix(shape, "?")
+	if inner, _, ok := presentValue(value); ok {
+		value = inner
+	}
 	if visitedShape(value, shape, seen) {
 		return nil
 	}
@@ -164,6 +173,9 @@ func checkGenericShape(name, shape string, value reflect.Value, seen map[shapeVi
 // CheckProperty checks one generated property or HTTP parameter.
 func CheckProperty(name string, input any, optional bool, shape string, c PropertyConstraints) error {
 	value := reflect.ValueOf(input)
+	if inner, _, ok := presentValue(value); ok {
+		value = inner
+	}
 	if optional && absent(value) {
 		return nil
 	}
@@ -296,6 +308,9 @@ func ValidateValue(input any) error {
 	seen := map[visitKey]bool{}
 	var visit func(reflect.Value) error
 	visit = func(value reflect.Value) error {
+		if inner, _, ok := presentValue(value); ok {
+			return visit(inner)
+		}
 		if absent(value) {
 			return nil
 		}

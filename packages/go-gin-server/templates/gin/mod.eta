@@ -3,7 +3,8 @@ module <%= it.module %>
 go <%= it.goVersion ?? "1.25.0" %>
 
 require (
-	github.com/gin-gonic/gin v1.12.0
+<% for (const dep of it.requires ?? []) { %>	<%= dep.module %> <%= dep.version %>
+<% } %>	github.com/gin-gonic/gin v1.12.0
 	<%= it.modelsModule %> <%= it.modelsVersion %>
 )
 

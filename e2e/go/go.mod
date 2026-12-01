@@ -3,10 +3,23 @@ module example.com/petstore/e2e
 go 1.27
 
 require (
+	example.com/e2e/feed/client v0.0.0
+	example.com/e2e/feed/gin v0.0.0
+	example.com/e2e/feed/models v0.0.0
+	example.com/e2e/feed/nethttp v0.0.0
+	example.com/e2e/paging/client v0.0.0
+	example.com/e2e/paging/gin v0.0.0
+	example.com/e2e/paging/models v0.0.0
+	example.com/e2e/paging/nethttp v0.0.0
+	example.com/e2e/secure/client v0.0.0
+	example.com/e2e/secure/gin v0.0.0
+	example.com/e2e/secure/models v0.0.0
+	example.com/e2e/secure/nethttp v0.0.0
 	example.com/petstore/client v0.0.0
 	example.com/petstore/gin v0.0.0
 	example.com/petstore/models/v2 v2.0.0
 	example.com/petstore/nethttp v0.0.0
+	github.com/coder/websocket v1.8.15
 	github.com/go-playground/validator/v10 v10.30.1
 )
 
@@ -49,3 +62,27 @@ replace example.com/petstore/gin => ./server/generated/gin/server
 replace example.com/petstore/models/v2 => ./generated/models
 
 replace example.com/petstore/nethttp => ./server/generated/nethttp/server
+
+replace example.com/e2e/paging/models => ./generated/paging/models
+
+replace example.com/e2e/paging/client => ./client/generated/paging/client
+
+replace example.com/e2e/paging/nethttp => ./server/generated/paging/nethttp/server
+
+replace example.com/e2e/paging/gin => ./server/generated/paging/gin/server
+
+replace example.com/e2e/feed/models => ./generated/feed/models
+
+replace example.com/e2e/feed/client => ./client/generated/feed/client
+
+replace example.com/e2e/feed/nethttp => ./server/generated/feed/nethttp/server
+
+replace example.com/e2e/feed/gin => ./server/generated/feed/gin/server
+
+replace example.com/e2e/secure/models => ./generated/secure/models
+
+replace example.com/e2e/secure/client => ./client/generated/secure/client
+
+replace example.com/e2e/secure/nethttp => ./server/generated/secure/nethttp/server
+
+replace example.com/e2e/secure/gin => ./server/generated/secure/gin/server

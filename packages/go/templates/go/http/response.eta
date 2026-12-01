@@ -1,0 +1,7 @@
+<% const response = it.response; %>// <%= response.name %> is a response of one of the declared success statuses: StatusCode selects the status (0 writes
+// the first declared one), and the body field for that status is sent.
+type <%= response.name %> struct {
+	StatusCode int
+<% for (const header of response.headers) { %>	<%= header.field %> <%= header.type %>
+<% } %><% for (const body of response.bodies) { %>	<%= body.field %> <%= body.type %>
+<% } %>}

@@ -1,16 +1,22 @@
-import type { TargetContext } from "@abhigyakrishna/tspgen-core";
+import { pathTemplateSegments, type PathPiece, type TargetContext } from "@abhigyakrishna/tspgen-core";
 import { NoTarget } from "@typespec/compiler";
 import { reportDiagnostic } from "../lib.js";
 import type { GoOperation } from "../transform/model.js";
-import type { GoServerFramework } from "./transport.js";
+import type { GoServerTransport } from "./transport.js";
 
 export interface GoServerRoute {
   op: GoOperation;
   path: string;
   keys: Map<string, string>;
+  /** Path parameters matched by a catch-all (`{+path}`) segment. */
+  rest: Set<string>;
+  /** Every pattern of the operation (optional path parameters register one route per combination). */
+  paths: string[];
+  /** The first route of its operation: declares the service method. */
+  primary: boolean;
 }
 
-function routePattern(path: string, framework: GoServerFramework) {
+function routePattern(path: string, transport: GoServerTransport) {
   const keys = new Map<string, string>();
   let reason: string | undefined;
   const segments = path.split("/").map((segment, index) => {
@@ -19,7 +25,7 @@ function routePattern(path: string, framework: GoServerFramework) {
       const name = placeholder[1];
       if (keys.has(name)) reason = "repeated path parameters are not supported";
       keys.set(name, `p${index}`);
-      return framework === "gin" ? `:p${index}` : `{p${index}}`;
+      return transport.routeParam(`p${index}`, false);
     }
     if (/[{}:*]/.test(segment)) {
       reason = "HTTP routers require path parameters to occupy a whole segment; literal colons and wildcards are not supported";
@@ -27,45 +33,71 @@ function routePattern(path: string, framework: GoServerFramework) {
     return segment;
   });
   const route = segments.join("/");
-  return { path: framework === "nethttp" && route.endsWith("/") ? `${route}{$}` : route, keys, reason };
+  return { path: transport.finishRoute(route), keys, reason };
 }
 
-function literalSegment(segment: string): string {
-  const bytes = Buffer.from(segment).toString("latin1");
-  // Match PathUnescape's byte semantics, including invalid UTF-8 and malformed escapes.
-  if (/%(?![0-9a-fA-F]{2})/.test(bytes)) return bytes;
-  return bytes.replace(/%([0-9a-fA-F]{2})/g, (_match, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
-}
+/** A route segment of a URI template: literal text, a whole-segment parameter, or a trailing reserved catch-all. */
+type RouteSegment = { literal: string } | { param: string; optional: boolean; rest: boolean; segment: boolean };
 
-/** Whole-segment, exact routes conflict when neither path/method pair is more specific. */
-function netHTTPConflict(first: GoServerRoute, second: GoServerRoute): boolean {
-  const methods = new Set([first.op.verb, second.op.verb]);
-  if (methods.size > 1 && !(methods.has("GET") && methods.has("HEAD"))) return false;
-  const firstSegments = first.path.split("/");
-  const secondSegments = second.path.split("/");
-  if (firstSegments.length !== secondSegments.length) return false;
-  let firstSpecific = first.op.verb === "HEAD" && second.op.verb === "GET";
-  let secondSpecific = second.op.verb === "HEAD" && first.op.verb === "GET";
-  for (let index = 0; index < firstSegments.length; index++) {
-    const firstSegment = firstSegments[index];
-    const secondSegment = secondSegments[index];
-    const firstWildcard = /^\{p[0-9]+\}$/.test(firstSegment);
-    const secondWildcard = /^\{p[0-9]+\}$/.test(secondSegment);
-    if ((firstWildcard && secondSegment === "{$}") || (secondWildcard && firstSegment === "{$}")) return false;
-    if (!firstWildcard && !secondWildcard && literalSegment(firstSegment) !== literalSegment(secondSegment)) return false;
-    firstSpecific ||= !firstWildcard && secondWildcard;
-    secondSpecific ||= firstWildcard && !secondWildcard;
+/** Route segments of templates with optional or operator expressions; a string explains an unroutable template. */
+function templateSegments(op: GoOperation): RouteSegment[] | string | undefined {
+  const template = op.uriTemplate ?? op.path;
+  const optional = op.params.some((param) => param.location === "path" && param.optional);
+  if (!optional && !/\{[+#./;][^}]*\}/.test(template.replace(/\{[?&][^}]*\}/g, ""))) return undefined;
+  const pieces = pathTemplateSegments(template);
+  const result: RouteSegment[] = [];
+  for (const [index, segment] of pieces.entries()) {
+    const describe = (piece: PathPiece) => piece.kind === "literal" ? piece.text : `{${piece.operator}${piece.name}}`;
+    if (segment.every((piece) => piece.kind === "literal")) {
+      const literal = segment.map((piece) => (piece as { text: string }).text).join("");
+      if (/[{}:*]/.test(literal)) return "HTTP routers do not support literal colons and wildcards in paths";
+      result.push({ literal });
+      continue;
+    }
+    const only = segment[0]!;
+    if (segment.length !== 1 || only.kind !== "param") {
+      return `path segment '${segment.map(describe).join("")}' mixes text and parameters, which Go routers cannot match`;
+    }
+    const param = op.params.find((item) => item.location === "path" && item.wireName === only.name);
+    if (!param) return `path expression '${describe(only)}' has no parameter`;
+    if (only.operator === "" || only.operator === "/") {
+      result.push({ param: only.name, optional: param.optional, rest: false, segment: only.operator === "/" });
+    } else if (only.operator === "+" && index === pieces.length - 1) {
+      result.push({ param: only.name, optional: param.optional, rest: true, segment: false });
+    } else {
+      return `path expression '${describe(only)}' (label, matrix, fragment or non-trailing reserved expansion) is not supported by Go server routers`;
+    }
   }
-  return firstSpecific === secondSpecific;
+  return result;
 }
 
-/** URI-template path expressions the Go routers cannot match (optional segments, reserved or operator expansion). */
-function templateReason(op: GoOperation): string | undefined {
-  if (op.params.some((param) => param.location === "path" && param.optional)) {
-    return "optional path parameters are not supported by Go server routers";
+/** One route per combination of present/absent optional path parameters. */
+function templateRoutes(segments: RouteSegment[], transport: GoServerTransport) {
+  const optional = segments.filter((segment) => "param" in segment && segment.optional);
+  const routes: { path: string; keys: Map<string, string>; rest: Set<string> }[] = [];
+  for (let mask = (1 << optional.length) - 1; mask >= 0; mask--) {
+    const keys = new Map<string, string>();
+    const rest = new Set<string>();
+    const parts: string[] = [""];
+    for (const segment of segments) {
+      if ("literal" in segment) {
+        parts.push(segment.literal);
+        continue;
+      }
+      if (segment.optional && !(mask & (1 << optional.indexOf(segment)))) {
+        // An absent {/name} drops its segment; an absent {name} or {+name} leaves it empty.
+        if (!segment.segment) parts.push("");
+        continue;
+      }
+      const key = `p${parts.length}`;
+      keys.set(segment.param, key);
+      if (segment.rest) rest.add(segment.param);
+      parts.push(transport.routeParam(key, segment.rest));
+    }
+    const path = parts.length === 1 ? "/" : parts.join("/");
+    routes.push({ path: transport.finishRoute(path), keys, rest });
   }
-  const expression = /\{[+#./;][^}]*\}/.exec((op.uriTemplate ?? op.path).replace(/\{[?&][^}]*\}/g, ""));
-  return expression ? `path expression '${expression[0]}' (reserved, label, matrix, fragment or segment expansion) is not supported by Go server routers` : undefined;
+  return routes;
 }
 
 function unmatchedPathParameter(op: GoOperation, keys: Map<string, string>): string | undefined {
@@ -80,25 +112,36 @@ function unmatchedPathParameter(op: GoOperation, keys: Map<string, string>): str
 }
 
 /** Routes for every operation; unroutable operations are diagnosed so planning stops before rendering. */
-export function serverRoutes(operations: GoOperation[], ctx: TargetContext, framework: GoServerFramework): GoServerRoute[] {
+export function serverRoutes(operations: GoOperation[], ctx: TargetContext, transport: GoServerTransport): GoServerRoute[] {
   const seen = new Set<string>();
   const accepted: GoServerRoute[] = [];
-  return operations.map((op) => {
-    const pattern = routePattern(op.path, framework);
-    let reason = templateReason(op) ?? pattern.reason ?? unmatchedPathParameter(op, pattern.keys);
-    const key = `${op.verb} ${pattern.path}`;
-    if (seen.has(key)) reason ??= `duplicate ${framework === "gin" ? "Gin" : "HTTP"} route ${key}`;
-    seen.add(key);
-    const route = { op, path: pattern.path, keys: pattern.keys };
-    if (!reason && framework === "nethttp") {
-      const conflict = accepted.find((previous) => netHTTPConflict(previous, route));
-      if (conflict) reason = `HTTP route ${key} conflicts with ${conflict.op.verb} ${conflict.path}`;
+  const result: GoServerRoute[] = [];
+  for (const op of operations) {
+    const template = templateSegments(op);
+    const patterns = typeof template === "object"
+      ? templateRoutes(template, transport).map((route) => ({ ...route, reason: undefined as string | undefined }))
+      : [{ ...routePattern(op.path, transport), rest: new Set<string>() }];
+    let reason = typeof template === "string" ? template : undefined;
+    const routes = patterns.map((pattern, index) => {
+      reason ??= pattern.reason;
+      if (typeof template !== "object") reason ??= unmatchedPathParameter(op, pattern.keys);
+      const key = `${op.verb} ${pattern.path}`;
+      if (seen.has(key)) reason ??= `duplicate ${transport.name} route ${key}`;
+      seen.add(key);
+      return { op, path: pattern.path, keys: pattern.keys, rest: pattern.rest, paths: patterns.map((item) => item.path), primary: index === 0 };
+    });
+    if (!reason && transport.conflicts) {
+      for (const route of routes) {
+        const conflict = accepted.find((previous) => previous.op !== op && transport.conflicts!(previous, route));
+        if (conflict) reason ??= `${transport.name} route ${op.verb} ${route.path} conflicts with ${conflict.op.verb} ${conflict.path}`;
+      }
     }
     if (reason) {
       reportDiagnostic(ctx.program, { code: "unsupported-operation", format: { id: op.id, reason }, target: NoTarget });
     } else {
-      accepted.push(route);
+      accepted.push(...routes);
     }
-    return route;
-  });
+    result.push(...routes);
+  }
+  return result;
 }

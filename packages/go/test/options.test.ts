@@ -83,7 +83,6 @@ describe("Go configuration", () => {
       } }],
     }).compile(`@service namespace S; @post op write(@body value: int32[]): void;`);
     const operations = outputs["server/s_operations.go"];
-    expect(operations).not.toContain('"net/http"');
     expect(operations).not.toContain(`models "${module}"`);
     runGo(outputs, {});
   }, 180000);

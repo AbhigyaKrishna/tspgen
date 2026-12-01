@@ -55,6 +55,11 @@ After `pnpm build`, run a language with `pnpm --filter tspgen-e2e-go test`,
 `pnpm --filter tspgen-e2e-kotlin test`, or
 `pnpm --filter tspgen-e2e-typescript test`.
 
+The Go suite also generates `spec/paging.tsp`, `spec/pet-feed.tsp` (server-sent events) and its own
+[`go/spec-go/secure.tsp`](go/spec-go/secure.tsp) (bearer, basic, API-key, optional, either and both auth
+requirements, multipart and file uploads and downloads, and an authenticated WebSocket), each into its own module
+under `go/config/`. Every contract runs the generated net/http client against both generated servers.
+
 Go and Kotlin also expose `test:client` and `test:server`, including generation:
 
 ```sh

@@ -1,0 +1,6 @@
+<% if (it.handler) { %>func NewHandler(service <%= it.service %>, opts ...Option) http.Handler {
+	router := http.NewServeMux()
+	RegisterRoutes(router, service, opts...)
+	return router
+}
+<% } %>

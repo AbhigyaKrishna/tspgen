@@ -1,0 +1,332 @@
+// jsonTuple marks generated tuple structs: fields are fixed positions of a JSON array.
+type jsonTuple interface{ jsonTuple() }
+
+func asTuple(value reflect.Value) bool {
+	if value.Kind() != reflect.Struct || !value.CanInterface() {
+		return false
+	}
+	if _, ok := value.Interface().(jsonTuple); ok {
+		return true
+	}
+	if value.CanAddr() {
+		_, ok := value.Addr().Interface().(jsonTuple)
+		return ok
+	}
+	return false
+}
+
+// marshalTuple writes the fields of value (a *plain alias's struct) as a fixed-length JSON array.
+func marshalTuple(value any) ([]byte, error) {
+	item := reflect.ValueOf(value)
+	items := make([]json.RawMessage, 0, item.NumField())
+	for i := 0; i < item.NumField(); i++ {
+		raw, err := json.Marshal(item.Field(i).Interface())
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, raw)
+	}
+	return json.Marshal(items)
+}
+
+// unmarshalTuple decodes a JSON array with exactly one item per field of target (a *plain alias).
+func unmarshalTuple(data []byte, target any, name string) error {
+	data = bytes.TrimSpace(data)
+	if bytes.Equal(data, []byte("null")) {
+		return nil
+	}
+	if jsonKind(data) != "[" {
+		return &ValidationError{Field: name, Message: "must be a JSON array"}
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(data, &items); err != nil {
+		return err
+	}
+	value := reflect.ValueOf(target).Elem()
+	if len(items) != value.NumField() {
+		return &ValidationError{Field: name, Message: fmt.Sprintf("must have exactly %d items", value.NumField())}
+	}
+	value.Set(reflect.Zero(value.Type()))
+	for i, item := range items {
+		if err := decodeNumbers(item, value.Field(i).Addr().Interface(), false); err != nil {
+			return &ValidationError{Field: fmt.Sprintf("%s[%d]", name, i), Message: err.Error()}
+		}
+	}
+	return nil
+}
+
+func applyTuple(value reflect.Value, raw json.RawMessage, strict, validate, defaults bool) error {
+	if len(raw) == 0 || raw[0] != '[' {
+		return nil
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return err
+	}
+	for i := 0; i < value.NumField() && i < len(items); i++ {
+		field := value.Type().Field(i)
+		shape, err := propertyShape(field, nil)
+		if err != nil {
+			return err
+		}
+		name := fmt.Sprintf("[%d]", i)
+		if validate && field.Tag.Get("tspvalidate") != "false" {
+			if err := checkJSONShape(name, shape, items[i]); err != nil {
+				return err
+			}
+		}
+		if err := applyJSON(value.Field(i), bytes.TrimSpace(items[i]), strict, validate, defaults, shape); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func encodeTuple(value reflect.Value, raw json.RawMessage, encodeDefaults, explicitNulls bool) (json.RawMessage, error) {
+	if len(raw) == 0 || raw[0] != '[' {
+		return raw, nil
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, err
+	}
+	for i := 0; i < value.NumField() && i < len(items); i++ {
+		encoded, err := encodeValue(value.Field(i), items[i], encodeDefaults, explicitNulls)
+		if err != nil {
+			return nil, err
+		}
+		items[i] = encoded
+	}
+	return json.Marshal(items)
+}
+
+// unknownEnumValue is the UNKNOWN sentinel of string and mixed enums (features.enum-unknown).
+const unknownEnumValue = "\x00tspgen.UNKNOWN"
+
+// mixedEnum describes an enum mixing string and numeric members; values hold each member's text.
+type mixedEnum struct {
+	Name             string
+	Strings, Numbers []string
+	Unknown          bool
+}
+
+func (e *mixedEnum) marshal(text string) ([]byte, error) {
+	if containsString(e.Numbers, text) {
+		return []byte(text), nil
+	}
+	if containsString(e.Strings, text) {
+		return json.Marshal(text)
+	}
+	if e.Unknown && text == unknownEnumValue {
+		return nil, &ValidationError{Field: e.Name, Message: "UNKNOWN cannot be encoded"}
+	}
+	return nil, &ValidationError{Field: e.Name, Message: "unknown enum value"}
+}
+
+// unmarshal matches JSON strings against string members and JSON numbers numerically against numeric members.
+func (e *mixedEnum) unmarshal(data []byte, target *string) error {
+	data = bytes.TrimSpace(data)
+	switch jsonKind(data) {
+	case "n":
+		return nil
+	case "\"":
+		var text string
+		if err := json.Unmarshal(data, &text); err != nil {
+			return err
+		}
+		if containsString(e.Strings, text) {
+			*target = text
+			return nil
+		}
+	case "0":
+		number, ok := new(big.Rat).SetString(string(data))
+		for _, member := range e.Numbers {
+			if expected, valid := new(big.Rat).SetString(member); ok && valid && number.Cmp(expected) == 0 {
+				*target = member
+				return nil
+			}
+		}
+	default:
+		return &ValidationError{Field: e.Name, Message: "must be a string or a number"}
+	}
+	if e.Unknown {
+		*target = unknownEnumValue
+		return nil
+	}
+	return &ValidationError{Field: e.Name, Message: "unknown enum value"}
+}
+
+// marshalStringScalar writes the JSON text of a number or boolean inside a JSON string.
+func marshalStringScalar(value any) ([]byte, error) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(string(raw))
+}
+
+// unmarshalStringScalar decodes a JSON string holding the JSON text of a number or boolean.
+func unmarshalStringScalar(data []byte, target any, integer bool) error {
+	data = bytes.TrimSpace(data)
+	if bytes.Equal(data, []byte("null")) {
+		return nil
+	}
+	var text string
+	if jsonKind(data) != "\"" || json.Unmarshal(data, &text) != nil {
+		return &ValidationError{Field: "value", Message: "must be a JSON string"}
+	}
+	return decodeStringScalar(text, target, integer)
+}
+
+func decodeStringScalar(text string, target any, integer bool) error {
+	if kind := jsonKind([]byte(text)); text != strings.TrimSpace(text) || (kind != "0" && kind != "t") || !json.Valid([]byte(text)) {
+		return &ValidationError{Field: "value", Message: "invalid string-encoded value"}
+	}
+	if err := decodeNumbers([]byte(text), target, false); err != nil {
+		return &ValidationError{Field: "value", Message: "invalid string-encoded value"}
+	}
+	if integer {
+		return checkInteger("value", []byte(text))
+	}
+	return nil
+}
+<% for (const scalar of it.stringScalars ?? []) { %><% if (scalar.library) { %>
+// <%= scalar.name %> is a <%= scalar.base %> encoded as a JSON string holding its decimal text (@encode(string)).
+type <%= scalar.name %> struct{ <%= scalar.base %> }
+
+func (value <%= scalar.name %>) MarshalJSON() ([]byte, error) { return json.Marshal(value.String()) }
+
+func (value *<%= scalar.name %>) UnmarshalJSON(data []byte) error {
+	data = bytes.TrimSpace(data)
+	if bytes.Equal(data, []byte("null")) {
+		return nil
+	}
+	var text string
+	if jsonKind(data) != "\"" || json.Unmarshal(data, &text) != nil {
+		return &ValidationError{Field: "value", Message: "must be a JSON string"}
+	}
+	return value.decodeParameter(text)
+}
+
+func (value *<%= scalar.name %>) decodeParameter(raw string) error {
+	if raw != strings.TrimSpace(raw) {
+		return &ValidationError{Field: "value", Message: "invalid string-encoded value"}
+	}
+	return value.Decimal.UnmarshalText([]byte(raw))
+}
+<% continue; } %>
+// <%= scalar.name %> is a <%= scalar.base %> encoded as a JSON string holding its JSON text (@encode(string)).
+type <%= scalar.name %> <%= scalar.base %>
+
+func (value <%= scalar.name %>) MarshalJSON() ([]byte, error) { return marshalStringScalar(<%= scalar.base %>(value)) }
+
+func (value *<%= scalar.name %>) UnmarshalJSON(data []byte) error {
+	return unmarshalStringScalar(data, (*<%= scalar.base %>)(value), <%= scalar.integer %>)
+}
+
+func (value *<%= scalar.name %>) decodeParameter(raw string) error {
+	return decodeStringScalar(raw, (*<%= scalar.base %>)(value), <%= scalar.integer %>)
+}
+<% if (scalar.integer) { %>
+func (value <%= scalar.name %>) Validate() error {
+	if value == "" {
+		return nil
+	}
+	return checkInteger("value", []byte(value))
+}
+<% } %><% } %>
+// optionalPresence is implemented by Optional[T]: the present value (nil when absent or null) and its state.
+type optionalPresence interface{ presence() (value any, state int) }
+
+// optionalTarget is implemented by *Optional[T]: a pointer to the present value, or nil when absent or null.
+type optionalTarget interface{ presenceTarget() any }
+
+const (
+	presenceAbsent = iota
+	presenceNull
+	presenceValue
+)
+
+// presentValue unwraps an Optional[T]: the value or an invalid Value when absent or null.
+func presentValue(value reflect.Value) (reflect.Value, int, bool) {
+	if !value.IsValid() || value.Kind() != reflect.Struct || !value.CanInterface() {
+		return value, 0, false
+	}
+	optional, ok := value.Interface().(optionalPresence)
+	if !ok {
+		return value, 0, false
+	}
+	inner, state := optional.presence()
+	if state != presenceValue {
+		return reflect.Value{}, state, true
+	}
+	return reflect.ValueOf(inner), state, true
+}
+<% if (it.presence) { %>
+// Optional distinguishes an absent JSON property (the zero value, omitted by omitzero), an explicit null and a value.
+type Optional[T any] struct {
+	value T
+	state int
+}
+
+// OptionalOf returns a present value.
+func OptionalOf[T any](value T) Optional[T] { return Optional[T]{value: value, state: presenceValue} }
+
+// OptionalNull returns an explicit null.
+func OptionalNull[T any]() Optional[T] { return Optional[T]{state: presenceNull} }
+
+// IsZero reports whether the property is absent.
+func (o Optional[T]) IsZero() bool { return o.state == presenceAbsent }
+
+// IsPresent reports whether the property is present, as null or a value.
+func (o Optional[T]) IsPresent() bool { return o.state != presenceAbsent }
+
+// IsNull reports whether the property is an explicit null.
+func (o Optional[T]) IsNull() bool { return o.state == presenceNull }
+
+// Get returns the value and whether one is present (not absent or null).
+func (o Optional[T]) Get() (T, bool) { return o.value, o.state == presenceValue }
+
+// Set makes the property present with value.
+func (o *Optional[T]) Set(value T) { *o = OptionalOf(value) }
+
+// SetNull makes the property an explicit null.
+func (o *Optional[T]) SetNull() { *o = OptionalNull[T]() }
+
+// Clear makes the property absent.
+func (o *Optional[T]) Clear() { *o = Optional[T]{} }
+
+func (o Optional[T]) MarshalJSON() ([]byte, error) {
+	if o.state != presenceValue {
+		return []byte("null"), nil
+	}
+	return json.Marshal(o.value)
+}
+
+func (o *Optional[T]) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		*o = OptionalNull[T]()
+		return nil
+	}
+	var value T
+	if err := decodeNumbers(data, &value, false); err != nil {
+		return err
+	}
+	*o = OptionalOf(value)
+	return nil
+}
+
+func (o Optional[T]) presence() (any, int) {
+	if o.state != presenceValue {
+		return nil, o.state
+	}
+	return o.value, o.state
+}
+
+func (o *Optional[T]) presenceTarget() any {
+	if o.state != presenceValue {
+		return nil
+	}
+	return &o.value
+}
+<% } %>

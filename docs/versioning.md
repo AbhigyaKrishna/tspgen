@@ -59,7 +59,7 @@ model Pet {
 
 ## Sending the version on the wire
 
-The `api-version` option of the Kotlin Ktor and TypeScript targets makes the generated code carry the selected
+The `api-version` option of the Kotlin Ktor, TypeScript and Go targets makes the generated code carry the selected
 version of a `@versioned` service in a header or query parameter. Without the option nothing is sent or checked, and
 unversioned services are never affected. The value is the version enum member's value (`"2024-06-01"`, or the
 member name when it has no value), the version selected by the `version` option.
@@ -70,6 +70,8 @@ targets:
   - "@abhigyakrishna/tspgen-kotlin-ktor-server":     { api-version: { in: header, name: X-Api-Version } }
   - "@abhigyakrishna/tspgen-ts-nextjs-client":       { api-version: { in: query, name: api-version } }
   - "@abhigyakrishna/tspgen-ts-express-server":      { api-version: { in: header, name: X-Api-Version } }
+  - "@abhigyakrishna/tspgen-go-nethttp-client":      { api-version: { in: header, name: X-Api-Version } }
+  - "@abhigyakrishna/tspgen-go-gin-server":          { api-version: { in: header, name: X-Api-Version } }
 ```
 
 `in` is `header` or `query`; `name` is the header or query parameter name.
@@ -81,6 +83,8 @@ targets:
 - TypeScript (Next.js grouped, flat and Effect clients): `ClientConfig.apiVersion` / `ClientOptions.apiVersion`
   (`string | false`; Effect clients take the config of the client they wrap). Unset sends the generated version; a
   string replaces it; `false` sends none. It overrides a header of the same name in the client's static `headers`.
+- Go: `Client.APIVersion` (`*string`): nil sends the generated version, a pointer to another value sends it, a
+  pointer to `""` sends none.
 - An operation that declares a parameter of the same name (header names compare case-insensitively) is not given a
   second one: the operation's own value is sent (Kotlin: only that parameter; TypeScript: the parameter wins, and the
   version is sent when the optional parameter is unset). WebSocket operations send the version with their handshake.
@@ -96,4 +100,6 @@ targets:
 - TypeScript Express: the same check runs in every HTTP route (a `RequestValidationError`, 400, with
   `{ "message": "Missing X-Api-Version header: expected \"2024-06-01\"" }`); the router options take
   `validateApiVersion: false` to accept any value.
+- Go (net/http and Gin): every operation checks the value and answers 400 for a missing or different one;
+  `server.WithoutAPIVersionValidation()` passed to `NewHandler`/`RegisterRoutes` accepts any value.
 - Authentication runs before the version check, so an unauthenticated request answers 401 first.

@@ -1,3 +1,8 @@
 module <%= it.module %>
 
 go <%= it.goVersion ?? "1.22" %>
+<% if (it.requires?.length) { %>
+require (
+<% for (const dep of it.requires) { %>	<%= dep.module %> <%= dep.version %>
+<% } %>)
+<% } %>

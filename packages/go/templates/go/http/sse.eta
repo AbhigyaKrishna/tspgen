@@ -1,0 +1,72 @@
+// SSEMessage is one server-sent event. Event is "message" (or empty) for unnamed events; Retry is the reconnection
+// delay in milliseconds (0 when absent).
+type SSEMessage struct {
+	Event string
+	Data  string
+	ID    string
+	Retry int
+}
+
+func formatSSE(message SSEMessage) []byte {
+	var builder strings.Builder
+	if message.ID != "" {
+		builder.WriteString("id: " + strings.NewReplacer("\n", "", "\r", "").Replace(message.ID) + "\n")
+	}
+	if message.Event != "" && message.Event != "message" {
+		builder.WriteString("event: " + strings.NewReplacer("\n", "", "\r", "").Replace(message.Event) + "\n")
+	}
+	if message.Retry > 0 {
+		builder.WriteString("retry: " + strconv.Itoa(message.Retry) + "\n")
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(message.Data, "\r\n", "\n"), "\n") {
+		builder.WriteString("data: " + line + "\n")
+	}
+	builder.WriteString("\n")
+	return []byte(builder.String())
+}
+
+// readSSE reads the next dispatched event; an incomplete event at the end of the stream is discarded (io.EOF).
+func readSSE(reader *bufio.Reader) (SSEMessage, error) {
+	var message SSEMessage
+	var data []string
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			if err == io.EOF {
+				return SSEMessage{}, io.EOF
+			}
+			return SSEMessage{}, err
+		}
+		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+		if line == "" {
+			if data == nil {
+				message = SSEMessage{}
+				continue
+			}
+			message.Data = strings.Join(data, "\n")
+			if message.Event == "" {
+				message.Event = "message"
+			}
+			return message, nil
+		}
+		if strings.HasPrefix(line, ":") {
+			continue
+		}
+		field, value, _ := strings.Cut(line, ":")
+		value = strings.TrimPrefix(value, " ")
+		switch field {
+		case "event":
+			message.Event = value
+		case "data":
+			data = append(data, value)
+		case "id":
+			if !strings.Contains(value, "\x00") {
+				message.ID = value
+			}
+		case "retry":
+			if retry, err := strconv.Atoi(value); err == nil && retry >= 0 {
+				message.Retry = retry
+			}
+		}
+	}
+}

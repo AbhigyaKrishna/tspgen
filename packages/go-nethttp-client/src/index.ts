@@ -1,5 +1,6 @@
 import type { Target } from "@abhigyakrishna/tspgen-core";
-import { goClientFeatures, goClientOptionsSchema, type GoIR } from "@abhigyakrishna/tspgen-go";
+import type { GoIR } from "@abhigyakrishna/tspgen-go";
+import { goClientFeatures, goClientOptionsSchema } from "./options.js";
 import { resolve } from "node:path";
 import { planClientFiles } from "./plan.js";
 
@@ -13,4 +14,5 @@ export const goNethttpClientTarget: Target<GoIR> = {
   files: planClientFiles,
 };
 
+export { goClientFeatures, goClientOptionsSchema, type GoClientOptions } from "./options.js";
 export default goNethttpClientTarget;

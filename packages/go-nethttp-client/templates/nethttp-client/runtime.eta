@@ -1,11 +1,23 @@
 type <%= it.name %> struct {
-	BaseURL string
+	BaseURL    string
 	HTTPClient *http.Client
-}
+<% if (it.apiVersion) { %>	// APIVersion overrides the API version sent with each request: nil sends the generated version, "" none.
+	APIVersion *string
+<% } %><% for (const scheme of it.auth.schemes) { %>	// <%= scheme.field %> supplies <%= scheme.description %> credentials.
+	<%= scheme.field %> <%= scheme.goType %>
+<% } %><% if (it.auth.custom) { %>	// CustomAuth applies credentials of schemes the generator cannot send itself (scheme is the scheme id).
+	CustomAuth func(req *http.Request, scheme string) error
+<% } %><% if (it.auth.schemes.length) { %>	// OnUnauthorized runs after a 401; returning true resends the request once with freshly resolved credentials.
+	// Requests whose bodies cannot be replayed (streams) are not resent.
+	OnUnauthorized func(ctx context.Context, resp *http.Response) (retry bool, err error)
+<% } %><% if (it.usesSSE) { %>	// SSEReconnect reopens dropped server-sent event streams with Last-Event-ID; nil disables reconnection.
+	SSEReconnect *SSEReconnect
+<% } %>}
 
 type HTTPError struct {
 	StatusCode int
-	Body []byte
+	Body       []byte
+	Header     http.Header
 }
 
 func (e *HTTPError) Error() string {
@@ -16,35 +28,418 @@ func New<%= it.name %>(baseURL string) *<%= it.name %> {
 	return &<%= it.name %>{BaseURL: baseURL}
 }
 <% } %>
+<% if (it.auth.usesToken) { %>
+// TokenSource supplies a bearer token or API key for each request.
+type TokenSource func(ctx context.Context) (string, error)
+
+// StaticToken returns a TokenSource that always supplies token.
+func StaticToken(token string) TokenSource {
+	return func(context.Context) (string, error) { return token, nil }
+}
+<% } %><% if (it.auth.usesBasic) { %>
+// BasicCredentials supplies HTTP Basic credentials for each request.
+type BasicCredentials func(ctx context.Context) (username, password string, err error)
+
+// StaticBasic returns BasicCredentials that always supply username and password.
+func StaticBasic(username, password string) BasicCredentials {
+	return func(context.Context) (string, string, error) { return username, password, nil }
+}
+<% } %>
+<% if (it.opentelemetry) { %>// tracedClient sends requests through OpenTelemetry's otelhttp transport (spans, propagation and metrics use the
+// global tracer and meter providers).
+var tracedClient = &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)<% if (it.timeout) { %>, Timeout: <%= it.timeout %> * time.Millisecond<% } %>}
+
+<% } %>// httpClient is HTTPClient, else the generated default<% if (it.opentelemetry) { %> (traced with OpenTelemetry)<% } %>.
+func (c *<%= it.name %>) httpClient() *http.Client {
+	if c.HTTPClient != nil {
+		return c.HTTPClient
+	}
+<% if (it.opentelemetry) { %>	return tracedClient
+<% } else if (it.timeout) { %>	return &http.Client{Timeout: <%= it.timeout %> * time.Millisecond}
+<% } else { %>	return http.DefaultClient
+<% } %>}
+<% if (it.apiVersion) { %>
+func (c *<%= it.name %>) apiVersion(fallback string) string {
+	if c.APIVersion != nil {
+		return *c.APIVersion
+	}
+	return fallback
+}
+<% } %>
+// send applies the credentials of the first auth option (scheme ids, all required) whose credentials are configured.
+func (c *<%= it.name %>) send(req *http.Request, auth [][]string) (*http.Response, error) {
+	for attempt := 0; ; attempt++ {
+		attemptReq := req.Clone(req.Context())
+		if attempt > 0 && req.GetBody != nil {
+			body, err := req.GetBody()
+			if err != nil {
+				return nil, err
+			}
+			attemptReq.Body = body
+		}
+<% if (it.auth.schemes.length) { %>		if err := c.authorize(attemptReq, auth); err != nil {
+			return nil, err
+		}
+<% } %>		resp, err := c.httpClient().Do(attemptReq)
+		if err != nil {
+			return nil, err
+		}
+<% if (it.auth.schemes.length) { %>		replayable := req.Body == nil || req.Body == http.NoBody || req.GetBody != nil
+		if attempt == 0 && resp.StatusCode == http.StatusUnauthorized && len(auth) > 0 && c.OnUnauthorized != nil && replayable {
+			retry, err := c.OnUnauthorized(req.Context(), resp)
+			if err != nil {
+				resp.Body.Close()
+				return nil, err
+			}
+			if retry {
+				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+				resp.Body.Close()
+				continue
+			}
+		}
+<% } %>		return resp, nil
+	}
+}
+<% if (it.auth.schemes.length) { %>
+func (c *<%= it.name %>) authorize(req *http.Request, options [][]string) error {
+	if len(options) == 0 {
+		return nil
+	}
+	for _, option := range options {
+		ready := true
+		for _, scheme := range option {
+			ready = ready && c.hasCredentials(scheme)
+		}
+		if !ready {
+			continue
+		}
+		for _, scheme := range option {
+			if err := c.applyCredentials(req, scheme); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return fmt.Errorf("no credentials configured for any of %v", options)
+}
+
+func (c *<%= it.name %>) hasCredentials(scheme string) bool {
+	switch scheme {
+<% for (const scheme of it.auth.schemes) { %>	case <%= JSON.stringify(scheme.id) %>:
+		return c.<%= scheme.field %> != nil
+<% } %><% for (const id of it.auth.customIds) { %>	case <%= JSON.stringify(id) %>:
+		return c.CustomAuth != nil
+<% } %>	}
+	return false
+}
+
+func (c *<%= it.name %>) applyCredentials(req *http.Request, scheme string) error {
+	switch scheme {
+<% for (const scheme of it.auth.schemes) { %>	case <%= JSON.stringify(scheme.id) %>:
+<% if (scheme.kind === "basic") { %>		username, password, err := c.<%= scheme.field %>(req.Context())
+		if err != nil {
+			return err
+		}
+		req.SetBasicAuth(username, password)
+<% } else { %>		value, err := c.<%= scheme.field %>(req.Context())
+		if err != nil {
+			return err
+		}
+<% if (scheme.kind === "bearer") { %>		req.Header.Set("Authorization", "Bearer "+value)
+<% } else if (scheme.in === "query") { %>		query := req.URL.Query()
+		query.Set(<%= JSON.stringify(scheme.name) %>, value)
+		req.URL.RawQuery = query.Encode()
+<% } else if (scheme.in === "cookie") { %>		req.AddCookie(&http.Cookie{Name: <%= JSON.stringify(scheme.name) %>, Value: value})
+<% } else { %>		req.Header.Set(<%= JSON.stringify(scheme.name) %>, value)
+<% } %><% } %><% } %><% for (const id of it.auth.customIds) { %>	case <%= JSON.stringify(id) %>:
+		return c.CustomAuth(req, scheme)
+<% } %>	}
+	return nil
+}
+<% } %>
+func readResponse(resp *http.Response, limit int64) ([]byte, error) {
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(payload)) > limit {
+		return nil, fmt.Errorf("response body exceeds %d bytes", limit)
+	}
+	return payload, nil
+}
+
+// mediaMatches reports whether a response Content-Type is one of the declared media types (JSON also matches +json).
+func mediaMatches(contentType string, declared []string) bool {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return false
+	}
+	for _, item := range declared {
+		item, _, _ = strings.Cut(item, ";")
+		item = strings.TrimSpace(strings.ToLower(item))
+		if item == "*/*" || item == mediaType || (strings.HasSuffix(item, "/*") && strings.HasPrefix(mediaType, strings.TrimSuffix(item, "*"))) ||
+			(item == "application/json" && strings.HasPrefix(mediaType, "application/") && strings.HasSuffix(mediaType, "+json")) {
+			return true
+		}
+	}
+	return false
+}
+
+func encodeParameter(input any, json bool, explode bool, delimiter string) ([]string, error) {
+	if json {
+		payload, err := models.EncodeJSON(input, <%= it.wire.encodeDefaults %>, <%= it.wire.explicitNulls %>)
+		if err != nil {
+			return nil, err
+		}
+		return []string{string(payload)}, nil
+	}
+	return models.EncodeParameterValues(input, explode, delimiter)
+}
+<% if (it.usesFiles) { %>
+<%~ include("go/http/forms", it) %>
+
+func responseFile(header http.Header, payload []byte) *File {
+	return &File{Filename: dispositionFilename(header.Get("Content-Disposition")), ContentType: header.Get("Content-Type"), Contents: payload}
+}
+<% } %>
+<% if (it.usesStreams) { %>
+// Stream reads a streamed response body item by item. Close releases the connection; All closes it when done.
+type Stream[T any] struct {
+	next    func() (T, error)
+	close   func() error
+	current T
+	err     error
+	closed  bool
+}
+
+// Next advances to the next item, returning false at the end of the stream or on an error (see Err).
+func (s *Stream[T]) Next() bool {
+	if s.closed || s.err != nil {
+		return false
+	}
+	item, err := s.next()
+	if err != nil {
+		if err != io.EOF {
+			s.err = err
+		}
+		_ = s.Close()
+		return false
+	}
+	s.current = item
+	return true
+}
+
+// Current returns the item read by the last successful Next.
+func (s *Stream[T]) Current() T { return s.current }
+
+// Err returns the error that ended the stream, if any.
+func (s *Stream[T]) Err() error { return s.err }
+
+// Close releases the underlying connection.
+func (s *Stream[T]) Close() error {
+	if s.closed {
+		return nil
+	}
+	s.closed = true
+	return s.close()
+}
+
+// All iterates the remaining items; a failure is yielded as the last pair. The stream is closed afterwards.
+func (s *Stream[T]) All() func(yield func(T, error) bool) {
+	return func(yield func(T, error) bool) {
+		defer s.Close()
+		for s.Next() {
+			if !yield(s.Current(), nil) {
+				return
+			}
+		}
+		if s.err != nil {
+			var zero T
+			yield(zero, s.err)
+		}
+	}
+}
+<% } %><% if (it.usesJSONLines) { %>
+func newJSONLinesStream[T any](body io.ReadCloser, decode func([]byte, *T) error) *Stream[T] {
+	reader := bufio.NewReader(body)
+	return &Stream[T]{
+		close: body.Close,
+		next: func() (T, error) {
+			var item T
+			for {
+				line, err := reader.ReadBytes('\n')
+				if len(bytes.TrimSpace(line)) == 0 {
+					if err != nil {
+						return item, err
+					}
+					continue
+				}
+				if decodeErr := decode(bytes.TrimSpace(line), &item); decodeErr != nil {
+					return item, decodeErr
+				}
+				return item, nil
+			}
+		},
+	}
+}
+<% } %><% if (it.usesSSE) { %>
+<%~ include("go/http/sse", it) %>
+
+// SSEReconnect configures reconnection of dropped server-sent event streams: the client resends the request with
+// Last-Event-ID, waits the server's retry: delay (else InitialDelay, doubling up to MaxDelay), retries 5xx answers
+// but not 4xx, and stops at a terminal event or a 204. Only GET and HEAD streams reconnect unless
+// AllowUnsafeMethods is set; streams inside multi-response results do not reconnect.
+type SSEReconnect struct {
+	// MaxAttempts is the number of consecutive failed reconnects before giving up (0: 5).
+	MaxAttempts        int
+	InitialDelay       time.Duration
+	MaxDelay           time.Duration
+	AllowUnsafeMethods bool
+}
+
+func (c *<%= it.name %>) reconnects(method string) bool {
+	return c.SSEReconnect != nil && (method == http.MethodGet || method == http.MethodHead || c.SSEReconnect.AllowUnsafeMethods)
+}
+
+func newSSEStream[T any](
+	ctx context.Context,
+	c *<%= it.name %>,
+	resp *http.Response,
+	accept func(status int) bool,
+	reopen func(lastEventID string) (*http.Response, error),
+	decode func(SSEMessage) (T, bool, error),
+) *Stream[T] {
+	body := resp.Body
+	reader := bufio.NewReader(body)
+	policy := SSEReconnect{}
+	if c.SSEReconnect != nil {
+		policy = *c.SSEReconnect
+	}
+	if policy.MaxAttempts <= 0 {
+		policy.MaxAttempts = 5
+	}
+	if policy.InitialDelay <= 0 {
+		policy.InitialDelay = time.Second
+	}
+	if policy.MaxDelay <= 0 {
+		policy.MaxDelay = 30 * time.Second
+	}
+	delay := policy.InitialDelay
+	lastEventID := ""
+	done := false
+	failures := 0
+	return &Stream[T]{
+		close: func() error { return body.Close() },
+		next: func() (T, error) {
+			var zero T
+			for {
+				if done {
+					return zero, io.EOF
+				}
+				message, err := readSSE(reader)
+				if err == nil {
+					failures = 0
+					if message.ID != "" {
+						lastEventID = message.ID
+					}
+					if message.Retry > 0 {
+						delay = time.Duration(message.Retry) * time.Millisecond
+					}
+					item, terminal, decodeErr := decode(message)
+					done = terminal
+					return item, decodeErr
+				}
+				if reopen == nil || ctx.Err() != nil {
+					if ctx.Err() != nil {
+						return zero, ctx.Err()
+					}
+					return zero, err
+				}
+				_ = body.Close()
+				for {
+					failures++
+					if failures > policy.MaxAttempts {
+						return zero, fmt.Errorf("server-sent events: reconnect failed: %w", err)
+					}
+					timer := time.NewTimer(delay)
+					select {
+					case <-ctx.Done():
+						timer.Stop()
+						return zero, ctx.Err()
+					case <-timer.C:
+					}
+					delay = min(delay*2, policy.MaxDelay)
+					resp, openErr := reopen(lastEventID)
+					if openErr != nil {
+						err = openErr
+						continue
+					}
+					if resp.StatusCode == http.StatusNoContent {
+						resp.Body.Close()
+						done = true
+						return zero, io.EOF
+					}
+					if !accept(resp.StatusCode) {
+						payload, _ := readResponse(resp, <%= it.maxResponseSize %>)
+						err = &HTTPError{StatusCode: resp.StatusCode, Body: payload, Header: resp.Header}
+						if resp.StatusCode >= 500 {
+							continue
+						}
+						return zero, err
+					}
+					body = resp.Body
+					reader = bufio.NewReader(body)
+					delay = policy.InitialDelay
+					break
+				}
+			}
+		},
+	}
+}
+<% } %>
+<% if (it.usesWebSockets) { %>
+// dialWebSocket opens the handshake request as a WebSocket (ws/wss) connection; a rejected handshake is an HTTPError.
+func (c *<%= it.name %>) dialWebSocket(ctx context.Context, req *http.Request) (*websocket.Conn, error) {
+	target := *req.URL
+	switch target.Scheme {
+	case "https":
+		target.Scheme = "wss"
+	case "http":
+		target.Scheme = "ws"
+	}
+	conn, resp, err := websocket.Dial(ctx, target.String(), &websocket.DialOptions{HTTPClient: c.httpClient(), HTTPHeader: req.Header})
+	if err != nil {
+		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
+			var body []byte
+			if resp.Body != nil {
+				body, _ = io.ReadAll(io.LimitReader(resp.Body, <%= it.maxResponseSize %>))
+				resp.Body.Close()
+			}
+			return nil, &HTTPError{StatusCode: resp.StatusCode, Body: body, Header: resp.Header}
+		}
+		return nil, err
+	}
+	return conn, nil
+}
+<% } %>
 <% if (it.usesGenericMethods) { %>// Do sends an HTTP request and decodes its expected success body as T.
 func (c *<%= it.name %>) Do[T any](req *http.Request, successStatus int, decodeBody bool, shape ...string) (result T, err error) {
-<% } else { %>func (c *<%= it.name %>) do(req *http.Request, successStatus int, target any, shape string) (err error) {
-<% } %>	httpClient := c.HTTPClient
-	if httpClient == nil {
-<% if (it.timeout) { %>		httpClient = &http.Client{Timeout: <%= it.timeout %> * time.Millisecond}
-<% } else { %>		httpClient = http.DefaultClient
-<% } %>	}
-	resp, err := httpClient.Do(req)
+	resp, err := c.send(req, nil)
 	if err != nil {
-		<%= it.returnStatement %>
+		return result, err
 	}
-	defer resp.Body.Close()
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, <%= it.maxResponseSize %> + 1))
+	payload, err := readResponse(resp, <%= it.maxResponseSize %>)
 	if err != nil {
-		<%= it.returnStatement %>
-	}
-	if len(payload) > <%= it.maxResponseSize %> {
-		err = fmt.Errorf("response body exceeds %d bytes", <%= it.maxResponseSize %>)
-		<%= it.returnStatement %>
+		return result, err
 	}
 	if resp.StatusCode != successStatus {
-		err = &HTTPError{StatusCode: resp.StatusCode, Body: payload}
-		<%= it.returnStatement %>
+		err = &HTTPError{StatusCode: resp.StatusCode, Body: payload, Header: resp.Header}
+		return result, err
 	}
-<% if (it.usesGenericMethods) { %>	if decodeBody {
+	if decodeBody {
 		err = models.DecodeJSON(payload, &result, <%= it.wire.ignoreUnknown %>, <%= it.wire.validate %>, <%= it.wire.defaults %>, shape...)
-<% } else { %>	if target != nil {
-		err = models.DecodeJSON(payload, target, <%= it.wire.ignoreUnknown %>, <%= it.wire.validate %>, <%= it.wire.defaults %>, shape)
-<% } %>	}
-	<%= it.returnStatement %>
+	}
+	return result, err
 }
+<% } %>

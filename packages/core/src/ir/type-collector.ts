@@ -2,6 +2,7 @@ import {
   getDiscriminatedUnion,
   getDiscriminator,
   getEncode,
+  getFormat,
   getEntityName,
   getFriendlyName,
   getLifecycleVisibilityEnum,
@@ -90,6 +91,7 @@ interface CollectorOptions {
   exactLiterals?: boolean;
   payloadVisibility?: boolean;
   wireEncodings?: boolean;
+  stringEncodings?: boolean;
 }
 
 /** Converts TypeSpec types into TypeRefs, collecting named/anonymous declarations as TypeIR. */
@@ -409,13 +411,14 @@ export class TypeCollector {
   }
 
   private wireEncoding(target: ModelProperty | Scalar, root: string) {
-    if (!this.options.wireEncodings) return undefined;
+    if (!this.options.wireEncodings && !this.options.stringEncodings) return undefined;
     const data = getEncode(this.program, target);
     if (!data) return undefined;
     const name = data.encoding ?? "string";
     if (name === "string" && (/^(u?int|integer|safeint|float|numeric|decimal)/.test(root) || root === "boolean")) {
       return STRING_ENCODABLE.has(root) ? undefined : { name, type: "string" };
     }
+    if (!this.options.wireEncodings) return undefined;
     const supported = WIRE_ENCODINGS[root] ?? [];
     return supported.includes(name) ? { name, type: this.stdScalarName(data.type) } : undefined;
   }
@@ -666,6 +669,7 @@ export class TypeCollector {
       ...(encoding ? { encoding } : {}),
       ...docInfo(this.program, scalar),
       ...(constraints ? { constraints } : {}),
+      ...scalarFormat(this.program, scalar),
       decorators: collectDecorators(scalar),
       ...namespaceDecoratorsField(scalar),
     };
@@ -969,6 +973,15 @@ export class TypeCollector {
 }
 
 /** "text/plain" for string payloads (scalars deriving from string, string literals), "application/json" otherwise. */
+/** `@format` nearest along a scalar's own base chain (e.g. "uuid"), as `{ format }`. */
+function scalarFormat(program: Program, scalar: Scalar): { format?: string } {
+  for (let current: Scalar | undefined = scalar; current; current = current.baseScalar) {
+    const format = getFormat(program, current);
+    if (format) return { format };
+  }
+  return {};
+}
+
 function defaultEventContentType(type: Type): string {
   if (type.kind === "String") return "text/plain";
   for (let current = type.kind === "Scalar" ? type : undefined; current; current = current.baseScalar) {

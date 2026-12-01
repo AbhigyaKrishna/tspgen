@@ -36,8 +36,8 @@ describe("Go standard-library targets", () => {
     }).compileAndDiagnose(`
       @service namespace S;
       model Pet { id: int32; box: Box; }
-      model Box { @encode(string) id: int64; }
-      @route("/things") op read(): Pet | { @statusCode _: 201; @body pet: Pet };
+      model Box { file: Http.File; }
+      @route("/things") op read(@query q: string | null): Pet;
     `);
     const codes = diagnostics.map((d) => d.code);
     expect(codes).toContain("@abhigyakrishna/tspgen-go/unsupported-type");

@@ -1,0 +1,72 @@
+<% const form = it.form; const w = it.wire; %>type <%= form.name %> struct {
+<% for (const part of form.parts) { %>	<%= part.field %> <%= part.type %>
+<% } %>}
+
+func (form *<%= form.name %>) writeParts(writer *multipart.Writer) error {
+<% for (const part of form.parts) { const value = "form." + part.field; %>
+<% if (part.multi) { %>	for _, item := range <%= value %> {
+<% if (part.kind === "file") { %>		if err := writeFilePart(writer, <%= JSON.stringify(part.name) %>, item, <%= JSON.stringify(part.contentType) %>); err != nil {
+			return err
+		}
+<% } else if (part.kind === "json") { %>		payload, err := models.EncodeJSON(item, <%= w.encodeDefaults %>, <%= w.explicitNulls %>)
+		if err != nil {
+			return err
+		}
+		if err := writeValuePart(writer, <%= JSON.stringify(part.name) %>, <%= JSON.stringify(part.contentType) %>, payload); err != nil {
+			return err
+		}
+<% } else { %>		raw, err := models.EncodeParameter(item)
+		if err != nil {
+			return err
+		}
+		if err := writeValuePart(writer, <%= JSON.stringify(part.name) %>, "", []byte(raw)); err != nil {
+			return err
+		}
+<% } %>	}
+<% } else if (part.kind === "file") { %>	if err := writeFilePart(writer, <%= JSON.stringify(part.name) %>, <%= value %>, <%= JSON.stringify(part.contentType) %>); err != nil {
+		return err
+	}
+<% } else { %>	<% if (part.type.startsWith("*") || part.type.startsWith("[]") || part.type.startsWith("map[") || part.type === "any") { %>if !isNilValue(<%= value %>) <% } %>{
+<% if (part.kind === "json") { %>		payload, err := models.EncodeJSON(<%= value %>, <%= w.encodeDefaults %>, <%= w.explicitNulls %>)
+		if err != nil {
+			return err
+		}
+		if err := writeValuePart(writer, <%= JSON.stringify(part.name) %>, <%= JSON.stringify(part.contentType) %>, payload); err != nil {
+			return err
+		}
+<% } else { %>		raw, err := models.EncodeParameter(<%= value %>)
+		if err != nil {
+			return err
+		}
+		if err := writeValuePart(writer, <%= JSON.stringify(part.name) %>, "", []byte(raw)); err != nil {
+			return err
+		}
+<% } %>	}
+<% } %>
+<% } %>	return nil
+}
+
+func read<%= form.name %>(parts map[string][]formPart) (*<%= form.name %>, error) {
+	form := &<%= form.name %>{}
+<% for (const part of form.parts) { const value = "form." + part.field; %>	if items := parts[<%= JSON.stringify(part.name) %>]; len(items) > 0 {
+<% if (part.multi) { %>		for _, item := range items {
+<% if (part.kind === "file") { %>			<%= value %> = append(<%= value %>, partFile(item))
+<% } else { %>			var value <%= part.itemType %>
+<% if (part.kind === "json") { %>			if err := models.DecodeJSON(item.data, &value, <%= w.ignoreUnknown %>, <%= w.validate %>, <%= w.defaults %>, <%= JSON.stringify(part.shape) %>); err != nil {
+<% } else { %>			if err := models.DecodeParameter(string(item.data), &value); err != nil {
+<% } %>				return nil, fmt.Errorf("part %s: %w", <%= JSON.stringify(part.name) %>, err)
+			}
+			<%= value %> = append(<%= value %>, value)
+<% } %>		}
+<% } else if (part.kind === "file") { %>		<%= value %> = partFile(items[0])
+<% } else if (part.kind === "json") { %>		if err := models.DecodeJSON(items[0].data, &<%= value %>, <%= w.ignoreUnknown %>, <%= w.validate %>, <%= w.defaults %>, <%= JSON.stringify(part.shape) %>); err != nil {
+			return nil, fmt.Errorf("part %s: %w", <%= JSON.stringify(part.name) %>, err)
+		}
+<% } else { %>		if err := models.DecodeParameter(string(items[0].data), &<%= value %>); err != nil {
+			return nil, fmt.Errorf("part %s: %w", <%= JSON.stringify(part.name) %>, err)
+		}
+<% } %><% if (!part.optional) { %>	} else {
+		return nil, fmt.Errorf("missing part %s", <%= JSON.stringify(part.name) %>)
+<% } %>	}
+<% } %>	return form, nil
+}

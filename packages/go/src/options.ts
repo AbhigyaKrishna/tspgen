@@ -15,7 +15,10 @@ export interface GoOptions {
   naming: GoNaming;
   typeNames: Record<string, string>;
   dateTime: "string" | "time.Time";
-  decimal: "json.Number" | "string" | "float64";
+  decimal: "json.Number" | "string" | "float64" | "shopspring";
+  uuid: "string" | "google";
+  plainDate: "string" | "civil";
+  duration: "string" | "time.Duration";
   integer: "json.Number" | "int64";
   scalarStyle: "inline" | "alias";
   optionalFields: "pointers" | "values";
@@ -24,6 +27,8 @@ export interface GoOptions {
   validator: boolean;
   defaults: boolean;
   enumUnknown: boolean;
+  /** Optional nullable model fields use `Optional[T]`, distinguishing an absent property from an explicit null. */
+  optionalPresence: boolean;
   features?: ResolvedFeatures<string>;
 }
 
@@ -60,9 +65,27 @@ export const goOptionsSchemaProperties = {
   },
   decimal: {
     type: "string",
-    enum: ["json.Number", "string", "float64"],
+    enum: ["json.Number", "string", "float64", "shopspring"],
     default: "json.Number",
-    description: "decimal/decimal128: exact JSON numeric text, JSON strings, or floating point (which can lose precision).",
+    description: "decimal/decimal128: exact JSON numeric text, JSON strings, floating point (which can lose precision), or github.com/shopspring/decimal Decimal (exact, written as a JSON number).",
+  },
+  uuid: {
+    type: "string",
+    enum: ["string", "google"],
+    default: "string",
+    description: "String scalars with @format(\"uuid\"): plain strings, or github.com/google/uuid UUID (parsed and validated when decoding).",
+  },
+  duration: {
+    type: "string",
+    enum: ["string", "time.Duration"],
+    default: "string",
+    description: "duration: ISO 8601 strings (numeric @encode(seconds/milliseconds) durations as their number type), or time.Duration-based runtime types keeping each wire encoding.",
+  },
+  "plain-date": {
+    type: "string",
+    enum: ["string", "civil"],
+    default: "string",
+    description: "plainDate and plainTime: ISO 8601 strings, or github.com/golang-sql/civil Date and Time.",
   },
   integer: {
     type: "string",
@@ -92,6 +115,9 @@ export function resolveGoOptions(options: Record<string, unknown>, features?: Re
     typeNames: (options["type-names"] as Record<string, string>) ?? {},
     dateTime: (options["date-time"] as GoOptions["dateTime"]) ?? "string",
     decimal: (options.decimal as GoOptions["decimal"]) ?? "json.Number",
+    uuid: (options.uuid as GoOptions["uuid"]) ?? "string",
+    plainDate: (options["plain-date"] as GoOptions["plainDate"]) ?? "string",
+    duration: (options.duration as GoOptions["duration"]) ?? "string",
     integer: (options.integer as GoOptions["integer"]) ?? "json.Number",
     scalarStyle: (options["scalar-style"] as GoOptions["scalarStyle"]) ?? "inline",
     optionalFields: (options["optional-fields"] as GoOptions["optionalFields"]) ?? "pointers",
@@ -100,6 +126,7 @@ export function resolveGoOptions(options: Record<string, unknown>, features?: Re
     validator: features?.values.validator === true,
     defaults: features?.values.defaults !== false,
     enumUnknown: features?.values["enum-unknown"] === true,
+    optionalPresence: features?.values["optional-presence"] === true,
     ...(features ? { features } : {}),
   };
 }

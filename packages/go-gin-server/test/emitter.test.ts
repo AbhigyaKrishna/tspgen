@@ -51,8 +51,8 @@ describe("Go Gin server", () => {
     expect(outputs["server/go.mod"]).toContain("go 1.25.0");
     expect(outputs["server/go.mod"]).toContain("example.com/pets/models/v2 v2.0.0");
     expect(outputs["server/go.mod"]).toContain("replace example.com/pets/models/v2 => ../models");
-    expect(outputs["server/server.go"]).toContain("func RegisterRoutes(router gin.IRoutes, service Service)");
-    expect(outputs["server/server.go"]).toContain("func NewHandler(service Service) *gin.Engine");
+    expect(outputs["server/server.go"]).toContain("func RegisterRoutes(router gin.IRoutes, service Service, opts ...Option)");
+    expect(outputs["server/server.go"]).toContain("func NewHandler(service Service, opts ...Option) *gin.Engine");
     expect(outputs["server/server.go"]).toContain("router.Handle(\"GET\", escapedRoute(\"/pets/:p2/details\")");
     expect(outputs["server/server.go"]).toMatch(/PetsRead\(ctx context.Context, request PetsReadRequest\)/);
     expect(execFileSync("gofmt", { input: outputs["server/server.go"], encoding: "utf8" })).toBe(outputs["server/server.go"]);
