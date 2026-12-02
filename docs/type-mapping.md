@@ -2,7 +2,7 @@
 
 The wire format belongs to the TypeSpec definition, the in-language type to the emitter options: options change
 which type a language uses, never what it sends. A different wire form (an `int64` as a JSON string) is declared once
-with `@encode(string)`, which both languages honour.
+with `@encode(string)`, which every language honours. Python's mapping is in the [Python guide](python.md#models).
 
 | TypeSpec | TypeScript | zod | Kotlin |
 |---|---|---|---|

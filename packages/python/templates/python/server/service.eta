@@ -1,0 +1,25 @@
+"""Service interfaces: implement one class per operation group and pass the instances to the generated routes."""
+
+from __future__ import annotations
+
+import abc as _abc
+
+<% for (const line of it.imports) { %><%~ line %>
+<% } %>
+<% for (const s of it.services) { for (const g of s.groups) { %>
+
+class <%= g.name %>Service(_abc.ABC):
+<% if (g.docs) { %><%~ it.h.py.docstring(g.docs, "    ") %>
+<% } else { %>    """Operations of <%= g.name %>."""
+<% } %><% for (const op of g.operations) { %>
+    @_abc.abstractmethod
+    <%= it.async ? "async " : "" %>def <%= op.name %>(
+        self,
+        ctx: _api.RequestContext,
+<% const args = it.h.pyServer.arguments(op); if (args.length) { %>        *,
+<% for (const a of args) { %>        <%~ a %>,
+<% } } %>    ) -> <%~ it.h.pyServer.returns(op) %>:
+<% if (op.docs || op.deprecated !== undefined) { %><%~ it.h.py.docstring((op.docs ?? "") + (op.deprecated !== undefined ? "\n\n.. deprecated:: " + (op.deprecated || "") : ""), "        ") %>
+<% } else { %>        """<%= op.verb.toUpperCase() %> <%= op.path %>"""
+<% } %>        raise NotImplementedError
+<% } %><% } } %>

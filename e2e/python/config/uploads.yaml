@@ -1,0 +1,10 @@
+emit:
+  - "@abhigyakrishna/tspgen-python"
+options:
+  "@abhigyakrishna/tspgen-python":
+    emitter-output-dir: "{project-root}/../generated/uploads"
+    package: uploads.models
+    targets:
+      - "@abhigyakrishna/tspgen-python-httpx-client": { package: uploads.client }
+      - "@abhigyakrishna/tspgen-python-fastapi-server": { package: uploads.fastapi_server }
+      - "@abhigyakrishna/tspgen-python-django-server": { package: uploads.django_server }

@@ -1,0 +1,10 @@
+emit:
+  - "@abhigyakrishna/tspgen-python"
+options:
+  "@abhigyakrishna/tspgen-python":
+    emitter-output-dir: "{project-root}/../generated/bignumbers"
+    package: bignumbers.models
+    targets:
+      - "@abhigyakrishna/tspgen-python-httpx-client": { package: bignumbers.client }
+      - "@abhigyakrishna/tspgen-python-fastapi-server": { package: bignumbers.fastapi_server }
+      - "@abhigyakrishna/tspgen-python-django-server": { package: bignumbers.django_server }

@@ -1,0 +1,80 @@
+"""Django views of the generated operations: request decoding, authentication and responses."""
+
+from __future__ import annotations
+
+import typing as _t
+
+import django.http
+import django.urls
+from django.views.decorators.csrf import csrf_exempt
+
+from <%= it.modelsPackage %> import api as _api
+
+Version = _t.Optional[tuple[str, str, str]]
+"""(expected API version, location, name)"""
+
+Entry = tuple[str, str, _t.Any, _api.OperationSpec, _t.Mapping[str, _api.Auth], Version]
+"""(route, method, service method, operation spec, auth schemes, API version check)"""
+
+
+def _response(status: int, content: _t.Any, content_type: str | None, headers: dict[str, str]) -> django.http.HttpResponseBase:
+    if content is None or isinstance(content, (bytes, bytearray)):
+        response: django.http.HttpResponseBase = django.http.HttpResponse(content or b"", status=status, content_type=content_type)
+    else:
+        response = django.http.StreamingHttpResponse(content, status=status, content_type=content_type)
+    for key, value in headers.items():
+        response[key] = value
+    return response
+
+
+def _chunks(request: django.http.HttpRequest) -> _t.Iterator[bytes]:
+    # A chunked request has no Content-Length: Django's own stream reads nothing, so read the server's input to its
+    # end when the server terminates it (gunicorn, uvicorn's WSGI adapter, ...).
+    chunked = "CONTENT_LENGTH" not in request.META and request.META.get("wsgi.input_terminated")
+    read = request.META["wsgi.input"].read if chunked else request.read
+    while True:
+        chunk = read(65536)
+        if not chunk:
+            return
+        yield chunk
+
+
+def view(
+    methods: dict[str, tuple[_t.Callable[..., _t.Any], _api.OperationSpec, _t.Mapping[str, _api.Auth], Version]],
+    authenticator: _api.Authenticator | None,
+) -> _t.Callable[..., django.http.HttpResponseBase]:
+    """One view per route, dispatching on the HTTP method."""
+
+    @csrf_exempt
+    def handle(request: django.http.HttpRequest, **path: str) -> django.http.HttpResponseBase:
+        entry = methods.get(request.method or "")
+        if entry is None and request.method == "HEAD":
+            entry = methods.get("GET")
+        if entry is None:
+            return django.http.HttpResponseNotAllowed(sorted(methods))
+        call, spec, schemes, version = entry
+        ctx = _api.RequestContext(request, last_event_id=request.headers.get("Last-Event-ID"))
+        try:
+            if version is not None:
+                _api.check_api_version(*version, request.headers.get, request.GET.get)
+            _api.authenticate(spec, schemes, authenticator, ctx, request.headers.get, request.GET.get, request.COOKIES.get)
+            streamed = spec.body is not None and spec.body.streamed
+            args = _api.parse_args(
+                spec, path, request.GET.getlist, request.headers.get, request.COOKIES.get,
+                None if streamed else request.body, _chunks(request) if streamed else None,
+            )
+            return _response(*spec.encode_result(call(ctx, **args)))
+        except _api.BadRequest as error:
+            return django.http.HttpResponse(error.json(), status=400, content_type="application/json")
+        except _api.ApiError as error:
+            return _response(*spec.encode_error(error))
+
+    return handle
+
+
+def build(entries: list[Entry], authenticator: _api.Authenticator | None) -> list[django.urls.URLPattern]:
+    """URL patterns of ``entries`` (already most specific route first), one view per route."""
+    routes: dict[str, dict[str, tuple[_t.Callable[..., _t.Any], _api.OperationSpec, _t.Mapping[str, _api.Auth], Version]]] = {}
+    for route, method, call, spec, schemes, version in entries:
+        routes.setdefault(route, {})[method] = (call, spec, schemes, version)
+    return [django.urls.path(route, view(methods, authenticator)) for route, methods in routes.items()]

@@ -1,0 +1,67 @@
+"""HTTP operations of the API: paths, parameters, bodies, responses and auth requirements.
+
+Shared by the generated clients and servers.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import decimal as _decimal
+import typing as _t
+
+import annotated_types as _at
+import pydantic as _p
+
+from . import _runtime as _rt
+from . import api as _api
+from . import models as _m
+<% const body = (b) => { %>_api.Body(<%= it.h.py.str(b.kind) %>, <%= it.h.py.str(b.contentType) %>, lambda: <%~ b.annotation %><% if (b.form) { %>, parts=(<% for (const part of b.form.parts) { %>_api.Part(<%= it.h.py.str(part.field) %>, <%= it.h.py.str(part.wire) %>, <%= it.h.py.str(part.kind) %>, lambda: <%~ part.qualified %>, multi=<%= part.multi ? "True" : "False" %>, optional=<%= part.optional ? "True" : "False" %><% if (part.contentType) { %>, content_type=<%= it.h.py.str(part.contentType) %><% } %>), <% } %>)<% } %><% if (b.events) { %>, events=_api.Events((<% for (const e of b.events) { %>(<%= it.h.py.str(e.name) %>, <%= it.h.py.str(e.kind) %>, lambda: <%~ e.annotation %>, <%= e.terminal ? "True" : "False" %>), <% } %>))<% } %>)<% } %>
+<% for (const s of it.services) { %>
+
+<%= s.authTable %>: dict[str, _api.Auth] = {
+<% for (const a of s.auth) { %>    <%= it.h.py.str(a.attr) %>: _api.Auth(<%= it.h.py.str(a.attr) %>, <%= it.h.py.str(a.kind) %>, <%= it.h.py.str(a.location) %>, <%= it.h.py.str(a.wireName) %>),
+<% } %>}
+<% for (const g of s.groups) { for (const op of g.operations) { %>
+
+<%= op.spec %> = _api.OperationSpec(
+    <%= it.h.py.str(g.name + "." + op.name) %>,
+    <%= it.h.py.str(op.verb.toUpperCase()) %>,
+    (<%~ op.pieces.map((p) => p.kind === "param" ? "(" + it.h.py.str(p.operator ?? "") + ", " + it.h.py.str(p.text) + ", " + (p.continued ? "True" : "False") + ")" : it.h.py.str(p.text)).join(", ") %>,),
+<% if (op.params.length) { %>    params=(
+<% for (const p of op.params) { %>        _api.Param(
+            <%= it.h.py.str(p.name) %>,
+            <%= it.h.py.str(p.wireName) %>,
+            <%= it.h.py.str(p.location) %>,
+            lambda: <%~ p.annotation %>,
+            optional=<%= p.optional ? "True" : "False" %>,
+            array=<%= p.array ? "True" : "False" %>,
+            explode=<%= p.explode ? "True" : "False" %>,
+            delimiter=<%= it.h.py.str(p.delimiter) %>,
+            json=<%= p.json ? "True" : "False" %>,
+        ),
+<% } %>    ),
+<% } %><% if (op.body) { %>    body=<% body(op.body) %>,
+    body_name=<%= it.h.py.str(op.body.name) %>,
+    body_optional=<%= op.body.optional ? "True" : "False" %>,
+<% } %>    responses=(
+<% for (const r of op.responses) { %>        _api.ResponseSpec(
+            <%= r.statusExpr %>,
+            <%= r.isError ? "True" : "False" %>,
+            <% if (r.body) { body(r.body) } else { %>None<% } %>,
+            (<%~ r.headers.map((h) => it.h.py.str(h.wireName) + ", ").join("") %>),
+        ),
+<% } %>    ),
+    default_status=<%= op.defaultStatus %>,
+    reply=<%= op.reply ? "True" : "False" %>,
+<% if (op.auth) { %>    auth=(<%~ op.auth.map((o) => "(" + o.map((a) => it.h.py.str(a) + ",").join(" ") + ")").join(", ") %>,),
+<% } %><% if (op.paging) { const pg = op.paging; const tup = (p) => "(" + p.map((x) => it.h.py.str(x) + ",").join(" ") + ")"; %>    paging=_api.Paging(
+        items=<%~ tup(pg.items) %>,
+<% if (pg.nextLink) { %>        next_link=<%~ tup(pg.nextLink) %>,
+<% } %><% if (pg.token) { %>        token=(<%~ tup(pg.token.response) %>, <%= it.h.py.str(pg.token.param) %>),
+<% } %><% if (pg.offset) { %>        offset=<%= it.h.py.str(pg.offset) %>,
+<% } %><% if (pg.pageIndex) { %>        page_index=<%= it.h.py.str(pg.pageIndex) %>,
+<% } %><% if (pg.pageSize) { %>        page_size=<%= it.h.py.str(pg.pageSize) %>,
+<% } %>    ),
+<% } %><% if (op.webSocket) { %>    websocket=True,
+<% } %>)
+<% } } %><% } %>

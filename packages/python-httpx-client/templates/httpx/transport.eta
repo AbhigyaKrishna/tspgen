@@ -1,0 +1,324 @@
+"""httpx transport of the generated clients: request building, auth, streams, paging and WebSockets."""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+import time
+import typing as _t
+import urllib.parse
+
+import httpx
+
+from <%= it.modelsPackage %> import api as _api
+
+CustomAuth = _t.Callable[[_api.Auth, _api.OutgoingRequest], None]
+
+
+class _Base:
+    def __init__(
+        self,
+        base_url: str,
+        schemes: _t.Mapping[str, _api.Auth],
+        credentials: _t.Mapping[str, _t.Any],
+        headers: _t.Mapping[str, str] | None,
+        api_version: tuple[str, str, str] | None = None,
+        custom_auth: CustomAuth | None = None,
+        on_unauthorized: _t.Callable[[], _t.Any] | None = None,
+        sse_reconnect: _api.SseReconnect | None = None,
+    ) -> None:
+        self.sse_reconnect = sse_reconnect
+        self.base_url = base_url.rstrip("/")
+        self.schemes = schemes
+        self.credentials = dict(credentials)
+        self.headers = dict(headers or {})
+        self.api_version = api_version
+        self.custom_auth = custom_auth
+        self.on_unauthorized = on_unauthorized
+
+    def build(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], url: str | None = None, extra: _t.Mapping[str, str] | None = None) -> tuple[_api.OutgoingRequest, _t.Any]:
+        request = _api.OutgoingRequest(spec.method, url or self.base_url + spec.url_path(args), [], {**self.headers, **(extra or {})}, {})
+        if url is None:
+            for param in spec.params:
+                value = args.get(param.name)
+                if value is None or param.location == "path":
+                    continue
+                texts = param.format(value)
+                if param.location == "query":
+                    request.params.extend((param.wire, text) for text in texts)
+                elif param.location == "header":
+                    request.headers[param.wire] = ",".join(texts)
+                else:
+                    request.cookies[param.wire] = texts[0]
+        if self.api_version is not None:
+            value, location, name = self.api_version
+            if location == "header":
+                request.headers.setdefault(name, value)
+            elif not any(key == name for key, _ in request.params):
+                request.params.append((name, value))
+        _api.apply_credentials(spec, self.schemes, self.credentials, request, self.custom_auth)
+        content = None
+        body = spec.body
+        if body is not None and spec.body_name is not None and args.get(spec.body_name) is not None and url is None:
+            value = args[spec.body_name]
+            if body.streamed:
+                content = body.encode_stream(value)
+                if isinstance(value, (list, tuple)):
+                    content = b"".join(content)
+                request.headers.setdefault("Content-Type", body.content_type)
+            else:
+                content, content_type, extra = body.encode(value)
+                request.headers.setdefault("Content-Type", content_type)
+                for key, header in extra.items():
+                    request.headers.setdefault(key, header)
+        success = spec.success
+        if success is not None and success.body is not None and success.body.kind == "sse":
+            request.headers.setdefault("Accept", "text/event-stream")
+        return request, content
+
+    @staticmethod
+    def kwargs(request: _api.OutgoingRequest, content: _t.Any) -> dict[str, _t.Any]:
+        headers = dict(request.headers)
+        if request.cookies:
+            headers["Cookie"] = "; ".join(f"{name}={value}" for name, value in request.cookies.items())
+        return {"method": request.method, "url": request.url, "params": request.params or None, "headers": headers, "content": content}
+
+    def reconnects(self, spec: _api.OperationSpec, body: _api.Body) -> bool:
+        return self.sse_reconnect is not None and body.kind == "sse" and spec.method in ("GET", "HEAD")
+
+    def link(self, link: str) -> str:
+        return urllib.parse.urljoin(self.base_url + "/", link)
+
+    def websocket_url(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any]) -> tuple[str, dict[str, str]]:
+        request, _ = self.build(spec, args)
+        url = request.url
+        if request.params:
+            url += "?" + urllib.parse.urlencode(request.params)
+        url = "ws" + url[4:] if url.startswith("http") else url
+        headers = dict(request.headers)
+        if request.cookies:
+            headers["Cookie"] = "; ".join(f"{name}={value}" for name, value in request.cookies.items())
+        return url, headers
+
+
+class SyncTransport(_Base):
+    def __init__(self, base_url: str, schemes: _t.Mapping[str, _api.Auth], credentials: _t.Mapping[str, _t.Any], headers: _t.Mapping[str, str] | None = None, timeout: float | httpx.Timeout | None = 30.0, http_client: httpx.Client | None = None, **options: _t.Any) -> None:
+        super().__init__(base_url, schemes, credentials, headers, **options)
+        self.owned = http_client is None
+        self.http = http_client if http_client is not None else httpx.Client(timeout=timeout)
+
+    def _request(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], url: str | None = None, stream: bool = False, extra: _t.Mapping[str, str] | None = None) -> httpx.Response:
+        for attempt in (0, 1):
+            request, content = self.build(spec, args, url, extra)
+            response = self.http.send(self.http.build_request(**self.kwargs(request, content)), stream=stream)
+            if response.status_code == 401 and attempt == 0 and self.on_unauthorized is not None and not (spec.body is not None and spec.body.streamed):
+                if self.on_unauthorized():
+                    response.close()
+                    continue
+            return response
+        raise AssertionError("unreachable")
+
+    def send(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], url: str | None = None) -> _t.Any:
+        if spec.has_stream:
+            return self.stream(spec, args)
+        response = self._request(spec, args, url)
+        return spec.decode(response.status_code, response.headers, response.content)
+
+    def stream(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any]) -> _t.Any:
+        response = self._request(spec, args, stream=True)
+        if spec.is_error(response.status_code):
+            response.read()
+            response.close()
+            raise spec.response_error(response.status_code, response.headers, response.content)
+        success = spec.response(response.status_code, response.headers.get("content-type"))
+        if success is None or success.body is None or not success.body.streamed:
+            response.read()
+            response.close()
+            return spec.decode(response.status_code, response.headers, response.content)
+        current = {"response": response}
+        if self.reconnects(spec, success.body):
+            items = self._reconnecting(spec, args, success.body, current)
+        else:
+            items = success.body.decode_stream(response.iter_bytes())
+        stream = _api.Stream(items, lambda: current["response"].close(), response.status_code, response.headers)
+        return _api.Reply(stream, response.status_code, dict(response.headers)) if spec.reply else stream
+
+    def _reconnecting(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], body: _api.Body, current: dict[str, httpx.Response]) -> _t.Iterator[_t.Any]:
+        assert self.sse_reconnect is not None
+        last_id: str | None = None
+        delay = self.sse_reconnect.delay
+        failures = 0
+        while True:
+            response = current["response"]
+            try:
+                for event in body.decode_stream(response.iter_bytes()):
+                    failures = 0
+                    if event.id is not None:
+                        last_id = event.id
+                    if event.retry is not None:
+                        delay = event.retry / 1000
+                    yield event
+                    if body.events is not None and body.events.terminal(event.event):
+                        return
+            except httpx.TransportError:
+                pass
+            finally:
+                response.close()
+            failures += 1
+            if failures > self.sse_reconnect.max_attempts:
+                return
+            time.sleep(delay)
+            response = self._request(spec, args, stream=True, extra={"Last-Event-ID": last_id} if last_id else None)
+            if spec.is_error(response.status_code):
+                response.read()
+                response.close()
+                raise spec.response_error(response.status_code, response.headers, response.content)
+            current["response"] = response
+
+    def pages(self, spec: _api.OperationSpec, args: dict[str, _t.Any]) -> _t.Iterator[_t.Any]:
+        assert spec.paging is not None
+        page = self.send(spec, args)
+        while True:
+            yield page
+            link, args_ = spec.paging.next(page, args)
+            if link is not None:
+                page = self.send(spec, args, self.link(link))
+            elif args_ is not None:
+                args = args_
+                page = self.send(spec, args)
+            else:
+                return
+
+    def items(self, spec: _api.OperationSpec, args: dict[str, _t.Any]) -> _t.Iterator[_t.Any]:
+        assert spec.paging is not None
+        for page in self.pages(spec, args):
+            yield from spec.paging.items_of(page)
+
+    def websocket(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], **options: _t.Any) -> _t.Any:
+        from websockets.sync.client import connect
+
+        url, headers = self.websocket_url(spec, args)
+        return connect(url, additional_headers=headers, **options)
+
+    def close(self) -> None:
+        if self.owned:
+            self.http.close()
+
+
+async def _aiter(items: _t.Any) -> _t.AsyncIterator[_t.Any]:
+    if hasattr(items, "__aiter__"):
+        async for item in items:
+            yield item
+    else:
+        for item in items:
+            yield item
+
+
+class AsyncTransport(_Base):
+    def __init__(self, base_url: str, schemes: _t.Mapping[str, _api.Auth], credentials: _t.Mapping[str, _t.Any], headers: _t.Mapping[str, str] | None = None, timeout: float | httpx.Timeout | None = 30.0, http_client: httpx.AsyncClient | None = None, **options: _t.Any) -> None:
+        super().__init__(base_url, schemes, credentials, headers, **options)
+        self.owned = http_client is None
+        self.http = http_client if http_client is not None else httpx.AsyncClient(timeout=timeout)
+
+    async def _request(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], url: str | None = None, stream: bool = False, extra: _t.Mapping[str, str] | None = None) -> httpx.Response:
+        for attempt in (0, 1):
+            request, content = self.build(spec, args, url, extra)
+            if content is not None and not isinstance(content, (bytes, bytearray)):
+                content = _aiter(content)
+            response = await self.http.send(self.http.build_request(**self.kwargs(request, content)), stream=stream)
+            if response.status_code == 401 and attempt == 0 and self.on_unauthorized is not None and not (spec.body is not None and spec.body.streamed):
+                retry = self.on_unauthorized()
+                if inspect.isawaitable(retry):
+                    retry = await retry
+                if retry:
+                    await response.aclose()
+                    continue
+            return response
+        raise AssertionError("unreachable")
+
+    async def send(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], url: str | None = None) -> _t.Any:
+        if spec.has_stream:
+            return await self.stream(spec, args)
+        response = await self._request(spec, args, url)
+        return spec.decode(response.status_code, response.headers, response.content)
+
+    async def stream(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any]) -> _t.Any:
+        response = await self._request(spec, args, stream=True)
+        if spec.is_error(response.status_code):
+            await response.aread()
+            await response.aclose()
+            raise spec.response_error(response.status_code, response.headers, response.content)
+        success = spec.response(response.status_code, response.headers.get("content-type"))
+        if success is None or success.body is None or not success.body.streamed:
+            await response.aread()
+            await response.aclose()
+            return spec.decode(response.status_code, response.headers, response.content)
+        current = {"response": response}
+        if self.reconnects(spec, success.body):
+            items = self._reconnecting(spec, args, success.body, current)
+        else:
+            items = success.body.decode_stream(response.aiter_bytes())
+        stream = _api.AsyncStream(items, lambda: current["response"].aclose(), response.status_code, response.headers)
+        return _api.Reply(stream, response.status_code, dict(response.headers)) if spec.reply else stream
+
+    async def _reconnecting(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], body: _api.Body, current: dict[str, httpx.Response]) -> _t.AsyncIterator[_t.Any]:
+        assert self.sse_reconnect is not None
+        last_id: str | None = None
+        delay = self.sse_reconnect.delay
+        failures = 0
+        while True:
+            response = current["response"]
+            try:
+                async for event in body.decode_stream(response.aiter_bytes()):
+                    failures = 0
+                    if event.id is not None:
+                        last_id = event.id
+                    if event.retry is not None:
+                        delay = event.retry / 1000
+                    yield event
+                    if body.events is not None and body.events.terminal(event.event):
+                        return
+            except httpx.TransportError:
+                pass
+            finally:
+                await response.aclose()
+            failures += 1
+            if failures > self.sse_reconnect.max_attempts:
+                return
+            await asyncio.sleep(delay)
+            response = await self._request(spec, args, stream=True, extra={"Last-Event-ID": last_id} if last_id else None)
+            if spec.is_error(response.status_code):
+                await response.aread()
+                await response.aclose()
+                raise spec.response_error(response.status_code, response.headers, response.content)
+            current["response"] = response
+
+    async def pages(self, spec: _api.OperationSpec, args: dict[str, _t.Any]) -> _t.AsyncIterator[_t.Any]:
+        assert spec.paging is not None
+        page = await self.send(spec, args)
+        while True:
+            yield page
+            link, args_ = spec.paging.next(page, args)
+            if link is not None:
+                page = await self.send(spec, args, self.link(link))
+            elif args_ is not None:
+                args = args_
+                page = await self.send(spec, args)
+            else:
+                return
+
+    async def items(self, spec: _api.OperationSpec, args: dict[str, _t.Any]) -> _t.AsyncIterator[_t.Any]:
+        assert spec.paging is not None
+        async for page in self.pages(spec, args):
+            for item in spec.paging.items_of(page):
+                yield item
+
+    def websocket(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], **options: _t.Any) -> _t.Any:
+        from websockets.asyncio.client import connect
+
+        url, headers = self.websocket_url(spec, args)
+        return connect(url, additional_headers=headers, **options)
+
+    async def close(self) -> None:
+        if self.owned:
+            await self.http.aclose()

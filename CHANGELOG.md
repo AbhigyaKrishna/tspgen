@@ -1,8 +1,23 @@
 # Changelog
 
 All packages (`@abhigyakrishna/tspgen-core`, `-kotlin`, `-kotlin-ktor-server`, `-kotlin-ktor-client`,
-`-typescript`, `-ts-nextjs-client`, `-ts-express-server`, `-go`, `-go-nethttp-client`, `-go-nethttp-server`, `-go-gin-server`)
+`-typescript`, `-ts-nextjs-client`, `-ts-express-server`, `-go`, `-go-nethttp-client`, `-go-nethttp-server`, `-go-gin-server`,
+`-python`, `-python-httpx-client`, `-python-fastapi-server`, `-python-django-server`)
 are released together with the same version.
+
+## Unreleased
+
+### Added
+
+- Python: `@abhigyakrishna/tspgen-python` (Pydantic v2 models, operation tables and a shared HTTP runtime) with three
+  targets: `-python-httpx-client` (sync and async httpx clients), `-python-fastapi-server` and
+  `-python-django-server` (abstract service classes plus routers / URL patterns). They cover the compatibility matrix
+  like the other languages: discriminated hierarchies and unions, generics, tuples, exact decimals and big integers,
+  wire encodings, defaults, constraints, `enum-unknown` and lifecycle models; path, query, header, cookie and JSON
+  parameters, RFC 6570 paths, JSON/text/bytes/file/multipart bodies and responses, replies with headers, typed errors,
+  auth (bearer, basic, API keys, custom schemes, refresh on 401), SSE (with opt-in client reconnection), JSON Lines,
+  raw streams, pagination, API versions and WebSockets (client and FastAPI). See [Python](docs/python.md).
+- `e2e/python`: pytest suite running the generated clients against both generated servers for the shared contracts.
 
 ## 0.4.1 — 2026-12-01
 

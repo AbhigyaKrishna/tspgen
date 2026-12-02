@@ -31,6 +31,8 @@ jobs:
         with:
           go-version: '1.27.x'
           cache: false
+      # Python targets: unit tests and the e2e suite run generated code in uv-managed Python environments.
+      - uses: astral-sh/setup-uv@v6
       - run: pnpm install --frozen-lockfile
       # Packages type-check against each other's dist/, so build first.
       - run: pnpm build

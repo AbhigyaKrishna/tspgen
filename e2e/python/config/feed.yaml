@@ -1,0 +1,10 @@
+emit:
+  - "@abhigyakrishna/tspgen-python"
+options:
+  "@abhigyakrishna/tspgen-python":
+    emitter-output-dir: "{project-root}/../generated/feed"
+    package: feed.models
+    targets:
+      - "@abhigyakrishna/tspgen-python-httpx-client": { package: feed.client }
+      - "@abhigyakrishna/tspgen-python-fastapi-server": { package: feed.fastapi_server }
+      - "@abhigyakrishna/tspgen-python-django-server": { package: feed.django_server }

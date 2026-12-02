@@ -10,6 +10,7 @@ Each language has separate suites for the targets it supports:
 | Language   | Client suite                                                                         | Server suite                           |
 | ---------- | ------------------------------------------------------------------------------------ | -------------------------------------- |
 | Go         | `go/client` — net/http client, models and validation                                 | `go/server` — net/http and Gin servers |
+| Python     | `python/tests` — httpx clients (sync and async) against both servers                 | `python/tests` — FastAPI and Django servers |
 | Kotlin     | `kotlin/client` — Ktor client and models                                             | `kotlin/server` — Ktor server          |
 | TypeScript | `typescript/client` — Next.js clients, models, Zod, Effect, hooks and Server Actions | `typescript/server` — generated Next.js client against the generated Express server |
 
@@ -51,7 +52,7 @@ From the repository root:
 pnpm e2e
 ```
 
-After `pnpm build`, run a language with `pnpm --filter tspgen-e2e-go test`,
+After `pnpm build`, run a language with `pnpm --filter tspgen-e2e-go test`, `pnpm --filter tspgen-e2e-python test`,
 `pnpm --filter tspgen-e2e-kotlin test`, or
 `pnpm --filter tspgen-e2e-typescript test`.
 

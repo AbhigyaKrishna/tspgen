@@ -1,0 +1,144 @@
+"""FastAPI routes: ``create_router`` registers the operations of the service implementations it is given."""
+
+from __future__ import annotations
+
+import inspect as _inspect
+
+<% for (const line of it.imports) { %><%~ line %>
+<% if (line === "import annotated_types as _at") { %>import fastapi
+import fastapi.exceptions
+import fastapi.responses
+<% } %><% } %>
+<% const groups = it.services.flatMap((s) => s.groups); if (groups.length) { %>from .service import <%~ groups.map((g) => g.name + "Service").join(", ") %>
+<% } %>
+
+def _respond(status: int, content: _t.Any, content_type: str | None, headers: dict[str, str]) -> fastapi.Response:
+    if content is None or isinstance(content, (bytes, bytearray)):
+        return fastapi.Response(content=content or b"", status_code=status, media_type=content_type, headers=headers)
+    return fastapi.responses.StreamingResponse(content, status_code=status, media_type=content_type, headers=headers)
+
+
+async def _result(spec: _api.OperationSpec, result: _t.Any) -> fastapi.Response:
+    status, content, content_type, headers = spec.encode_result(result)
+    if hasattr(content, "__aiter__"):
+        content = await _api.aprime(content)
+    return _respond(status, content, content_type, headers)
+
+
+async def _call(value: _t.Any) -> _t.Any:
+    return await value if _inspect.isawaitable(value) else value
+
+
+async def _manual(
+    spec: _api.OperationSpec, request: fastapi.Request, names: tuple[str, ...], body: bool
+) -> dict[str, _t.Any]:
+    content = None
+    chunks = None
+    if body and spec.body is not None:
+        if spec.body.streamed:
+            chunks = request.stream()
+        else:
+            content = await request.body()
+    try:
+        return _api.parse_args(
+            spec, request.path_params, request.query_params.getlist, request.headers.get, request.cookies.get,
+            content, chunks, only=names, body=body,
+        )
+    except _api.BadRequest as error:
+        raise fastapi.exceptions.RequestValidationError(error.errors) from None
+
+
+def _check_version(expected: str | None, location: str, name: str, headers: _t.Any, query: _t.Any) -> None:
+    if expected is None:
+        return
+    try:
+        _api.check_api_version(expected, location, name, headers.get, query.get)
+    except _api.BadRequest as error:
+        raise fastapi.exceptions.RequestValidationError(error.errors) from None
+
+
+def create_router(
+<% if (groups.length) { %>    *,
+<% for (const g of groups) { %>    <%= g.attr %>: <%= g.name %>Service | None = None,
+<% } %>    authenticator: _api.Authenticator | None = None,
+<% if (it.apiVersion) { %>    validate_api_version: bool = True,
+<% } %><% } %>) -> fastapi.APIRouter:
+    """Routes of every operation group whose service implementation is given (most specific path first).
+<% if (it.apiVersion) { %>
+    Requests must carry the API version in the ``<%= it.apiVersion.name %>`` <%= it.apiVersion.in %> unless ``validate_api_version`` is false.
+<% } %>    """
+    router = fastapi.APIRouter()
+<% if (it.routes.length) { %>    services: dict[str, _t.Any] = {<%~ groups.map((g) => it.h.py.str(g.attr) + ": " + g.attr).join(", ") %>}
+    for group, register, path, variant in _ROUTES:
+        service = services[group]
+        if service is not None:
+            register(router, service, authenticator, path, variant<%= it.apiVersion ? ", validate_api_version" : "" %>)
+<% } %>    return router
+
+
+def create_app(**services: _t.Any) -> fastapi.FastAPI:
+    """A FastAPI application serving ``create_router(**services)``."""
+    app = fastapi.FastAPI(title=<%= it.h.py.str(it.title) %>)
+    app.include_router(create_router(**services))
+    return app
+<% const done = new Set(); for (const r of it.routes) { const g = r.group; const op = r.op; if (done.has(op.id)) continue; done.add(op.id); const manual = it.h.fastapi.manualParams(op, r.routes); const manualBody = it.h.fastapi.manualBody(op); const callArgs = it.h.fastapi.nativeArguments(op, r.routes); const versionCheck = r.version ? "_check_version(" + (r.version ? "_m." + r.version : "None") + " if validate_api_version else None, " + it.h.py.str(it.apiVersion.in) + ", " + it.h.py.str(it.apiVersion.name) + ", " : ""; %>
+
+
+def _<%= g.attr %>_<%= op.name %>(router: fastapi.APIRouter, service: <%= g.name %>Service, authenticator: _api.Authenticator | None, path: str, variant: int<%= it.apiVersion ? ", validate_api_version: bool = True" : "" %>) -> None:
+    spec = _ops.<%= op.spec %>
+<% if (op.webSocket) { %>
+    @router.websocket(path)
+    async def <%= g.attr %>_<%= op.name %>(
+<% for (const p of it.h.fastapi.routeParameters(op, r.routes)) { %>        <%~ p %>,
+<% } %>    ) -> None:
+        ctx = _api.RequestContext(websocket)
+        try:
+<% if (r.version) { %>            <%~ versionCheck %>websocket.headers, websocket.query_params)
+<% } %><% if (op.auth) { %>            await _api.authenticate_async(
+                spec, _ops.<%= r.authTable %>, authenticator, ctx,
+                websocket.headers.get, websocket.query_params.get, websocket.cookies.get,
+            )
+<% } %>            args = _api.parse_args(
+                spec, websocket.path_params, websocket.query_params.getlist, websocket.headers.get, websocket.cookies.get,
+                only=<%~ "(" + manual.map((n) => it.h.py.str(n) + ",").join(" ") + ")" %>, body=False,
+            )
+        except (_api.ApiError, _api.BadRequest, fastapi.exceptions.RequestValidationError):
+            await websocket.close(code=1008)
+            return
+        await _call(service.<%= op.name %>(ctx, websocket, **args<%~ callArgs.length ? ", " + callArgs.join(", ") : "" %>))
+<% } else { %>
+    @router.api_route(
+        path,
+        methods=[<%= it.h.py.str(op.verb.toUpperCase()) %>],
+        status_code=<%= op.defaultStatus %>,
+        response_model=None,
+        responses=<%~ it.h.fastapi.openApiResponses(op) %>,
+        operation_id=<%= it.h.py.str(g.name + "_" + op.name) %> + (f"_{variant}" if variant else ""),
+        tags=[<%= it.h.py.str(g.name) %>],
+<% if (op.docs) { %>        description=<%= it.h.py.str(op.docs) %>,
+<% } %><% if (op.deprecated !== undefined) { %>        deprecated=True,
+<% } %>    )
+    async def <%= g.attr %>_<%= op.name %>(
+<% for (const p of it.h.fastapi.routeParameters(op, r.routes)) { %>        <%~ p %>,
+<% } %>    ) -> fastapi.Response:
+        ctx = _api.RequestContext(request, last_event_id=request.headers.get("last-event-id"))
+        try:
+<% if (r.version) { %>            <%~ versionCheck %>request.headers, request.query_params)
+<% } %><% if (op.auth) { %>            await _api.authenticate_async(
+                spec, _ops.<%= r.authTable %>, authenticator, ctx,
+                request.headers.get, request.query_params.get, request.cookies.get,
+            )
+<% } %><% if (manual.length || manualBody) { %>            args = await _manual(spec, request, <%~ "(" + manual.map((n) => it.h.py.str(n) + ",").join(" ") + ")" %>, <%= manualBody ? "True" : "False" %>)
+<% } else { %>            args = {}
+<% } %>            result = await _call(service.<%= op.name %>(ctx, **args<%~ callArgs.length ? ", " + callArgs.join(", ") : "" %>))
+            return await _result(spec, result)
+        except _api.ApiError as error:
+            return _respond(*spec.encode_error(error))
+<% } %><% } %><% if (it.routes.length) { %>
+
+
+_ROUTES: tuple[tuple[str, _t.Callable[..., None], str, int], ...] = (
+<% for (const r of it.routes) { %>    (<%= it.h.py.str(r.group.attr) %>, _<%= r.group.attr %>_<%= r.op.name %>, <%= it.h.py.str(it.h.fastapi.routePath(r.route)) %>, <%= r.variant %>),
+<% } %>)
+"""Route registrations, most specific path first (Starlette tries routes in order)."""
+<% } %>

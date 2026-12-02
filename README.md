@@ -16,6 +16,10 @@ The core is language-neutral; languages and server/client libraries plug in as s
 | `@abhigyakrishna/tspgen-go-nethttp-client` | Target: Go `net/http` client in its own module — auth, uploads, streams, SSE, pagination, WebSockets |
 | `@abhigyakrishna/tspgen-go-nethttp-server` | Target: Go `net/http` server in its own module — service interfaces, auth verifiers, uploads, streams, SSE, WebSockets |
 | `@abhigyakrishna/tspgen-go-gin-server` | Target: Gin server in its own module, with service interfaces and route registration |
+| `@abhigyakrishna/tspgen-python` | Python emitter: Pydantic v2 models, enums and tagged unions, plus the HTTP operation tables and runtime the Python targets share |
+| `@abhigyakrishna/tspgen-python-httpx-client` | Target: httpx client, sync and async — auth, uploads, files, streams, SSE, pagination, WebSockets |
+| `@abhigyakrishna/tspgen-python-fastapi-server` | Target: FastAPI server — abstract service classes, routers, auth, uploads, streams, SSE, WebSockets |
+| `@abhigyakrishna/tspgen-python-django-server` | Target: Django server — abstract service classes, URL patterns, auth, uploads, streams, SSE |
 
 ## Usage
 
@@ -39,6 +43,9 @@ npm install -D @abhigyakrishna/tspgen-typescript @abhigyakrishna/tspgen-ts-nextj
 npm install zod @tanstack/react-query react
 # Express server target (generated code needs express 5)
 npm install -D @abhigyakrishna/tspgen-ts-express-server && npm install express ws   # ws only for WebSocket operations
+# Python: the emitter and its targets (generated code needs pydantic>=2.11 and httpx / fastapi / django)
+npm install -D @abhigyakrishna/tspgen-python @abhigyakrishna/tspgen-python-httpx-client \
+  @abhigyakrishna/tspgen-python-fastapi-server @abhigyakrishna/tspgen-python-django-server
 ```
 
 ## Documentation
@@ -46,17 +53,18 @@ npm install -D @abhigyakrishna/tspgen-ts-express-server && npm install express w
 | Guide | Contents |
 |---|---|
 | [Architecture](docs/architecture.md) | Core, language and framework layers; where helpers and diagnostics live |
-| [Implementation compatibility](docs/compatibility.md) | TypeSpec feature support across Kotlin, TypeScript and Go, target differences, limits and implementation evidence |
+| [Implementation compatibility](docs/compatibility.md) | TypeSpec feature support across Kotlin, TypeScript, Go and Python, target differences, limits and implementation evidence |
 | [Kotlin](docs/kotlin.md) | `tspconfig.yaml`, packages, output layout, generics, date/time, sealed unions, Ktor server and client |
 | [TypeScript / Next.js](docs/typescript.md) | Models, zod schemas, grouped and flat Next.js clients, TanStack Query, Server Actions, Express server |
 | [Go](docs/go.md) | Models, `net/http` client and server, Gin server |
+| [Python](docs/python.md) | Pydantic models, httpx client, FastAPI and Django servers |
 | [Options reference](docs/options.md) | Every emitter and target option, with kinds and defaults |
 | [Uploads](docs/uploads.md) | Multipart and file bodies |
 | [Authentication](docs/authentication.md) | `@useAuth` |
 | [Versioning](docs/versioning.md) | `@versioned` services |
 | [Server-sent events](docs/server-sent-events.md) | `text/event-stream` responses and `@events` unions |
 | [Pagination](docs/pagination.md) | `@list` operations: page and item iterators, infinite queries |
-| [Type mapping](docs/type-mapping.md) | TypeSpec → Kotlin / TypeScript / Go types |
+| [Type mapping](docs/type-mapping.md) | TypeSpec → Kotlin / TypeScript / Go / Python types |
 | [Decorators](docs/decorators.md) | `@Kotlin.*` and `@TS.*` decorators |
 | [Language-specific metadata](docs/language-metadata.md) | `@meta` |
 | [Customizing output](docs/customizing-output.md) | Templates, plugins, naming |
@@ -68,10 +76,12 @@ npm install -D @abhigyakrishna/tspgen-ts-express-server && npm install express w
 ```bash
 pnpm install
 pnpm test        # build all packages, run unit + emitter tests (vitest)
-pnpm e2e         # Go + Kotlin client/server suites; TypeScript client suite
+pnpm e2e         # Go, Kotlin and Python client/server suites; TypeScript client suite
 ```
 
-The e2e build needs JDK 17+ and Go 1.27+ (with a C compiler for the Go race detector).
+The e2e build needs JDK 17+, Go 1.27+ (with a C compiler for the Go race detector) and [uv](https://docs.astral.sh/uv/)
+(the Python suite runs pytest in a uv-managed Python 3.13 environment; unit tests use `TSPGEN_PYTHON` or create
+`.vitest/python` with uv, and skip their Python runtime checks when neither is available).
 The Go suite generates models and a client (pet store, paging, server-sent event, and a Go-specific auth, upload and WebSocket spec), then exercises both
 net/http and Gin servers over real HTTP.
 Suites import their TypeSpec contracts from [`e2e/spec`](e2e/spec) (Go adds [`e2e/go/spec-go`](e2e/go/spec-go)); see the

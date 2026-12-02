@@ -1,0 +1,7 @@
+pydantic>=2.11
+fastapi>=0.115
+httpx>=0.28
+django>=5.1
+uvicorn>=0.30
+websockets>=13
+pytest>=8

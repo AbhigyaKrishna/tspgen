@@ -1,0 +1,10 @@
+emit:
+  - "@abhigyakrishna/tspgen-python"
+options:
+  "@abhigyakrishna/tspgen-python":
+    emitter-output-dir: "{project-root}/../generated/paging"
+    package: paging.models
+    targets:
+      - "@abhigyakrishna/tspgen-python-httpx-client": { package: paging.client }
+      - "@abhigyakrishna/tspgen-python-fastapi-server": { package: paging.fastapi_server }
+      - "@abhigyakrishna/tspgen-python-django-server": { package: paging.django_server }

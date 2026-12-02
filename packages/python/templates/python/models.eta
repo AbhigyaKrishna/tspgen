@@ -1,0 +1,72 @@
+"""Models generated from the TypeSpec definition."""
+
+from __future__ import annotations
+
+import dataclasses as _dataclasses
+import datetime as _dt
+import decimal as _decimal
+import enum as _enum
+import typing as _t
+
+import annotated_types as _at
+import pydantic as _p
+
+from . import _runtime as _rt
+from . import api as _api
+
+__all__ = [
+<% for (const name of it.exports) { %>    <%= it.h.py.str(name) %>,
+<% } %>]
+<% if (it.apiVersions.length) { %>
+
+<% for (const v of it.apiVersions) { %><%= v.name %>: _t.Final = <%= it.h.py.str(v.value) %>
+<% } %><% } %>
+<% if (it.typeVars.length) { %>
+
+<% for (const v of it.typeVars) { %><%= v.name %> = _t.TypeVar(<%= it.h.py.str(v.name) %>)
+<% } %><% } %>
+<% for (const e of it.enums) { %>
+
+class <%= e.name %>(<%= e.base ? e.base + ", " : "" %>_enum.Enum):
+<% if (e.docs) { %><%~ it.h.py.docstring(e.docs, "    ") %>
+
+<% } %><% for (const m of e.members) { %><% if (m.docs) { %><%~ it.h.py.comment(m.docs, "    #:") %>
+<% } %>    <%= m.name %> = <%~ m.value %>
+<% } %><% if (!e.members.length) { %>    pass
+<% } %><% if (e.unknown) { %>
+    @classmethod
+    def _missing_(cls, value: object) -> _t.Any:
+        return _rt.unknown_member(cls, value)
+<% } %><% } %>
+<% for (const c of it.classes) { %>
+
+class <%= c.name %>(<%~ c.bases.join(", ") %>):
+<% if (c.docs || c.deprecated !== undefined) { %><%~ it.h.py.docstring((c.docs ?? "") + (c.deprecated !== undefined ? "\n\n.. deprecated:: " + (c.deprecated || "") : ""), "    ") %>
+
+<% } %><% if (c.config.length) { %>    model_config = _p.ConfigDict(<%~ c.config.join(", ") %>)
+<% } %><% const optional = c.fields.filter((f) => f.optional); if (optional.length) { %>    __tspgen_optional__: _t.ClassVar[dict[str, bool]] = {<%~ optional.map((f) => it.h.py.str(f.name) + ": " + (f.nullable ? "True" : "False")).join(", ") %>}
+<% } %><% if (c.extra) { %>    __pydantic_extra__: dict[str, <%~ c.extra %>] = _p.Field(init=False)
+<% } %><% for (const f of c.fields) { %>    <%= f.name %>: <%~ f.annotation %><%~ f.assign %>
+<% } %><% if (!c.fields.length && !c.config.length && !c.extra && !c.docs) { %>    pass
+<% } %><% } %>
+<% for (const f of it.forms) { %>
+
+
+@_dataclasses.dataclass(kw_only=True)
+class <%= f.name %>:
+    """Multipart form<%= f.docs ? ": " + f.docs : "" %> (parts: <%= f.parts.map((p) => p.wire).join(", ") %>)."""
+
+<% for (const p of f.parts.filter((p) => !p.optional)) { %>    <%= p.field %>: <%~ p.multi ? "list[" + p.annotation + "]" : p.annotation %>
+<% } %><% for (const p of f.parts.filter((p) => p.optional)) { %>    <%= p.field %>: <%~ p.multi ? "list[" + p.annotation + "]" : p.annotation %> | None = None
+<% } %><% if (!f.parts.length) { %>    pass
+<% } %><% } %>
+<% for (const a of it.aliases) { %>
+
+<%= a.name %> = <%~ a.value %>
+<% if (a.docs) { %><%~ it.h.py.docstring(a.docs, "") %>
+<% } %><% } %>
+<% if (it.classes.length) { %>
+
+for _model in (<%~ it.classes.map((c) => c.name).join(", ") %>,):
+    _model.model_rebuild()
+<% } %>

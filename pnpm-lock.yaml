@@ -245,6 +245,45 @@ importers:
         specifier: workspace:*
         version: link:../spec
 
+  e2e/python:
+    dependencies:
+      '@abhigyakrishna/tspgen-core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@abhigyakrishna/tspgen-python':
+        specifier: workspace:*
+        version: link:../../packages/python
+      '@abhigyakrishna/tspgen-python-django-server':
+        specifier: workspace:*
+        version: link:../../packages/python-django-server
+      '@abhigyakrishna/tspgen-python-fastapi-server':
+        specifier: workspace:*
+        version: link:../../packages/python-fastapi-server
+      '@abhigyakrishna/tspgen-python-httpx-client':
+        specifier: workspace:*
+        version: link:../../packages/python-httpx-client
+      '@typespec/compiler':
+        specifier: 1.16.0
+        version: 1.16.0(@types/node@24.13.6)
+      '@typespec/events':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
+      '@typespec/http':
+        specifier: 1.16.0
+        version: 1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+      '@typespec/sse':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/events@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))(@typespec/http@1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+      '@typespec/streams':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
+      '@typespec/versioning':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
+      tspgen-e2e-spec:
+        specifier: workspace:*
+        version: link:../spec
+
   e2e/spec:
     dependencies:
       '@abhigyakrishna/tspgen-go':
@@ -268,6 +307,18 @@ importers:
       '@abhigyakrishna/tspgen-kotlin-ktor-server':
         specifier: workspace:*
         version: link:../../packages/kotlin-ktor-server
+      '@abhigyakrishna/tspgen-python':
+        specifier: workspace:*
+        version: link:../../packages/python
+      '@abhigyakrishna/tspgen-python-django-server':
+        specifier: workspace:*
+        version: link:../../packages/python-django-server
+      '@abhigyakrishna/tspgen-python-fastapi-server':
+        specifier: workspace:*
+        version: link:../../packages/python-fastapi-server
+      '@abhigyakrishna/tspgen-python-httpx-client':
+        specifier: workspace:*
+        version: link:../../packages/python-httpx-client
       '@abhigyakrishna/tspgen-ts-nextjs-client':
         specifier: workspace:*
         version: link:../../packages/ts-nextjs-client
@@ -543,6 +594,79 @@ importers:
       '@typespec/versioning':
         specifier: 0.86.0
         version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
+
+  packages/python:
+    dependencies:
+      '@abhigyakrishna/tspgen-core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.16.0
+        version: 1.16.0(@types/node@24.13.6)
+      '@typespec/events':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
+      '@typespec/http':
+        specifier: 1.16.0
+        version: 1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+      '@typespec/sse':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/events@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))(@typespec/http@1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+      '@typespec/streams':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
+      '@typespec/versioning':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
+
+  packages/python-django-server:
+    dependencies:
+      '@abhigyakrishna/tspgen-core':
+        specifier: workspace:*
+        version: link:../core
+      '@abhigyakrishna/tspgen-python':
+        specifier: workspace:*
+        version: link:../python
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.16.0
+        version: 1.16.0(@types/node@24.13.6)
+      '@typespec/http':
+        specifier: 1.16.0
+        version: 1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+
+  packages/python-fastapi-server:
+    dependencies:
+      '@abhigyakrishna/tspgen-core':
+        specifier: workspace:*
+        version: link:../core
+      '@abhigyakrishna/tspgen-python':
+        specifier: workspace:*
+        version: link:../python
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.16.0
+        version: 1.16.0(@types/node@24.13.6)
+      '@typespec/http':
+        specifier: 1.16.0
+        version: 1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+
+  packages/python-httpx-client:
+    dependencies:
+      '@abhigyakrishna/tspgen-core':
+        specifier: workspace:*
+        version: link:../core
+      '@abhigyakrishna/tspgen-python':
+        specifier: workspace:*
+        version: link:../python
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.16.0
+        version: 1.16.0(@types/node@24.13.6)
+      '@typespec/http':
+        specifier: 1.16.0
+        version: 1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
 
   packages/ts-express-server:
     dependencies:

@@ -57,6 +57,10 @@ export async function optionsReference() {
   const goClient = (await load("go-nethttp-client")).default;
   const goServer = (await load("go-nethttp-server")).default;
   const goGinServer = (await load("go-gin-server")).default;
+  const python = await load("python");
+  const pythonClient = (await load("python-httpx-client")).default;
+  const pythonFastapi = (await load("python-fastapi-server")).default;
+  const pythonDjango = (await load("python-django-server")).default;
   const language = (lib, features, moved) => [
     ...optionRows(
       lib.emitter.options,
@@ -76,6 +80,10 @@ export async function optionsReference() {
     table("`@abhigyakrishna/tspgen-go-nethttp-client` (target)", target(goClient)),
     table("`@abhigyakrishna/tspgen-go-nethttp-server` (target)", target(goServer)),
     table("`@abhigyakrishna/tspgen-go-gin-server` (target)", target(goGinServer)),
+    table("`@abhigyakrishna/tspgen-python`", language(python.$lib, python.pythonFeatures, {})),
+    table("`@abhigyakrishna/tspgen-python-httpx-client` (target)", target(pythonClient)),
+    table("`@abhigyakrishna/tspgen-python-fastapi-server` (target)", target(pythonFastapi)),
+    table("`@abhigyakrishna/tspgen-python-django-server` (target)", target(pythonDjango)),
   ].join("\n");
 }
 

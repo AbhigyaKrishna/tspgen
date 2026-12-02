@@ -1,0 +1,269 @@
+"""Runtime support for the generated models: the model base class and wire-encoded scalar types."""
+
+from __future__ import annotations
+
+import base64 as _base64
+import datetime as _dt
+import decimal as _decimal
+import email.utils as _email_utils
+import functools as _functools
+import re as _re
+import typing as _t
+
+import annotated_types as _at
+import pydantic as _p
+
+__all__ = [
+    "Model",
+    "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "SafeInt",
+    "JsonDecimal", "IntString", "FloatString", "BoolString",
+    "HttpDate", "UnixTimestamp",
+    "DurationSeconds", "DurationSecondsInt", "DurationMilliseconds", "DurationMillisecondsInt",
+    "Base64Bytes", "Base64UrlBytes",
+    "pattern",
+    "unknown_member",
+    "EXACT",
+    "exact_json",
+    "validate_json",
+]
+
+
+@_functools.lru_cache(maxsize=None)
+def _optional_fields(cls: type) -> dict[str, bool]:
+    fields: dict[str, bool] = {}
+    for klass in reversed(cls.__mro__):
+        fields.update(klass.__dict__.get("__tspgen_optional__", {}))
+    return fields
+
+
+class Model(_p.BaseModel):
+    """Base class of every generated model.
+
+    Fields are set by their Python names or their JSON names and serialized by their JSON names. Optional
+    properties are omitted from the output while they are ``None`` (optional nullable properties: until they are
+    set explicitly).
+    """
+
+    model_config = _p.ConfigDict(
+        validate_by_name=True,
+        validate_by_alias=True,
+        serialize_by_alias=True,
+        protected_namespaces=(),
+        extra="ignore",
+    )
+
+    @_p.model_serializer(mode="wrap")
+    def _tspgen_serialize(self, handler: _p.SerializerFunctionWrapHandler) -> _t.Any:
+        data = handler(self)
+        optional = _optional_fields(type(self))
+        if not optional or not isinstance(data, dict):
+            return data
+        fields = type(self).model_fields
+        for name, nullable in optional.items():
+            field = fields.get(name)
+            if field is None or getattr(self, name, None) is not None:
+                continue
+            if nullable and name in self.model_fields_set:
+                continue
+            for key in (field.serialization_alias, field.alias, name):
+                if key is not None:
+                    data.pop(key, None)
+        return data
+
+
+def _bounded(low: int, high: int) -> _t.Any:
+    return _t.Annotated[int, _at.Ge(low), _at.Le(high)]
+
+
+Int8 = _bounded(-(2**7), 2**7 - 1)
+Int16 = _bounded(-(2**15), 2**15 - 1)
+Int32 = _bounded(-(2**31), 2**31 - 1)
+Int64 = _bounded(-(2**63), 2**63 - 1)
+UInt8 = _bounded(0, 2**8 - 1)
+UInt16 = _bounded(0, 2**16 - 1)
+UInt32 = _bounded(0, 2**32 - 1)
+UInt64 = _bounded(0, 2**64 - 1)
+SafeInt = _bounded(-(2**53 - 1), 2**53 - 1)
+
+
+EXACT = {"tspgen_exact_numbers": True}
+"""Serialization context of generated clients and servers: decimals keep every digit on the wire (``exact_json``)."""
+
+_EXACT_MARK = "tspgen-exact-number-5c1e9a:"
+_EXACT_PATTERN = _re.compile(rb'"tspgen-exact-number-5c1e9a:([-+0-9.eE]+)"')
+
+
+def _decimal_json(value: _decimal.Decimal, info: _p.SerializationInfo) -> _t.Any:
+    if not value.is_finite():
+        raise ValueError(f"{value} is not a JSON number")
+    if isinstance(info.context, dict) and info.context.get("tspgen_exact_numbers"):
+        return _EXACT_MARK + format(value, "f" if -30 < value.adjusted() < 30 else "e")
+    if value == value.to_integral_value() and abs(value) < 2**63:
+        return int(value)
+    return float(value)
+
+
+_LONG_NUMBER = _re.compile(rb"(?<![\w.\"])-?\d[\d.eE+-]{15,}")
+
+
+def validate_json(adapter: _t.Any, content: bytes | str) -> _t.Any:
+    """``adapter.validate_json`` keeping every digit of long JSON numbers (decimals, big integers).
+
+    ``adapter`` is a ``TypeAdapter`` or a model class.
+    """
+    raw = content.encode("utf-8") if isinstance(content, str) else content
+    validate = getattr(adapter, "validate_python", None) or adapter.model_validate
+    if _LONG_NUMBER.search(raw):
+        import json as _json
+
+        return validate(_json.loads(raw, parse_float=_decimal.Decimal))
+    return (getattr(adapter, "validate_json", None) or adapter.model_validate_json)(raw)
+
+
+def exact_json(content: bytes) -> bytes:
+    """Turns the exact-number marks of JSON serialized with the ``EXACT`` context into JSON numbers."""
+    if b"tspgen-exact-number-5c1e9a:" not in content:
+        return content
+    return _EXACT_PATTERN.sub(rb"\1", content)
+
+
+JsonDecimal = _t.Annotated[_decimal.Decimal, _p.PlainSerializer(_decimal_json, when_used="json")]
+"""A decimal sent as a JSON number (TypeSpec ``decimal``): exact through the generated clients and servers, a
+float in ``model_dump_json`` (pass ``context=EXACT`` and ``exact_json`` for every digit)."""
+
+IntString = _t.Annotated[int, _p.PlainSerializer(str, return_type=str, when_used="json")]
+"""An integer sent as a JSON string (``@encode(string)``)."""
+
+FloatString = _t.Annotated[float, _p.PlainSerializer(repr, return_type=str, when_used="json")]
+BoolString = _t.Annotated[
+    bool, _p.PlainSerializer(lambda value: "true" if value else "false", return_type=str, when_used="json")
+]
+
+
+def _utc(value: _dt.datetime) -> _dt.datetime:
+    return value.replace(tzinfo=_dt.timezone.utc) if value.tzinfo is None else value.astimezone(_dt.timezone.utc)
+
+
+def _parse_http_date(value: _t.Any) -> _t.Any:
+    if isinstance(value, str):
+        try:
+            return _email_utils.parsedate_to_datetime(value)
+        except (TypeError, ValueError):
+            return value
+    return value
+
+
+HttpDate = _t.Annotated[
+    _dt.datetime,
+    _p.BeforeValidator(_parse_http_date),
+    _p.PlainSerializer(lambda value: _email_utils.format_datetime(_utc(value), usegmt=True), return_type=str, when_used="json"),
+]
+"""A date-time sent as an RFC 7231 HTTP date."""
+
+
+def _parse_timestamp(value: _t.Any) -> _t.Any:
+    if isinstance(value, str) and _re.fullmatch(r"-?\d+(\.\d+)?", value):
+        value = float(value)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return _dt.datetime.fromtimestamp(value, tz=_dt.timezone.utc)
+    return value
+
+
+UnixTimestamp = _t.Annotated[
+    _dt.datetime,
+    _p.BeforeValidator(_parse_timestamp),
+    _p.PlainSerializer(lambda value: int(_utc(value).timestamp()), return_type=int, when_used="json"),
+]
+"""A date-time sent as Unix seconds."""
+
+
+def _duration(unit: float) -> _t.Callable[[_t.Any], _t.Any]:
+    def parse(value: _t.Any) -> _t.Any:
+        if isinstance(value, str) and _re.fullmatch(r"-?\d+(\.\d+)?", value):
+            value = float(value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return _dt.timedelta(seconds=value * unit)
+        return value
+
+    return parse
+
+
+def _number(value: float, integer: bool) -> int | float:
+    return int(round(value)) if integer or value == int(value) else value
+
+
+DurationSeconds = _t.Annotated[
+    _dt.timedelta,
+    _p.BeforeValidator(_duration(1)),
+    _p.PlainSerializer(lambda value: _number(value.total_seconds(), False), when_used="json"),
+]
+DurationSecondsInt = _t.Annotated[
+    _dt.timedelta,
+    _p.BeforeValidator(_duration(1)),
+    _p.PlainSerializer(lambda value: _number(value.total_seconds(), True), return_type=int, when_used="json"),
+]
+DurationMilliseconds = _t.Annotated[
+    _dt.timedelta,
+    _p.BeforeValidator(_duration(0.001)),
+    _p.PlainSerializer(lambda value: _number(value.total_seconds() * 1000, False), when_used="json"),
+]
+DurationMillisecondsInt = _t.Annotated[
+    _dt.timedelta,
+    _p.BeforeValidator(_duration(0.001)),
+    _p.PlainSerializer(lambda value: _number(value.total_seconds() * 1000, True), return_type=int, when_used="json"),
+]
+
+
+def _b64decode(urlsafe: bool) -> _t.Callable[[_t.Any], _t.Any]:
+    def decode(value: _t.Any) -> _t.Any:
+        if not isinstance(value, str):
+            return value
+        padded = value + "=" * (-len(value) % 4)
+        try:
+            if urlsafe:
+                return _base64.urlsafe_b64decode(padded)
+            return _base64.b64decode(padded, validate=True)
+        except ValueError as error:
+            raise ValueError(f"invalid base64 data: {error}") from None
+
+    return decode
+
+
+Base64Bytes = _t.Annotated[
+    bytes,
+    _p.BeforeValidator(_b64decode(False)),
+    _p.PlainSerializer(lambda value: _base64.b64encode(value).decode("ascii"), return_type=str, when_used="json"),
+]
+"""Bytes sent as standard base64 text."""
+
+Base64UrlBytes = _t.Annotated[
+    bytes,
+    _p.BeforeValidator(_b64decode(True)),
+    _p.PlainSerializer(
+        lambda value: _base64.urlsafe_b64encode(value).decode("ascii").rstrip("="), return_type=str, when_used="json"
+    ),
+]
+"""Bytes sent as unpadded base64url text."""
+
+
+def unknown_member(cls: type, value: object) -> _t.Any:
+    """``features.enum-unknown``: a pseudo-member named UNKNOWN that keeps (and re-encodes) an unknown value."""
+    base = next((b for b in cls.__mro__[1:] if b in (str, int, float)), None)
+    if isinstance(value, bool) or (base is not None and not isinstance(value, base)):
+        return None
+    member = base.__new__(cls, value) if base is not None else object.__new__(cls)  # type: ignore[call-overload]
+    member._name_ = "UNKNOWN"
+    member._value_ = value
+    return member
+
+
+def pattern(regex: str) -> _t.Any:
+    """A ``@pattern`` check run with Python's ``re`` (searched, like JSON Schema patterns)."""
+    compiled = _re.compile(regex)
+
+    def check(value: str) -> str:
+        if compiled.search(value) is None:
+            raise ValueError(f"string does not match pattern {regex!r}")
+        return value
+
+    return _p.AfterValidator(check)

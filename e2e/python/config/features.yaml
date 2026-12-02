@@ -1,0 +1,12 @@
+emit:
+  - "@abhigyakrishna/tspgen-python"
+options:
+  "@abhigyakrishna/tspgen-python":
+    emitter-output-dir: "{project-root}/../generated/features"
+    package: features.models
+    features:
+      enum-unknown: true
+    targets:
+      - "@abhigyakrishna/tspgen-python-httpx-client": { package: features.client }
+      - "@abhigyakrishna/tspgen-python-fastapi-server": { package: features.fastapi_server }
+      - "@abhigyakrishna/tspgen-python-django-server": { package: features.django_server }

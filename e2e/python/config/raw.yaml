@@ -1,0 +1,12 @@
+emit:
+  - "@abhigyakrishna/tspgen-python"
+options:
+  "@abhigyakrishna/tspgen-python":
+    emitter-output-dir: "{project-root}/../generated/raw"
+    package: raw.models
+    features:
+      raw-streams: true
+    targets:
+      - "@abhigyakrishna/tspgen-python-httpx-client": { package: raw.client }
+      - "@abhigyakrishna/tspgen-python-fastapi-server": { package: raw.fastapi_server }
+      - "@abhigyakrishna/tspgen-python-django-server": { package: raw.django_server }

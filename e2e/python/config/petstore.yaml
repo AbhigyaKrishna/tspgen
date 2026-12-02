@@ -1,0 +1,10 @@
+emit:
+  - "@abhigyakrishna/tspgen-python"
+options:
+  "@abhigyakrishna/tspgen-python":
+    emitter-output-dir: "{project-root}/../generated/petstore"
+    package: petstore.models
+    targets:
+      - "@abhigyakrishna/tspgen-python-httpx-client": { package: petstore.client }
+      - "@abhigyakrishna/tspgen-python-fastapi-server": { package: petstore.fastapi_server }
+      - "@abhigyakrishna/tspgen-python-django-server": { package: petstore.django_server }
