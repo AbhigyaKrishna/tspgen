@@ -10,8 +10,23 @@
 }
 
 <% } %>func escapedRoute(path string) string {
-	// Catch-all wildcards (*name) stay unescaped; routes never contain a literal "*".
-	return strings.ReplaceAll((&url.URL{Path: path}).EscapedPath(), "%2A", "*")
+	// Catch-all wildcards (*name) and params (:name) stay unescaped; percent-encoded literals are not double-escaped.
+	segments := strings.Split(path, "/")
+	for i, seg := range segments {
+		if strings.HasPrefix(seg, ":") || strings.HasPrefix(seg, "*") || seg == "" {
+			continue
+		}
+		if unescaped, err := url.PathUnescape(seg); err == nil {
+			parts := strings.Split(unescaped, "/")
+			for j, part := range parts {
+				parts[j] = (&url.URL{Path: part}).EscapedPath()
+			}
+			segments[i] = strings.Join(parts, "%2F")
+		} else {
+			segments[i] = (&url.URL{Path: seg}).EscapedPath()
+		}
+	}
+	return strings.Join(segments, "/")
 }
 
 func pathValue(c *gin.Context, key string) (string, error) {
@@ -39,10 +54,37 @@ func pathRest(c *gin.Context, key string) (string, error) {
 <% if (it.handler && it.opentelemetry) { %>
 type ginContextKey struct{}
 
+type otelGinWriter struct {
+	gin.ResponseWriter
+	wrapped http.ResponseWriter
+}
+
+func (w *otelGinWriter) WriteHeader(code int) {
+	w.wrapped.WriteHeader(code)
+}
+
+func (w *otelGinWriter) Write(data []byte) (int, error) {
+	return w.wrapped.Write(data)
+}
+
+func (w *otelGinWriter) WriteString(s string) (int, error) {
+	return w.wrapped.Write([]byte(s))
+}
+
+func (w *otelGinWriter) WriteHeaderNow() {
+	if !w.ResponseWriter.Written() {
+		w.wrapped.WriteHeader(w.ResponseWriter.Status())
+	}
+	w.ResponseWriter.WriteHeaderNow()
+}
+
 // openTelemetry traces each request with otelhttp, naming spans by the matched Gin route.
 func openTelemetry(operation string) gin.HandlerFunc {
 	traced := otelhttp.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := r.Context().Value(ginContextKey{}).(*gin.Context)
+		origWriter := c.Writer
+		c.Writer = &otelGinWriter{ResponseWriter: origWriter, wrapped: w}
+		defer func() { c.Writer = origWriter }()
 		c.Request = r
 		c.Next()
 	}), operation, otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {

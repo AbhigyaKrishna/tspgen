@@ -7,7 +7,10 @@ internal suspend fun ApplicationCall.respondMultipart(status: HttpStatusCode, me
         for (part in parts) {
             var disposition = io.ktor.http.ContentDisposition("form-data").withParameter("name", part.name)
             part.filename?.let { disposition = disposition.withParameter("filename", it) }
-            writeStringUtf8("--$boundary\r\nContent-Disposition: $disposition\r\nContent-Type: ${part.contentType}\r\n\r\n")
+            val partContentType = ContentType.parse(part.contentType.also {
+                require(it.none { ch -> ch == '\r' || ch == '\n' || ch == '\u0000' }) { "Invalid multipart part Content-Type" }
+            })
+            writeStringUtf8("--$boundary\r\nContent-Disposition: $disposition\r\nContent-Type: $partContentType\r\n\r\n")
             writeFully(part.bytes)
             writeStringUtf8("\r\n")
         }

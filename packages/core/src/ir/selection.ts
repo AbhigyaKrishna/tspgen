@@ -35,12 +35,15 @@ export function selectApi(program: Program, api: ApiIR, options: SelectionOption
   );
   const selected = api.services
     .filter((s) => !services || services.has(s.id))
-    .map((s) => ({
-      ...s,
-      groups: s.groups
+    .map((s) => {
+      const groups = s.groups
         .map((g) => ({ ...g, operations: g.operations.filter((o) => !operations || operations.has(o.id)) }))
-        .filter((g) => !operations || g.operations.length > 0),
-    }));
+        .filter((g) => !operations || g.operations.length > 0);
+      if (!operations) return { ...s, groups };
+      const usedAuth = new Set(groups.flatMap((g) => g.operations.flatMap((o) => o.auth?.options.flat() ?? [])));
+      return { ...s, groups, auth: s.auth.filter((scheme) => usedAuth.has(scheme.id)) };
+    })
+    .filter((s) => !operations || s.groups.length > 0);
   if (options["model-collection"] !== "reachable") return { ...api, services: selected };
   const { retained, scalars } = reachableTypes(api.types, selected, roots ?? new Set());
   return {
@@ -77,7 +80,7 @@ function reachableTypes(types: TypeIR[], services: ApiIR["services"], roots: Set
     if (record.kind === "scalar" && record.custom) scalars.add((record.custom as { id: string }).id);
     if (record.kind === "named" && typeof record.id === "string") include(record.id);
     for (const [key, child] of Object.entries(record)) {
-      if (key !== "decorators" && key !== "namespaceDecorators") visit(child);
+      if (key !== "decorators" && key !== "namespaceDecorators" && key !== "default") visit(child);
     }
   };
   visit(services);

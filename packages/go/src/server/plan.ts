@@ -102,10 +102,11 @@ function operationSection(unit: ServerOperationUnit, context: ServerFileContext)
 }
 
 function serverOperationImports(plans: GoServerOperation[], context: ServerFileContext): string[] {
-  const { ir, transport } = context;
+  const { ir, transport, opentelemetry } = context;
   const errors = plans.flatMap((op) => op.errors);
   return [
     "bytes", "context", "errors", "fmt", "io", "mime/multipart", "net/http", "strings", "github.com/coder/websocket",
+    ...(opentelemetry ? [OTELHTTP_IMPORT] : []),
     ...transport.imports,
     ir.module,
     ...plans.flatMap((op) => op.imports),
@@ -167,7 +168,7 @@ export function planServerFiles(ir: GoIR, ctx: TargetContext, transport: GoServe
     files.push(httpModuleFile("server", ir, ctx, options, version, transport.moduleTemplate, requires));
   }
   const imports = [
-    "bufio", "bytes", "context", "errors", "fmt", "io", "mime", "mime/multipart", "net/http", "net/textproto", "reflect",
+    "bufio", "bytes", "context", "encoding/json", "errors", "fmt", "io", "mime", "mime/multipart", "net/http", "net/textproto", "reflect",
     "strconv", "strings", "github.com/coder/websocket", OTELHTTP_IMPORT, ir.module, ...transport.imports,
   ];
   const sections = runtimeSections(ctx, options, service, wire, transport, features);

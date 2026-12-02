@@ -8,6 +8,7 @@ import decimal as _decimal
 import email.utils as _email_utils
 import functools as _functools
 import re as _re
+import secrets as _secrets
 import typing as _t
 
 import annotated_types as _at
@@ -89,8 +90,8 @@ SafeInt = _bounded(-(2**53 - 1), 2**53 - 1)
 EXACT = {"tspgen_exact_numbers": True}
 """Serialization context of generated clients and servers: decimals keep every digit on the wire (``exact_json``)."""
 
-_EXACT_MARK = "tspgen-exact-number-5c1e9a:"
-_EXACT_PATTERN = _re.compile(rb'"tspgen-exact-number-5c1e9a:([-+0-9.eE]+)"')
+_EXACT_MARK = "tspgen-exact-number-" + _secrets.token_hex(16) + ":"
+_EXACT_PATTERN = _re.compile(b'"' + _re.escape(_EXACT_MARK.encode("ascii")) + rb'([-+0-9.eE]+)"')
 
 
 def _decimal_json(value: _decimal.Decimal, info: _p.SerializationInfo) -> _t.Any:
@@ -103,7 +104,7 @@ def _decimal_json(value: _decimal.Decimal, info: _p.SerializationInfo) -> _t.Any
     return float(value)
 
 
-_LONG_NUMBER = _re.compile(rb"(?<![\w.\"])-?\d[\d.eE+-]{15,}")
+_LONG_NUMBER = _re.compile(rb'"(?:[^"\\]|\\.)*"?|(?<![\w.])(-?\d[\d.eE+-]{15,})')
 
 
 def validate_json(adapter: _t.Any, content: bytes | str) -> _t.Any:
@@ -113,16 +114,20 @@ def validate_json(adapter: _t.Any, content: bytes | str) -> _t.Any:
     """
     raw = content.encode("utf-8") if isinstance(content, str) else content
     validate = getattr(adapter, "validate_python", None) or adapter.model_validate
-    if _LONG_NUMBER.search(raw):
+    if any(match.group(1) for match in _LONG_NUMBER.finditer(raw)):
         import json as _json
 
-        return validate(_json.loads(raw, parse_float=_decimal.Decimal))
+        try:
+            decoded = _json.loads(raw, parse_float=_decimal.Decimal)
+        except RecursionError:
+            raise ValueError("JSON nesting too deep") from None
+        return validate(decoded)
     return (getattr(adapter, "validate_json", None) or adapter.model_validate_json)(raw)
 
 
 def exact_json(content: bytes) -> bytes:
     """Turns the exact-number marks of JSON serialized with the ``EXACT`` context into JSON numbers."""
-    if b"tspgen-exact-number-5c1e9a:" not in content:
+    if _EXACT_MARK.encode("ascii") not in content:
         return content
     return _EXACT_PATTERN.sub(rb"\1", content)
 
@@ -165,7 +170,10 @@ def _parse_timestamp(value: _t.Any) -> _t.Any:
     if isinstance(value, str) and _re.fullmatch(r"-?\d+(\.\d+)?", value):
         value = float(value)
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return _dt.datetime.fromtimestamp(value, tz=_dt.timezone.utc)
+        try:
+            return _dt.datetime.fromtimestamp(value, tz=_dt.timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            raise ValueError("timestamp out of range") from None
     return value
 
 
@@ -182,7 +190,10 @@ def _duration(unit: float) -> _t.Callable[[_t.Any], _t.Any]:
         if isinstance(value, str) and _re.fullmatch(r"-?\d+(\.\d+)?", value):
             value = float(value)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return _dt.timedelta(seconds=value * unit)
+            try:
+                return _dt.timedelta(seconds=value * unit)
+            except (OverflowError, OSError, ValueError):
+                raise ValueError("duration out of range") from None
         return value
 
     return parse
@@ -214,6 +225,9 @@ DurationMillisecondsInt = _t.Annotated[
 ]
 
 
+_URLSAFE = str.maketrans("-_", "+/")
+
+
 def _b64decode(urlsafe: bool) -> _t.Callable[[_t.Any], _t.Any]:
     def decode(value: _t.Any) -> _t.Any:
         if not isinstance(value, str):
@@ -221,7 +235,9 @@ def _b64decode(urlsafe: bool) -> _t.Callable[[_t.Any], _t.Any]:
         padded = value + "=" * (-len(value) % 4)
         try:
             if urlsafe:
-                return _base64.urlsafe_b64decode(padded)
+                if not _re.fullmatch(r"[A-Za-z0-9_-]*={0,2}", value):
+                    raise ValueError("non-base64url character")
+                return _base64.b64decode(padded.translate(_URLSAFE), validate=True)
             return _base64.b64decode(padded, validate=True)
         except ValueError as error:
             raise ValueError(f"invalid base64 data: {error}") from None

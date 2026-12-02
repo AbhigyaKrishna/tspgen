@@ -98,6 +98,7 @@ interface CollectorOptions {
 export class TypeCollector {
   private readonly types = new Map<string, TypeIR>();
   private readonly idMaps = new Map<number, Map<Type, string>>();
+  private readonly sources = new Map<string, Type>();
   private visibility = Visibility.Read;
   private readonly metadata;
 
@@ -107,8 +108,15 @@ export class TypeCollector {
     if (!ids) this.idMaps.set(visibility, ids = new Map());
     return ids;
   }
-  /** Template declarations checked by `declarationGeneric` (true while being checked, for recursion). */
+
+  private recordId(type: Type, id: string): void {
+    this.ids.set(type, id);
+    if (!this.sources.has(id)) this.sources.set(id, type);
+  }
+  /** Template declarations checked by `declarationGeneric`. */
   private readonly genericDeclarations = new Map<Model, boolean>();
+  /** Declarations currently being checked by `declarationGeneric` (to avoid permanently caching tentative cycle results). */
+  private readonly genericVisiting = new Set<Model>();
   /** `genericsFor` results by declaration, so a `generics` callback runs once per template declaration. */
   private readonly genericsCache = new Map<Model, boolean>();
   /** Ids already reported by `version-conflict`. */
@@ -233,8 +241,7 @@ export class TypeCollector {
 
   /** The TypeSpec type collected under `id`, if any. */
   sourceOf(id: string): Type | undefined {
-    for (const ids of this.idMaps.values()) for (const [type, typeId] of ids) if (typeId === id) return type;
-    return undefined;
+    return this.sources.get(id);
   }
 
   /** The type collected under `id`, if any. */
@@ -337,7 +344,7 @@ export class TypeCollector {
     const existing = this.ids.get(type);
     if (existing) return { kind: "named", id: existing };
     const id = `$tuple.${typeId(type)}${this.options.payloadVisibility ? `#${this.visibility}` : ""}`;
-    this.ids.set(type, id);
+    this.recordId(type, id);
     if (!this.types.has(id)) {
       const name = pascal(hint);
       const tuple: ModelIR = { kind: "model", id, name, namespace: [], decorators: {}, properties: [], tuple: true };
@@ -375,7 +382,7 @@ export class TypeCollector {
     if (!data) return ref;
     const target = ref.kind === "nullable" ? ref.of : ref;
     const arrayEncoding = data.encoding?.split(".").at(-1);
-    if (this.options.wireEncodings && target.kind === "array" && arrayEncoding && arrayEncoding in ARRAY_DELIMITERS) {
+    if (this.options.wireEncodings && target.kind === "array" && arrayEncoding && Object.hasOwn(ARRAY_DELIMITERS, arrayEncoding)) {
       const encoded: TypeRef = { ...target, delimiter: ARRAY_DELIMITERS[arrayEncoding] };
       return ref.kind === "nullable" ? { kind: "nullable", of: encoded } : encoded;
     }
@@ -441,9 +448,16 @@ export class TypeCollector {
 
   /** Models carrying HTTP metadata/body properties describe requests/responses, not data. */
   private isHttpEnvelope(model: Model): boolean {
-    return [...model.properties.values()].some(
-      (p) => isMetadata(this.program, p) || isBody(this.program, p) || isBodyRoot(this.program, p),
-    );
+    for (let current: Model | undefined = model; current; current = current.baseModel) {
+      if (
+        [...current.properties.values()].some(
+          (p) => isMetadata(this.program, p) || isBody(this.program, p) || isBodyRoot(this.program, p),
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The type of the `@body` / `@bodyRoot` property of an HTTP envelope model, if it has one. */
@@ -564,9 +578,16 @@ export class TypeCollector {
   private declarationGeneric(declaration: Model): boolean {
     const known = this.genericDeclarations.get(declaration);
     if (known !== undefined) return known;
-    this.genericDeclarations.set(declaration, true); // assume true while recursing into itself
-    const ok = [...declaration.properties.values()].every((p) => this.genericSafe(p.type));
-    this.genericDeclarations.set(declaration, ok);
+    if (this.genericVisiting.has(declaration)) return true;
+    const isRoot = this.genericVisiting.size === 0;
+    this.genericVisiting.add(declaration);
+    let ok: boolean;
+    try {
+      ok = [...declaration.properties.values()].every((p) => this.genericSafe(p.type));
+    } finally {
+      this.genericVisiting.delete(declaration);
+    }
+    if (!ok || isRoot) this.genericDeclarations.set(declaration, ok);
     return ok;
   }
 
@@ -619,7 +640,12 @@ export class TypeCollector {
   private spreadSource(model: Model): Model | undefined {
     if (model.name || model.sourceModels.length !== 1) return undefined;
     const [source] = model.sourceModels;
-    return source.usage === "spread" && source.model.name ? source.model : undefined;
+    if (source.usage !== "spread" || !source.model.name) return undefined;
+    if (model.baseModel || (model.indexer && model.indexer !== source.model.indexer)) return undefined;
+    for (const prop of model.properties.values()) {
+      if (!isMetadata(this.program, prop) && !prop.sourceProperty) return undefined;
+    }
+    return source.model;
   }
 
   private scalarRef(scalar: Scalar): TypeRef {
@@ -696,7 +722,7 @@ export class TypeCollector {
   private collected(type: Model | Union | Enum, id: string): boolean {
     if (!this.types.has(id)) return false;
     const first = this.sourceOf(id);
-    this.ids.set(type, id);
+    this.recordId(type, id);
     if (first && shape(first) !== shape(type) && !this.conflicts.has(id)) {
       this.conflicts.add(id);
       reportDiagnostic(this.program, { code: "version-conflict", format: { id }, target: type });
@@ -724,7 +750,7 @@ export class TypeCollector {
     if (existing) return existing;
     const { id, name, namespace } = this.identify(model, hint);
     if (this.collected(model, id)) return id;
-    this.ids.set(model, id);
+    this.recordId(model, id);
     const ir: ModelIR = {
       kind: "model",
       id,
@@ -763,12 +789,25 @@ export class TypeCollector {
 
   private discriminatorMapping(model: Model, property: string): Record<string, string> {
     const mapping: Record<string, string> = {};
-    for (const derived of model.derivedModels) {
-      const prop = derived.properties.get(property);
-      if (!prop) continue;
-      const id = this.collectModel(derived, derived.name);
-      for (const value of literalValues(prop.type)) mapping[String(value)] = id;
-    }
+    const seen = new Set<Model>();
+    const visit = (current: Model): void => {
+      for (const derived of current.derivedModels) {
+        if (seen.has(derived)) continue;
+        seen.add(derived);
+        const prop = derived.properties.get(property);
+        if (prop) {
+          const values = literalValues(prop.type);
+          if (values.length > 0) {
+            const id = this.collectModel(derived, derived.name);
+            for (const value of values) {
+              Object.defineProperty(mapping, String(value), { value: id, enumerable: true, writable: true, configurable: true });
+            }
+          }
+        }
+        visit(derived);
+      }
+    };
+    visit(model);
     return mapping;
   }
 
@@ -782,7 +821,9 @@ export class TypeCollector {
       ...docInfo(this.program, state),
       decorators: collectDecorators(prop),
     };
-    const constraints = this.constraints(state);
+    const constraints = this.mentionsTemplateParameter(prop.type)
+      ? this.collectConstraints([state])
+      : this.constraints(state);
     if (constraints) ir.constraints = constraints;
     if (state.defaultValue) ir.default = this.options.exactLiterals ? collectDefault(this.program, state.defaultValue, state.type)
       : serializeValueAsJson(this.program, state.defaultValue, state.type);
@@ -843,7 +884,7 @@ export class TypeCollector {
     if (existing) return existing;
     const { id, name, namespace } = this.identify(e, e.name);
     if (this.collected(e, id)) return id;
-    this.ids.set(e, id);
+    this.recordId(e, id);
     const ir: EnumIR = {
       kind: "enum",
       id,
@@ -892,7 +933,7 @@ export class TypeCollector {
     if (existing) return existing;
     const { id, name, namespace } = this.identify(union, hint);
     if (this.collected(union, id)) return id;
-    this.ids.set(union, id);
+    this.recordId(union, id);
     const ir: UnionIR = {
       kind: "union",
       id,
@@ -937,7 +978,7 @@ export class TypeCollector {
     if (existing) return existing;
     const { id, name, namespace } = this.identify(union, hint);
     if (this.collected(union, id)) return id;
-    this.ids.set(union, id);
+    this.recordId(union, id);
     const ir: UnionIR = {
       kind: "union",
       id,
@@ -995,10 +1036,13 @@ function defaultEventContentType(type: Type): string {
 /** What distinguishes versions of a declaration: its properties, members or variants. */
 function shape(type: Type): string {
   switch (type.kind) {
-    case "Model":
-      return [...type.properties.values()].map((p) => `${p.name}${p.optional ? "?" : ""}:${typeId(p.type)}`).join(",");
+    case "Model": {
+      const base = type.baseModel ? `extends:${typeId(type.baseModel)}|` : "";
+      const indexer = type.indexer ? `[${typeId(type.indexer.value)}]|` : "";
+      return base + indexer + [...type.properties.values()].map((p) => `${p.name}${p.optional ? "?" : ""}:${typeId(p.type)}`).join(",");
+    }
     case "Enum":
-      return [...type.members.values()].map((m) => `${m.name}=${m.value ?? ""}`).join(",");
+      return [...type.members.values()].map((m) => `${m.name}=${m.value ?? m.name}`).join(",");
     case "Union":
       return [...type.variants.values()].map((v) => `${String(v.name)}:${typeId(v.type)}`).join(",");
     default:
@@ -1065,8 +1109,23 @@ function literalValues(type: Type): (string | number | boolean)[] {
 function templateArgsName(type: Model | Union | Enum): string {
   const args = (type as { templateMapper?: { args: readonly unknown[] } }).templateMapper?.args ?? [];
   return args
-    .map((a) => {
-      if (!a || typeof a !== "object" || !("name" in a) || typeof a.name !== "string") return "";
+    .map((raw) => {
+      if (!raw || typeof raw !== "object") return "";
+      const a =
+        "entityKind" in raw && raw.entityKind === "Indeterminate" && "type" in raw && raw.type && typeof raw.type === "object"
+          ? raw.type
+          : raw;
+      if ("kind" in a && (a.kind === "String" || a.kind === "Number" || a.kind === "Boolean") && "value" in a) {
+        return pascal(String(a.value));
+      }
+      if (
+        "valueKind" in a &&
+        (a.valueKind === "StringValue" || a.valueKind === "NumericValue" || a.valueKind === "BooleanValue") &&
+        "value" in a
+      ) {
+        return pascal(String(a.value));
+      }
+      if (!("name" in a) || typeof a.name !== "string") return "";
       // Nested instances contribute their own arguments, so Maybe<Maybe<int32>> and Maybe<Maybe<string>> differ.
       const nested =
         "kind" in a && (a.kind === "Model" || a.kind === "Union" || a.kind === "Enum")

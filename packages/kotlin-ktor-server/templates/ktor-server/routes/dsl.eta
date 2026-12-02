@@ -4,8 +4,8 @@
 
 <% } -%>
 <%= it.h.visibility(it) %>fun Route.<%= fn.name %>(service: <%= u.serviceName %>) {
-<% if (it.authCombinations) { -%>
-    application.plugin(Authentication).configure { installAuthCombinations() }
+<% if (fn.combinations?.length) { -%>
+    application.plugin(Authentication).configure { installAuthCombinations(setOf(<%~ fn.combinations.map((n) => it.h.str(n)).join(", ") %>)) }
 <% } -%>
 <% if (fn.prefix) { -%>
     route(<%~ it.h.str(fn.prefix) %>) {

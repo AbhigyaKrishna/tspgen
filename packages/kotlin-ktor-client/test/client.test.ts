@@ -44,7 +44,7 @@ class PetsClient(
     private val baseUrl: String,
 ) {
     suspend fun get(petId: Long, trace: String? = null): Pet {
-        return executeApiRequest(http, baseUrl, HttpMethod.Get, listOf("pets", petId.toString()), {
+        return executeApiRequest(this@PetsClient.http, this@PetsClient.baseUrl, HttpMethod.Get, listOf("pets", petId.toString()), {
             trace?.let { header("x-trace", it) }
         }, { response ->
             if (response.status.isSuccess()) {
@@ -65,7 +65,7 @@ class PetsClient(
     const { outputs } = await client().compile(spec);
     expect(outputs[`${DIR}/PetsClient.kt`]).toContain(`
     suspend fun create(pet: Pet): CreateResult {
-        return executeApiRequest(http, baseUrl, HttpMethod.Post, listOf("pets"), {
+        return executeApiRequest(this@PetsClient.http, this@PetsClient.baseUrl, HttpMethod.Post, listOf("pets"), {
             contentType(ContentType.parse("application/json"))
             setBody(pet)
         }, { response ->

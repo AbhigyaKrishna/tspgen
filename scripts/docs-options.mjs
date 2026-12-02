@@ -9,8 +9,11 @@ const START = "<!-- options:start -->";
 const END = "<!-- options:end -->";
 
 const load = (pkg) => import(pathToFileURL(resolve(ROOT, "packages", pkg, "dist/index.js")).href);
-const cell = (text) => String(text).replaceAll("|", "\\|").replaceAll("\n", " ");
-const code = (value) => `\`${typeof value === "string" ? value : JSON.stringify(value)}\``;
+const cell = (text) => String(text).replaceAll("|", "\\|").replace(/\r?\n/g, " ");
+const code = (value) => {
+  const text = typeof value === "string" ? value : JSON.stringify(value);
+  return text.includes("`") ? `\`\` ${text} \`\`` : `\`${text}\``;
+};
 
 function kind(schema) {
   if (Array.isArray(schema.enum)) return schema.enum.map(code).join(" \\| ");

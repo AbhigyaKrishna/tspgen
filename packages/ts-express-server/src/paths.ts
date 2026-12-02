@@ -11,6 +11,8 @@ export interface ExpressRoute {
   path?: string;
   regex?: string;
   groups: Map<string, string>;
+  /** Segment-by-segment specificity rank for sorting WebSocket / RegExp routes. */
+  rank?: number[];
 }
 
 function expression(piece: PathPiece): string {
@@ -24,7 +26,13 @@ function literal(text: string): string {
 
 const identifier = (wire: string) => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(wire);
 const name = (wire: string) => (identifier(wire) ? wire : JSON.stringify(wire));
-const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+const escapeRegex = (text: string) =>
+  text
+    .replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")
+    .replace(/\r/g, "\\r")
+    .replace(/\n/g, "\\n")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 
 /** The Express path string, or undefined when the template needs a RegExp. */
 function stringRoute(op: TsOperation, segments: PathPiece[][]): string | undefined {
@@ -86,17 +94,32 @@ export function expressRoute(program: Program, op: TsOperation, forceRegex = fal
     return key;
   };
   let source = "^";
+  const segmentRank: number[] = [];
   for (const pieces of segments) {
     const own = pieces.length === 1 && pieces[0]!.kind === "param" && pieces[0].operator === "/";
     if (!own) source += "\\/";
-    for (const piece of pieces) {
+    let maxPieceRank = 0;
+    for (let j = 0; j < pieces.length; j++) {
+      const piece = pieces[j]!;
       if (piece.kind === "literal") {
         source += escapeRegex(piece.text);
         continue;
       }
       if (piece.operator === "#") continue;
+      maxPieceRank = Math.max(maxPieceRank, piece.operator === "+" ? 2 : 1);
       const optional = param(piece.name)?.optional ?? false;
-      const value = piece.operator === "+" ? ".+?" : piece.operator === "." ? "[^/]*?" : piece.operator === ";" ? "[^/;]*" : "[^/,]+";
+      const next = pieces[j + 1];
+      const hasCommaFollower = next?.kind === "param" && next.continued === true;
+      const value =
+        piece.operator === "+"
+          ? ".+?"
+          : piece.operator === "."
+            ? "[^/]*?"
+            : piece.operator === ";"
+              ? "[^/;]*"
+              : hasCommaFollower || piece.continued
+                ? "[^/,]+"
+                : "[^/]+";
       const prefix =
         piece.operator === "/" ? "\\/"
           : piece.operator === "." ? "\\."
@@ -106,23 +129,25 @@ export function expressRoute(program: Program, op: TsOperation, forceRegex = fal
       const capture = "(?<" + group(piece.name) + ">" + value + ")";
       source += optional ? "(?:" + prefix + capture + ")?" : prefix + capture;
     }
+    segmentRank.push(maxPieceRank);
   }
   if (source === "^") source += "\\/";
-  return { regex: source + "\\/?$", groups };
+  return { regex: source + "\\/?$", groups, rank: segmentRank };
 }
 
 /**
  * Sort key so that, segment by segment, literals come before parameters and parameters before wildcards: Express
  * matches routes in registration order, so `/pets/search` must precede `/pets/:id`. RegExp routes go last.
  */
-function routeRank(route: ExpressRoute): number[] {
-  if (route.regex !== undefined) return [3];
-  return route.path!.split("/").filter((s) => s !== "").map((s) => (s.startsWith("*") || s.startsWith("{/*") ? 2 : s.startsWith(":") || s.startsWith("{/:") ? 1 : 0));
+function routeRank(route: ExpressRoute, useSegmentRank = false): number[] {
+  if (route.regex !== undefined) return useSegmentRank && route.rank ? route.rank : [3];
+  const tokens = route.path!.match(/\{[^}]+\}|[^/]+/g) ?? [];
+  return tokens.map((s) => (s.startsWith("*") || s.startsWith("{/*") ? 2 : s.startsWith(":") || s.startsWith("{/:") ? 1 : 0));
 }
 
-export function compareRoutes(a: ExpressRoute, b: ExpressRoute): number {
-  const ra = routeRank(a);
-  const rb = routeRank(b);
+export function compareRoutes(a: ExpressRoute, b: ExpressRoute, useSegmentRank = false): number {
+  const ra = routeRank(a, useSegmentRank);
+  const rb = routeRank(b, useSegmentRank);
   for (let i = 0; i < Math.max(ra.length, rb.length); i++) {
     const x = ra[i] ?? -1;
     const y = rb[i] ?? -1;

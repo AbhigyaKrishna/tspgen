@@ -30,7 +30,7 @@ function isQuery(op: TsOperation): boolean {
 
 /** No body or a JSON one; uploads (even a file body declared `application/json`), raw binary and JSON Lines bodies are not. */
 function isJson(op: TsOperation): boolean {
-  return !op.body || (!isUpload(op) && !op.body.binary && !op.body.jsonLines && !op.body.rawStream && op.body.contentType.includes("json"));
+  return !op.body || (!isUpload(op) && !op.body.binary && !op.body.jsonLines && !op.body.rawStream && op.body.contentType.toLowerCase().includes("json"));
 }
 
 /** The chunks of a raw custom stream (bytes, or text in the response/declared charset). */
@@ -274,13 +274,16 @@ export const nextjsHelpers = {
   pathParts(op: TsOperation, ref: (p: TsParam) => string): { text: string; dynamic: boolean } {
     const template = (op.uriTemplate ?? op.path).replace(/\{[?&][^}]*\}/g, "");
     let dynamic = false;
-    const escape = (text: string) => text.replace(/[`\\]|\$\{/g, (m) => `\\${m}`);
-    const out = template.replace(/\{([+#./;]?)([^}]+)\}|([^{]+)/g, (match, operator: string | undefined, vars: string | undefined, literal: string | undefined) => {
-      if (literal !== undefined) return escape(literal);
+    const escape = (text: string, followedByBrace = false) => {
+      const escaped = text.replace(/[`\\]|\$\{/g, (m) => `\\${m}`);
+      return followedByBrace && escaped.endsWith("$") ? `${escaped.slice(0, -1)}\\$` : escaped;
+    };
+    const out = template.replace(/\{([+#./;]?)([^}]+)\}|([^{]+)/g, (match, operator: string | undefined, vars: string | undefined, literal: string | undefined, offset: number) => {
+      if (literal !== undefined) return escape(literal, template[offset + match.length] === "{");
       const pieces = vars!.split(",").map((v) => v.replace(/[*]$|:\d+$/, ""));
       return pieces.map((wire, i) => {
         const p = op.params.find((x) => x.location === "path" && x.wireName === wire);
-        if (!p) return escape(match);
+        if (!p) return escape(match, template[offset + match.length] === "{");
         dynamic = true;
         const value = paramValue(p, ref(p));
         const text = p.type.date && !p.type.dateWire ? `${ref(p)}.toISOString()` : `String(${value})`;
@@ -297,14 +300,19 @@ export const nextjsHelpers = {
   pathExpr(op: TsOperation): string {
     if (op.uriTemplate || op.params.some((p) => p.location === "path" && p.optional)) return nextjsHelpers.pathTemplate(op, (p) => `params.${p.name}`);
     let dynamic = false;
-    const path = op.path.replace(/\{([^}]+)\}/g, (match, wire: string) => {
+    const escape = (text: string, followedByBrace = false) => {
+      const escaped = text.replace(/[`\\]|\$\{/g, (m) => `\\${m}`);
+      return followedByBrace && escaped.endsWith("$") ? `${escaped.slice(0, -1)}\\$` : escaped;
+    };
+    const path = op.path.replace(/\{([^}]+)\}|([^{]+)/g, (match, wire: string | undefined, literal: string | undefined, offset: number) => {
+      if (literal !== undefined) return escape(literal, op.path[offset + match.length] === "{");
       const param = op.params.find((p) => p.location === "path" && p.wireName === wire);
-      if (!param) return match;
+      if (!param) return escape(match, op.path[offset + match.length] === "{");
       dynamic = true;
       const value = param.type.date && !param.type.dateWire ? `params.${param.name}.toISOString()` : `String(${paramValue(param, `params.${param.name}`)})`;
       return `\${encodeURIComponent(${value})}`;
     });
-    return dynamic ? `\`${path}\`` : str(path);
+    return dynamic ? `\`${path}\`` : str(op.path);
   },
 
   /** Extra `RequestSpec` properties (query, headers, cookies, body, auth descriptor) as `key: value,` lines. */

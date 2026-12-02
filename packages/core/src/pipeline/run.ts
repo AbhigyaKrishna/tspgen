@@ -4,7 +4,7 @@ import { mergeFeatures, type ResolvedFeatures } from "../features.js";
 import { loadSseLibraries, usesSseLibraries } from "../ir/sse.js";
 import { loadVersioning, resolveServices } from "../ir/versioning.js";
 import { errorMessage, reportDiagnostic } from "../lib.js";
-import { normalizeDir, writeOutputs, type OutputFile } from "../output/manifest.js";
+import { isSafeRelative, normalizeDir, writeOutputs, type OutputFile } from "../output/manifest.js";
 import { relativeOutputPath } from "../output/paths.js";
 import type { PluginContext, TspGenPlugin } from "../plugins/plugin.js";
 import { resolveMeta, type MetaScopes } from "../meta.js";
@@ -127,6 +127,14 @@ export async function runPipeline<L>(input: PipelineOptions<L>): Promise<void> {
 
   const seen = new Set<string>();
   for (const file of files) {
+    if (!isSafeRelative(file.path)) {
+      reportDiagnostic(program, {
+        code: "template-error",
+        format: { template: file.template, file: file.path, message: `Unsafe output path '${file.path}' escapes the output directory.` },
+        target: NoTarget,
+      });
+      return;
+    }
     const absolute = resolvePath(file.outputDir ?? opts.outputDir, file.path);
     if (seen.has(absolute)) {
       reportDiagnostic(program, { code: "duplicate-file", format: { file: absolute }, target: NoTarget });
@@ -145,15 +153,13 @@ export async function runPipeline<L>(input: PipelineOptions<L>): Promise<void> {
   const outputs = new Map<string, OutputFile[]>([[opts.outputDir, []]]);
   let failed = false;
   for (const file of files) {
+    let content: string;
     try {
-      let content = engine.render(file.template, {
+      content = engine.render(file.template, {
         ...file.data,
         features: { ...features.values, ...file.features },
         ctx: { language: language.name, options: emitterOptions, headerText },
       });
-      if (language.format) content = await language.format(file.path, content);
-      const dir = file.outputDir ?? opts.outputDir;
-      outputs.set(dir, [...(outputs.get(dir) ?? []), { path: file.path, content }]);
     } catch (error) {
       failed = true;
       reportDiagnostic(program, {
@@ -161,7 +167,25 @@ export async function runPipeline<L>(input: PipelineOptions<L>): Promise<void> {
         format: { template: file.template, file: file.path, message: errorMessage(error) },
         target: NoTarget,
       });
+      continue;
     }
+    if (language.format) {
+      try {
+        content = await language.format(file.path, content);
+      } catch (error) {
+        failed = true;
+        reportDiagnostic(program, {
+          code: "template-error",
+          format: { template: file.template, file: file.path, message: `Formatter failed: ${errorMessage(error)}` },
+          target: NoTarget,
+        });
+        continue;
+      }
+    }
+    const dir = file.outputDir ?? opts.outputDir;
+    let list = outputs.get(dir);
+    if (!list) outputs.set(dir, (list = []));
+    list.push({ path: file.path, content });
   }
   if (failed) return;
   // Every directory gets its own manifest, with an entry per language. The emitter output dir is always
@@ -175,10 +199,19 @@ export async function runPipeline<L>(input: PipelineOptions<L>): Promise<void> {
     owner,
     outputDirs: others.map((dir) => relativeOutputPath(opts.outputDir, dir) || ".").sort(),
   });
+  const projectRoot = program.projectRoot ? normalizeDir(program.projectRoot) : undefined;
+  const outputInRoot = projectRoot !== undefined && isWithinDir(opts.outputDir, projectRoot);
   for (const rel of previous.outputDirs ?? []) {
+    if (!rel || rel.includes("\0") || rel.startsWith("/") || rel.startsWith("\\") || /^[A-Za-z]:/.test(rel)) continue;
     const dir = normalizeDir(resolvePath(opts.outputDir, rel));
+    if (outputInRoot && !isWithinDir(dir, projectRoot!)) continue;
     if (!outputs.has(dir)) await writeOutputs(program, dir, [], { owner });
   }
+}
+
+function isWithinDir(dir: string, root: string): boolean {
+  const rel = relativeOutputPath(root, dir);
+  return rel === "" || (!rel.startsWith("..") && !rel.startsWith("/") && !/^[A-Za-z]:/.test(rel));
 }
 
 function templateLayers<L>(opts: PipelineOptions<L>, plugins: TspGenPlugin<L>[]): TemplateLayer[] {

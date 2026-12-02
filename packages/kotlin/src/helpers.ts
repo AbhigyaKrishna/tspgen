@@ -12,7 +12,7 @@ export const kotlinHelpers = {
   },
   kdoc(docs: string | undefined, indent = ""): string {
     if (!docs) return "";
-    const lines = docs.replace(/\*\//g, "* /").split("\n");
+    const lines = docs.replace(/\*\//g, "* /").replace(/\/\*/g, "/ *").split(/\r\n|\r|\n/);
     return `${indent}/**\n${lines.map((l) => `${indent} *${l ? ` ${l}` : ""}`).join("\n")}\n${indent} */\n`;
   },
   annotations(list: readonly string[] = [], indent = ""): string {

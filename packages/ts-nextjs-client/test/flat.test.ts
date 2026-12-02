@@ -187,7 +187,13 @@ export class ShopClient {
     const doFetch: typeof fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     const defaults = options.init;
     // Client-wide fetch options sit under each request's own.
-    this.doFetch = defaults === undefined ? doFetch : (input, init) => doFetch(input, { ...defaults, ...init });
+    this.doFetch = defaults === undefined
+      ? doFetch
+      : (input, init) => {
+          const callNext = (init as RequestOptions | undefined)?.next;
+          const next = defaults.next || callNext ? { ...defaults.next, ...callNext } : undefined;
+          return doFetch(input, { ...defaults, ...init, ...(next ? { next } : {}) } as globalThis.RequestInit);
+        };
     this.headers = options.headers;
   }
 
@@ -218,7 +224,10 @@ ${banner("Nodes", "  ")}
 
   private async request(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<Response> {
     const headers = new globalThis.Headers(typeof this.headers === "function" ? await this.headers() : this.headers);
-    new globalThis.Headers(options.headers).forEach((value, name) => headers.set(name, value));
+    new globalThis.Headers(options.headers).forEach((value, name) => {
+      if (name === "cookie" && headers.has("cookie")) headers.set("cookie", \`\${headers.get("cookie")}; \${value}\`);
+      else headers.set(name, value);
+    });
     if (body !== undefined) headers.set("content-type", "application/json");
     const response = await this.doFetch(\`\${this.baseUrl}\${path}\`, {
       ...safeInit(options),
@@ -472,7 +481,10 @@ export * from "./types";
     expect(client).toContain(`import { CreateNodeRequestSchema, KindSchema } from "./types";`);
     expect(client).toContain(
       `  async listNodes(query: { kind?: Kind; offset?: number; limit?: number } = {}, init?: RequestOptions): Promise<Node[]> {\n` +
-        `    z.object({ kind: z.lazy(() => KindSchema).optional(), offset: z.number().int().optional(), limit: z.number().int().optional() }).parse(query);\n`,
+        `    _listNodesQuerySchema.parse(query);\n`,
+    );
+    expect(client).toContain(
+      `const _listNodesQuerySchema = z.object({ kind: z.lazy(() => KindSchema).optional(), offset: z.number().int().optional(), limit: z.number().int().optional() });`,
     );
     expect(client).toContain(
       `  async createNode(request: CreateNodeRequest, init?: RequestOptions): Promise<Node> {\n    z.lazy(() => CreateNodeRequestSchema).parse(withoutUndefined(request));\n`,

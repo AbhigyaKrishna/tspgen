@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64 as _base64
 import dataclasses as _dataclasses
+import decimal as _decimal
 import enum as _enum
 import inspect as _inspect
 import json as _json
@@ -213,7 +214,7 @@ class _Lazy:
             value = value.value
         if isinstance(value, str):
             return value
-        return _text(_json.loads(self.to_json(value)))
+        return _text(_json.loads(self.to_json(value), parse_float=_decimal.Decimal))
 
     def from_text(self, text: str) -> _t.Any:
         try:
@@ -241,8 +242,10 @@ def _text(value: _t.Any) -> str:
         return "true" if value else "false"
     if value is None:
         return ""
+    if isinstance(value, _decimal.Decimal):
+        return format(value, "f" if -30 < value.adjusted() < 30 else "e")
     if isinstance(value, (dict, list)):
-        return _json.dumps(value, separators=(",", ":"))
+        return _json.dumps(value, separators=(",", ":"), default=float)
     return str(value)
 
 
@@ -276,7 +279,7 @@ class Param(_Lazy):
         """Wire texts of a value: one per item of an exploded array, else one."""
         if self.json:
             return [self.to_json(value).decode("utf-8")]
-        jsonable = _json.loads(self.to_json(value))
+        jsonable = _json.loads(self.to_json(value), parse_float=_decimal.Decimal)
         if self.array and isinstance(jsonable, list):
             items = [_text(item) for item in jsonable]
             return items if self.explode and self.location == "query" else [self.delimiter.join(items)]
@@ -426,29 +429,53 @@ def _decode_form(content: bytes, content_type: str, cls: type, parts: tuple[Part
 # -- streams ----------------------------------------------------------------------------------------------------------
 
 
-class _Lines:
-    """Splits byte chunks into text lines (``\\n``, ``\\r\\n`` or ``\\r``)."""
+_BREAK = _re.compile(r"\r\n|\n|\r")
+MAX_LINE = 16 * 1024 * 1024
 
-    def __init__(self) -> None:
-        self._buffer = ""
+
+class _Lines:
+    """Splits byte chunks into text lines (``\\n``, ``\\r\\n`` or ``\\r``) of at most ``MAX_LINE`` characters."""
+
+    def __init__(self, limit: int = MAX_LINE) -> None:
+        self._pending: list[str] = []
+        self._size = 0
+        self._cr = False
+        self._limit = limit
         self._decoder = __import__("codecs").getincrementaldecoder("utf-8")()
 
     def feed(self, chunk: bytes) -> list[str]:
-        self._buffer += self._decoder.decode(chunk)
-        hold = self._buffer.endswith("\r")
-        lines = _re.split(r"\r\n|\n|\r", self._buffer[:-1] if hold else self._buffer)
-        self._buffer = lines.pop() + ("\r" if hold else "")
+        text = ("\r" if self._cr else "") + self._decoder.decode(chunk)
+        self._cr = text.endswith("\r")
+        if self._cr:
+            text = text[:-1]
+        if not _BREAK.search(text):
+            self._keep(text)
+            return []
+        lines = _BREAK.split("".join(self._pending) + text)
+        self._pending, self._size = [], 0
+        self._keep(lines.pop())
+        for line in lines:
+            if len(line) > self._limit:
+                raise ValueError(f"stream line exceeds {self._limit} characters")
         return lines
 
+    def _keep(self, text: str) -> None:
+        if text:
+            self._pending.append(text)
+            self._size += len(text)
+        if self._size > self._limit:
+            raise ValueError(f"stream line exceeds {self._limit} characters")
+
     def end(self) -> list[str]:
-        rest = self._buffer + self._decoder.decode(b"", final=True)
-        self._buffer = ""
-        return [line for line in _re.split(r"\r\n|\n|\r", rest) if line] if rest else []
+        rest = "".join(self._pending) + ("\r" if self._cr else "") + self._decoder.decode(b"", final=True)
+        self._pending, self._size, self._cr = [], 0, False
+        return [line for line in _BREAK.split(rest) if line] if rest else []
 
 
 class _SseParser:
     def __init__(self) -> None:
         self._data: list[str] = []
+        self._size = 0
         self._event: str | None = None
         self._id: str | None = None
         self._retry: int | None = None
@@ -459,19 +486,22 @@ class _SseParser:
                 self._event = None
                 return None
             event = (self._event, "\n".join(self._data), self._id, self._retry)
-            self._data, self._event, self._retry = [], None, None
+            self._data, self._size, self._event, self._retry = [], 0, None, None
             return event
         if line.startswith(":"):
             return None
         name, _, value = line.partition(":")
         value = value[1:] if value.startswith(" ") else value
         if name == "data":
+            self._size += len(value) + 1
+            if self._size > MAX_LINE:
+                raise ValueError(f"server-sent event exceeds {MAX_LINE} characters")
             self._data.append(value)
         elif name == "event":
             self._event = value
         elif name == "id" and "\x00" not in value:
             self._id = value
-        elif name == "retry" and value.isdigit():
+        elif name == "retry" and value.isascii() and value.isdigit():
             self._retry = int(value)
         return None
 
@@ -509,13 +539,17 @@ class Events:
 def _sse_frame(name: str | None, data: str, item: _t.Any) -> bytes:
     lines = []
     if isinstance(item, SseEvent) and item.id is not None:
-        lines.append(f"id: {item.id}")
+        lines.append(f"id: {_one_line(str(item.id))}")
     if name and name != "message":
-        lines.append(f"event: {name}")
+        lines.append(f"event: {_one_line(name)}")
     if isinstance(item, SseEvent) and item.retry is not None:
         lines.append(f"retry: {item.retry}")
-    lines.extend(f"data: {line}" for line in data.split("\n"))
+    lines.extend(f"data: {line}" for line in _BREAK.split(data))
     return ("\n".join(lines) + "\n\n").encode("utf-8")
+
+
+def _one_line(value: str) -> str:
+    return value.replace("\r", "").replace("\n", "")
 
 
 class Body(_Lazy):
@@ -844,7 +878,10 @@ class OperationSpec:
             param = self.param(name)
             texts = param.format(value)
             safe = _RESERVED if operator in ("+", "#") else ""
-            text = ",".join(_urlparse.quote(t, safe=safe) for t in texts)
+            quoted = [_urlparse.quote(t, safe=safe) for t in texts]
+            if operator in ("", "/"):
+                quoted = [q.replace(".", "%2E") if q in (".", "..") else q for q in quoted]
+            text = ",".join(quoted)
             if continued:
                 separator = {"/": "/", ".": ".", ";": ";"}.get(operator, ",")
                 out.append(separator + (f"{param.wire}={text}" if operator == ";" else text))

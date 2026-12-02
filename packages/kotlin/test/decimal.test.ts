@@ -26,8 +26,11 @@ object BigDecimalSerializer : KSerializer<BigDecimal> {
 
     override fun serialize(encoder: Encoder, value: BigDecimal) = encoder.encodeString(value.toPlainString())
 
-    override fun deserialize(decoder: Decoder): BigDecimal =
+    override fun deserialize(decoder: Decoder): BigDecimal = try {
         BigDecimal(if (decoder is JsonDecoder) decoder.decodeJsonElement().jsonPrimitive.content else decoder.decodeString())
+    } catch (cause: IllegalArgumentException) {
+        throw SerializationException("Invalid BigDecimal", cause)
+    }
 }`);
     expect(serializers).toContain("    contextual(BigDecimal::class, BigDecimalSerializer)\n");
     expect(serializers).toContain("import kotlinx.serialization.json.JsonDecoder\n");

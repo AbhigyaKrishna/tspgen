@@ -18,7 +18,7 @@ describe("Ktor server authentication combinations", () => {
     const [{ outputs }, diagnostics] = await server().compileAndDiagnose(spec);
     expectDiagnostics(diagnostics, []);
     const support = outputs[`${DIR}/AuthenticationSupport.kt`];
-    expect(support).toContain("internal fun AuthenticationConfig.installAuthCombinations()");
+    expect(support).toContain("internal fun AuthenticationConfig.installAuthCombinations(names: Set<String>? = null)");
     expect(support).toContain('listOf("BearerAuth", "Key")');
     expect(support).toContain('listOf("BasicAuth")');
     expect(support).toContain("listOf(),");
@@ -29,7 +29,7 @@ describe("Ktor server authentication combinations", () => {
     expect(support).toContain("existing.alternatives == alternatives");
     expect(support).toContain("required by '$name' is not registered");
     const routes = outputs[`${DIR}/SecureRoutes.kt`];
-    expect(routes).toContain("installAuthCombinations()");
+    expect(routes).toContain('installAuthCombinations(setOf("tspgen:S.Secure.mixed", "tspgen:S.Secure.optional"))');
     expect(routes).not.toContain('authenticate("BearerAuth", "Key", "BasicAuth", strategy = AuthenticationStrategy.Required)');
   });
 

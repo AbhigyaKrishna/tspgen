@@ -28,10 +28,17 @@
   return String(url).replace(/^http(s?):/i, "ws$1:");
 }
 
-/** Wires `signal` to close `socket`. */
+/** Wires `signal` to close `socket`, removing the listener once the socket closes. */
 <%= ex %>function closeOnAbort(socket: WebSocket, signal: AbortSignal | undefined): WebSocket {
   if (!signal) return socket;
-  if (signal.aborted) socket.close();
-  else signal.addEventListener("abort", () => socket.close(), { once: true });
+  if (signal.aborted) {
+    socket.close();
+    return socket;
+  }
+  const onAbort = () => socket.close();
+  signal.addEventListener("abort", onAbort, { once: true });
+  if (typeof socket.addEventListener === "function") {
+    socket.addEventListener("close", () => signal.removeEventListener("abort", onAbort), { once: true });
+  }
   return socket;
 }

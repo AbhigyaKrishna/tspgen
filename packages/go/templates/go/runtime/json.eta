@@ -39,7 +39,7 @@ func applyJSON(value reflect.Value, raw json.RawMessage, strict, validate, defau
 				continue
 			}
 			name := strings.Split(field.Tag.Get("json"), ",")[0]
-			item, present := fields[name]
+			item, present := lookupField(fields, name)
 			fallback := field.Tag.Get("default")
 			if !present && defaults && fallback != "" && value.Field(i).CanAddr() {
 				if err := json.Unmarshal([]byte(fallback), value.Field(i).Addr().Interface()); err != nil {
@@ -150,7 +150,79 @@ func DecodeJSON(data []byte, target any, ignoreUnknown, validate, defaults bool,
 	return nil
 }
 
+type encodePolicyKey struct {
+	typeOf         reflect.Type
+	encodeDefaults bool
+	explicitNulls  bool
+}
+
+var encodePolicyCache sync.Map
+
+var optionalPresenceType = reflect.TypeOf((*optionalPresence)(nil)).Elem()
+
+func needsEncodePostProcess(typeOf reflect.Type, encodeDefaults, explicitNulls bool) bool {
+	if typeOf == nil {
+		return false
+	}
+	key := encodePolicyKey{typeOf: typeOf, encodeDefaults: encodeDefaults, explicitNulls: explicitNulls}
+	if cached, ok := encodePolicyCache.Load(key); ok {
+		return cached.(bool)
+	}
+	result := inspectEncodePostProcess(typeOf, encodeDefaults, explicitNulls, map[reflect.Type]bool{})
+	encodePolicyCache.Store(key, result)
+	return result
+}
+
+func inspectEncodePostProcess(typeOf reflect.Type, encodeDefaults, explicitNulls bool, seen map[reflect.Type]bool) bool {
+	if typeOf == nil || seen[typeOf] {
+		return false
+	}
+	seen[typeOf] = true
+<% if (it.shopspring) { %>	if typeOf == reflect.TypeOf(decimal.Decimal{}) {
+		return true
+	}
+<% } %>	if typeOf.Implements(optionalPresenceType) {
+		return true
+	}
+	switch typeOf.Kind() {
+	case reflect.Interface:
+		return true
+	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+		return inspectEncodePostProcess(typeOf.Elem(), encodeDefaults, explicitNulls, seen)
+	case reflect.Struct:
+		for i := 0; i < typeOf.NumField(); i++ {
+			field := typeOf.Field(i)
+			if field.PkgPath != "" {
+				continue
+			}
+			tsp := field.Tag.Get("tsp")
+			if tsp != "" && !strings.HasPrefix(tsp, "additional,") {
+				if !explicitNulls {
+					return true
+				}
+				if encodeDefaults {
+					for _, opt := range strings.Split(field.Tag.Get("json"), ",")[1:] {
+						if opt == "omitempty" {
+							return true
+						}
+					}
+				}
+				if !encodeDefaults && strings.HasPrefix(tsp, "optional,") && field.Tag.Get("default") != "" {
+					return true
+				}
+			}
+			if inspectEncodePostProcess(field.Type, encodeDefaults, explicitNulls, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func encodeValue(value reflect.Value, raw json.RawMessage, encodeDefaults, explicitNulls bool) (json.RawMessage, error) {
+	if !value.IsValid() || !needsEncodePostProcess(value.Type(), encodeDefaults, explicitNulls) {
+		return raw, nil
+	}
 	if inner, _, ok := presentValue(value); ok {
 		if !inner.IsValid() {
 			return raw, nil
@@ -266,5 +338,9 @@ func EncodeJSON(input any, encodeDefaults, explicitNulls bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return encodeValue(reflect.ValueOf(input), raw, encodeDefaults, explicitNulls)
+	value := reflect.ValueOf(input)
+	if !value.IsValid() || !needsEncodePostProcess(value.Type(), encodeDefaults, explicitNulls) {
+		return raw, nil
+	}
+	return encodeValue(value, raw, encodeDefaults, explicitNulls)
 }

@@ -2,6 +2,9 @@
     route(<%~ it.h.str(it.path ?? op.path) %>) {
         install(WebSocketHandshakeValidation) {
             validate = { call ->
+<% if (it.unit.apiVersion && !it.unit.apiVersion.skip.includes(op.id)) { -%>
+                call.<%= it.unit.apiVersion.fn %>()
+<% } -%>
 <% for (const parameter of op.params) { -%>
                 val <%= parameter.name %> = <%~ s.paramExpr(parameter) %>
 <% } -%>

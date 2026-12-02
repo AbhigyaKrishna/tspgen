@@ -99,7 +99,7 @@ func TestBodilessErrors(t *testing.T) {
   }, 180000);
 
   it("names exported identifiers, source files and JSON tags safely", () => {
-    expect(goName("_")).toBe("X_");
+    expect(goName("_")).toBe("X");
     expect(goName("2fa")).toBe("X2fa");
     expect(sourceFileName("PetTest")).toBe("pet_test_types");
     expect(sourceFileName("LinuxAmd64")).toBe("linux_amd64_types");

@@ -125,15 +125,19 @@ export function planUpload(
 
 function fileUpload(op: ServerOperation, body: KtBody, mode: MultipartMode, limit: string): ServerUpload {
   switch (mode) {
-    case "buffered":
+    case "buffered": {
+      const contentTypes = body.file?.contentTypes ?? [];
+      const typesArg = contentTypes.length > 0 ? `, setOf(${contentTypes.map(str).join(", ")})` : "";
+      const fn = body.optional ? "receiveFileOrNull" : "receiveFile";
       return {
         mode,
         kind: "file",
         fields: [{ name: body.name, type: body.type }],
-        lines: [`val ${body.name} = call.receiveFile(${limit})`],
+        lines: [`val ${body.name} = call.${fn}(${limit}${typesArg})`],
         routeImports: [],
         support: ["file"],
       };
+    }
     case "streaming": {
       const contentType = freeName(op, "contentType");
       const channel = freeName(op, "channel");

@@ -10,7 +10,7 @@ import { nullShape } from "../validation.js";
 import { unsupported } from "./diagnostics.js";
 import { goDocs } from "../docs.js";
 import type { GoUnion, GoUnionTag, GoUnionVariant } from "./model.js";
-import { goType, goTypeName, isEnumUnion, pointer, typeIndex } from "./type-map.js";
+import { delimitedType, goType, goTypeName, isEnumUnion, pointer, typeIndex } from "./type-map.js";
 
 type ReserveName = (name: string, owner: string) => void;
 type Discriminated = ModelIR & { discriminator: NonNullable<ModelIR["discriminator"]> };
@@ -91,14 +91,14 @@ export function discriminatorTags(api: ApiIR, program: Program): Map<string, GoU
 
 function jsonKind(ref: TypeRef, api: ApiIR, options: GoOptions): string {
   switch (ref.kind) {
-    case "array": return "[";
+    case "array": return delimitedType(ref.delimiter) ? "\"" : "[";
     case "map": return "{";
     case "nullable": return jsonKind(ref.of, api, options);
     case "literal": return typeof ref.value === "string" ? "\"" : typeof ref.value === "boolean" ? "t" : "0";
     case "scalar": {
       const text = goType({ ...ref, custom: undefined }, api, "", undefined, "", options).text;
       if (text === "bool") return "t";
-      return /^(?:u?int\d*|float\d+|json\.Number)$/.test(text) ? "0" : "\"";
+      return /^(?:u?int\d*|float\d+|json\.Number|UnixTime|DurationSeconds|DurationMilliseconds|decimal\.Decimal)$/.test(text) ? "0" : "\"";
     }
     case "named": {
       const decl = typeIndex(api).get(ref.id);

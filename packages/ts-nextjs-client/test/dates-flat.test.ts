@@ -39,7 +39,8 @@ describe("flat client with date-type: date", () => {
   it("decodes results, encodes Date parameters and validates by encoding", async () => {
     const { outputs } = await nextjs(flat, dates).compile(spec);
     const client = outputs["client.ts"];
-    expect(client).toContain("    z.encode(z.object({ after: dateTimeCodec.optional(), days: z.array(dateTimeCodec).optional() }), query);");
+    expect(client).toContain("    z.encode(_listQuerySchema, query);");
+    expect(client).toContain("const _listQuerySchema = z.object({ after: dateTimeCodec.optional(), days: z.array(dateTimeCodec).optional() });");
     expect(client).toContain("    return z.array(z.lazy(() => MeetingSchema)).parse(await this.send(\"GET\", `/meetings${toQuery(query)}`, undefined, init));");
     expect(client).toContain("    z.encode(z.lazy(() => MeetingSchema), withoutUndefined(meeting) as Meeting);");
     expect(client).toContain("`/meetings/${encodeURIComponent(day.toISOString())}`");

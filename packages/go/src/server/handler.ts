@@ -98,6 +98,9 @@ function bodyLines(op: GoHTTPOperation, ctx: HandlerContext): string[] {
       "}",
     ];
     case "jsonl": return [
+      `if ct := r.Header.Get("Content-Type"); ct != "" && !acceptsMedia(ct, ${accepts}) {`,
+      ...reject("http.StatusUnsupportedMediaType", "unsupported content type", ctx),
+      "}",
       `request.Body = readJSONLines(r, func(line []byte, item *${body.item!.type}) error {`,
       `return models.DecodeJSON(line, item, ${ctx.wire.ignoreUnknown}, ${ctx.wire.validate}, ${ctx.wire.defaults}, ${q(body.item!.shape)})`,
       "})",
@@ -156,7 +159,15 @@ function responseLines(op: GoHTTPOperation, ctx: HandlerContext): string[] {
   const write = (success: Success) => [
     ...headerLines(success, ctx),
     ...(success.body
-      ? writeBody(success.body, `${success.body.pointer ? "*" : ""}result.${success.body.field}`, "status", ctx)
+      ? success.shared?.last && success.body.pointer
+        ? [
+            `if !isNilValue(result.${success.body.field}) {`,
+            ...writeBody(success.body, `*result.${success.body.field}`, "status", ctx),
+            "} else {",
+            "w.WriteHeader(status)",
+            "}",
+          ]
+        : writeBody(success.body, `${success.body.pointer ? "*" : ""}result.${success.body.field}`, "status", ctx)
       : ["w.WriteHeader(status)"]),
   ];
   for (const success of op.successes) {
@@ -192,6 +203,7 @@ function authLines(op: GoHTTPOperation, ctx: HandlerContext): string[] {
     "return",
     "}",
     "r = r.WithContext(authCtx)",
+    ...(ctx.transport.syncRequest ?? []),
   ];
 }
 
@@ -210,7 +222,7 @@ export function handlerLines(op: GoHTTPOperation & { params: Param[] }, ctx: Han
     ...ctx.transport.prelude,
     ...authLines(op, ctx),
     ...apiVersionLines(ctx),
-    ...(usesSSE ? ['r = r.WithContext(context.WithValue(r.Context(), lastEventIDKey{}, r.Header.Get("Last-Event-ID")))'] : []),
+    ...(usesSSE ? ['r = r.WithContext(context.WithValue(r.Context(), lastEventIDKey{}, r.Header.Get("Last-Event-ID")))', ...(ctx.transport.syncRequest ?? [])] : []),
     ...(ctx.declaresRequest ? [`var request ${op.request.name}`] : []),
     ...op.params.flatMap((param) => parameterLines(param, ctx)),
   ];

@@ -48,6 +48,8 @@ export async function emitLanguage<L>(
 
 /** `{project-root}` / `{emitter-output-dir}` interpolated; relative paths resolve against the project root. */
 export function resolveOutputDir(spec: string, projectRoot: string, emitterOutputDir: string): string {
-  const interpolated = spec.replaceAll("{project-root}", projectRoot).replaceAll("{emitter-output-dir}", emitterOutputDir);
+  const interpolated = spec.replace(/\{(?:project-root|emitter-output-dir)\}/g, (match) =>
+    match === "{project-root}" ? projectRoot : emitterOutputDir,
+  );
   return normalizeDir(resolvePath(projectRoot, interpolated));
 }

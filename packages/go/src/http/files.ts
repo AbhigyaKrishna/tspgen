@@ -4,6 +4,10 @@ import type { GoHTTPOptions } from "../options.js";
 import { libraryRequirements, type GoModuleRequirement } from "../libraries.js";
 import { localModuleVersion, type GoIR } from "../transform.js";
 
+function formatModPath(dir: string): string {
+  return /[\s"'`]/.test(dir) ? JSON.stringify(dir) : dir;
+}
+
 export function httpModuleFile(
   kind: "client" | "server",
   ir: GoIR,
@@ -21,7 +25,7 @@ export function httpModuleFile(
       goVersion: version,
       modelsModule: ir.module,
       modelsVersion: localModuleVersion(ir.module),
-      modelsDir: modelsDirectory(ctx, kind),
+      modelsDir: formatModPath(modelsDirectory(ctx, kind)),
       // The HTTP packages use the models' library types (decimal, uuid, civil) in their own declarations.
       requires: mergeRequirements([...libraryRequirements(ir.libraries), ...requires]),
     },

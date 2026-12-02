@@ -1,4 +1,14 @@
 <% const n = it.h.nextjs; -%>
+<% if (it.bigintKeys) { -%>
+function keyPart(value: unknown): unknown {
+  if (typeof value === "bigint") return { bigint: value.toString() };
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.map(keyPart);
+  if (typeof value === "object" && value !== null) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, keyPart(v)]));
+  return value;
+}
+
+<% } -%>
 <% for (const s of it.services) { const client = n.names.apiClient(s); -%>
 const <%= n.names.context(s) %> = createContext<<%= client %> | null>(null);
 

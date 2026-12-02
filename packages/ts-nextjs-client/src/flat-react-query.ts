@@ -210,6 +210,7 @@ export function planFlatReactQuery(
   extras: Record<string, NextOpExtras>,
   rq: ReactQueryOutput,
   paging: Record<string, PagingView> = {},
+  bigintKeys = ir.exactJson === true && ir.zod && ir.bigNumbers === "bigint",
 ): FileSpec[] {
   const infinite = (op: TsOperation, service: string, prop: string): FlatRqInfinite => {
     const view = paging[op.id]!;
@@ -236,7 +237,7 @@ export function planFlatReactQuery(
       varsDecl: base.varsDecl,
       data: op.result.type.text,
       pageParam,
-      key: `[${key}${base.vars ? ", vars" : ""}]`,
+      key: `[${key}${base.vars ? (bigintKeys ? ", keyPart(vars)" : ", vars") : ""}]`,
       lines,
     };
   };
@@ -297,7 +298,9 @@ export function planFlatReactQuery(
   });
   const queries = file("queries", queriesImports, "ts-nextjs/flat-queries", undefined, {
     keyPrefix: rq.keyPrefix,
-    bigintKeys: ir.exactJson === true && ir.zod && ir.bigNumbers === "bigint",
+    bigintKeys,
   });
-  return rq.hooks ? [queries, file("hooks", hooksImports, "ts-nextjs/flat-hooks", "use client")] : [queries];
+  return rq.hooks
+    ? [queries, file("hooks", hooksImports, "ts-nextjs/flat-hooks", "use client", { bigintKeys: bigintKeys && infiniteOps.some((op) => op.vars !== undefined) })]
+    : [queries];
 }

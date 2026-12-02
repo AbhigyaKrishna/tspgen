@@ -144,9 +144,15 @@ export function resourceSerializedClasses(op: KtOperation): string[] {
   return op.params.filter((p) => p.location === "path" || p.location === "query").flatMap((p) => serializedIn(p.type));
 }
 
-/** Resources' form decoder cannot run JSON wire serializers; decode those routes with the DSL. */
+/** Resources' form decoder cannot run JSON wire serializers or non-exploded lists; decode those routes with the DSL. */
 export function needsDslRoute(op: KtOperation): boolean {
-  return Boolean((op as Partial<ServerOperation>).webSocket || op.params.some((parameter) => requiresWireCodec(parameter.type)));
+  return Boolean(
+    (op as Partial<ServerOperation>).webSocket ||
+    op.params.some((parameter) =>
+      requiresWireCodec(parameter.type) ||
+      (parameter.location === "query" && !parameter.explode && listElement(parameter.type) !== undefined),
+    ),
+  );
 }
 
 function requiresWireCodec(type: KtTypeUse): boolean {
@@ -177,7 +183,7 @@ export const ktorServerHelpers = {
       return p.optional ? values : `(${values}).required(${wire})`;
     }
     if (p.location === "path" && (p as TailcardParam).tailcard) {
-      const joined = `call.parameters.getAll(${wire})?.joinToString("/")`;
+      const joined = `call.parameters.getAll(${wire})?.joinToString("/")?.takeIf { it.isNotEmpty() }`;
       return p.optional ? convert(joined, wire, p.type, true) : convert(`(${joined}).required(${wire})`, wire, p.type, false);
     }
     // An optional path parameter (`{name?}` route) may be absent.

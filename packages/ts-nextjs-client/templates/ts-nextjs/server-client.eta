@@ -10,11 +10,11 @@ export function <%= n.names.configureActions(s) %>(config: Partial<<%~ config %>
   <%= n.names.serverClient(s) %>Overrides = config;
 }
 
-/** Server-side client; base URL from process.env.<%= it.env %> unless configured. */
+/** Server-side client; base URL from process.env.<%~ it.env.replace(/\*\//g, "* /").replace(/[\r\n\u2028\u2029]+/g, " ") %> unless configured. */
 export function <%= n.names.serverClient(s) %>(): <%= client %> {
   const overrides = <%= n.names.serverClient(s) %>Overrides;
   const baseUrl = overrides.baseUrl ?? process.env[<%~ it.h.str(it.env) %>];
-  if (!baseUrl) throw new Error("<%= it.env %> is not set");
+  if (!baseUrl) throw new Error(<%~ it.h.str(`${it.env} is not set`) %>);
   return new <%= client %>({ ...overrides, baseUrl });
 }
 <% }) -%>

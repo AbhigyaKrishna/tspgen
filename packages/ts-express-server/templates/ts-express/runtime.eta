@@ -114,7 +114,7 @@ export function decodeValue(raw: string, kind: ParamKind, where: string): unknow
   switch (kind) {
     case "number": {
       const value = raw.trim() === "" ? Number.NaN : Number(raw);
-      return Number.isNaN(value) ? fail(where, "must be a number") : value;
+      return !Number.isFinite(value) ? fail(where, "must be a number") : value;
     }
     case "boolean":
       return raw === "true" ? true : raw === "false" ? false : fail(where, 'must be "true" or "false"');
@@ -141,7 +141,7 @@ export function decodeValue(raw: string, kind: ParamKind, where: string): unknow
       return raw;
     default: {
       const kinds = kind.split("|");
-      if (kinds.includes("number") && raw.trim() !== "" && !Number.isNaN(Number(raw))) return Number(raw);
+      if (kinds.includes("number") && raw.trim() !== "" && Number.isFinite(Number(raw))) return Number(raw);
       if (kinds.includes("boolean") && (raw === "true" || raw === "false")) return raw === "true";
       return kinds.includes("string") ? raw : fail(where, `must be one of: ${kinds.join(", ")}`);
     }
@@ -305,38 +305,39 @@ function dispositionName(disposition: string | undefined): string | undefined {
   return plain?.startsWith('"') ? plain.slice(1, -1).replace(/\\(.)/g, "$1") : plain;
 }
 
+const MAX_MULTIPART_PARTS = 10_000;
+const CRLF_CRLF = Buffer.from("\r\n\r\n");
+const LF_LF = Buffer.from("\n\n");
+
 /** Splits a buffered multipart body (any `multipart/*` subtype) on its boundary into parts with their headers. */
 function splitParts(bytes: Uint8Array, contentType: string): ReceivedPart[] {
   const boundary = /boundary\s*=\s*(?:"([^"]+)"|([^;]+))/i.exec(contentType);
-  if (!boundary) throw new RequestValidationError("multipart request body without a boundary");
-  const delimiter = new TextEncoder().encode(`--${(boundary[1] ?? boundary[2])!.trim()}`);
-  const indexOf = (from: number): number => {
-    outer: for (let i = from; i <= bytes.length - delimiter.length; i++) {
-      for (let j = 0; j < delimiter.length; j++) if (bytes[i + j] !== delimiter[j]) continue outer;
-      return i;
-    }
-    return -1;
-  };
+  const rawBoundary = (boundary?.[1] ?? boundary?.[2])?.trim();
+  if (!rawBoundary) throw new RequestValidationError("multipart request body without a boundary");
+  const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const delimiter = Buffer.from(`--${rawBoundary}`, "utf8");
   const parts: ReceivedPart[] = [];
-  let start = indexOf(0);
+  let start = buf.indexOf(delimiter, 0);
   while (start >= 0) {
     let offset = start + delimiter.length;
-    if (bytes[offset] === 0x2d && bytes[offset + 1] === 0x2d) break;
-    if (bytes[offset] === 0x0d) offset++;
-    if (bytes[offset] === 0x0a) offset++;
-    const next = indexOf(offset);
+    if (buf[offset] === 0x2d && buf[offset + 1] === 0x2d) break;
+    if (buf[offset] === 0x0d) offset++;
+    if (buf[offset] === 0x0a) offset++;
+    const next = buf.indexOf(delimiter, offset);
     if (next < 0) break;
-    let end = next;
-    if (bytes[end - 1] === 0x0a) end--;
-    if (bytes[end - 1] === 0x0d) end--;
-    const chunk = bytes.slice(offset, end);
-    let split = -1;
-    for (let i = 0; i + 1 < chunk.length; i++) {
-      if (chunk[i] === 0x0a && chunk[i + 1] === 0x0a) { split = i; break; }
-      if (chunk[i] === 0x0d && chunk[i + 1] === 0x0a && chunk[i + 2] === 0x0d && chunk[i + 3] === 0x0a) { split = i; break; }
+    if (parts.length >= MAX_MULTIPART_PARTS) {
+      throw new HttpError(413, { message: `multipart request body exceeds maximum of ${MAX_MULTIPART_PARTS} parts` }, "Payload Too Large");
     }
-    const head = split < 0 ? "" : new TextDecoder().decode(chunk.slice(0, split));
-    const bodyStart = split < 0 ? 0 : split + (chunk[split] === 0x0d ? 4 : 2);
+    let end = next;
+    if (end > offset && buf[end - 1] === 0x0a) end--;
+    if (end > offset && buf[end - 1] === 0x0d) end--;
+    const chunk = buf.subarray(offset, end);
+    const crlfSplit = chunk.indexOf(CRLF_CRLF);
+    const lfSplit = chunk.indexOf(LF_LF);
+    const split = crlfSplit >= 0 && (lfSplit < 0 || crlfSplit < lfSplit) ? crlfSplit : lfSplit;
+    const sepLen = split < 0 ? 0 : split === crlfSplit ? 4 : 2;
+    const head = split < 0 ? "" : new TextDecoder().decode(chunk.subarray(0, split));
+    const bodyStart = split < 0 ? 0 : split + sepLen;
     const headers = new Map<string, string>();
     for (const line of head.split(/\r?\n/)) {
       const colon = line.indexOf(":");
@@ -350,7 +351,7 @@ function splitParts(bytes: Uint8Array, contentType: string): ReceivedPart[] {
       ...(name ? { name: (name[1] ?? name[2])!.trim() } : {}),
       ...(filename !== undefined ? { filename } : {}),
       ...(partType !== undefined ? { contentType: partType } : {}),
-      data: new Uint8Array(chunk.slice(bodyStart)),
+      data: new Uint8Array(chunk.subarray(bodyStart)),
     });
     start = next;
   }
@@ -367,15 +368,30 @@ export function multipartBody(req: Request, parts: readonly PartSpec[], where: s
   if (!Buffer.isBuffer(body) || (body.length === 0 && !hasBody(req))) return required ? fail(where, "is required") : undefined;
   const contentType = req.headers["content-type"] ?? "";
   if (!/^multipart\//i.test(contentType)) fail(where, "must be multipart");
-  const received = splitParts(new Uint8Array(body), contentType);
+  const received = splitParts(body, contentType);
   const result: Record<string, unknown> = {};
+  const byName = new Map<string, ReceivedPart[]>();
   // Only parts without a name (multipart/mixed, tuple bodies) are matched by position; unknown names are ignored.
-  const unnamed = received.filter((p) => p.name === undefined || p.name === "");
+  const unnamed: ReceivedPart[] = [];
+  for (const p of received) {
+    if (p.name === undefined || p.name === "") {
+      unnamed.push(p);
+    } else {
+      let list = byName.get(p.name);
+      if (!list) {
+        list = [];
+        byName.set(p.name, list);
+      }
+      list.push(p);
+    }
+  }
   let position = 0;
   for (const part of parts) {
-    let entries = received.filter((p) => p.name === part.name);
-    if (entries.length === 0 && position < unnamed.length) entries = part.multi ? unnamed.slice(position) : [unnamed[position]!];
-    position += entries.filter((e) => unnamed.includes(e)).length;
+    let entries = part.name !== "" ? (byName.get(part.name) ?? []) : [];
+    if (entries.length === 0 && position < unnamed.length) {
+      entries = part.multi ? unnamed.slice(position) : [unnamed[position]!];
+      position += entries.length;
+    }
     const label = `${where} part '${part.name}'`;
     if (entries.length === 0) {
       if (!part.optional && !part.multi) fail(label, "is required");
@@ -405,8 +421,14 @@ async function* chunks(req: Request): AsyncGenerator<Buffer> {
   for await (const chunk of req as AsyncIterable<Buffer | string>) yield typeof chunk === "string" ? Buffer.from(chunk) : chunk;
 }
 
+const MAX_JSON_LINE = 16 * 1024 * 1024;
+
 /** A JSON Lines request body: one JSON value per line (blank lines skipped), read as the handler iterates. */
-export async function* jsonLinesBody(req: Request, check?: (item: unknown, where: string) => unknown): AsyncGenerator<unknown, void, undefined> {
+export async function* jsonLinesBody(
+  req: Request,
+  check?: (item: unknown, where: string) => unknown,
+  maxLineLength = MAX_JSON_LINE,
+): AsyncGenerator<unknown, void, undefined> {
   const decoder = new TextDecoder();
   let buffer = "";
   let line = 0;
@@ -418,14 +440,25 @@ export async function* jsonLinesBody(req: Request, check?: (item: unknown, where
   };
   for await (const chunk of chunks(req)) {
     buffer += decoder.decode(chunk, { stream: true });
+    let pos = 0;
     let newline: number;
-    while ((newline = buffer.indexOf("\n")) >= 0) {
-      const text = buffer.slice(0, newline).replace(/\r$/, "");
-      buffer = buffer.slice(newline + 1);
+    while ((newline = buffer.indexOf("\n", pos)) >= 0) {
+      if (newline - pos > maxLineLength) {
+        throw new HttpError(413, { message: `request body line ${line + 1} exceeds maximum length` }, "Payload Too Large");
+      }
+      const text = buffer.slice(pos, newline).replace(/\r$/, "");
+      pos = newline + 1;
       if (text.trim() !== "") yield parse(text);
+    }
+    if (pos > 0) buffer = buffer.slice(pos);
+    if (buffer.length > maxLineLength) {
+      throw new HttpError(413, { message: `request body line ${line + 1} exceeds maximum length` }, "Payload Too Large");
     }
   }
   buffer += decoder.decode();
+  if (buffer.length > maxLineLength) {
+    throw new HttpError(413, { message: `request body line ${line + 1} exceeds maximum length` }, "Payload Too Large");
+  }
   if (buffer.trim() !== "") yield parse(buffer.replace(/\r$/, ""));
 }
 
@@ -439,7 +472,14 @@ export async function* rawStreamBody(req: Request, kind: "bytes" | "text"): Asyn
   }
   let charset = /charset\s*=\s*"?([^";]+)"?/i.exec(req.headers["content-type"] ?? "")?.[1]?.trim().toLowerCase() ?? "utf-8";
   let pending: Uint8Array | undefined = charset === "utf-16" ? new Uint8Array(0) : undefined;
-  let decoder = pending ? undefined : new TextDecoder(charset, { fatal: true });
+  const makeDecoder = (encoding: string): TextDecoder => {
+    try {
+      return new TextDecoder(encoding, { fatal: true });
+    } catch {
+      throw new RequestValidationError(`unsupported charset '${encoding}'`);
+    }
+  };
+  let decoder = pending ? undefined : makeDecoder(charset);
   for await (const chunk of chunks(req)) {
     let bytes: Uint8Array = chunk;
     if (pending) {
@@ -454,12 +494,22 @@ export async function* rawStreamBody(req: Request, kind: "bytes" | "text"): Asyn
       charset = joined[0] === 0xff && joined[1] === 0xfe ? "utf-16le" : "utf-16be";
       bytes = joined;
       pending = undefined;
-      decoder = new TextDecoder(charset, { fatal: true });
+      decoder = makeDecoder(charset);
     }
-    const text = decoder!.decode(bytes, { stream: true });
+    let text: string;
+    try {
+      text = decoder!.decode(bytes, { stream: true });
+    } catch {
+      throw new RequestValidationError(`invalid ${charset} byte sequence in request body`);
+    }
     if (text) yield text;
   }
-  const rest = decoder?.decode() ?? "";
+  let rest: string;
+  try {
+    rest = decoder?.decode() ?? "";
+  } catch {
+    throw new RequestValidationError(`invalid ${charset} byte sequence in request body`);
+  }
   if (rest) yield rest;
 }
 <% if (it.schemaLib === "zod") { -%>
@@ -570,22 +620,30 @@ function credential(req: RequestLike, scheme: AuthScheme): string | BasicCredent
  * Otherwise a 401 (with `WWW-Authenticate` for bearer, basic and custom http schemes) is thrown.
  */
 export async function authorize(ctx: AuthContext, alternatives: readonly (readonly AuthScheme[])[], verifiers: object = {}): Promise<void> {
+  const hasOwn = (id: string) => Object.prototype.hasOwnProperty.call(verifiers, id);
   let presented = false;
+  const customResults = new Map<string, boolean | undefined>();
+  const checkCustom = async (scheme: AuthScheme): Promise<boolean | undefined> => {
+    if (customResults.has(scheme.id)) return customResults.get(scheme.id);
+    const check = hasOwn(scheme.id) ? (verifiers as Record<string, CustomAuthVerifier | undefined>)[scheme.id] : undefined;
+    const result = check ? await check(ctx) : undefined;
+    customResults.set(scheme.id, result);
+    if (result !== undefined) presented = true;
+    return result;
+  };
   for (const alternative of alternatives) {
     if (alternative.length === 0) continue;
     let ok = true;
     for (const scheme of alternative) {
       if (scheme.kind === "custom") {
-        const check = (verifiers as Record<string, CustomAuthVerifier | undefined>)[scheme.id];
-        const result = check ? await check(ctx) : undefined;
-        if (result !== undefined) presented = true;
+        const result = await checkCustom(scheme);
         if (result === true) continue;
         ok = false;
         break;
       }
       const value = credential(ctx.req, scheme);
       if (value !== undefined) presented = true;
-      const verify = (verifiers as Record<string, AuthVerifier<unknown> | undefined>)[scheme.id];
+      const verify = hasOwn(scheme.id) ? (verifiers as Record<string, AuthVerifier<unknown> | undefined>)[scheme.id] : undefined;
       if (value === undefined || !verify || !(await verify(value, ctx))) {
         ok = false;
         break;
@@ -593,7 +651,22 @@ export async function authorize(ctx: AuthContext, alternatives: readonly (readon
     }
     if (ok) return;
   }
-  if (!presented && alternatives.some((a) => a.length === 0)) return;
+  if (alternatives.some((a) => a.length === 0)) {
+    if (!presented) {
+      for (const scheme of alternatives.flat()) {
+        if (scheme.kind === "custom") {
+          if ((await checkCustom(scheme)) !== undefined) {
+            presented = true;
+            break;
+          }
+        } else if (credential(ctx.req, scheme) !== undefined) {
+          presented = true;
+          break;
+        }
+      }
+    }
+    if (!presented) return;
+  }
   const challenges = [
     ...new Set(alternatives.flat().flatMap((s) => (s.kind === "bearer" ? ["Bearer"] : s.kind === "basic" ? ["Basic"] : s.kind === "custom" && s.challenge ? [s.challenge] : []))),
   ];
@@ -676,7 +749,7 @@ async function stream(res: Response, source: unknown, write: (item: unknown) => 
   let closed = false;
   const onClose = () => {
     closed = true;
-    void iterator.return(undefined);
+    void iterator.return(undefined).catch(() => undefined);
   };
   res.once("close", onClose);
   try {
@@ -688,7 +761,17 @@ async function stream(res: Response, source: unknown, write: (item: unknown) => 
       const drained = res.write(chunk);
       // Compression middleware (if the app adds one) buffers output; push each chunk out as it is written.
       (res as { flush?: () => void }).flush?.();
-      if (!drained) await new Promise<void>((resolve) => { res.once("drain", resolve); res.once("close", resolve); });
+      if (!drained) {
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            res.off("drain", done);
+            res.off("close", done);
+            resolve();
+          };
+          res.once("drain", done);
+          res.once("close", done);
+        });
+      }
     }
   } finally {
     res.off("close", onClose);
@@ -734,10 +817,11 @@ export interface SseFields {
 }
 
 function sseFrame(event: string | undefined, data: string, id?: unknown, retry?: unknown): string {
-  // CR and LF would end the id line early and forge fields; clients ignore an id containing NUL.
+  // CR and LF would end the line early and forge fields; clients ignore an id containing NUL.
+  const safeEvent = event !== undefined ? event.replace(/[\r\n]/g, "") : undefined;
   const idLine = typeof id === "string" && !id.includes("\0") ? `id: ${id.replace(/[\r\n]/g, "")}\n` : "";
   const retryLine = typeof retry === "number" && Number.isSafeInteger(retry) && retry >= 0 ? `retry: ${retry}\n` : "";
-  return (event !== undefined && event !== "message" ? `event: ${event}\n` : "") + idLine + retryLine + data.split(/\r\n|\r|\n/).map((line) => `data: ${line}\n`).join("") + "\n";
+  return (safeEvent !== undefined && safeEvent !== "message" ? `event: ${safeEvent}\n` : "") + idLine + retryLine + data.split(/\r\n|\r|\n/).map((line) => `data: ${line}\n`).join("") + "\n";
 }
 
 /** Writes a multipart response: each part's values (repeated parts once per value) with their headers. */
@@ -764,7 +848,9 @@ function multipart(parts: readonly PartSpec[], value: Record<string, unknown>, b
           data = Buffer.from(item instanceof Date ? item.toISOString() : String(item));
           type = "text/plain; charset=utf-8";
         }
-        const disposition = part.name !== "" ? `form-data; name="${part.name.replace(/"/g, "%22")}"${filename !== undefined ? `; filename="${filename.replace(/"/g, "%22")}"; filename*=UTF-8''${encodeURIComponent(filename)}` : ""}` : undefined;
+        const safePartName = part.name.replace(/[\r\n\0]/g, "").replace(/"/g, "%22");
+        const safeFilename = filename !== undefined ? filename.replace(/[\r\n\0]/g, "") : undefined;
+        const disposition = part.name !== "" ? `form-data; name="${safePartName}"${safeFilename !== undefined ? `; filename="${safeFilename.replace(/"/g, "%22")}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}` : ""}` : undefined;
         const head = [`--${boundary}`, ...(disposition ? [`Content-Disposition: ${disposition}`] : []), `Content-Type: ${type}`, "", ""].join("\r\n");
         chunks.push(Buffer.from(head), data, Buffer.from("\r\n"));
       }
@@ -821,14 +907,15 @@ export async function send(res: Response, status: number, kind: BodyKind, body: 
       res.setHeader("cache-control", "no-cache");
       res.flushHeaders();
       const specs = options.events;
-      await stream(res, body ?? [], (item) => {
-        const event = item as { event?: string; data?: unknown } & SseFields;
-        if (!specs) return sseFrame(event.event, String(event.data ?? ""), event.id, event.retry);
+      await stream(res, body ?? [], (rawItem) => {
+        const meta = rawItem as SseFields;
+        const event = (specs && options.encode ? options.encode(rawItem) : rawItem) as { event?: string; data?: unknown };
+        if (!specs) return sseFrame(event.event, String(event.data ?? ""), meta.id, meta.retry);
         const named = specs.filter((s) => s.event === (event.event ?? "message"));
         const wire = (s: EventSpec) => (s.literal !== undefined ? s.literal : s.data === "json" ? <%= it.exact ? "stringifyJson" : "JSON.stringify" %>(event.data) : String(event.data));
         const spec = named.find((s) => s.literal !== undefined && s.literal === wire({ ...s, literal: undefined })) ?? named.find((s) => s.literal === undefined) ?? named[0];
         if (!spec) return undefined;
-        const frame = sseFrame(spec.event, wire(spec), event.id, event.retry);
+        const frame = sseFrame(spec.event, wire(spec), meta.id, meta.retry);
         if (!spec.terminal) return frame;
         res.write(frame);
         (res as { flush?: () => void }).flush?.();

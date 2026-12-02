@@ -12,7 +12,12 @@ export function collectDecorators(type: Type): DecoratorData {
     if (ns === "TypeSpec" || ns.startsWith("TypeSpec.")) continue;
     const name = def.name.replace(/^@/, "");
     const key = ns ? `${ns}.${name}` : name;
-    (data[key] ??= []).unshift(app.args.map((arg) => toPlain(arg.jsValue)));
+    let apps = Object.hasOwn(data, key) ? data[key] : undefined;
+    if (!apps) {
+      apps = [];
+      Object.defineProperty(data, key, { value: apps, enumerable: true, writable: true, configurable: true });
+    }
+    apps.unshift(app.args.map((arg) => toPlain(arg.jsValue)));
   }
   return data;
 }

@@ -1,6 +1,7 @@
-<% const u = it.unit; const s = it.h.ktorServer; -%>
+<% const u = it.unit; const s = it.h.ktorServer; const resourceOps = u.operations.filter((op) => !s.needsDslRoute(op)); -%>
+<% if (resourceOps.length > 0) { -%>
 <%= it.h.visibility(it) %>object <%= u.resourcesObject %> {
-<% u.operations.forEach((op, i) => { const params = s.resourceParams(op); -%>
+<% resourceOps.forEach((op, i) => { const params = s.resourceParams(op); -%>
 <% if (i > 0) { -%>
 
 <% } -%>
@@ -10,9 +11,10 @@
 <% }) -%>
 }
 
+<% } -%>
 <%= it.h.visibility(it) %>fun Route.<%= u.routesFn %>(service: <%= u.serviceName %>) {
-<% if (it.authCombinations) { -%>
-    application.plugin(Authentication).configure { installAuthCombinations() }
+<% if (it.authCombinations?.length) { -%>
+    application.plugin(Authentication).configure { installAuthCombinations(setOf(<%~ it.authCombinations.map((n) => it.h.str(n)).join(", ") %>)) }
 <% } -%>
 <% for (const op of u.operations) { const [auth] = it.extras[op.id].auth; const route = include("ktor-server/routes/resources-route", { op, unit: u, options: it.options, h: it.h }); -%>
 <% if (auth) { -%>

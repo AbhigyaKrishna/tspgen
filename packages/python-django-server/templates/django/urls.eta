@@ -26,6 +26,6 @@ def urlpatterns(
 <% } %>    """
 <% if (it.apiVersion) { %>    version = (lambda expected: (expected, <%= it.h.py.str(it.apiVersion.in) %>, <%= it.h.py.str(it.apiVersion.name) %>) if validate_api_version else None)
 <% } %>    table: list[Entry] = [
-<% for (const e of it.entries) { %>        (<%= it.h.py.str(e.path) %>, <%= it.h.py.str(e.op.verb.toUpperCase()) %>, <%= e.group.attr %> and <%= e.group.attr %>.<%= e.op.name %>, _ops.<%= e.op.spec %>, _ops.<%= e.authTable %>, <%~ e.version ? "version(_m." + e.version + ")" : "None" %>),
+<% for (const e of it.entries) { %>        (<%= it.h.py.str(e.path) %>, <%= it.h.py.str(e.op.verb.toUpperCase()) %>, (<%~ e.params.map((n) => it.h.py.str(n) + ",").join(" ") %>), <%= e.group.attr %> and <%= e.group.attr %>.<%= e.op.name %>, _ops.<%= e.op.spec %>, _ops.<%= e.authTable %>, <%~ e.version ? "version(_m." + e.version + ")" : "None" %>),
 <% } %>    ]
-    return build([entry for entry in table if entry[2] is not None], <%= groups.length ? "authenticator" : "None" %>)
+    return build([entry for entry in table if entry[3] is not None], <%= groups.length ? "authenticator" : "None" %>)

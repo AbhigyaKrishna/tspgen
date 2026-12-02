@@ -57,12 +57,23 @@ export function decode(expr: string, type: KtTypeUse): string {
   return paramDecode(expr, type);
 }
 
+function isProblemContentType(contentType?: string): boolean {
+  return contentType?.split(";")[0]?.trim().toLowerCase() === "application/problem+json";
+}
+
+function httpExpr(op?: KtOperation, group?: KtGroup): string {
+  if (op && group && (op.params.some((p) => p.name.replaceAll("`", "") === "http") || op.body?.name.replaceAll("`", "") === "http")) {
+    return `this@${group.name}Client.http`;
+  }
+  return "http";
+}
+
 /**
  * Kotlin expression reading the response body as `type`: through its explicit serializer and the API client's Json when
  * its JSON form needs one (see `serializerExpr`), else `response.body()` (content negotiation).
  */
-function bodyRead(type: KtTypeUse, bounded = false): string {
-  if (type.multipart) return multipartRead(type);
+function bodyRead(type: KtTypeUse, bounded = false, httpRef = "http"): string {
+  if (type.multipart) return multipartRead(type, httpRef);
   if (type.file) {
     const filename = "response.headers[io.ktor.http.HttpHeaders.ContentDisposition]?.let { io.ktor.http.ContentDisposition.parse(it).parameter(io.ktor.http.ContentDisposition.Parameters.FileName) }";
     const contentType = "response.headers[io.ktor.http.HttpHeaders.ContentType]";
@@ -70,16 +81,16 @@ function bodyRead(type: KtTypeUse, bounded = false): string {
     return `${type.text.replace(/\?$/, "")}(filename = ${filename}, contentType = ${contentType}, bytes = ${bytes})`;
   }
   const serializer = serializerExpr(type);
-  return serializer ? `http.apiJson.decodeFromString(${serializer}, ${bounded ? "response.apiBodyText()" : "response.bodyAsText()"})` : bounded ? `http.readApiBody<${type.text}>(response)` : "response.body()";
+  return serializer ? `${httpRef}.apiJson.decodeFromString(${serializer}, ${bounded ? "response.apiBodyText()" : "response.bodyAsText()"})` : bounded ? `${httpRef}.readApiBody<${type.text}>(response)` : "response.body()";
 }
 
-function multipartRead(type: KtTypeUse): string {
+function multipartRead(type: KtTypeUse, httpRef = "http"): string {
   const body = type.multipart!;
   const fields = body.parts.map((part) => {
     const decode = (item: string) => {
       if (part.kind === "file") return `${part.type.text}(filename = ${item}.filename, contentType = ${item}.contentType, bytes = ${item}.bytes)`;
       const text = `${item}.bytes.decodeToString()`;
-      return part.kind === "json" ? `http.apiJson.decodeFromString(${jsonSerializer(part.type)}, ${text})` : paramDecode(text, part.type);
+      return part.kind === "json" ? `${httpRef}.apiJson.decodeFromString(${jsonSerializer(part.type)}, ${text})` : paramDecode(text, part.type);
     };
     const values = `parts[${str(part.wireName)}].orEmpty()`;
     const expression = part.multi ? `${values}${part.optional ? ".takeIf { it.isNotEmpty() }?" : ""}.map { ${decode("it")} }`
@@ -88,7 +99,7 @@ function multipartRead(type: KtTypeUse): string {
     return `${part.name} = ${expression}`;
   });
   const singleNames = body.parts.filter((part) => !part.multi).map((part) => str(part.wireName)).join(", ");
-  return `http.readMultipart(response, listOf(${body.parts.map((part) => str(part.wireName)).join(", ")}), setOf(${singleNames})) { parts -> ${type.text}(${fields.join(", ")}) }`;
+  return `${httpRef}.readMultipart(response, listOf(${body.parts.map((part) => str(part.wireName)).join(", ")}), setOf(${singleNames})) { parts -> ${type.text}(${fields.join(", ")}) }`;
 }
 
 /** A single JSON request body whose JSON form needs an explicit serializer (see `serializerExpr`). */
@@ -180,7 +191,7 @@ function jsonContentType(p: KtPart): string {
 }
 
 /** `formData { … }` statement appending one part (every item of a multi part) from `body.<name>`. */
-function partLine(body: string, p: KtPart): string {
+function partLine(body: string, p: KtPart, httpRef = "http"): string {
   const wire = str(p.wireName);
   const append = (value: string): string => {
     switch (p.kind) {
@@ -189,7 +200,7 @@ function partLine(body: string, p: KtPart): string {
       case "json":
       {
         const serializer = serializerExpr(p.type);
-        return `append(${wire}, http.encodeJson(${serializer ? `${serializer}, ` : ""}${value}), jsonPartHeaders(${jsonContentType(p)}))`;
+        return `append(${wire}, ${httpRef}.encodeJson(${serializer ? `${serializer}, ` : ""}${value}), jsonPartHeaders(${jsonContentType(p)}))`;
       }
       case "text":
         return `append(${wire}, ${encode(value, p.type)})`;
@@ -201,16 +212,16 @@ function partLine(body: string, p: KtPart): string {
 }
 
 /** Statements setting the request body. */
-function bodyLines(body: KtBody): string[] {
+function bodyLines(body: KtBody, httpRef = "http"): string[] {
   if (body.rawStream) return [`setBody(${body.rawStream === "bytes" ? "RawBytesContent" : "RawTextContent"}(${body.name}, ${str(body.contentType)}))`];
-  if (body.jsonLines) return [`setBody(JsonLinesContent(${body.name}, ${jsonSerializer(body.jsonLines)}, http.apiJson, ${str(body.contentType)}))`];
+  if (body.jsonLines) return [`setBody(JsonLinesContent(${body.name}, ${jsonSerializer(body.jsonLines)}, ${httpRef}.apiJson, ${str(body.contentType)}))`];
   switch (body.kind) {
     case "multipart":
       return [
         "setBody(",
         `    ${body.contentType.startsWith("multipart/form-data") ? "MultiPartFormDataContent" : "multipartContent"}(`,
         "        formData {",
-        ...(body.parts ?? []).map((p) => `            ${partLine(body.name, p)}`),
+        ...(body.parts ?? []).map((p) => `            ${partLine(body.name, p, httpRef)}`),
         "        },",
         ...(body.contentType.startsWith("multipart/form-data") ? [] : [`        ${str(body.contentType)},`]),
         "    ),",
@@ -227,7 +238,7 @@ function bodyLines(body: KtBody): string[] {
       if (serializer) {
         // The serializer's JSON as the body: content negotiation would write the value with its type's own serializer.
         return [
-          `setBody(TextContent(http.apiJson.encodeToString(${serializer}, ${body.name}), ContentType.parse(${str(body.contentType)})))`,
+          `setBody(TextContent(${httpRef}.apiJson.encodeToString(${serializer}, ${body.name}), ContentType.parse(${str(body.contentType)})))`,
         ];
       }
       return [`contentType(ContentType.parse(${str(body.contentType)}))`, `setBody(${body.name})`];
@@ -312,7 +323,8 @@ export const ktorClientHelpers = {
     return lines;
   },
 
-  requestLines(op: KtOperation, version?: ApiVersionSend): string[] {
+  requestLines(op: KtOperation, version?: ApiVersionSend, group?: KtGroup): string[] {
+    const httpRef = httpExpr(op, group);
     const lines = op.params
       .filter((p) => p.location === "header" || p.location === "cookie")
       .map((p) => {
@@ -326,31 +338,85 @@ export const ktorClientHelpers = {
     if (version?.in === "header" && sendsApiVersion(op, version)) lines.unshift(`${version.expr}?.let { header(${str(version.name)}, it) }`);
     const body = op.body;
     if (body) {
-      const inner = bodyLines(body);
+      const inner = bodyLines(body, httpRef);
       lines.push(...(body.optional ? [`if (${body.name} != null) {`, ...inner.map((l) => `    ${l}`), "}"] : inner));
     }
     return lines;
   },
 
+  httpExpr,
   statusMatch,
   bodyRead,
 
-  variantArgs(v: KtResultVariant, bounded = false, active = "responseActive"): string {
+  variantArgs(v: KtResultVariant, bounded = false, active = "responseActive", httpRef = "http"): string {
     const args = [
       ...(v.status === undefined ? ["response.status.value"] : []),
-      ...(v.body ? [v.stream ? responseFlow(v.stream, active) : bodyRead(v.body, bounded)] : []),
+      ...(v.body ? [v.stream ? responseFlow(v.stream, active, httpRef) : bodyRead(v.body, bounded, httpRef)] : []),
       ...v.headers.map(headerExpr),
     ];
     return args.length > 0 ? `(${args.join(", ")})` : "";
   },
 
-  errorBranches(op: KtOperation, bounded = false): { match: string; expr: string }[] {
+  sortedVariants(variants: readonly KtResultVariant[]): KtResultVariant[] {
+    return [...variants].sort((a, b) => statusRank(a.statusCodes) - statusRank(b.statusCodes));
+  },
+
+  hasSharedStatus(variants: readonly KtResultVariant[]): boolean {
+    const seen = new Set<string>();
+    for (const v of variants) {
+      const key = statusMatch(v.statusCodes);
+      if (seen.has(key)) return true;
+      seen.add(key);
+    }
+    return false;
+  },
+
+  successBranches(op: KtOperation, bounded = false, httpRef = "http"): { condition: string; expression: string }[] {
+    if (op.result.kind !== "sealed") return [];
+    const variants = ktorClientHelpers.sortedVariants(op.result.decl.variants);
+    const name = op.result.decl.name;
+    // Within a shared status group, variants declaring a contentType come before untyped ones.
+    const ordered = [...variants].sort((a, b) => {
+      const rankDiff = statusRank(a.statusCodes) - statusRank(b.statusCodes);
+      if (rankDiff !== 0) return rankDiff;
+      if (statusMatch(a.statusCodes) !== statusMatch(b.statusCodes)) return 0;
+      return Number(b.contentType !== undefined) - Number(a.contentType !== undefined);
+    });
+    return ordered.map((variant) => {
+      const match = statusMatch(variant.statusCodes);
+      let condition = match === "else" ? "else" : statusCondition(match);
+      const sharedStatus = ordered.filter((other) => statusMatch(other.statusCodes) === match).length > 1;
+      if (sharedStatus && variant.contentType) {
+        condition = (condition === "else" ? "" : `${condition} && `) +
+          `response.headers["Content-Type"]?.substringBefore(';')?.trim()?.equals(${str(variant.contentType.split(";")[0])}, ignoreCase = true) == true`;
+      }
+      return { condition, expression: `${name}.${variant.name}${ktorClientHelpers.variantArgs(variant, bounded, "responseActive", httpRef)}` };
+    });
+  },
+
+  problemErrorBranches(op: KtOperation, bounded = false, httpRef = "http"): { match: string; expr: string }[] {
     const fallback = "ApiException(response.status.value, response.errorMessage())";
-    const branches = [...op.errors]
+    const problemErrors = op.errors.filter((e) => e.body && isProblemContentType(e.contentType));
+    if (problemErrors.length === 0) return [];
+    const branches = [...problemErrors]
       .sort((a, b) => statusRank(a.statusCodes) - statusRank(b.statusCodes))
       .map((e) => ({
         match: statusMatch(e.statusCodes),
-        expr: e.body ? `${e.exception.text}(${bodyRead(e.body, bounded)}, response.status.value)` : fallback,
+        expr: `${e.exception.text}(${bodyRead(e.body!, bounded, httpRef)}, response.status.value)`,
+      }));
+    if (!branches.some((b) => b.match === "else")) branches.push({ match: "else", expr: fallback });
+    return branches;
+  },
+
+  errorBranches(op: KtOperation, bounded = false, httpRef = "http"): { match: string; expr: string }[] {
+    const fallback = "ApiException(response.status.value, response.errorMessage())";
+    const hasProblemErrors = op.errors.some((e) => e.body && isProblemContentType(e.contentType));
+    const filtered = hasProblemErrors ? op.errors.filter((e) => !(e.body && isProblemContentType(e.contentType))) : op.errors;
+    const branches = [...filtered]
+      .sort((a, b) => statusRank(a.statusCodes) - statusRank(b.statusCodes))
+      .map((e) => ({
+        match: statusMatch(e.statusCodes),
+        expr: e.body ? `${e.exception.text}(${bodyRead(e.body, bounded, httpRef)}, response.status.value)` : fallback,
       }));
     if (!branches.some((b) => b.match === "else")) branches.push({ match: "else", expr: fallback });
     return branches;
@@ -361,7 +427,11 @@ export const ktorClientHelpers = {
    * `application/problem+json` response (the generated server's own 4xx/5xx) is not.
    */
   typedErrors(op: KtOperation): boolean {
-    return op.errors.some((e) => e.body);
+    return op.errors.some((e) => e.body && !isProblemContentType(e.contentType));
+  },
+
+  hasProblemErrors(op: KtOperation): boolean {
+    return op.errors.some((e) => e.body && isProblemContentType(e.contentType));
   },
 
   stream: streamOf,
@@ -369,9 +439,10 @@ export const ktorClientHelpers = {
   rawReader,
   scopedStream,
   streamConsumer,
-  scopedBranches(op: KtOperation, bounded = false): { condition: string; expression: string }[] {
+  scopedBranches(op: KtOperation, bounded = false, group?: KtGroup): { condition: string; expression: string }[] {
     if (op.result.kind !== "sealed") return [];
-    const variants = [...op.result.decl.variants].sort((left, right) => statusRank(left.statusCodes) - statusRank(right.statusCodes));
+    const httpRef = httpExpr(op, group);
+    const variants = ktorClientHelpers.sortedVariants(op.result.decl.variants);
     const name = op.result.decl.name;
     const active = `${streamConsumer(op)}Active`;
     const success = variants.map((variant) => {
@@ -381,15 +452,25 @@ export const ktorClientHelpers = {
       if (sharedStatus && variant.contentType) {
         condition += ` && response.headers["Content-Type"]?.substringBefore(';')?.trim()?.equals(${str(variant.contentType.split(";")[0])}, ignoreCase = true) == true`;
       }
-      return { condition, expression: `${name}.${variant.name}${ktorClientHelpers.variantArgs(variant, bounded, active)}` };
+      return { condition, expression: `${name}.${variant.name}${ktorClientHelpers.variantArgs(variant, bounded, active, httpRef)}` };
     });
-    const errors = ktorClientHelpers.errorBranches(op, bounded).map((branch) => ({
+    const problemBranches = ktorClientHelpers.problemErrorBranches(op, bounded, httpRef).map((branch) => ({
+      condition: branch.match === "else" ? "response.isProblem()" : `response.isProblem() && ${statusCondition(branch.match)}`,
+      expression: `throw ${branch.expr}`,
+    }));
+    const problemGuard = problemBranches.length > 0
+      ? problemBranches
+      : ktorClientHelpers.typedErrors(op)
+        ? [{ condition: "response.isProblem()", expression: "throw ApiException(response.status.value, response.errorMessage())" }]
+        : [];
+    const errors = ktorClientHelpers.errorBranches(op, bounded, httpRef).map((branch) => ({
       condition: branch.match === "else" ? "else" : statusCondition(branch.match), expression: `throw ${branch.expr}`,
     }));
     const defaultSuccess = success.find((branch) => branch.condition === "true");
     const fallback = defaultSuccess ? { ...defaultSuccess, condition: "else" } : errors.find((branch) => branch.condition === "else")!;
     return [
       ...success.filter((branch) => branch.condition !== "true"),
+      ...problemGuard,
       ...errors.filter((branch) => branch.condition !== "else"),
       fallback,
     ];

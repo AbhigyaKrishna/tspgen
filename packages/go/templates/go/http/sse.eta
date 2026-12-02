@@ -18,29 +18,57 @@ func formatSSE(message SSEMessage) []byte {
 	if message.Retry > 0 {
 		builder.WriteString("retry: " + strconv.Itoa(message.Retry) + "\n")
 	}
-	for _, line := range strings.Split(strings.ReplaceAll(message.Data, "\r\n", "\n"), "\n") {
+	normalized := strings.ReplaceAll(strings.ReplaceAll(message.Data, "\r\n", "\n"), "\r", "\n")
+	for _, line := range strings.Split(normalized, "\n") {
 		builder.WriteString("data: " + line + "\n")
 	}
 	builder.WriteString("\n")
 	return []byte(builder.String())
 }
 
+func readSSELine(reader *bufio.Reader, limit int64) (string, error) {
+	var line []byte
+	for {
+		b, err := reader.ReadByte()
+		if err != nil {
+			if err == io.EOF {
+				return "", io.EOF
+			}
+			return "", err
+		}
+		if b == '\n' {
+			return string(line), nil
+		}
+		if b == '\r' {
+			if next, peekErr := reader.Peek(1); peekErr == nil && next[0] == '\n' {
+				_, _ = reader.ReadByte()
+			}
+			return string(line), nil
+		}
+		if limit > 0 && int64(len(line)+1) > limit {
+			return "", fmt.Errorf("SSE event exceeds %d bytes", limit)
+		}
+		line = append(line, b)
+	}
+}
+
 // readSSE reads the next dispatched event; an incomplete event at the end of the stream is discarded (io.EOF).
-func readSSE(reader *bufio.Reader) (SSEMessage, error) {
+func readSSE(reader *bufio.Reader, limit int64) (SSEMessage, error) {
 	var message SSEMessage
 	var data []string
+	var eventSize int64
 	for {
-		line, err := reader.ReadString('\n')
+		line, err := readSSELine(reader, limit)
 		if err != nil {
 			if err == io.EOF {
 				return SSEMessage{}, io.EOF
 			}
 			return SSEMessage{}, err
 		}
-		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 		if line == "" {
 			if data == nil {
 				message = SSEMessage{}
+				eventSize = 0
 				continue
 			}
 			message.Data = strings.Join(data, "\n")
@@ -51,6 +79,10 @@ func readSSE(reader *bufio.Reader) (SSEMessage, error) {
 		}
 		if strings.HasPrefix(line, ":") {
 			continue
+		}
+		eventSize += int64(len(line)) + 1
+		if limit > 0 && eventSize > limit {
+			return SSEMessage{}, fmt.Errorf("SSE event exceeds %d bytes", limit)
 		}
 		field, value, _ := strings.Cut(line, ":")
 		value = strings.TrimPrefix(value, " ")

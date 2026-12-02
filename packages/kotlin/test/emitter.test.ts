@@ -116,7 +116,11 @@ data class Slot(
 
     override fun serialize(encoder: Encoder, value: Instant) = encoder.encodeString(value.toString())
 
-    override fun deserialize(decoder: Decoder): Instant = Instant.parse(decoder.decodeString())
+    override fun deserialize(decoder: Decoder): Instant = try {
+        Instant.parse(decoder.decodeString())
+    } catch (cause: DateTimeException) {
+        throw SerializationException("Invalid Instant", cause)
+    }
 }`);
     expect(serializers).toContain("object DurationSerializer : KSerializer<Duration> {");
   });

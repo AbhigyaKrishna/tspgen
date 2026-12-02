@@ -15,7 +15,7 @@ import {
 } from "@abhigyakrishna/tspgen-kotlin";
 import { withContext, type ServerOperation } from "./context.js";
 import { withRoute, type RoutedOperation } from "./paths.js";
-import { bodySerializerImports, ktorServerHelpers, receivesJson, resourceSerializedClasses, respondsJson } from "./helpers.js";
+import { bodySerializerImports, ktorServerHelpers, needsDslRoute, receivesJson, resourceSerializedClasses, respondsJson } from "./helpers.js";
 import type { KtorServerOptions } from "./options.js";
 import { commonPrefix, routeTree, type RouteFunction } from "./routes.js";
 import { builtinStyles, resolveStyle, type RoutingStyle } from "./styles.js";
@@ -38,6 +38,7 @@ const SUPPORT_IMPORTS = [
   "kotlinx.serialization.json.JsonPrimitive",
   "kotlinx.serialization.json.decodeFromJsonElement",
   "kotlinx.serialization.json.encodeToJsonElement",
+  "kotlinx.serialization.serializer",
 ];
 
 /** `internal` helpers in ServerSupport.kt that routes in other packages must import. */
@@ -155,20 +156,21 @@ const UPLOAD_SUPPORT: Record<SupportNeed, { imports: (ir: KotlinIR) => string[];
       "io.ktor.http.ContentDisposition",
       "io.ktor.http.HttpHeaders",
       "io.ktor.server.plugins.PayloadTooLargeException",
+      "io.ktor.server.plugins.UnsupportedMediaTypeException",
       "io.ktor.server.request.receiveChannel",
       "io.ktor.utils.io.readBuffer",
       "kotlinx.io.readByteArray",
     ],
-    functions: ["receiveFile"],
+    functions: ["receiveFile", "receiveFileOrNull"],
   },
 };
 
 const SUPPORT_NEEDS: readonly SupportNeed[] = ["limit", "parts", "json", "buffered", "files", "streaming", "channel", "file"];
 
-function withSse(program: Program, op: ServerOperation, options: KtorServerOptions, supportPkg: string): ServerOperation {
+function withSse(program: Program, op: ServerOperation, options: KtorServerOptions, supportPkg: string, flowClash: boolean): ServerOperation {
   if (!op.responses.some((response) => !response.isError && response.stream && (!response.stream.protocol || response.stream.protocol === "sse"))) return op;
   const sse: ServerOperation = { ...op, sse: sseMode(program, op, options.sse ?? "text-writer") };
-  return options.features["sse-resume"] ? withSseResume(sse, supportPkg) : sse;
+  return options.features["sse-resume"] ? withSseResume(sse, supportPkg, flowClash) : sse;
 }
 
 function withUpload(
@@ -427,9 +429,11 @@ function routeFunctions(
   if (sets.size === 0) return [{ name: unit.routesFn, nodes: [] }];
   return [...sets].map(([set, ops]) => {
     const prefix = options.features["nest-routes"] ? commonPrefix(ops.map((op) => op.path)) : "";
+    const fnCombinations = [...new Set(ops.flatMap((op) => extras[op.id].combination ? [extras[op.id].combination!.name] : []))];
     return {
       name: set ? `${camel(unit.name)}${set}Routes` : unit.routesFn,
       ...(prefix ? { prefix } : {}),
+      combinations: fnCombinations,
       nodes: routeTree(ops.flatMap((op) => ((op as RoutedOperation).routePaths ?? [op.path]).map((path) => ({ op, path: path.slice(prefix.length), chain: extras[op.id].wrap })))),
     };
   });
@@ -467,6 +471,7 @@ export function planServerFiles(
           withUpload(program, withWebSocket(withContext(program, withRoute(program, op, options["routing-style"] === "resources" ? "resources" : "dsl"), op.meta["kotlin:ktor-server"] ?? {})), options, partClasses, flowClash),
           options,
           supportPkg,
+          flowClash,
         ),
       ),
     })),
@@ -474,7 +479,9 @@ export function planServerFiles(
   const used = new Set(serviceUnits.flat().flatMap((u) => u.operations.flatMap((op) => op.upload?.support ?? [])));
   const needs = SUPPORT_NEEDS.filter((n) => used.has(n));
   const allOps = serviceUnits.flat().flatMap((u) => u.operations);
-  const webSocketValidation = allOps.some((operation) => operation.webSocket && operation.params.length);
+  const webSocketValidation = serviceUnits.flat().some((unit) =>
+    unit.operations.some((operation) => operation.webSocket && (operation.params.length > 0 || Boolean(unit.apiVersion && !unit.apiVersion.skip.includes(operation.id)))),
+  );
   const fileResponses = allOps.some((operation) => operation.responses.some((response) => response.body?.file));
   const multipartResponses = allOps.some((operation) => operation.responses.some((response) => response.body?.multipart));
   const jsonLines = allOps.some((operation) => operation.body?.jsonLines || operation.responses.some((response) => response.stream?.protocol === "jsonl"));
@@ -511,8 +518,8 @@ export function planServerFiles(
           ] : []),
           ...(multipartResponses ? ["io.ktor.server.response.respondBytesWriter", "io.ktor.utils.io.writeStringUtf8", "io.ktor.utils.io.writeFully"] : []),
           ...(jsonLines ? [
-            "kotlinx.coroutines.flow.Flow", "kotlinx.coroutines.flow.flow", "kotlinx.coroutines.flow.collect", "kotlinx.serialization.KSerializer",
-            "io.ktor.utils.io.readLine", "io.ktor.utils.io.writeStringUtf8", "io.ktor.server.request.receiveChannel",
+            ...(!flowClash ? ["kotlinx.coroutines.flow.Flow"] : []), "kotlinx.coroutines.flow.flow", "kotlinx.coroutines.flow.collect", "kotlinx.serialization.KSerializer",
+            "io.ktor.utils.io.ByteReadChannel", "io.ktor.utils.io.readLineTo", "io.ktor.utils.io.writeStringUtf8", "io.ktor.server.request.receiveChannel",
             "io.ktor.server.plugins.UnsupportedMediaTypeException", "io.ktor.server.response.respondBytesWriter",
           ] : []),
           ...(fileResponses ? [
@@ -540,9 +547,11 @@ export function planServerFiles(
       fileResponses,
       multipartResponses,
       jsonLines,
+      jsonLinesLimit: Math.min(options["max-upload-size"] ?? DEFAULT_UPLOAD_LIMIT, 2147483647),
       rawStreams,
       requestChecks,
       respondJson,
+      ...(ir.serializersModule ? { serializersModule: simpleName(ir.serializersModule) } : {}),
       serverJson: serverJsonLines(ir, runtime).join("\n"),
       serverJsonOptIn: !runtime.explicitNulls,
       // What the models' generated checks throw: a failed one is FailedCheck.
@@ -710,9 +719,10 @@ function routesFile(
   // query params need the models' generated serializers registered file-wide.
   const resourceSerialized =
     style.template === "ktor-server/routes/resources"
-      ? [...new Set(unit.operations.flatMap(resourceSerializedClasses))]
+      ? [...new Set(unit.operations.filter((op) => !needsDslRoute(op)).flatMap(resourceSerializedClasses))]
       : [];
   const serializers = resourceSerialized.map((fqn) => `${ir.modelsPackage}.${simpleName(fqn)}Serializer`);
+  const unitCombinations = [...new Set(unit.operations.flatMap((operation) => extras[operation.id].combination ? [extras[operation.id].combination!.name] : []))];
   const imports = [
     ...typeImports(unit.operations, "routes"),
     ...(unit.operations.some((operation) => operation.responses.some((response) => response.body?.multipart)) ? [
@@ -729,13 +739,13 @@ function routesFile(
     ] : []),
     ...unit.operations.flatMap(bodySerializerImports),
     ...style.imports(unit, options),
-    ...(unit.operations.some((operation) => operation.webSocket && operation.params.length) ? ["io.ktor.server.routing.route", "io.ktor.server.application.install"] : []),
+    ...(unit.operations.some((operation) => operation.webSocket && (operation.params.length > 0 || Boolean(unit.apiVersion && !unit.apiVersion.skip.includes(operation.id)))) ? ["io.ktor.server.routing.route", "io.ktor.server.application.install"] : []),
     ...support,
     ...unit.operations.flatMap((op) => extras[op.id].imports),
     ...(unit.operations.some((op) => extras[op.id].auth.length > 0) ? ["io.ktor.server.auth.authenticate"] : []),
     ...(unit.operations.some((op) => extras[op.id].authStrategy) ? ["io.ktor.server.auth.AuthenticationStrategy"] : []),
     ...(functions.some((f) => f.prefix) ? ["io.ktor.server.routing.route"] : []),
-    ...(unit.operations.some((operation) => extras[operation.id].combination) ? [
+    ...(unitCombinations.length > 0 ? [
       "io.ktor.server.routing.application", "io.ktor.server.application.plugin", "io.ktor.server.auth.Authentication",
       `${options.package ?? `${ir.basePackage}.server`}.installAuthCombinations`,
     ] : []),
@@ -752,7 +762,7 @@ function routesFile(
       options,
       extras,
       routeFunctions: functions,
-      authCombinations: unit.operations.some((operation) => extras[operation.id].combination),
+      authCombinations: unitCombinations,
       ...(serializers.length > 0
         ? { fileAnnotations: [`UseSerializers(${serializers.map((s) => `${simpleName(s)}::class`).join(", ")})`] }
         : {}),

@@ -76,7 +76,7 @@ export class EncodingBuilder {
     const name = `${qualified.replaceAll(".", "_")}_${underlying.serializer}`;
     if (codec && !("delegate" in codec)) {
       this.serializers.set(name, { ...codec, name, type: qualified,
-        decode: `${qualified}(${codec.decode})`, encode: codec.encode.replaceAll("value", "value.value") });
+        decode: `${qualified}(${codec.decode})`, encode: codec.encode.replace(/\bvalue\b/g, "value.value") });
     } else {
       this.serializers.set(name, { name, type: qualified,
         delegate: qualifyText(jsonSerializer(underlying), serializerImports(underlying)) });
@@ -91,13 +91,17 @@ export class EncodingBuilder {
 }
 
 function stringExpressions(type: string): Pick<ExplicitEncodingSerializer, "decode" | "encode"> {
+  if (type === "String") return { encode: "value", decode: "raw" };
   const parse: Record<string, string> = {
     Byte: "toByte()", Short: "toShort()", Int: "toInt()", Long: "toLong()", ULong: "toULong()",
     Float: "toFloat()", Double: "toDouble()", "java.math.BigInteger": "toBigInteger()", "java.math.BigDecimal": "toBigDecimal()",
   };
-  return { encode: "value.toString()", decode: type === "Boolean"
-    ? 'when (raw.lowercase(java.util.Locale.ROOT)) { "true" -> true; "false" -> false; else -> throw IllegalArgumentException("Expected true or false") }'
-    : `raw.${parse[type]}` };
+  return {
+    encode: type === "java.math.BigDecimal" ? "value.toPlainString()" : "value.toString()",
+    decode: type === "Boolean"
+      ? 'when (raw.lowercase(java.util.Locale.ROOT)) { "true" -> true; "false" -> false; else -> throw IllegalArgumentException("Expected true or false") }'
+      : `raw.${parse[type]}`,
+  };
 }
 
 function dateExpressions(type: string, encoding: string): Pick<ExplicitEncodingSerializer, "decode" | "encode"> {
@@ -113,7 +117,7 @@ function dateExpressions(type: string, encoding: string): Pick<ExplicitEncodingS
   if (type === "kotlin.time.Instant") decode = `kotlin.time.Instant.parse((${parsed}).toString())`;
   else if (offset) decode = `(${parsed}).atOffset(java.time.ZoneOffset.UTC)${type === "String" ? ".toString()" : ""}`;
   const encode = encoding === "unixTimestamp" ? `java.math.BigDecimal((${instant}).epochSecond)`
-    : `java.time.format.DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'", java.util.Locale.US).withZone(java.time.ZoneOffset.UTC).format(${instant})`;
+    : `RFC_7231_FORMATTER.format(${instant})`;
   return { decode, encode };
 }
 

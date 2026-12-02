@@ -71,6 +71,9 @@ export function <%= n.router(s) %>(handlers: <%= n.serviceHandlers(s) %>, option
 
 /** Serves <%= s.name %>'s WebSocket operations on `server`'s upgrade requests. */
 export function <%= n.attach(s) %>(server: Server, handlers: <%= n.serviceHandlers(s) %>, options: <%= n.socketOptions(s) %><%= it.authMembers.length > 0 && !it.authOptional ? "" : " = {}" %>): WebSocketServer {
+<% if (it.apiVersion) { -%>
+  const apiVersion = options.validateApiVersion === false ? undefined : ({ in: <%~ JSON.stringify(it.apiVersion.in) %>, name: <%~ JSON.stringify(it.apiVersion.name) %>, version: <%~ JSON.stringify(it.apiVersion.version) %> } as const);
+<% } -%>
   return attachWebSockets(server, [
 <% for (const socket of it.sockets) { -%>
 <%~ socket.split("\n").map((l) => "    " + l).join("\n") %>

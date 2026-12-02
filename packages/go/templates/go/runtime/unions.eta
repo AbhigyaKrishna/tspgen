@@ -60,7 +60,7 @@ func requiredPresent(value reflect.Value, fields map[string]json.RawMessage) boo
 		if field.PkgPath != "" || !strings.HasPrefix(field.Tag.Get("tsp"), "required,") {
 			continue
 		}
-		if _, ok := fields[strings.Split(field.Tag.Get("json"), ",")[0]]; !ok {
+		if _, ok := lookupField(fields, strings.Split(field.Tag.Get("json"), ",")[0]); !ok {
 			return false
 		}
 	}
@@ -112,11 +112,58 @@ func canonicalJSON(raw []byte) string {
 	return strings.TrimSpace(out.String())
 }
 
+var canonicalLiterals sync.Map
+
+func cachedCanonicalJSON(literal string) string {
+	if cached, ok := canonicalLiterals.Load(literal); ok {
+		return cached.(string)
+	}
+	out := canonicalJSON([]byte(literal))
+	canonicalLiterals.Store(literal, out)
+	return out
+}
+
+type unionLayout struct {
+	variants []int
+	unknown  int
+}
+
+var unionLayouts sync.Map
+
+func layoutOfUnion(typeOf reflect.Type, info *unionInfo) *unionLayout {
+	if cached, ok := unionLayouts.Load(typeOf); ok {
+		return cached.(*unionLayout)
+	}
+	layout := &unionLayout{
+		variants: make([]int, len(info.Variants)),
+		unknown:  -1,
+	}
+	for i, variant := range info.Variants {
+		if field, ok := typeOf.FieldByName(variant.Field); ok {
+			layout.variants[i] = field.Index[0]
+		} else {
+			layout.variants[i] = -1
+		}
+	}
+	if info.Unknown {
+		if field, ok := typeOf.FieldByName("Unknown"); ok {
+			layout.unknown = field.Index[0]
+		}
+	}
+	unionLayouts.Store(typeOf, layout)
+	return layout
+}
+
 func selectedVariant(value reflect.Value, info *unionInfo) (*unionVariant, reflect.Value, error) {
+	layout := layoutOfUnion(value.Type(), info)
 	var selected *unionVariant
 	var field reflect.Value
 	for i := range info.Variants {
-		candidate := value.FieldByName(info.Variants[i].Field)
+		idx := layout.variants[i]
+		if idx < 0 {
+			continue
+		}
+		candidate := value.Field(idx)
 		if absent(candidate) {
 			continue
 		}
@@ -132,7 +179,10 @@ func unknownVariant(value reflect.Value, info *unionInfo, data []byte, reason st
 	if !info.Unknown {
 		return &ValidationError{Field: info.Name, Message: reason}
 	}
-	value.FieldByName("Unknown").SetBytes(append([]byte(nil), data...))
+	layout := layoutOfUnion(value.Type(), info)
+	if layout.unknown >= 0 {
+		value.Field(layout.unknown).SetBytes(append([]byte(nil), data...))
+	}
 	return nil
 }
 
@@ -159,20 +209,21 @@ func unmarshalUnion(target jsonUnion, data []byte) error {
 			break
 		}
 	}
+	layout := layoutOfUnion(value.Type(), info)
 	// Declaration order decides within a pass: exact match, then lenient with required
 	// properties, then (only without an Unknown fallback) any variant that decodes.
 	for pass := 0; pass < 3; pass++ {
 		if pass == 2 && info.Unknown {
 			break
 		}
-		for _, variant := range info.Variants {
+		for i, variant := range info.Variants {
 			if variant.Kind != "*" && variant.Kind != kind {
 				continue
 			}
-			if variant.Literal != "" && canonical != canonicalJSON([]byte(variant.Literal)) {
+			if variant.Literal != "" && canonical != cachedCanonicalJSON(variant.Literal) {
 				continue
 			}
-			field := value.FieldByName(variant.Field)
+			field := value.Field(layout.variants[i])
 			candidate := reflect.New(field.Type())
 			if decodeNumbers(data, candidate.Interface(), pass == 0) != nil {
 				continue
@@ -275,7 +326,7 @@ func validateUnion(input jsonUnion) error {
 		if err != nil {
 			return err
 		}
-		if canonicalJSON(raw) != canonicalJSON([]byte(variant.Literal)) {
+		if canonicalJSON(raw) != cachedCanonicalJSON(variant.Literal) {
 			return &ValidationError{Field: info.Name, Message: "does not match the declared literal"}
 		}
 	}
@@ -401,26 +452,18 @@ func checkUnknownKeys(value reflect.Value, fields map[string]json.RawMessage) er
 	if additionalField(value.Type()) >= 0 {
 		return nil
 	}
-	known := map[string]bool{}
-	for i := 0; i < value.NumField(); i++ {
-		field := value.Type().Field(i)
-		if field.PkgPath == "" && field.Tag.Get("tsp") != "" {
-			known[strings.Split(field.Tag.Get("json"), ",")[0]] = true
-		}
-	}
-	for _, tag := range modelTags(value) {
-		known[tag.Property] = true
-	}
-	if len(known) == 0 {
+	known := declaredFieldKeys(value.Type())
+	tags := modelTags(value)
+	if len(known.exact) == 0 && len(tags) == 0 {
 		return nil
 	}
 	for name := range fields {
-		if known[name] {
+		if known.contains(name) {
 			continue
 		}
 		matched := false
-		for candidate := range known {
-			if strings.EqualFold(candidate, name) {
+		for _, tag := range tags {
+			if strings.EqualFold(tag.Property, name) {
 				matched = true
 				break
 			}

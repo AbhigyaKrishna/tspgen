@@ -588,14 +588,22 @@ export class DeclarationBuilder {
     return this.options.enumMemberNaming === "PascalCase" ? typeName(name) : upperSnake(name);
   }
 
+  private uniqueMemberName(raw: string, taken: Set<string>): string {
+    let candidate = raw;
+    for (let suffix = 2; taken.has(candidate); suffix++) candidate = `${raw}_${suffix}`;
+    taken.add(candidate);
+    return identifier(candidate);
+  }
+
   private fillEnum(e: EnumIR): void {
     const decl = this.decls.get(e.id)!;
     if (decl.kind === "enum") {
       decl.jsonValues = e.members.some((member) => typeof member.value === "number") || undefined;
       if (decl.jsonValues) decl.serializerName = "Serializer";
+      const taken = new Set<string>();
       decl.members = e.members.map(
         (m): KtEnumMember => ({
-          name: identifier(decoratorArg(m.decorators, "Kotlin.name") ?? this.memberName(m.name)),
+          name: this.uniqueMemberName(decoratorArg(m.decorators, "Kotlin.name") ?? this.memberName(m.name), taken),
           serialName: String(m.value),
           value: m.value,
           ...(m.numericText ? { numericText: m.numericText } : {}),
@@ -625,8 +633,9 @@ export class DeclarationBuilder {
     }
     const shape = this.unionShape(u);
     if (decl.kind === "value-class" && shape === "open-enum") {
+      const taken = new Set<string>();
       decl.constants = u.variants.flatMap((variant) => variant.type.kind === "literal" && typeof variant.type.value === "string"
-        ? [{ name: identifier(this.memberName(variant.name ?? variant.type.value)), value: variant.type.value,
+        ? [{ name: this.uniqueMemberName(this.memberName(variant.name ?? variant.type.value), taken), value: variant.type.value,
           ...(variant.docs ? { docs: variant.docs } : {}),
           annotations: this.annotations({ ...variant, decorators: variant.decorators ?? {} }, `${u.id}.${variant.name ?? variant.type.value}`) }]
         : []);
@@ -634,12 +643,13 @@ export class DeclarationBuilder {
     }
     if (decl.kind === "untagged-union") {
       const names = new Set(["Serializer"]);
+      const preciseNumbers = Boolean(this.options.features?.values["precise-numbers"]);
       decl.variants = u.variants.map((v, index) => {
         const base = typeName(v.name ?? (v.type.kind === "named" ? this.types.get(v.type.id)?.name : undefined) ?? `Variant${index + 1}`);
         let name = base;
         for (let suffix = 2; names.has(name); suffix++) name = `${base}${suffix}`;
         names.add(name);
-        return { name, type: this.typeUse(v.type), guard: jsonShape(v.type, this.types),
+        return { name, type: this.typeUse(v.type), guard: jsonShape(v.type, this.types, preciseNumbers),
           ...(v.docs ? { docs: v.docs } : {}), annotations: this.annotations({ ...v, decorators: v.decorators ?? {} }, `${u.id}.${v.name ?? index}`),
           ...(v.type.kind === "literal" ? { literal: v.type.numericText ?? JSON.stringify(v.type.value) } : {}) };
       });
@@ -658,10 +668,11 @@ export class DeclarationBuilder {
       return;
     }
     if (decl.kind === "enum") {
+      const taken = new Set<string>();
       decl.members = u.variants.map((v) => {
         const value = v.type.kind === "literal" ? String(v.type.value) : "";
         return {
-          name: identifier(this.memberName(v.name ?? value)),
+          name: this.uniqueMemberName(this.memberName(v.name ?? value), taken),
           serialName: value,
           ...(v.docs ? { docs: v.docs } : {}),
           annotations: this.annotations({ ...v, decorators: v.decorators ?? {} }, `${u.id}.${v.name ?? value}`),
@@ -928,7 +939,12 @@ export class DeclarationBuilder {
       const inner = present.serialText ?? (present.serializer ? `@Serializable(with = ${present.serializer}::class) ${present.text}` : present.text);
       prop.annotations = prop.annotations.filter((a) => a !== `@Serializable(with = ${type.serializer}::class)`);
       prop.serialType = `OptionalValue<${inner}>`;
-      prop.type = { text: `OptionalValue<${present.text}>`, imports: [...present.imports, `${this.options.modelsPackage}.OptionalValue`], nullable: false };
+      prop.type = {
+        text: `OptionalValue<${present.text}>`,
+        imports: [...present.imports, `${this.options.modelsPackage}.OptionalValue`],
+        nullable: false,
+        ...(present.needs ? { needs: present.needs } : {}),
+      };
       prop.default = "OptionalValue.Absent";
       prop.annotations.push("@EncodeDefault(EncodeDefault.Mode.NEVER)");
     }

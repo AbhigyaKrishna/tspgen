@@ -113,6 +113,7 @@ export function authSchemeTarget(program: Program, serviceId: string, auth: Auth
     (scheme) =>
       scheme.type === auth.type &&
       (scheme.type !== "http" || scheme.scheme === auth.scheme) &&
+      (scheme.type !== "apiKey" || (scheme.in === auth.in && scheme.name === auth.name)) &&
       auth.id.startsWith(scheme.id) &&
       /^_*$/.test(auth.id.slice(scheme.id.length)),
   );

@@ -29,7 +29,7 @@ func rejectHTTP(w http.ResponseWriter, status int, message string) {
 <% } else { %>
 <% if (it.errorBody === "problem") { %>	body := map[string]any{"type": "about:blank", "title": http.StatusText(status), "status": status, "detail": message}
 <% } else { %>	body := map[string]string{"error": message}
-<% } %>	payload, _ := models.EncodeJSON(body, true, true)
+<% } %>	payload, _ := json.Marshal(body)
 	w.Header().Set("Content-Type", <%= JSON.stringify(it.errorBody === "problem" ? "application/problem+json" : "application/json") %>)
 	w.WriteHeader(status)
 	_, _ = w.Write(payload)
@@ -74,6 +74,17 @@ func serviceHTTPError(w http.ResponseWriter, err error) {
 }
 
 func readHTTPJSON(w http.ResponseWriter, r *http.Request, target any, optional, nullable bool, shape string) bool {
+	ct := r.Header.Get("Content-Type")
+	if ct != "" {
+		mediaType, _, err := mime.ParseMediaType(ct)
+		if err != nil || (mediaType != "application/json" && !(strings.HasPrefix(mediaType, "application/") && strings.HasSuffix(mediaType, "+json"))) {
+			rejectHTTP(w, http.StatusUnsupportedMediaType, "expected JSON content type")
+			return false
+		}
+	} else if r.ContentLength > 0 {
+		rejectHTTP(w, http.StatusUnsupportedMediaType, "expected JSON content type")
+		return false
+	}
 	reader := r.Body
 	if reader == nil {
 		reader = http.NoBody
@@ -96,8 +107,7 @@ func readHTTPJSON(w http.ResponseWriter, r *http.Request, target any, optional, 
 		rejectHTTP(w, http.StatusBadRequest, "missing JSON body")
 		return false
 	}
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || (mediaType != "application/json" && !(strings.HasPrefix(mediaType, "application/") && strings.HasSuffix(mediaType, "+json"))) {
+	if ct == "" {
 		rejectHTTP(w, http.StatusUnsupportedMediaType, "expected JSON content type")
 		return false
 	}
@@ -236,15 +246,24 @@ var customSchemes = map[string]bool{<%= it.auth.schemes.filter(scheme => scheme.
 func (o *serverOptions) authenticate(r *http.Request, options [][]string) (context.Context, error) {
 	anonymous := false
 	var failure error
+	var customFailure error
 	for _, option := range options {
 		if len(option) == 0 {
 			anonymous = true
 			continue
 		}
 		present := true
+		customOnly := true
 		for _, scheme := range option {
-			if credential(r, scheme) == "" && !(customSchemes[scheme] && o.verifiers[scheme] != nil) {
-				present = false
+			if customSchemes[scheme] {
+				if o.verifiers[scheme] == nil {
+					present = false
+				}
+			} else {
+				customOnly = false
+				if credential(r, scheme) == "" {
+					present = false
+				}
 			}
 		}
 		if !present {
@@ -270,10 +289,20 @@ func (o *serverOptions) authenticate(r *http.Request, options [][]string) (conte
 		if err == nil {
 			return ctx, nil
 		}
-		failure = err
+		var statusErr interface{ HTTPStatus() int }
+		if customOnly && !(errors.As(err, &statusErr) && !isNil(statusErr) && statusErr.HTTPStatus() != http.StatusUnauthorized) {
+			if customFailure == nil {
+				customFailure = err
+			}
+		} else {
+			failure = err
+		}
 	}
 	if failure == nil && anonymous {
 		return r.Context(), nil
+	}
+	if failure == nil {
+		failure = customFailure
 	}
 	if failure == nil {
 		failure = errUnauthorized
@@ -313,6 +342,16 @@ func acceptsMedia(contentType string, accepts []string) bool {
 
 // readHTTPBody reads a non-JSON request body up to the size limit; nil data means an absent optional body.
 func readHTTPBody(w http.ResponseWriter, r *http.Request, optional bool, accepts []string) ([]byte, bool) {
+	ct := r.Header.Get("Content-Type")
+	if ct != "" {
+		if !acceptsMedia(ct, accepts) {
+			rejectHTTP(w, http.StatusUnsupportedMediaType, "unsupported content type")
+			return nil, false
+		}
+	} else if r.ContentLength > 0 && !acceptsMedia("", accepts) {
+		rejectHTTP(w, http.StatusUnsupportedMediaType, "unsupported content type")
+		return nil, false
+	}
 	reader := r.Body
 	if reader == nil {
 		reader = http.NoBody
@@ -327,14 +366,14 @@ func readHTTPBody(w http.ResponseWriter, r *http.Request, optional bool, accepts
 		}
 		return nil, false
 	}
-	if len(body) == 0 && r.Header.Get("Content-Type") == "" {
+	if len(body) == 0 && ct == "" {
 		if optional {
 			return nil, true
 		}
 		rejectHTTP(w, http.StatusBadRequest, "missing body")
 		return nil, false
 	}
-	if !acceptsMedia(r.Header.Get("Content-Type"), accepts) {
+	if ct == "" && !acceptsMedia("", accepts) {
 		rejectHTTP(w, http.StatusUnsupportedMediaType, "unsupported content type")
 		return nil, false
 	}
@@ -355,6 +394,7 @@ func writeHTTPBytes(w http.ResponseWriter, status int, contentType string, data 
 		contentType = "application/octet-stream"
 	}
 	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	_, err := w.Write(data)
 	return err
@@ -478,12 +518,36 @@ func writeHTTPRaw(w http.ResponseWriter, status int, contentType string, body io
 	}
 }
 <% } %><% if (it.usesJSONLinesRequests) { %>
+func readBoundedLine(reader *bufio.Reader, limit int64) ([]byte, error) {
+	var line []byte
+	for {
+		chunk, err := reader.ReadSlice('\n')
+		if limit > 0 && int64(len(line)+len(chunk)) > limit {
+			return nil, &HTTPError{StatusCode: http.StatusRequestEntityTooLarge, Body: map[string]string{"error": "request line too large"}}
+		}
+		line = append(line, chunk...)
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		return line, err
+	}
+}
+
 // readJSONLines reads a JSON Lines request body item by item as the service iterates it.
 func readJSONLines[T any](r *http.Request, decode func([]byte, *T) error) func(yield func(T, error) bool) {
 	return func(yield func(T, error) bool) {
-		reader := bufio.NewReader(r.Body)
+		body := r.Body
+		if body == nil {
+			body = http.NoBody
+		}
+		reader := bufio.NewReader(body)
 		for {
-			line, err := reader.ReadBytes('\n')
+			line, err := readBoundedLine(reader, <%= it.maxBodySize %>)
+			if err != nil && err != io.EOF {
+				var zero T
+				yield(zero, err)
+				return
+			}
 			if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
 				var item T
 				if decodeErr := decode(trimmed, &item); decodeErr != nil {
@@ -495,11 +559,6 @@ func readJSONLines[T any](r *http.Request, decode func([]byte, *T) error) func(y
 				}
 			}
 			if err == io.EOF {
-				return
-			}
-			if err != nil {
-				var zero T
-				yield(zero, err)
 				return
 			}
 		}

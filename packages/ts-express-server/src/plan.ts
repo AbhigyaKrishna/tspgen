@@ -245,14 +245,26 @@ interface Ctx {
   validate: boolean;
   use: Set<string>;
   imports: TsImport[];
-  /** Module-level declarations (param schemas, part descriptors). */
+  /** Module-level declarations (param schemas, hoisted body/response schemas, part descriptors). */
   hoisted: string[];
+  /** Deduplicated hoisted schema expressions -> module-level const name. */
+  hoistedSchemas: Map<string, string>;
   /** Runtime types the file uses. */
   types: Set<string>;
   /** `api-version` of a versioned service: where the version travels and the served version. */
   apiVersion?: ApiVersionOption & { version: string };
   /** `features.opentelemetry`: every route runs in a SERVER span (serverSpan, inSpan). */
   otel?: boolean;
+}
+
+function hoistSchema(expr: string, c: Ctx): string {
+  let name = c.hoistedSchemas.get(expr);
+  if (!name) {
+    name = `_schema${c.hoistedSchemas.size + 1}`;
+    c.hoistedSchemas.set(expr, name);
+    c.hoisted.push(`const ${name} = ${expr};`);
+  }
+  return name;
 }
 
 /** Why an operation cannot be served, or undefined. */
@@ -318,7 +330,8 @@ function encodeExpr(type: TsTypeUse, ref: string, op: TsOperation, c: Ctx): stri
   if (!d) return ref;
   c.imports.push(d.base, ...d.imports(type));
   c.use.add("encodeWith");
-  return "encodeWith(" + d.schema(type) + ", " + ref + ", " + Boolean(type.codec) + ", validateResponses, " + str(op.id) + ")";
+  const schema = hoistSchema(d.schema(type), c);
+  return "encodeWith(" + schema + ", " + ref + ", " + Boolean(type.codec) + ", validateResponses, " + str(op.id) + ")";
 }
 
 function sendLine(type: TsTypeUse | undefined, status: string, kind: string, ref: string, contentType: string | undefined, op: TsOperation, c: Ctx, extra: { stream?: TsStream; parts?: readonly TsPart[] } = {}): string {
@@ -328,7 +341,10 @@ function sendLine(type: TsTypeUse | undefined, status: string, kind: string, ref
   if (kind === "jsonl" && extra.stream && c.ir.dialect) options.push("encode: (item) => " + encodeExpr(extra.stream.type, "item", op, c));
   if (kind === "sse" && extra.stream) {
     const events = eventsExpr(extra.stream);
-    if (events) options.push("events: " + events);
+    if (events) {
+      options.push("events: " + events);
+      if (c.ir.dialect) options.push("encode: (item) => " + encodeExpr(extra.stream.type, "item", op, c));
+    }
   }
   if (kind === "multipart") options.push("parts: " + partsExpr(extra.parts ?? [], c, false));
   const value = kind === "json" && type ? encodeExpr(type, ref, op, c) : ref;
@@ -376,33 +392,72 @@ function rawExpr(p: TsParam, list: boolean, route: ExpressRoute, use: Set<string
   return "split(" + reader + "(req, " + wire + "), " + str(p.delimiter ?? ",") + ")";
 }
 
-function decodeExpr(p: TsParam, route: ExpressRoute, use: Set<string>): string {
+function isDateParam(p: TsParam): boolean {
+  if (p.json) return false;
+  const item = itemText(p);
+  if (item !== undefined) return item === "globalThis.Date";
+  return p.type.date === true || p.type.text === "globalThis.Date | null";
+}
+
+function isBigIntStringParam(p: TsParam): boolean {
+  if (p.json) return false;
+  return /\bbigIntString\b|\bBigIntStringEffect\b/.test(p.type.schema + " " + (p.type.effectSchema ?? ""));
+}
+
+function dateParamSchema(p: TsParam, d: SchemaDialect): string {
+  const raw = d.schema(p.type);
+  if (d.lib === "zod") {
+    return raw.replace(/\b(dateTimeCodec|httpDateCodec|unixTimestampCodec)\b/g, "z.instanceof(globalThis.Date)");
+  }
+  return raw
+    .replace(/Schema\.DateFromString/g, "Schema.Date")
+    .replace(/Schema\.(?:String|Number)\.pipe\(Schema\.decodeTo\(Schema\.Date, SchemaTransformation\.transform\(\{[^}]*\}\)\)\)/g, "Schema.Date");
+}
+
+function decodeExpr(p: TsParam, route: ExpressRoute, use: Set<string>, schemaCheck: boolean): string {
   const item = itemText(p);
   if (item !== undefined) {
     use.add("decodeList");
-    const kind = (item === "bigint" || item === "string") && p.type.codec ? (bigKind(p.type.schema) ?? paramKind(item)) : paramKind(item);
+    let kind: string;
+    if (item === "globalThis.Date") {
+      kind = /\bunixTimestampCodec\b|value \* 1000/.test(p.type.schema + " " + (p.type.effectSchema ?? "")) ? "unixDate" : "date";
+    } else if (schemaCheck && isBigIntStringParam(p)) {
+      kind = "integer";
+    } else if ((item === "bigint" || item === "string") && p.type.codec) {
+      kind = bigKind(p.type.schema) ?? paramKind(item);
+    } else {
+      kind = paramKind(item);
+    }
     return "decodeList(" + rawExpr(p, true, route, use) + ", " + str(kind) + ", " + str(where(p)) + ", " + !p.optional + ")";
   }
   use.add("decodeParam");
-  return "decodeParam(" + rawExpr(p, false, route, use) + ", " + str(paramKind(p.type, p.json)) + ", " + str(where(p)) + ", " + !p.optional + ")";
+  const kind = schemaCheck && isBigIntStringParam(p) ? "integer" : paramKind(p.type, p.json);
+  return "decodeParam(" + rawExpr(p, false, route, use) + ", " + str(kind) + ", " + str(where(p)) + ", " + !p.optional + ")";
 }
 
 /** Statements decoding (and validating) the parameters into `input`. */
 function paramLines(g: TsGroup, op: TsOperation, route: ExpressRoute, c: Ctx): string[] {
   if (op.params.length === 0) return [];
+  const d = c.ir.dialect;
+  const needsCheck = d !== undefined && (c.validate || op.params.some((p) => p.json && p.type.codec));
   const fields = op.params.map((p) => {
     c.imports.push(...p.type.imports);
-    return key(p.name) + ": " + decodeExpr(p, route, c.use);
+    return key(p.name) + ": " + decodeExpr(p, route, c.use, c.validate && d !== undefined);
   });
-  const d = c.ir.dialect;
-  if (c.validate && d) {
-    // Decoded dates are checked by the runtime; the schema checks every other value.
+  if (needsCheck && d) {
+    // Pre-decoded scalar/array dates keep their array/nullable constraints via Date instanceof/Schema.Date;
+    // structured JSON parameters and big-number codecs always run their full schemas.
     const schema = names.paramsSchema(g, op);
     const props = op.params.map((p) => {
-      // Big numbers (decoded to bigint / exact text) are checked by their schema, which accepts the decoded value.
-      const decoded = (p.type.codec && !p.type.big) || p.type.date;
-      const inner = decoded ? d.passthrough(p.type) : d.schema(p.type);
-      if (!decoded) c.imports.push(...d.imports(p.type));
+      let inner: string;
+      if (!c.validate && !(p.json && p.type.codec)) {
+        inner = d.passthrough(p.type);
+      } else if (isDateParam(p)) {
+        inner = dateParamSchema(p, d);
+      } else {
+        inner = d.schema(p.type);
+        c.imports.push(...d.imports(p.type));
+      }
       return key(p.name) + ": " + (p.optional ? d.optional(inner) : inner);
     });
     c.hoisted.push("const " + schema + " = " + d.object(props) + ";");
@@ -434,7 +489,8 @@ function bodyRead(g: TsGroup, op: TsOperation, c: Ctx): { middleware?: string; e
     if (d && (c.validate || item.codec)) {
       c.imports.push(d.base, ...d.imports(item));
       use.add("check");
-      return { expr: "jsonLinesBody(req, (item, where) => check(" + d.schema(item) + ", item, where)) as AsyncIterable<" + item.text + ">" };
+      const schema = hoistSchema(d.schema(item), c);
+      return { expr: "jsonLinesBody(req, (item, where) => check(" + schema + ", item, where)) as AsyncIterable<" + item.text + ">" };
     }
     return { expr: "jsonLinesBody(req) as AsyncIterable<" + item.text + ">" };
   }
@@ -460,7 +516,7 @@ function bodyRead(g: TsGroup, op: TsOperation, c: Ctx): { middleware?: string; e
   if (d && (c.validate || body.type.codec)) {
     c.imports.push(d.base, ...d.imports(body.type));
     use.add("check");
-    const schema = body.optional ? d.optional(d.schema(body.type)) : d.schema(body.type);
+    const schema = hoistSchema(body.optional ? d.optional(d.schema(body.type)) : d.schema(body.type), c);
     return { middleware: "parsers.json", expr: "check(" + schema + ", " + raw + ", " + bodyWhere + ")" + (d.lib === "effect" ? " as " + body.type.text + opt : "") };
   }
   return { middleware: "parsers.json", expr: raw + " as " + body.type.text + opt };
@@ -544,20 +600,23 @@ function httpRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: Serve
   return { route, lines: [header, "  const ctx: HandlerContext = { " + ctxFields + " };", ...lines.map((l) => "  " + l), c.otel ? "}));" : "});"] };
 }
 
-function socketRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: ServerAuth | undefined, c: Ctx): string[] {
-  const lines = [...authLine(op, auth, c, "ctx"), ...paramLines(g, op, route, c)];
+function socketRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: ServerAuth | undefined, c: Ctx): Route {
+  const lines = [...authLine(op, auth, c, "ctx"), ...versionLine(op, c), ...paramLines(g, op, route, c)];
   const args = op.params.length > 0 ? ["params", "socket", "ctx"] : ["socket", "ctx"];
   if (op.params.length > 0) lines.push("const params: " + names.params(g, op) + " = { ...input };");
   lines.push("return (socket) => handlers." + names.groupProperty(g) + "." + op.name + "(" + args.join(", ") + ");");
-  return [
-    "{",
-    "  pattern: /" + route.regex + "/,",
-    "  prepare: async (req) => {",
-    "    const ctx: UpgradeContext = { req };",
-    ...lines.map((l) => "    " + l),
-    "  },",
-    "},",
-  ];
+  return {
+    route,
+    lines: [
+      "{",
+      "  pattern: /" + route.regex + "/,",
+      "  prepare: async (req) => {",
+      "    const ctx: UpgradeContext = { req };",
+      ...lines.map((l) => "    " + l),
+      "  },",
+      "},",
+    ],
+  };
 }
 
 function paramsDecl(g: TsGroup, op: TsOperation, jsdoc: (docs?: string, indent?: string, deprecated?: string) => string): string | undefined {
@@ -577,7 +636,11 @@ export interface ExpressGroup {
 }
 
 function jsdoc(docs?: string, indent = "", deprecated?: string): string {
-  const lines = [...(docs ? docs.replace(/\*\//g, "* /").split("\n") : []), ...(deprecated ? ["@deprecated " + deprecated] : [])];
+  const sanitize = (text: string) => text.replace(/\*\//g, "* /").replace(/\r\n|\r|\n|\u2028|\u2029/g, "\n");
+  const lines = [
+    ...(docs ? sanitize(docs).split("\n") : []),
+    ...(deprecated ? sanitize("@deprecated " + deprecated).split("\n") : []),
+  ];
   if (lines.length === 0) return "";
   return indent + "/**\n" + lines.map((l) => indent + " *" + (l ? " " + l : "")).join("\n") + "\n" + indent + " */\n";
 }
@@ -604,11 +667,11 @@ function returnType(op: TsOperation): string {
 }
 
 function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boolean, validateResponses: boolean, apiVersion?: Ctx["apiVersion"], otel = false): { spec: FileSpec; sockets: boolean } | undefined {
-  const c: Ctx = { ir, validate, use: new Set(), imports: [], hoisted: [], types: new Set(), ...(apiVersion ? { apiVersion } : {}), ...(otel ? { otel } : {}) };
+  const c: Ctx = { ir, validate, use: new Set(), imports: [], hoisted: [], hoistedSchemas: new Map(), types: new Set(), ...(apiVersion ? { apiVersion } : {}), ...(otel ? { otel } : {}) };
   const auth = serverAuth(program, s);
   const groups: ExpressGroup[] = [];
   const routes: Route[] = [];
-  const sockets: string[][] = [];
+  const sockets: Route[] = [];
   const socketOps = new Set<TsOperation>();
   for (const g of s.groups) {
     const operations: TsOperation[] = [];
@@ -635,6 +698,7 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
   if (groups.length === 0) return undefined;
   // Stable sort: literal segments before parameters before wildcards, RegExp routes last.
   const ordered = routes.map((r, i) => ({ r, i })).sort((a, b) => compareRoutes(a.r.route, b.r.route) || a.i - b.i).map((x) => x.r);
+  const orderedSockets = sockets.map((r, i) => ({ r, i })).sort((a, b) => compareRoutes(a.r.route, b.r.route, true) || a.i - b.i).map((x) => x.r);
   const parsers = ordered.some((r) => r.lines[0]!.includes("parsers."));
   // Typed error bodies with date codecs are encoded by their schema.
   const encoders = new Map<string, string>();
@@ -644,7 +708,8 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
       for (const e of op.errors) {
         if (!e.body?.codec || encoders.has(e.errorClass.text)) continue;
         c.imports.push(...e.errorClass.imports.map((i) => ({ ...i, typeOnly: false })), d.base, ...d.imports(e.body));
-        encoders.set(e.errorClass.text, "[" + e.errorClass.text + ", (body) => " + d.encode(d.schema(e.body), "body as " + e.body.text) + "]");
+        const schema = hoistSchema(d.schema(e.body), c);
+        encoders.set(e.errorClass.text, "[" + e.errorClass.text + ", (body) => " + d.encode(schema, "body as " + e.body.text) + "]");
         c.imports.push(...e.body.imports);
       }
     }
@@ -690,11 +755,11 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
       groups,
       hoisted: c.hoisted,
       routes: ordered.map((r) => r.lines.join("\n")),
-      sockets: sockets.map((lines) => lines.join("\n")),
+      sockets: orderedSockets.map((r) => r.lines.join("\n")),
       parsers,
       encoders: [...encoders.values()],
       validateResponses,
-      apiVersion: routes.length > 0 ? apiVersion : undefined,
+      apiVersion: routes.length > 0 || sockets.length > 0 ? apiVersion : undefined,
       authMembers,
       // Only custom schemes: every verifier is optional, and so is `auth`.
       authOptional: authMembers.every((m) => m.optional),
@@ -782,8 +847,10 @@ export function planExpressFiles(tsIR: TsIR, options: ExpressServerOptions, ctx:
               external("Server", "node:http", true),
               external("Duplex", "node:stream", true),
               HTTP_ERROR,
+              ...(exact ? [codecs("stringifyJson")] : []),
             ],
             "ts-express/websocket",
+            { apiVersion: apiVersioned, exact },
           ),
         ]
       : []),

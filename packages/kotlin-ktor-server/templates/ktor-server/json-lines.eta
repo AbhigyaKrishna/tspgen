@@ -1,11 +1,18 @@
 
 /** JSON-line decoding stays lazy and scoped to the service's request. */
-internal fun <T> ApplicationCall.receiveJsonLines(serializer: KSerializer<T>): Flow<T> = flow {
+internal fun <T> ApplicationCall.receiveJsonLines(
+    serializer: KSerializer<T>,
+    maxLineLength: Int = <%= it.jsonLinesLimit %>,
+): <%= it.flowType %><T> = flow {
     val mediaType = request.contentType().withoutParameters().toString()
     if (mediaType != "application/jsonl" && mediaType != "application/x-ndjson") throw UnsupportedMediaTypeException(request.contentType())
     val channel = receiveChannel()
     while (true) {
-        val line = channel.readLine() ?: break
+        val line = try {
+            channel.readBoundedLine(maxLineLength)
+        } catch (cause: JsonLineTooLongException) {
+            throw PayloadTooLargeException(maxLineLength.toLong())
+        } ?: break
         if (line.isBlank()) continue
         val value = try {
             serverJson.decodeFromString(serializer, line)
@@ -16,7 +23,27 @@ internal fun <T> ApplicationCall.receiveJsonLines(serializer: KSerializer<T>): F
     }
 }
 
-internal suspend fun <T> ApplicationCall.respondJsonLines(status: HttpStatusCode, mediaType: String, values: Flow<T>, serializer: KSerializer<T>) {
+/** Thrown when a JSON line exceeds its length limit before a line break arrives. */
+internal class JsonLineTooLongException(val limit: Int) : kotlinx.io.IOException("JSON line longer than $limit characters")
+
+/** Collects one line, failing as soon as it exceeds [limit] characters so a newline-free stream cannot exhaust memory. */
+private class BoundedLineBuilder(private val limit: Int) : Appendable {
+    val text = StringBuilder()
+    private fun reserve(count: Int) {
+        if (count > limit - text.length) throw JsonLineTooLongException(limit)
+    }
+    override fun append(value: Char): Appendable = apply { reserve(1); text.append(value) }
+    override fun append(value: CharSequence?): Appendable = append(value ?: "null", 0, (value ?: "null").length)
+    override fun append(value: CharSequence?, start: Int, end: Int): Appendable = apply { reserve(end - start); text.append(value, start, end) }
+}
+
+/** Like `readLine()`, but bounded: null at end of input, [JsonLineTooLongException] past [limit] characters. */
+internal suspend fun ByteReadChannel.readBoundedLine(limit: Int): String? {
+    val line = BoundedLineBuilder(limit)
+    return if (readLineTo(line) < 0) null else line.text.toString()
+}
+
+internal suspend fun <T> ApplicationCall.respondJsonLines(status: HttpStatusCode, mediaType: String, values: <%= it.flowType %><T>, serializer: KSerializer<T>) {
     respondBytesWriter(ContentType.parse(mediaType), status) {
         values.collect { value ->
             writeStringUtf8(serverJson.encodeToString(serializer, value))

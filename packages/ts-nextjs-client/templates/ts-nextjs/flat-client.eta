@@ -176,7 +176,13 @@ export interface <%= c.auth.name %> {
     const doFetch: typeof fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     const defaults = options.init;
     // Client-wide fetch options sit under each request's own.
-    this.doFetch = defaults === undefined ? doFetch : (input, init) => doFetch(input, { ...defaults, ...init });
+    this.doFetch = defaults === undefined
+      ? doFetch
+      : (input, init) => {
+          const callNext = (init as RequestOptions | undefined)?.next;
+          const next = defaults.next || callNext ? { ...defaults.next, ...callNext } : undefined;
+          return doFetch(input, { ...defaults, ...init, ...(next ? { next } : {}) } as globalThis.RequestInit);
+        };
     this.headers = options.headers;
 <% if (c.apiVersion) { -%>
     this.defaultApiVersion = options.apiVersion === false ? undefined : (options.apiVersion ?? <%~ c.apiVersion %>);
@@ -296,10 +302,15 @@ export interface <%= c.auth.name %> {
       url = `${index < 0 ? url : url.slice(0, index)}?${search.toString()}`;
     }
     if (credentials && credentials.cookies.length > 0) {
-      headers.set("cookie", credentials.cookies.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("; "));
+      const cookies = credentials.cookies.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("; ");
+      const existing = headers.get("cookie");
+      headers.set("cookie", existing ? `${existing}; ${cookies}` : cookies);
     }
 <% } -%>
-    new globalThis.Headers(options.headers).forEach((value, name) => headers.set(name, value));
+    new globalThis.Headers(options.headers).forEach((value, name) => {
+      if (name === "cookie" && headers.has("cookie")) headers.set("cookie", `${headers.get("cookie")}; ${value}`);
+      else headers.set(name, value);
+    });
     const socket = this.webSocket(toWebSocketUrl(<%~ c.apiVersion && it.apiVersion.in === "query" ? "withApiVersion(url, this.defaultApiVersion)" : "url" %>), { headers, ...(options.protocols !== undefined ? { protocols: options.protocols } : {}) });
     return closeOnAbort(socket, options.signal);
   }
@@ -314,16 +325,32 @@ export interface <%= c.auth.name %> {
 <% if (it.usesAccept) { -%>
     const { accept, <% if (it.usesSse) { %>lastEventId, <% } %>...options } = init;
 <% } -%>
+<% if (c.auth || it.usesLinks) { -%>
+    let url = <%~ it.usesLinks ? "requestUrl(this.baseUrl, path)" : "`${this.baseUrl}${path}`" %>;
+<% } -%>
+<% if (it.usesLinks) { -%>
+    const sameOrigin = !/^[a-z][a-z\d+.-]*:/i.test(path) || isSameOrigin(this.baseUrl, url);
+<% } -%>
     const headers = new globalThis.Headers(typeof this.headers === "function" ? await this.headers() : this.headers);
 <% if (c.apiVersion && it.apiVersion.in === "header") { -%>
     if (this.defaultApiVersion !== undefined) headers.set(<%~ JSON.stringify(it.apiVersion.name) %>, this.defaultApiVersion);
 <% } -%>
 <% if (c.auth) { -%>
     // Credentials override the client's headers; per-call headers override credentials.
-    const credentials = auth ? await resolveAuth(this.auth.auth, auth, this.auth.customAuth, method, `${this.baseUrl}${path}`) : undefined;
+    const credentials = auth<% if (it.usesLinks) { %> && sameOrigin<% } %> ? await resolveAuth(this.auth.auth, auth, this.auth.customAuth, method, url) : undefined;
     for (const [name, value] of credentials?.headers ?? []) headers.set(name, value);
 <% } -%>
-    new globalThis.Headers(options.headers).forEach((value, name) => headers.set(name, value));
+    new globalThis.Headers(options.headers).forEach((value, name) => {
+      if (name === "cookie" && headers.has("cookie")) headers.set("cookie", `${headers.get("cookie")}; ${value}`);
+      else headers.set(name, value);
+    });
+<% if (it.usesLinks) { -%>
+    if (!sameOrigin) {
+      headers.delete("authorization");
+      headers.delete("proxy-authorization");
+      headers.delete("cookie");
+    }
+<% } -%>
 <% if (it.usesAccept) { -%>
     // A stream's Accept (text/event-stream, application/jsonl), unless a header sets one.
     if (accept !== undefined && !headers.has("accept")) headers.set("accept", accept);
@@ -342,7 +369,6 @@ export interface <%= c.auth.name %> {
     if (body !== undefined) headers.set("content-type", "application/json");
 <% } -%>
 <% if (c.auth) { -%>
-    let url = <%~ it.usesLinks ? "requestUrl(this.baseUrl, path)" : "`${this.baseUrl}${path}`" %>;
     if (credentials && credentials.query.length > 0) {
       const index = url.indexOf("?");
       const search = new URLSearchParams(index < 0 ? "" : url.slice(index + 1));
@@ -356,7 +382,7 @@ export interface <%= c.auth.name %> {
     }
     const response = await <%= it.otel ? "tracedFetch(this.doFetch, " : "this.doFetch(" %><%~ c.apiVersion && it.apiVersion.in === "query" ? "withApiVersion(url, this.defaultApiVersion)" : "url" %>, {
 <% } else { -%>
-    const response = await <%= it.otel ? "tracedFetch(this.doFetch, " : "this.doFetch(" %><%~ (() => { const u = it.usesLinks ? "requestUrl(this.baseUrl, path)" : "`${this.baseUrl}${path}`"; return c.apiVersion && it.apiVersion.in === "query" ? `withApiVersion(${u}, this.defaultApiVersion)` : u; })() %>, {
+    const response = await <%= it.otel ? "tracedFetch(this.doFetch, " : "this.doFetch(" %><%~ (() => { const u = it.usesLinks ? "url" : "`${this.baseUrl}${path}`"; return c.apiVersion && it.apiVersion.in === "query" ? `withApiVersion(${u}, this.defaultApiVersion)` : u; })() %>, {
 <% } -%>
       ...safeInit(options),
       method,
@@ -370,7 +396,7 @@ export interface <%= c.auth.name %> {
 <% if (c.auth) { -%>
     // Once per call, unless the body was a stream (it cannot be sent twice).
     const onUnauthorized = this.auth.onUnauthorized;
-    if (response.status === 401 && auth && !retried && onUnauthorized<%= it.usesUploads ? " && !(raw && body.body instanceof ReadableStream)" : "" %>) {
+    if (response.status === 401 && auth<% if (it.usesLinks) { %> && sameOrigin<% } %> && !retried && onUnauthorized<%= it.usesUploads ? " && !(raw && body.body instanceof ReadableStream)" : "" %>) {
       if ((await onUnauthorized({ response, method, url, schemes: credentials?.schemes ?? [] })) !== false) {
         await response.body?.cancel().catch(() => undefined);
         return this.request(method, path, <%= it.otel ? "route, " : "" %>body, <%= it.usesAccept ? "init" : "options" %>, auth, true);
@@ -386,6 +412,12 @@ export interface <%= c.auth.name %> {
 <% if (it.otel) { -%>
 <%~ include("ts-nextjs/otel", {}) %>
 <% } -%>
+<% if (it.querySchemas?.length) { -%>
+<% for (const qs of it.querySchemas) { -%>
+const <%= qs.name %> = <%~ qs.schema %>;
+<% } -%>
+
+<% } -%>
 <% if (it.usesLinks) { -%>
 /** A next link as an absolute URL: relative links resolve against the base URL (as a directory). */
 function resolvePageLink(baseUrl: string, link: string): string {
@@ -396,6 +428,16 @@ function resolvePageLink(baseUrl: string, link: string): string {
 /** The URL of a request path, or an absolute URL (a resolved next link) as is. */
 function requestUrl(baseUrl: string, path: string): string {
   return /^[a-z][a-z\d+.-]*:/i.test(path) ? path : `${baseUrl}${path}`;
+}
+
+function isSameOrigin(baseUrl: string, target: string): boolean {
+  try {
+    const origin = (globalThis as { location?: { origin: string } }).location?.origin;
+    const base = new URL(`${baseUrl}/`, origin);
+    return new URL(target, base).origin === base.origin;
+  } catch {
+    return false;
+  }
 }
 
 <% } -%>
@@ -537,7 +579,11 @@ function withParams<O extends { headers?: globalThis.HeadersInit }>(options: O |
     const text = paramText(value);
     return text === undefined ? [] : [`${name}=${encodeURIComponent(text)}`];
   });
-  if (jar.length > 0) merged.append("cookie", jar.join("; "));
+  if (jar.length > 0) {
+    const joined = jar.join("; ");
+    const existing = merged.get("cookie");
+    merged.set("cookie", existing ? `${existing}; ${joined}` : joined);
+  }
   return { ...options, headers: merged } as O;
 }
 

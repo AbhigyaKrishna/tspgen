@@ -1,4 +1,4 @@
-import { getPagingOperation, getTypeName, isList, resolveEncodedName, type Model, type ModelProperty, type PagingProperty, type Program } from "@typespec/compiler";
+import { getPagingOperation, getTypeName, isArrayModelType, isList, resolveEncodedName, type Model, type ModelProperty, type PagingProperty, type Program } from "@typespec/compiler";
 import { getHeaderFieldName, isBody, isBodyRoot, isHeader, isStatusCode, type HttpOperation } from "@typespec/http";
 import { reportDiagnostic } from "../lib.js";
 import type { TypeCollector } from "./type-collector.js";
@@ -60,7 +60,7 @@ export function buildPaging(program: Program, collector: TypeCollector, op: Http
   if (typeof items !== "object") return unsupported(items ?? "has no @pageItems");
   if (items.location !== "body") return unsupported("declares its @pageItems in a header");
   const itemsType = paging.output.pageItems.property.type;
-  const element = itemsType.kind === "Model" ? (itemsType as Model).indexer?.value : undefined;
+  const element = itemsType.kind === "Model" && isArrayModelType(itemsType) ? itemsType.indexer.value : undefined;
   if (!element) return unsupported("declares @pageItems on a property that is not an array");
   const ir: PagingIR = { items, itemType: collector.ref(element, `${base}Item`) };
   for (const kind of ["nextLink", "prevLink", "firstLink", "lastLink"] as const) {

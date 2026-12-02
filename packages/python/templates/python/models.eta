@@ -11,7 +11,8 @@ import uuid as _uuid
 
 import annotated_types as _at
 import pydantic as _p
-
+<% if (it.aliases.some((a) => a.value.startsWith("_te."))) { %>import typing_extensions as _te
+<% } %>
 from . import _runtime as _rt
 from . import api as _api
 

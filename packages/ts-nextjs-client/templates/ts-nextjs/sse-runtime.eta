@@ -113,7 +113,8 @@ const MAX_SSE_SIZE = 1 << 20;
         else if (name === "event") event = value || undefined;
         else if (name === "id" && !value.includes("\0")) id = value;
         else if (name === "retry" && /^[0-9]+$/.test(value)) {
-          retry = Number(value);
+          const parsed = Number(value);
+          retry = Number.isFinite(parsed) ? Math.min(parsed, 2_147_483_647) : 2_147_483_647;
           if (state) state.retry = retry;
         }
       }
@@ -224,7 +225,9 @@ function sseRetryable(error: unknown): boolean {
       if (failed) throw failure;
       return;
     }
-    const backoff = Math.min((settings!.initialDelayMs ?? 1000) * 2 ** (failures - 1), settings!.maxDelayMs ?? 30_000);
-    await sseDelay(state.retry ?? backoff, signal);
+    const maxDelay = Math.min(settings!.maxDelayMs ?? 30_000, 2_147_483_647);
+    const backoff = Math.min((settings!.initialDelayMs ?? 1000) * 2 ** (failures - 1), maxDelay);
+    const delay = state.retry !== undefined ? Math.max(1, Math.min(state.retry, maxDelay)) : Math.max(0, backoff);
+    await sseDelay(delay, signal);
   }
 }

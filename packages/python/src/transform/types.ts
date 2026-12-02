@@ -26,8 +26,8 @@ const SCALARS: Record<string, string> = {
   numeric: "_rt.JsonDecimal",
   decimal: "_rt.JsonDecimal",
   decimal128: "_rt.JsonDecimal",
-  utcDateTime: "_dt.datetime",
-  offsetDateTime: "_dt.datetime",
+  utcDateTime: '_t.Annotated[_p.AwareDatetime, _p.WrapSerializer(lambda value, handler: handler(_rt._utc(value)), when_used="json")]',
+  offsetDateTime: "_p.AwareDatetime",
   plainDate: "_dt.date",
   plainTime: "_dt.time",
   duration: "_dt.timedelta",
@@ -36,13 +36,30 @@ const SCALARS: Record<string, string> = {
 
 const INTEGER = /^(u?int(8|16|32|64)|integer|safeint)$/;
 
+const INT_RANGES: Record<string, [string, string]> = {
+  int8: ["-(2**7)", "2**7 - 1"],
+  int16: ["-(2**15)", "2**15 - 1"],
+  int32: ["-(2**31)", "2**31 - 1"],
+  int64: ["-(2**63)", "2**63 - 1"],
+  uint8: ["0", "2**8 - 1"],
+  uint16: ["0", "2**16 - 1"],
+  uint32: ["0", "2**32 - 1"],
+  uint64: ["0", "2**64 - 1"],
+  safeint: ["-(2**53 - 1)", "2**53 - 1"],
+};
+
+function intString(name: string): string {
+  const range = INT_RANGES[name];
+  return range ? `_t.Annotated[_rt.IntString, _at.Ge(${range[0]}), _at.Le(${range[1]})]` : "_rt.IntString";
+}
+
 /** The Python annotation of a TypeSpec std scalar use, honouring `@encode`. */
 export function scalarText(ref: Extract<TypeRef, { kind: "scalar" }>, libraries?: Partial<PyLibraries>): string {
   const name = ref.name;
   const encoding = ref.encoding ?? ref.custom?.encoding;
   const wire = ref.wireEncoding ?? ref.custom?.wireEncoding;
   if (encoding === "string") {
-    if (INTEGER.test(name)) return "_rt.IntString";
+    if (INTEGER.test(name)) return intString(name);
     if (name.startsWith("decimal")) return "_decimal.Decimal";
   }
   if (wire) {
@@ -59,7 +76,7 @@ export function scalarText(ref: Extract<TypeRef, { kind: "scalar" }>, libraries?
         return "_rt.Base64UrlBytes";
       case "string":
         if (name === "boolean") return "_rt.BoolString";
-        if (INTEGER.test(name)) return "_rt.IntString";
+        if (INTEGER.test(name)) return intString(name);
         if (name.startsWith("float") || name === "numeric") return "_rt.FloatString";
         if (name.startsWith("decimal")) return "_decimal.Decimal";
         break;

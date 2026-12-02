@@ -1,11 +1,11 @@
-<% const v = it.version; -%>
+<% const v = it.version; const safeName = v.name.replace(/\*\//g, "* /").replace(/\/\*/g, "/ *").replace(/[\r\n]+/g, " "); -%>
 /**
  * Application attribute switching the <%= it.service %> API version check off: put `false` (the module's
  * `validateApiVersion` parameter does) to accept any <%= v.in === "header" ? "header" : "query parameter" %> value.
  */
 <%= it.h.visibility(it) %>val <%= v.key %>: AttributeKey<Boolean> = AttributeKey(<%~ it.h.str(v.key) %>)
 
-/** The version of the <%= it.service %> API this server implements; requests must send it in the <%= v.name %> <%= v.in === "header" ? "header" : "query parameter" %>. */
+/** The version of the <%= it.service %> API this server implements; requests must send it in the <%= safeName %> <%= v.in === "header" ? "header" : "query parameter" %>. */
 <%= it.h.visibility(it) %>const val <%= v.constant %>: String = <%~ it.h.str(v.value) %>
 
 /** Answers 400 (a [BadRequestException]) unless the request carries the served version, or the check is off. */

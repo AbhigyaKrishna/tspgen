@@ -46,15 +46,25 @@ export async function writeOutputs(
   const previous: ManifestEntry = manifest.owners ? (manifest.owners[owner] ?? { files: [] }) : { files: manifest.files };
   if (program.compilerOptions.noEmit) return previous;
   const others = Object.entries(manifest.owners ?? {}).filter(([name]) => name !== owner);
-  if (files.length === 0 && previous.files.length === 0 && !options.outputDirs?.length) return previous;
-  const current = files.map((f) => f.path).sort();
-  for (const file of files) {
+  if (files.length === 0 && previous.files.length === 0 && !options.outputDirs?.length && !previous.outputDirs?.length) {
+    return previous;
+  }
+  const normalized = files.map((file) => {
+    const path = normalizeRelativePath(file.path);
+    if (!isSafeRelative(file.path) || !isSafeRelative(path)) {
+      throw new Error(`Unsafe output file path '${file.path}' escapes the output directory.`);
+    }
+    return { path, content: file.content };
+  });
+  const current = normalized.map((f) => f.path).sort();
+  for (const file of normalized) {
     await emitFile(program, { path: resolvePath(outputDir, file.path), content: file.content });
   }
-  const keep = new Set([...current, ...others.flatMap(([, entry]) => entry.files)]);
+  const keep = new Set([...current, ...others.flatMap(([, entry]) => entry.files.map(normalizeRelativePath))]);
   for (const stale of previous.files) {
-    if (keep.has(stale) || !isSafeRelative(stale)) continue;
-    await program.host.rm(resolvePath(outputDir, stale), { recursive: false }).catch(() => {});
+    const normalizedStale = normalizeRelativePath(stale);
+    if (keep.has(normalizedStale) || !isSafeRelative(stale) || !isSafeRelative(normalizedStale)) continue;
+    await program.host.rm(resolvePath(outputDir, normalizedStale), { recursive: false }).catch(() => {});
   }
   const entry: ManifestEntry = { files: current, ...(options.outputDirs?.length ? { outputDirs: options.outputDirs } : {}) };
   const owners = Object.fromEntries(
@@ -80,7 +90,7 @@ async function readManifest(program: Program, outputDir: string): Promise<Manife
     const file = await program.host.readFile(resolvePath(outputDir, MANIFEST_FILE));
     const parsed = JSON.parse(file.text) as { files?: unknown; owners?: unknown };
     const manifest: Manifest = { files: strings(parsed.files) };
-    if (parsed.owners && typeof parsed.owners === "object") {
+    if (parsed.owners && typeof parsed.owners === "object" && !Array.isArray(parsed.owners)) {
       manifest.owners = Object.fromEntries(
         Object.entries(parsed.owners as Record<string, { files?: unknown; outputDirs?: unknown }>).map(([name, e]) => [
           name,
@@ -94,11 +104,25 @@ async function readManifest(program: Program, outputDir: string): Promise<Manife
   }
 }
 
-function isSafeRelative(path: string): boolean {
-  return !path.startsWith("/") && !/^[A-Za-z]:/.test(path) && !path.split(/[\\/]/).includes("..");
+function normalizeRelativePath(path: string): string {
+  const parts: string[] = [];
+  for (const segment of path.replace(/\\/g, "/").split("/")) {
+    if (!segment || segment === ".") continue;
+    parts.push(segment);
+  }
+  return parts.join("/");
+}
+
+export function isSafeRelative(path: string): boolean {
+  if (!path || path === "." || path.includes("\0")) return false;
+  if (path.startsWith("/") || path.startsWith("\\") || /^[A-Za-z]:/.test(path)) return false;
+  if (path.split(/[\\/]/).includes("..")) return false;
+  const normalized = normalizeRelativePath(path);
+  return normalized !== "" && normalized !== MANIFEST_FILE;
 }
 
 /** Directory path without trailing separators (keeping a root), so equal directories compare equal. */
 export function normalizeDir(dir: string): string {
-  return dir.replace(/(?<=[^\\/:])[\\/]+$/, "");
+  const resolved = dir.startsWith("/") || /^[A-Za-z]:[\\/]/.test(dir) ? resolvePath(dir) : dir;
+  return resolved.replace(/(?<=[^\\/:])[\\/]+$/, "");
 }

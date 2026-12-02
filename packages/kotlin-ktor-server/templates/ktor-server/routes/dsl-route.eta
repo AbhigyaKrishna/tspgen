@@ -1,5 +1,5 @@
-<% const op = it.op; const s = it.h.ktorServer; const path = it.path ?? op.path; -%>
-<% if (op.webSocket && op.params.length && !it.validatedHandshake) { -%>
+<% const op = it.op; const s = it.h.ktorServer; const path = it.path ?? op.path; const needsWsHandshake = op.webSocket && (op.params.length > 0 || Boolean(it.unit.apiVersion && !it.unit.apiVersion.skip.includes(op.id))); -%>
+<% if (needsWsHandshake && !it.validatedHandshake) { -%>
 <%~ include("ktor-server/websocket-route", it) -%>
 <% } else { -%>
     <%= op.webSocket ? "webSocket" : op.verb %><%~ path ? "(" + it.h.str(path) + ")" : "" %> {

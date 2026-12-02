@@ -10,6 +10,8 @@ export interface RouteFunction {
   name: string;
   /** Wrap the body in `route(prefix) { }`; routes then use paths relative to it. */
   prefix?: string;
+  /** Auth combination provider names used by operations in this route function. */
+  combinations?: string[];
   nodes: RouteNode[];
 }
 

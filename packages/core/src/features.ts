@@ -73,10 +73,10 @@ function resolvedFeatures<K extends string>(
     values,
     explicit,
     at(key, meta, kind) {
-      const def = defs[key];
-      const override = isRecord(meta.features) ? meta.features[key] : undefined;
+      const def = Object.hasOwn(defs, key) ? defs[key] : undefined;
+      const override = isRecord(meta.features) && Object.hasOwn(meta.features, key) ? meta.features[key] : undefined;
       if (def !== undefined && typeof override === "boolean" && overrideAllowed(def, kind)) return override;
-      return values[key] ?? false;
+      return Object.hasOwn(values, key) ? values[key] : false;
     },
   };
 }
@@ -103,7 +103,7 @@ export function defineFeatures<K extends string>(defs: Readonly<Record<K, Featur
       const values = {} as Record<K, boolean>;
       const explicit = new Set<K>();
       for (const key of Object.keys(defs) as K[]) {
-        const value = isRecord(configured) ? configured[key] : undefined;
+        const value = isRecord(configured) && Object.hasOwn(configured, key) ? configured[key] : undefined;
         if (typeof value === "boolean") {
           values[key] = value;
           explicit.add(key);

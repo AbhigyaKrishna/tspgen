@@ -19,9 +19,10 @@ export function collectDefault(program: Program, value: Value, type: Type): unkn
     }
   }
   if (value.valueKind === "ArrayValue") {
+    const target = defaultType(program, value, type);
     return value.values.map((item, index) => collectDefault(program, item,
-      type.kind === "Model" && isArrayModelType(type) ? type.indexer.value
-        : type.kind === "Tuple" ? type.values[index] : $(program).intrinsic.any));
+      target.kind === "Model" && isArrayModelType(target) ? target.indexer.value
+        : target.kind === "Tuple" && index < target.values.length ? target.values[index] : $(program).intrinsic.any));
   }
   if (value.valueKind === "ObjectValue") {
     const target = defaultType(program, value, type);
@@ -32,17 +33,18 @@ export function collectDefault(program: Program, value: Value, type: Type): unkn
       return [key, collectDefault(program, property.value, propertyType)];
     }));
   }
-  if (value.valueKind === "ScalarValue" && value.value.name === "fromISO") {
+  if (value.valueKind === "ScalarValue" && value.value.name === "fromISO" && value.value.args.length > 0) {
     return collectDefault(program, value.value.args[0], $(program).intrinsic.any);
   }
   return serializeValueAsJson(program, value, type);
 }
 
-function defaultType(program: Program, value: Value, type: Type): Type {
-  if (type.kind !== "Union") return type;
+function defaultType(program: Program, value: Value, type: Type, seen = new Set<Type>()): Type {
+  if (type.kind !== "Union" || seen.has(type)) return type;
+  seen.add(type);
   const exact = program.checker.getValueExactType(value) ?? value.type;
   for (const variant of type.variants.values()) {
-    if ($(program).type.isAssignableTo(exact, variant.type, value)) return defaultType(program, value, variant.type);
+    if ($(program).type.isAssignableTo(exact, variant.type, value)) return defaultType(program, value, variant.type, seen);
   }
   return type;
 }

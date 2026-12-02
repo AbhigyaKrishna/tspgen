@@ -4,9 +4,15 @@
  * comment line, and `\r\n` line endings are normalized to `\n`.
  */
 export function lineComments(text: string, prefix: string): string {
+  let end = text.length;
+  while (end > 0) {
+    const code = text.charCodeAt(end - 1);
+    if (code === 0x0a || code === 0x0d || code === 0x2028 || code === 0x2029) end--;
+    else break;
+  }
   return text
-    .replace(/(\r?\n)+$/, "")
-    .split(/\r?\n/)
+    .slice(0, end)
+    .split(/\r\n|\r|\n|\u2028|\u2029/)
     .map((line) => (line ? `${prefix} ${line}` : prefix))
     .join("\n");
 }

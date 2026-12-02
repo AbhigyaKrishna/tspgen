@@ -7,6 +7,10 @@ const target = d.fqn + tp;
 let serializerName = "Serializer";
 while (serializerName === d.name || d.properties.some(p => p.name.replaceAll(String.fromCharCode(96), "") === serializerName)) serializerName += "_";
 const serializer = (p) => it.h.jsonSerializer(p.presence ?? p.type, parameters);
+const additionalSerializer = d.additional ? it.h.jsonSerializer(d.additional.type, parameters) : "";
+const needsNullableHelper = parameters.length > 0 && (d.properties.some(p => serializer(p).includes("nullableSerializer(")) || additionalSerializer.includes("nullableSerializer("));
+let nullableTv = "V";
+while (parameters.includes(nullableTv)) nullableTv += "_";
 const key = (p, i) => d.tuple ? String(i) : it.h.str(p.wireName);
 const known = d.properties.map(p => it.h.str(p.wireName));
 if (d.discriminator) known.push(it.h.str(d.discriminator));
@@ -22,22 +26,26 @@ if (d.discriminator) known.push(it.h.str(d.discriminator));
 <% } %>    }
 
 <% } %>    <%= parameters.length ? "class" : "object" %> <%= serializerName %><%= tp %><%= parameters.length ? "(" + parameters.map(p => "private val " + p + "Serializer: KSerializer<" + p + ">").join(", ") + ")" : "" %> : KSerializer<<%= target %>> {
-        override val descriptor = <%~ d.tuple ? "ListSerializer(JsonElement.serializer()).descriptor" : "buildClassSerialDescriptor(" + it.h.str(d.serialName ?? d.fqn) + ")" %>
+<% if (!d.tuple) { %>        private val knownKeys = setOf<String>(<%~ known.join(", ") %>)
+<% } %><% if (needsNullableHelper) { %>
+        @Suppress("UNCHECKED_CAST")
+        private fun <<%= nullableTv %>> nullableSerializer(delegate: KSerializer<<%= nullableTv %>>): KSerializer<<%= nullableTv %>?> =
+            (delegate as KSerializer<Any>).nullable as KSerializer<<%= nullableTv %>?>
+<% } %>        override val descriptor = <%~ d.tuple ? "ListSerializer(JsonElement.serializer()).descriptor" : "buildClassSerialDescriptor(" + it.h.str(d.serialName ?? d.fqn) + ")" %>
 
         override fun deserialize(decoder: Decoder): <%= target %> {
             val input = decoder as? JsonDecoder ?: throw SerializationException("This model requires JSON")
             val fields = input.decodeJsonElement() as? <%= d.tuple ? "JsonArray" : "JsonObject" %>
                 ?: throw SerializationException("Expected a JSON <%= d.tuple ? "array" : "object" %>")
 <% if (d.tuple) { %>            if (fields.size != <%= d.properties.length %>) throw SerializationException("Expected <%= d.properties.length %> tuple elements")
-<% } else if (!d.additional) { %>            val known = setOf<String>(<%~ known.join(", ") %>)
-            if (!input.json.configuration.ignoreUnknownKeys && fields.keys.any { it !in known }) {
+<% } else if (!d.additional) { %>            if (!input.json.configuration.ignoreUnknownKeys && fields.keys.any { it !in knownKeys }) {
                 throw SerializationException("Unknown model property")
             }
 <% } %>            return <%= target %>(
 <% for (const [i, p] of d.properties.entries()) { const decode = "input.json.decodeFromJsonElement(" + serializer(p) + ", fields[" + key(p, i) + "]" + (d.tuple ? "" : "!!") + ")"; const present = p.presence ? "OptionalValue.Present(" + decode + ")" : decode; %>                <%= p.name %> = <%~ d.tuple ? present : "if (fields.containsKey(" + key(p, i) + ")) " + present + " else " + (p.default ?? (p.type.nullable ? "if (!input.json.configuration.explicitNulls) null else " : "") + "throw SerializationException(" + it.h.str("Missing required property " + p.wireName) + ")") %>,
 <% } %><% if (d.additional) { %>                <%= d.additional.name %> = input.json.decodeFromJsonElement(
-                    <%~ it.h.jsonSerializer(d.additional.type, parameters) %>,
-                    JsonObject(fields.filterKeys { it !in setOf<String>(<%~ known.join(", ") %>) }),
+                    <%~ additionalSerializer %>,
+                    JsonObject(fields.filterKeys { it !in knownKeys }),
                 ),
 <% } %>            )
         }
@@ -54,11 +62,10 @@ if (d.discriminator) known.push(it.h.str(d.discriminator));
 <% } else { const conditions = []; if (p.default !== undefined && !p.encodeDefault) conditions.push("(output.json.configuration.encodeDefaults || value." + p.name + " != " + p.default + ")"); if (p.type.nullable) conditions.push("(output.json.configuration.explicitNulls || value." + p.name + " != null)"); const condition = conditions.join(" && "); %><% if (condition) { %>            if (<%~ condition %>) {
     <% } %>            fields[<%~ it.h.str(p.wireName) %>] = output.json.encodeToJsonElement(<%~ serializer(p) %>, value.<%= p.name %>)
 <% if (condition) { %>            }
-<% } } } %><% if (d.additional) { %>            val known = setOf<String>(<%~ known.join(", ") %>)
-            if (value.<%= d.additional.name %>.keys.any { it in known }) {
+<% } } } %><% if (d.additional) { %>            if (value.<%= d.additional.name %>.keys.any { it in knownKeys }) {
                 throw SerializationException("Additional properties conflict with declared properties")
             }
-            fields.putAll(output.json.encodeToJsonElement(<%~ it.h.jsonSerializer(d.additional.type, parameters) %>, value.<%= d.additional.name %>).jsonObject)
+            fields.putAll(output.json.encodeToJsonElement(<%~ additionalSerializer %>, value.<%= d.additional.name %>).jsonObject)
 <% } %>            output.encodeJsonElement(JsonObject(fields))
 <% } %>        }
     }

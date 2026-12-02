@@ -43,15 +43,17 @@ export const builtinStyles: Record<string, RoutingStyle> = {
   resources: {
     template: "ktor-server/routes/resources",
     plugins: ["io.ktor.server.resources.Resources"],
-    imports: (unit) => [
-      ...routeImports(unit),
-      ...verbs(unit, "io.ktor.server.resources"),
-      "io.ktor.resources.Resource",
-      "kotlinx.serialization.Serializable",
-      ...(unit.operations.some((op) => ktorServerHelpers.resourceParams(op).some((p) => p.serialName))
-        ? ["kotlinx.serialization.SerialName"]
-        : []),
-    ],
+    imports: (unit) => {
+      const resourceOps = unit.operations.filter((op) => !needsDslRoute(op));
+      return [
+        ...routeImports(unit),
+        ...verbs(unit, "io.ktor.server.resources"),
+        ...(resourceOps.length > 0 ? ["io.ktor.resources.Resource", "kotlinx.serialization.Serializable"] : []),
+        ...(resourceOps.some((op) => ktorServerHelpers.resourceParams(op).some((p) => p.serialName))
+          ? ["kotlinx.serialization.SerialName"]
+          : []),
+      ];
+    },
   },
 };
 

@@ -1,6 +1,6 @@
 import { goDocs } from "../docs.js";
 import {
-  constantCase, declarationScopes, resolveMeta,
+  apiVersionConstants, constantCase, declarationScopes, resolveMeta,
   type ApiIR, type DocInfo, type ModelIR, type PropertyIR, type TypeIR, type TypeRef,
 } from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
@@ -9,13 +9,14 @@ import { goName, validJSONTagName, validModule, validPackage } from "../naming.j
 import { resolveGoOptions, type GoOptions } from "../options.js";
 import { atLeastGo, MINIMUM_GO_VERSION, supportedGoVersion } from "../version.js";
 import type { GoDecl, GoEnum, GoField, GoIR, GoStruct, GoUnionTag } from "./model.js";
-import { goType, goTypeName, isEnumUnion, pointer, stringScalars, typeIndex, libraryImports, wireTypes } from "./type-map.js";
+import { apiTypeUsage, goType, goTypeName, isEnumUnion, pointer, typeIndex } from "./type-map.js";
 import { unsupported } from "./diagnostics.js";
 import { discriminatorTags, isDiscriminated, unionDeclaration } from "./unions.js";
 
 const MODEL_RUNTIME_NAMES = [
   "ValidationError", "PropertyConstraints", "DecodeJSON", "EncodeJSON", "DecodeParameter",
-  "EncodeParameter", "ValidateValue", "ApplyDefaults", "CheckProperty",
+  "EncodeParameter", "EncodeParameterValues", "DecodeParameterValues", "SplitHeaderValues",
+  "ValidateValue", "ApplyDefaults", "CheckProperty",
 ];
 
 /** Runtime declarations of features.optional-presence. */
@@ -249,11 +250,15 @@ export function transformToGo(
 ): GoIR {
   validateModelsConfiguration(program, packageName, module, options);
   const reserve = declarationNames(program);
-  const scalars = stringScalars(api, options);
+  const usage = apiTypeUsage(api, options);
+  const scalars = usage.stringScalars;
   for (const scalar of scalars) reserve(scalar.name, "generated models runtime");
-  const wires = wireTypes(api, options);
+  const wires = usage.wireTypes;
   for (const name of wires) reserve(name, "generated models runtime");
   if (options.optionalPresence) for (const name of OPTIONAL_RUNTIME_NAMES) reserve(name, "generated models runtime");
+  if (options.features?.values["api-version"] !== false) {
+    for (const version of apiVersionConstants(api)) reserve(version.name, "generated API version constant");
+  }
   const declarations: GoDecl[] = [];
   const tags = discriminatorTags(api, program);
   for (const source of api.types) {
@@ -283,5 +288,5 @@ export function transformToGo(
     else reserve(constructor, `${decl.id} constructor`);
   }
   declarations.push(...scalarAliases(api, program, options, reserve));
-  return { api, packageName, module, declarations, options, stringScalars: scalars, libraries: libraryImports(api, options), wireTypes: wires };
+  return { api, packageName, module, declarations, options, stringScalars: scalars, libraries: usage.libraryImports, wireTypes: wires };
 }

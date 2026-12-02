@@ -27,16 +27,16 @@ export function streamConsumer(op: KtOperation): string {
   return name;
 }
 
-export function responseFlow(stream: KtStream, active: string): string {
+export function responseFlow(stream: KtStream, active: string, httpRef = "http"): string {
   const guard = `check(${active}) { "The response stream must be collected inside its callback" }; check(collected.compareAndSet(false, true)) { "The response stream can be collected only once" }`;
   const prefix = "run { val collected = java.util.concurrent.atomic.AtomicBoolean(); ";
   if (stream.protocol === "bytes" || stream.protocol === "text") {
     return `${prefix}flow { ${guard}; ${rawReader(stream)} { emit(it) } } }`;
   }
   if (stream.protocol === "jsonl") {
-    return `${prefix}flow { ${guard}; response.bodyAsChannel().readJsonLines { line -> emit(http.apiJson.decodeFromString(${jsonSerializer(stream.type)}, line)) } } }`;
+    return `${prefix}flow { ${guard}; response.bodyAsChannel().readJsonLines { line -> emit(${httpRef}.apiJson.decodeFromString(${jsonSerializer(stream.type)}, line)) } } }`;
   }
-  return `${prefix}flow { ${[guard, ...preludeLines(stream)].join("; ")}; response.bodyAsChannel().readSse { event -> ${emitLines(stream).join("; ")} } } }`;
+  return `${prefix}flow { ${[guard, ...preludeLines(stream, httpRef)].join("; ")}; response.bodyAsChannel().readSse { event -> ${emitLines(stream).join("; ")} } } }`;
 }
 
 export function rawReader(stream: KtStream): string {
@@ -130,8 +130,8 @@ export function supportImports(streams: ReturnType<typeof streamsOf>): string[] 
 }
 
 /** Statements of a streaming client method before the request: the Json of JSON payloads. */
-export function preludeLines(stream: KtStream): string[] {
-  return stream.events && usesJson(stream.events) ? ["val json = http.apiJson"] : [];
+export function preludeLines(stream: KtStream, httpRef = "http"): string[] {
+  return stream.events && usesJson(stream.events) ? [`val json = ${httpRef}.apiJson`] : [];
 }
 
 /** Statements of a streaming client method after the response arrived: decode and emit each event. */

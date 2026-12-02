@@ -22,6 +22,12 @@ export const $lib = createTypeSpecLibrary({
         default: paramMessage`error-model '${"name"}' does not name a generated model.`,
       },
     },
+    "invalid-error-class": {
+      severity: "error",
+      messages: {
+        default: paramMessage`error-class '${"name"}' is not a valid TypeScript identifier.`,
+      },
+    },
     "flat-client-name-clash": {
       severity: "error",
       messages: {

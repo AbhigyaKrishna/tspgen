@@ -62,11 +62,12 @@ describe("@encode(string) and decimals", () => {
       }
     `);
     const types = outputs["types.ts"];
-    expect(types).toContain("  id: z.string().regex(/^-?\\d+$/).refine((v) => BigInt(v) >= 1n).refine((v) => BigInt(v) <= 100n),");
+    expect(types).toContain("  id: z.string().regex(/^-?\\d+$/).refine((v) => /^-?\\d+$/.test(v) && BigInt(v) >= 1n).refine((v) => /^-?\\d+$/.test(v) && BigInt(v) <= 100n),");
     expect(types).toContain("  big: z.string().regex(/^\\d+$/),");
     expect(tsc(outputs)).toBe("");
     const { MSchema } = await load(outputs, "types.ts");
     expect(MSchema.safeParse({ id: "50", big: "5" }).success).toBe(true);
+    expect(MSchema.safeParse({ id: "abc", big: "5" }).success).toBe(false);
     expect(MSchema.safeParse({ id: "0", big: "5" }).success).toBe(false);
     expect(MSchema.safeParse({ id: "101", big: "5" }).success).toBe(false);
     expect(MSchema.safeParse({ id: "50", big: "-5" }).success).toBe(false);

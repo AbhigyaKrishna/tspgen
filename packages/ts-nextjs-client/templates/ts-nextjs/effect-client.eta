@@ -25,7 +25,7 @@ function effectMethod<Args extends unknown[], A>(
     catch: toEffectError,
   })<% if (it.schemas) { %>.pipe(
     Effect.flatMap((value) =>
-      Schema.decodeUnknownEffect(Schema.toType(schema))(value).pipe(Effect.mapError(toEffectError)),
+      Schema.decodeUnknownEffect(<%= it.decodeWire ? "schema" : "Schema.toType(schema)" %>)(value).pipe(Effect.mapError(toEffectError)),
     ),
   )<% } %>;
 }
@@ -62,7 +62,7 @@ function streamMethod<Args extends unknown[], A>(
     const iterable = invoke(...withSignal(args, optionsIndex, controller.signal));
     return Stream.fromAsyncIterable(abortableIterable(iterable, controller), toEffectError)<% if (it.schemas) { %>.pipe(
       Stream.mapEffect((value) =>
-        Schema.decodeUnknownEffect(Schema.toType(schema))(value).pipe(Effect.mapError(toEffectError)),
+        Schema.decodeUnknownEffect(<%= it.decodeWire ? "schema" : "Schema.toType(schema)" %>)(value).pipe(Effect.mapError(toEffectError)),
       ),
     )<% } %>;
   }));

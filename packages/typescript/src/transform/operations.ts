@@ -111,7 +111,7 @@ export class ApiBuilder {
       ...(s.docs ? { docs: s.docs } : {}),
       auth: s.auth,
       groups: s.groups.map((g) => {
-        const name = decoratorArg(g.decorators, "TS.name") ?? typeName(g.name);
+        const name = this.types.resolveName(g.decorators, typeName(g.name), g.id);
         const groupScopes = declarationScopes(g.decorators, g.namespaceDecorators);
         return {
           id: g.id,
@@ -194,7 +194,7 @@ export class ApiBuilder {
         optional: h.optional,
       })),
     }));
-    const name = decoratorArg(op.decorators, "TS.name") ?? camel(op.name);
+    const name = this.types.resolveName(op.decorators, camel(op.name), op.id);
     const result: TsOperation = {
       id: op.id,
       name,

@@ -27,6 +27,8 @@ export interface GoServerTransport {
   registerComment?: string;
   /** Statements opening a handler (binding w and r). */
   prelude: string[];
+  /** Statements syncing an updated request (e.g., auth or Last-Event-ID context) back to the router context. */
+  syncRequest?: string[];
   /** Statements after a rejected request. */
   abort: string[];
   /** Statements recording a failure for application middleware. */

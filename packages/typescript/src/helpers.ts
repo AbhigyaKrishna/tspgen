@@ -9,11 +9,12 @@ export const tsHelpers = {
   },
   /** JSDoc block (with trailing newline) or "" when there is nothing to document. */
   jsdoc(docs?: string, indent = "", deprecated?: string, defaultDoc?: string, extra: readonly string[] = []): string {
+    const sanitize = (text: string) => text.replace(/\*\//g, "* /").replace(/\r\n|\r|\n|\u2028|\u2029/g, "\n");
     const lines = [
-      ...(docs ? docs.replace(/\*\//g, "* /").split("\n") : []),
-      ...(deprecated ? [`@deprecated ${deprecated}`] : []),
-      ...(defaultDoc !== undefined ? [`@default ${defaultDoc}`] : []),
-      ...extra,
+      ...(docs ? sanitize(docs).split("\n") : []),
+      ...(deprecated ? sanitize(`@deprecated ${deprecated}`).split("\n") : []),
+      ...(defaultDoc !== undefined ? sanitize(`@default ${defaultDoc}`).split("\n") : []),
+      ...extra.flatMap((line) => sanitize(line).split("\n")),
     ];
     if (lines.length === 0) return "";
     return `${indent}/**\n${lines.map((l) => `${indent} *${l ? ` ${l}` : ""}`).join("\n")}\n${indent} */\n`;
@@ -26,7 +27,8 @@ export const tsHelpers = {
   },
   /** `// ── Title ───…` padded to 80 columns (including `indent`). */
   banner(title: string, indent = ""): string {
-    const head = `${indent}// ── ${title} `;
+    const safe = title.replace(/[\r\n\u2028\u2029]+/g, " ");
+    const head = `${indent}// ── ${safe} `;
     return head + "─".repeat(Math.max(3, 80 - head.length));
   },
   /** The enum's declaration per `style`: literal union, tuple + derived type, or TypeScript enum (+ tuple). */
@@ -40,7 +42,7 @@ export const tsHelpers = {
     const open = tsHelpers.openTypes(d);
     return tuple
       ? `${tuple}\n\nexport type ${d.name} = (typeof ${d.values})[number]${open};`
-      : `export type ${d.name} = ${literals.join(" | ")}${open};`;
+      : `export type ${d.name} = ${literals.length > 0 ? literals.join(" | ") : "never"}${open};`;
   },
   /** ` | (string & {})` / ` | (number & {})` widening an open enum (`features.enum-unknown`), else "". */
   openTypes(d: TsEnum): string {
@@ -51,11 +53,12 @@ export const tsHelpers = {
   /** zod schema of an enum: the enum object or const-array tuple when there is one, else the literal values. */
   enumSchema(d: TsEnum): string {
     const closed = tsHelpers.closedEnumSchema(d);
-    if (!d.open) return closed;
+    if (!d.open || d.members.length === 0) return closed;
     const kinds = [...new Set(d.members.map((m) => typeof m.value))].sort().map((k) => (k === "string" ? "z.string()" : "z.number()"));
     return `z.union([${closed}, ${kinds.join(", ")}])`;
   },
   closedEnumSchema(d: TsEnum): string {
+    if (d.members.length === 0) return "z.never()";
     const strings = d.members.every((m) => typeof m.value === "string");
     if (d.style === "enum") return `z.enum(${d.name})`;
     if (strings && d.style === "const-array" && d.values) return `z.enum(${d.values})`;
@@ -66,6 +69,7 @@ export const tsHelpers = {
   effectSchema(d: TsDecl): string {
     if (d.kind === "alias") return d.type.effectSchema!;
     if (d.kind === "enum") {
+      if (d.members.length === 0) return "Schema.Never";
       if (d.style === "enum") return `Schema.Enum(${d.name})`;
       const literals = `Schema.Literals([${d.members.map((m) => tsHelpers.literal(m.value)).join(", ")}])`;
       if (!d.open) return literals;

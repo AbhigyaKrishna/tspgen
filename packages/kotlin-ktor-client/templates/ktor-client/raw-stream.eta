@@ -3,6 +3,8 @@ const op = it.op;
 const c = it.h.ktorClient;
 const auth = it.extras[op.id].auth;
 const segments = c.pathSegments(op);
+const hasPathParams = op.params.some((p) => p.location === "path");
+const httpRef = c.httpExpr(op, it.group);
 const signature = c.signature(op);
 const taken = new Set([...op.params.map((p) => p.name), op.body?.name]);
 const typeNames = new Set([...op.params.flatMap((p) => p.type.imports), ...(op.body?.type.imports ?? [])].map((fqn) => fqn.slice(fqn.lastIndexOf(".") + 1)));
@@ -16,19 +18,19 @@ while (taken.has(consumer)) consumer += "Stream";
 <% if (auth) { -%>
         val <%= auth.variable %> = AuthCall(<%~ auth.alternatives %>, <%~ auth.customAuth %>, <%~ auth.onUnauthorized %>)
 <% } -%>
-        return <%= auth ? auth.variable + ".retrying { " : "" %>http.prepareRequest {
+        return <%= auth ? auth.variable + ".retrying { " : "" %>this@<%= it.group.name %>Client.http.prepareRequest {
             expectSuccess = false
             method = HttpMethod.<%= c.method(op.verb) %>
             url {
-                takeFrom(baseUrl)
+                takeFrom(this@<%= it.group.name %>Client.baseUrl)
 <% if (segments) { -%>
-                appendPathSegments(<%~ segments %>, encodeSlash = true)
+                appendPathSegments(<%~ hasPathParams ? "validatePathSegments(listOf(" + segments + "))" : segments %>, encodeSlash = true)
 <% } -%>
 <% for (const line of c.queryLines(op, it.apiVersion)) { -%>
                 <%~ line %>
 <% } -%>
             }
-<% for (const line of c.requestLines(op, it.apiVersion)) { -%>
+<% for (const line of c.requestLines(op, it.apiVersion, it.group)) { -%>
             <%~ line %>
 <% } -%>
 <% if (auth) { -%>
@@ -39,11 +41,19 @@ while (taken.has(consumer)) consumer += "Stream";
             <%= auth.variable %>.checkRetry(response)
 <% } -%>
             if (response.status.isSuccess()) return@execute <%= consumer %>(response.bodyAsChannel())
-<% if (c.typedErrors(op)) { -%>
+<% if (c.hasProblemErrors(op)) { -%>
+            if (response.isProblem()) {
+                throw when (response.status.value) {
+<% for (const error of c.problemErrorBranches(op, it.bounded, httpRef)) { -%>
+                    <%= error.match %> -> <%~ error.expr %>
+<% } -%>
+                }
+            }
+<% } else if (c.typedErrors(op)) { -%>
             if (response.isProblem()) throw ApiException(response.status.value, response.errorMessage())
 <% } -%>
             throw when (response.status.value) {
-<% for (const error of c.errorBranches(op, it.bounded)) { -%>
+<% for (const error of c.errorBranches(op, it.bounded, httpRef)) { -%>
                 <%= error.match %> -> <%~ error.expr %>
 <% } -%>
             }

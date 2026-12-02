@@ -11,7 +11,7 @@ import {
   type PyIR,
 } from "@abhigyakrishna/tspgen-python";
 import { resolve } from "node:path";
-import { djangoRoute } from "./routes.js";
+import { djangoRoute, djangoRouteParams } from "./routes.js";
 
 export interface DjangoServerOptions {
   package?: string;
@@ -51,7 +51,7 @@ export const djangoServerTarget: Target<PyIR> = {
     const entries = routes.map((r) => {
       const service = ir.services.find((s) => s.groups.includes(r.group))!;
       const version = apiVersion ? apiVersionOf(ir, service.id) : undefined;
-      return { ...r, path: djangoRoute(r.route), version };
+      return { ...r, path: djangoRoute(r.route), params: djangoRouteParams(r.route), version };
     });
     return [
       serviceFile(ir, pkg.path, false),
@@ -72,4 +72,4 @@ export const djangoServerTarget: Target<PyIR> = {
 };
 
 export default djangoServerTarget;
-export { djangoRoute } from "./routes.js";
+export { djangoRoute, djangoRouteParams } from "./routes.js";

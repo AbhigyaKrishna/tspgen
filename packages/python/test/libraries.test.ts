@@ -62,7 +62,7 @@ describe("optional libraries", () => {
     expect(routes).toContain("    FastAPIInstrumentor.instrument_app(app)");
     const views = outputs["django_server/_views.py"]!;
     expect(views).toContain("from opentelemetry import trace as _trace");
-    expect(views).toContain("return csrf_exempt(_traced(route, handle))");
+    expect(views).toContain("return csrf_exempt(_traced(route, methods, handle))");
   });
 
   it("rejects unknown target features", async () => {

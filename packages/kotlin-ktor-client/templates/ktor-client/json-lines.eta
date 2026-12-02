@@ -1,10 +1,33 @@
 
 /** Read inside the response's scoped execute block, so cancellation releases the connection. */
-internal suspend fun ByteReadChannel.readJsonLines(consume: suspend (String) -> Unit) {
+internal suspend fun ByteReadChannel.readJsonLines(
+    maxLineLength: Int = <%= it.jsonLinesLimit %>,
+    consume: suspend (String) -> Unit,
+) {
     while (true) {
-        val line = readLine() ?: break
+        val line = readBoundedLine(maxLineLength) ?: break
         if (line.isNotBlank()) consume(line)
     }
+}
+
+/** Thrown when a JSON line exceeds its length limit before a line break arrives. */
+internal class JsonLineTooLongException(val limit: Int) : kotlinx.io.IOException("JSON line longer than $limit characters")
+
+/** Collects one line, failing as soon as it exceeds [limit] characters so a newline-free stream cannot exhaust memory. */
+private class BoundedLineBuilder(private val limit: Int) : Appendable {
+    val text = StringBuilder()
+    private fun reserve(count: Int) {
+        if (count > limit - text.length) throw JsonLineTooLongException(limit)
+    }
+    override fun append(value: Char): Appendable = apply { reserve(1); text.append(value) }
+    override fun append(value: CharSequence?): Appendable = append(value ?: "null", 0, (value ?: "null").length)
+    override fun append(value: CharSequence?, start: Int, end: Int): Appendable = apply { reserve(end - start); text.append(value, start, end) }
+}
+
+/** Like `readLine()`, but bounded: null at end of input, [JsonLineTooLongException] past [limit] characters. */
+internal suspend fun ByteReadChannel.readBoundedLine(limit: Int): String? {
+    val line = BoundedLineBuilder(limit)
+    return if (readLineTo(line) < 0) null else line.text.toString()
 }
 
 internal class JsonLinesContent<T>(

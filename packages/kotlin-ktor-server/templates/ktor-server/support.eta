@@ -20,7 +20,14 @@ internal inline fun <T> String.convertParam(name: String, convert: (String) -> T
     }
 
 @PublishedApi
+<% if (it.serializersModule) { -%>
+internal val paramJson: Json = Json {
+    isLenient = true
+    serializersModule = <%= it.serializersModule %>
+}
+<% } else { -%>
 internal val paramJson: Json = Json { isLenient = true }
+<% } -%>
 <% if (it.jsonLines) { %><%~ include("ktor-server/json-lines", it) %><% } %>
 <% if (it.rawStreams) { %><%~ include("ktor-server/raw-stream", it) %><% } %>
 <% if (it.multipartResponses) { %><%~ include("ktor-server/multipart-response", it) %><% } %>
@@ -39,7 +46,7 @@ internal val WebSocketHandshakeValidation = io.ktor.server.application.createRou
 
 @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 internal inline fun <reified T> decodeParam(raw: String): T {
-    val serializer = kotlinx.serialization.serializer<T>()
+    val serializer = paramJson.serializersModule.serializer<T>()
     var descriptor = serializer.descriptor
     val isNullable = descriptor.isNullable
     // Value classes keep the JSON shape of their wrapped type.
@@ -54,7 +61,7 @@ internal inline fun <reified T> decodeParam(raw: String): T {
 }
 
 internal inline fun <reified T> encodeParam(value: T): String =
-    when (val element = paramJson.encodeToJsonElement(value)) {
+    when (val element = paramJson.encodeToJsonElement(paramJson.serializersModule.serializer<T>(), value)) {
         is JsonPrimitive -> element.content
         else -> element.toString()
     }
@@ -100,12 +107,15 @@ internal suspend fun ApplicationCall.respondFile(status: HttpStatusCode, file: H
  * [BadRequestException] (400); an empty body is null for a nullable [serializer] (an optional body).
  */
 internal suspend fun <T> ApplicationCall.receiveJson(serializer: KSerializer<T>): T {
-    val text = receiveText()
-    if (text.isBlank() && serializer.descriptor.isNullable) return serverJson.decodeFromString(serializer, "null")
     val type = request.contentType()
-    if (!type.match(ContentType.Application.Json) && !type.contentSubtype.endsWith("+json")) {
+    val isJson = type.match(ContentType.Application.Json) || type.contentSubtype.endsWith("+json", ignoreCase = true)
+    val contentLength = request.headers[io.ktor.http.HttpHeaders.ContentLength]?.toLongOrNull()
+    if (!isJson && (!serializer.descriptor.isNullable || (type != ContentType.Any && contentLength != 0L))) {
         throw UnsupportedMediaTypeException(type)
     }
+    val text = receiveText()
+    if (text.isBlank() && serializer.descriptor.isNullable) return serverJson.decodeFromString(serializer, "null")
+    if (!isJson) throw UnsupportedMediaTypeException(type)
     return try {
         serverJson.decodeFromString(serializer, text)
     } catch (e: IllegalArgumentException) {
@@ -462,11 +472,46 @@ internal fun PartData.partFileName(): String? = (this as? PartData.FileItem)?.or
  * Content-Disposition header when present.
  */
 internal suspend fun ApplicationCall.receiveFile(limit: Long): HttpFile {
+    return receiveFile(limit, emptySet())
+}
+
+internal suspend fun ApplicationCall.receiveFile(limit: Long, allowedContentTypes: Set<String>): HttpFile {
+    val contentType = request.contentType()
+    if (allowedContentTypes.isNotEmpty() && allowedContentTypes.none { contentType.match(ContentType.parse(it)) }) {
+        throw UnsupportedMediaTypeException(contentType)
+    }
     if ((request.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0L) > limit) throw PayloadTooLargeException(limit)
     val bytes = receiveChannel().readBuffer(limit + 1).readByteArray()
     if (bytes.size > limit) throw PayloadTooLargeException(limit)
     return HttpFile(
-        request.headers[HttpHeaders.ContentDisposition]?.let { ContentDisposition.parse(it).parameter(ContentDisposition.Parameters.FileName) },
+        request.headers[HttpHeaders.ContentDisposition]?.let { runCatching { ContentDisposition.parse(it) }.getOrNull()?.parameter(ContentDisposition.Parameters.FileName) },
+        request.headers[HttpHeaders.ContentType],
+        bytes,
+    )
+}
+
+internal suspend fun ApplicationCall.receiveFileOrNull(limit: Long, allowedContentTypes: Set<String> = emptySet()): HttpFile? {
+    val contentLength = request.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+    val hasContentType = request.headers[HttpHeaders.ContentType] != null
+    if (contentLength == 0L && !hasContentType) return null
+    if (hasContentType && allowedContentTypes.isNotEmpty()) {
+        val contentType = request.contentType()
+        if (allowedContentTypes.none { contentType.match(ContentType.parse(it)) }) {
+            throw UnsupportedMediaTypeException(contentType)
+        }
+    }
+    if ((contentLength ?: 0L) > limit) throw PayloadTooLargeException(limit)
+    val bytes = receiveChannel().readBuffer(limit + 1).readByteArray()
+    if (bytes.size > limit) throw PayloadTooLargeException(limit)
+    if (bytes.isEmpty() && !hasContentType) return null
+    if (allowedContentTypes.isNotEmpty()) {
+        val contentType = request.contentType()
+        if (allowedContentTypes.none { contentType.match(ContentType.parse(it)) }) {
+            throw UnsupportedMediaTypeException(contentType)
+        }
+    }
+    return HttpFile(
+        request.headers[HttpHeaders.ContentDisposition]?.let { runCatching { ContentDisposition.parse(it) }.getOrNull()?.parameter(ContentDisposition.Parameters.FileName) },
         request.headers[HttpHeaders.ContentType],
         bytes,
     )

@@ -80,7 +80,7 @@ beforeAll(async () => {
       bundle: () => ({ caption: "hi", photo: new File([new Uint8Array([7, 8, 9])], "p.png", { type: "image/png" }) }),
       events: async function* (ctx: { lastEventId?: string }) {
         seen.lastEventId = ctx.lastEventId;
-        yield { event: "pet", data: { name: "Rex", born: "2024-01-01T00:00:00.000Z" }, id: "1", retry: 2000 };
+        yield { event: "pet", data: { name: "Rex", born: new Date("2024-01-01T00:00:00.000Z") }, id: "1", retry: 2000 };
         yield { event: "note", data: "two\nlines", id: "2\r\nevent: forged" };
         yield { event: "message", data: "[done]" };
         yield { event: "note", data: "never" };

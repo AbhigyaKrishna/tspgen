@@ -26,7 +26,8 @@ describe("Express server target", () => {
   it("typechecks with zod validation and date codecs", async () => {
     const { outputs } = await express({}, { features: { zod: true }, "date-type": "date" }).compile(petSpec);
     expect(outputs["server/petStore.ts"]).toContain("const PetsGetParamsSchema = z.object({");
-    expect(outputs["server/petStore.ts"]).toContain('encodeWith(z.lazy(() => PetSchema), result, true, validateResponses, "PetStore.Pets.get")');
+    expect(outputs["server/petStore.ts"]).toContain('const _schema3 = z.lazy(() => PetSchema);');
+    expect(outputs["server/petStore.ts"]).toContain('encodeWith(_schema3, result, true, validateResponses, "PetStore.Pets.get")');
     expect(typecheck(outputs)).toBe("");
   });
 

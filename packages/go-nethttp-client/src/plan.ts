@@ -1,11 +1,11 @@
-import { statusRank, type FileSpec, type TargetContext } from "@abhigyakrishna/tspgen-core";
+import { pagingStrategy, statusRank, type FileSpec, type TargetContext } from "@abhigyakrishna/tspgen-core";
 import {
   atLeastGo, authSchemes, checkHTTPConfiguration, GO_LIBRARIES, OPENTELEMETRY_GO_VERSION, OTELHTTP_IMPORT, WEBSOCKET_GO_VERSION, WEBSOCKET_MODULE, goOperations, goSourceFile, httpModuleFile, httpOperationPlan,
   matchesStatus, MINIMUM_GO_VERSION, operationApiVersion, operationUnits, requestName, wireOptions,
   type GoIR, type GoOperation, type GoSourceSection,
 } from "@abhigyakrishna/tspgen-go";
 import type { GoClientOptions } from "./options.js";
-import { authLiteral, clientMethod, requestBuilder, type ClientMethodContext } from "./method.js";
+import { clientMethod, requestBuilder, type ClientMethodContext } from "./method.js";
 import { pagingMethods } from "./paging.js";
 
 const DEFAULT_MAX_RESPONSE_SIZE = 1024 * 1024;
@@ -52,6 +52,7 @@ function clientConfiguration(ir: GoIR, ctx: TargetContext, options: GoClientOpti
     usesSSE: kinds.has("sse"),
     usesJSONLines: operations.some((op) => op.successes.some((success) => success.body?.kind === "jsonl")),
     usesStreams: operations.some((op) => op.successes.some((success) => success.body && ["sse", "jsonl"].includes(success.body.kind))),
+    usesPagingLinks: operations.some((op) => op.paging && pagingStrategy(op.paging) === "link"),
   };
 }
 
@@ -88,9 +89,7 @@ function clientOperation(op: GoOperation, ir: GoIR, ctx: TargetContext, options:
     ...(op.auth ? { auth: op.auth.options } : {}),
   };
   const operation = { ...plan, errors: errors.map((error) => ({ ...error, condition: matchesStatus(error, "rawError.StatusCode") })) };
-  const paging = pagingMethods(op, operation, ir, config.name, {
-    auth: authLiteral(methodContext), maxResponseSize: config.maxResponseSize, wire: config.wire,
-  });
+  const paging = pagingMethods(op, operation, ir, config.name, methodContext);
   return {
     ...operation,
     code: [...requestBuilder(operation, methodContext), "", ...clientMethod(operation, methodContext), ...(paging ? ["", ...paging.lines] : [])].join("\n"),
@@ -107,7 +106,7 @@ interface ClientFileContext {
 }
 
 const IMPORTS = [
-  "bytes", "context", "errors", "fmt", "io", "mime", "net/http", "net/url", "strings", "github.com/coder/websocket",
+  "bytes", "context", "errors", "fmt", "io", "mime", "net/http", "net/url", "strconv", "strings", "github.com/coder/websocket",
 ];
 
 function clientOperationSection(operations: GoOperation[], context: ClientFileContext) {

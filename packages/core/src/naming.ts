@@ -1,6 +1,8 @@
 /** Convert an arbitrary identifier-ish string to PascalCase: "get pet_by-id" → "GetPetById". */
 export function pascal(value: string): string {
-  return value.replace(/(^|[^A-Za-z0-9]+)([A-Za-z0-9])/g, (_m, _sep, c: string) => c.toUpperCase());
+  return value
+    .replace(/(^|[^A-Za-z0-9]+)([A-Za-z0-9])/g, (_m, _sep, c: string) => c.toUpperCase())
+    .replace(/[^A-Za-z0-9]+$/g, "");
 }
 
 /** PascalCase type name; a leading digit gets a `T` prefix: "pet store" → "PetStore", "2fa" → "T2fa". */
@@ -38,7 +40,7 @@ export function apiVersionConstants(api: { services: { id: string; name: string;
   const versioned = api.services.filter((s) => s.version);
   // Services with the same name in different namespaces are told apart by their full name.
   const prefix = (s: { id: string; name: string }) =>
-    constantCase(versioned.filter((o) => o.name === s.name).length > 1 ? s.id : s.name);
+    constantCase(versioned.filter((o) => constantCase(o.name) === constantCase(s.name)).length > 1 ? s.id : s.name);
   return versioned.map((s) => ({
     name: versioned.length > 1 ? `${prefix(s)}_API_VERSION` : "API_VERSION",
     value: s.version!.value,

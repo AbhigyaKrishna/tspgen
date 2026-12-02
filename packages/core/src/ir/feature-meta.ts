@@ -51,7 +51,7 @@ export function checkMetaFeatures(program: Program, api: ApiIR, features: Resolv
         continue;
       }
       for (const [key, value] of Object.entries(raw)) {
-        const def = features.defs[key];
+        const def = Object.hasOwn(features.defs, key) ? features.defs[key] : undefined;
         if (def === undefined) {
           if (scope === language) report(`features.${key}`, `a known feature (${known})`);
         } else if (typeof value !== "boolean") {

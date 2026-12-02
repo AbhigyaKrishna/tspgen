@@ -99,6 +99,7 @@ const ENUM_STYLES: readonly EnumStyle[] = ["union-const", "union", "enum", "cons
 /** Builds TS declarations for every IR type and resolves TypeRefs to TS type uses. */
 export class DeclarationBuilder {
   private readonly decls = new Map<string, TsDecl>();
+  private readonly declNames = new Set<string>();
   private readonly mapped = new Map<string, TsTypeUse>();
   /** Template instances mapped with @TS.type: rendered as `<name><args>`. */
   private readonly generic = new Map<string, { base: TsTypeUse; args: TypeRef[] }>();
@@ -125,13 +126,28 @@ export class DeclarationBuilder {
       else this.mapped.set(t.id, override);
     }
     const own = this.api.types.filter((t) => !this.mapped.has(t.id) && !this.generic.has(t.id));
-    for (const t of own) this.decls.set(t.id, this.shell(t));
+    for (const t of own) {
+      const decl = this.shell(t);
+      this.decls.set(t.id, decl);
+      this.declNames.add(decl.name);
+    }
     this.computeCodecs(own);
     for (const t of own) if (t.kind === "enum") this.fillEnum(t);
     for (const t of own) if (t.kind === "model") this.fillModel(t);
     for (const t of own) if (t.kind === "union") this.fillUnion(t);
     this.checkDuplicates();
     return [...this.decls.values()];
+  }
+
+  /** Validated `@TS.name` override (must be a valid TS identifier, rejecting path traversal / injection), else `fallback`. */
+  resolveName(decorators: DecoratorData | undefined, fallback: string, where: string): string {
+    const raw = decoratorArg(decorators, "TS.name");
+    if (raw === undefined) return fallback;
+    if (!IDENTIFIER.test(raw)) {
+      reportDiagnostic(this.program, { code: "invalid-name", format: { name: raw, where, fallback }, target: NoTarget });
+      return fallback;
+    }
+    return raw;
   }
 
   /** `SseMessage`, the element of untyped event streams, once some operation streams them. */
@@ -215,19 +231,22 @@ export class DeclarationBuilder {
   }
 
   /** Whether values of `ref` are JSON objects/arrays rather than scalars (records, models, tuples, object unions). */
-  isStructured(ref: TypeRef): boolean {
+  isStructured(ref: TypeRef, seen = new Set<string>()): boolean {
     switch (ref.kind) {
       case "map":
         return true;
       case "nullable":
-        return this.isStructured(ref.of);
+        return this.isStructured(ref.of, seen);
       case "array":
-        return ref.delimiter === undefined && this.isStructured(ref.of);
+        return ref.delimiter === undefined && this.isStructured(ref.of, seen);
       case "named": {
-        if (this.mapped.has(ref.id) || this.generic.has(ref.id)) return false;
+        if (seen.has(ref.id) || this.mapped.has(ref.id) || this.generic.has(ref.id)) return false;
         const type = this.types.get(ref.id);
         if (type?.kind === "model") return true;
-        if (type?.kind === "union") return type.variants.some((v) => this.isStructured(v.type));
+        if (type?.kind === "union") {
+          seen.add(ref.id);
+          return type.variants.some((v) => this.isStructured(v.type, seen));
+        }
         return false;
       }
       default:
@@ -236,7 +255,7 @@ export class DeclarationBuilder {
   }
 
   hasName(name: string): boolean {
-    return [...this.decls.values()].some((d) => d.name === name);
+    return this.declNames.has(name);
   }
 
   /** Declarations whose schema decodes: they contain a `Date`, directly or through other declarations. */
@@ -256,11 +275,12 @@ export class DeclarationBuilder {
           return [];
       }
     };
+    const entries = own.map((t) => ({ id: t.id, refs: refs(t) }));
     for (let changed = true; changed; ) {
       changed = false;
-      for (const t of own) {
-        if (this.codecIds.has(t.id) || !refs(t).some((r) => this.refHasCodec(r))) continue;
-        this.codecIds.add(t.id);
+      for (const entry of entries) {
+        if (this.codecIds.has(entry.id) || !entry.refs.some((r) => this.refHasCodec(r))) continue;
+        this.codecIds.add(entry.id);
         changed = true;
       }
     }
@@ -375,13 +395,14 @@ export class DeclarationBuilder {
   }
 
   private shell(t: TypeIR): TsDecl {
-    const name = decoratorArg(t.decorators, "TS.name") ?? typeName(t.name);
+    const name = this.resolveName(t.decorators, typeName(t.name), t.id);
+    const safeFile = name.replace(/[/\\]+/g, "_").replace(/\.\./g, "_");
     const scopes = metaScopes(t.decorators);
     const meta = resolveMeta(scopes, "typescript");
     const base = {
       id: t.id,
       name,
-      file: this.options.layout === "single-file" ? "types" : `models/${name}`,
+      file: this.options.layout === "single-file" ? "types" : `models/${safeFile}`,
       namespace: t.namespace,
       ...(t.docs ? { docs: t.docs } : {}),
       ...(t.deprecated ? { deprecated: t.deprecated } : {}),
@@ -445,17 +466,33 @@ export class DeclarationBuilder {
     return u.variants.every((v) => v.type.kind === "literal" && typeof v.type.value === "string");
   }
 
+  private dedupeMemberNames(members: TsEnumMember[]): TsEnumMember[] {
+    const used = new Set<string>();
+    return members.map((m) => {
+      let name = m.name;
+      if (used.has(name)) {
+        let suffix = 2;
+        while (used.has(`${m.name}${suffix}`)) suffix++;
+        name = `${m.name}${suffix}`;
+      }
+      used.add(name);
+      return name === m.name ? m : { ...m, name };
+    });
+  }
+
   private fillEnum(e: EnumIR): void {
     const decl = this.decls.get(e.id)!;
     if (decl.kind !== "enum") return;
-    decl.members = e.members.map(
-      (m): TsEnumMember => ({
-        name: decoratorArg(m.decorators, "TS.name") ?? memberName(m.name),
-        value: m.value,
-        ...(m.docs ? { docs: m.docs } : {}),
-        ...(m.deprecated ? { deprecated: m.deprecated } : {}),
-        meta: metaScopes(m.decorators),
-      }),
+    decl.members = this.dedupeMemberNames(
+      e.members.map(
+        (m): TsEnumMember => ({
+          name: this.resolveName(m.decorators, memberName(m.name), `${e.id}.${m.name}`),
+          value: m.value,
+          ...(m.docs ? { docs: m.docs } : {}),
+          ...(m.deprecated ? { deprecated: m.deprecated } : {}),
+          meta: metaScopes(m.decorators),
+        }),
+      ),
     );
   }
 
@@ -501,10 +538,12 @@ export class DeclarationBuilder {
       return;
     }
     if (decl.kind === "enum") {
-      decl.members = u.variants.map((v) => {
-        const value = v.type.kind === "literal" ? String(v.type.value) : "";
-        return { name: memberName(v.name ?? value), value, ...(v.docs ? { docs: v.docs } : {}), ...(v.deprecated ? { deprecated: v.deprecated } : {}), meta: {} };
-      });
+      decl.members = this.dedupeMemberNames(
+        u.variants.map((v) => {
+          const value = v.type.kind === "literal" ? String(v.type.value) : "";
+          return { name: memberName(v.name ?? value), value, ...(v.docs ? { docs: v.docs } : {}), ...(v.deprecated ? { deprecated: v.deprecated } : {}), meta: {} };
+        }),
+      );
       return;
     }
     if (decl.kind !== "alias") return;
@@ -640,21 +679,23 @@ export class DeclarationBuilder {
    * Whether an object/array default (collected in its logical form) is also the TypeScript value: models, records and
    * arrays of them; not unions (envelopes and discriminated hierarchies have a different wire shape).
    */
-  private objectDefaultable(ref: TypeRef): boolean {
+  private objectDefaultable(ref: TypeRef, seen = new Set<string>()): boolean {
     switch (ref.kind) {
       case "array":
-        return ref.delimiter === undefined && this.objectDefaultable(ref.of);
+        return ref.delimiter === undefined && this.objectDefaultable(ref.of, seen);
       case "map":
-        return this.objectDefaultable(ref.of);
+        return this.objectDefaultable(ref.of, seen);
       case "nullable":
-        return this.objectDefaultable(ref.of);
+        return this.objectDefaultable(ref.of, seen);
       case "named": {
+        if (seen.has(ref.id)) return true;
         const type = this.types.get(ref.id);
         if (!type || this.mapped.has(ref.id) || this.generic.has(ref.id)) return false;
         if (type.kind === "enum") return true;
         if (type.kind === "union") return this.isStringLiteralUnion(type);
-        return !type.discriminator && !type.typeParameters?.length && !ref.args?.length
-          && this.chain(type).every((m) => !m.discriminator && m.properties.every((x) => this.objectDefaultable(x.type)));
+        if (type.discriminator || type.typeParameters?.length || ref.args?.length) return false;
+        seen.add(ref.id);
+        return this.chain(type).every((m) => !m.discriminator && m.properties.every((x) => this.objectDefaultable(x.type, seen)));
       }
       default:
         return true;

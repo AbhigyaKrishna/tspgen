@@ -117,8 +117,9 @@ function groupImports(ir: TsIR, g: TsGroup): TsImport[] {
 
 export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: TargetContext): FileSpec[] {
   const ir: PlanIR = { ...tsIR, modelsPrefix: modelsPrefix(ctx.outputDir, ctx.modelsOutputDir) };
-  checkExactJson(ctx, ir);
   if (options["client-style"] === "flat") return planFlatFiles(ir, options, ctx);
+  const effectClient = options.features.effect === true;
+  checkExactJson(ctx, ir, effectClient);
   reportUnsupportedFeature(ctx.program, ctx.features, "validate", 'client-style "grouped"');
   reportUnsupportedFeature(ctx.program, ctx.features, "error-getters", 'client-style "grouped"; use the typed error classes');
   const services = ir.services.filter((s) => s.groups.length > 0);
@@ -157,11 +158,13 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
   }
   const auths = Object.values(auth);
   const otel = options.features.opentelemetry;
-  const paging = options.features.paging ? groupedPaging(ctx, services, auth, ir.zod, extras, (s) => apiVersionOf(ir, options, s), otel) : {};
+  const exact = exactJson(ir, effectClient);
+  const bigintKeys = exact && ir.bigNumbers === "bigint";
+  const paging = options.features.paging ? groupedPaging(ctx, services, auth, ir.zod, extras, (s) => apiVersionOf(ir, options, s), otel, bigintKeys) : {};
   const links = Object.values(paging).some((p) => p.link !== undefined);
   const files: FileSpec[] = [
-    file(CORE, ir, [HTTP_ERROR_IMPORT, ...exactJsonImports(ir), ...(otel ? OTEL_IMPORTS : [])], "ts-nextjs/core", {
-      exact: exactJson(ir),
+    file(CORE, ir, [HTTP_ERROR_IMPORT, ...exactJsonImports(ir, effectClient), ...(otel ? OTEL_IMPORTS : [])], "ts-nextjs/core", {
+      exact,
       withoutUndefined,
       uploads,
       streams,
@@ -175,7 +178,7 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
       reads: [...new Set(responseReads.filter((r) => r !== undefined))],
       auth: auths.length > 0,
       apiVersion: services.some((s) => apiVersionOf(ir, options, s) !== undefined) ? options["api-version"] : undefined,
-      dates: ir.dateType === "date" || exactJson(ir),
+      dates: ir.dateType === "date" || exact,
       links,
       otel,
     }),
@@ -183,7 +186,7 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
   for (const s of services) {
     for (const g of s.groups) {
       const pagingImports = g.operations.flatMap((op) => (paging[op.id] ? op.paging!.itemType.imports : []));
-      files.push(file(names.groupFile(g), ir, [...groupImports(ir, g), ...pagingImports], "ts-nextjs/group", { group: g, extras, auth: auth[s.id], apiVersion: apiVersionOf(ir, options, s), paging, exact: exactJson(ir), otel }));
+      files.push(file(names.groupFile(g), ir, [...groupImports(ir, g), ...pagingImports], "ts-nextjs/group", { group: g, extras, auth: auth[s.id], apiVersion: apiVersionOf(ir, options, s), paging, exact: exact && ir.zod, otel }));
     }
   }
   files.push(
@@ -207,7 +210,7 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
   const reactQuery = options.features["react-query"];
   if (!reactQuery) reportUnsupportedFeature(ctx.program, ctx.features, "hooks", "`features.react-query` off");
   if (reactQuery) {
-    files.push(...reactQueryFiles(ir, services, extras, { hooks: options.features.hooks, keyPrefix: options["query-key-prefix"] }, paging));
+    files.push(...reactQueryFiles(ir, services, extras, { hooks: options.features.hooks, keyPrefix: options["query-key-prefix"] }, paging, bigintKeys));
   }
   if (actions) files.push(...actionFiles(ir, services, options, auth, options.features["server-only"]));
   if (options.features.effect) files.push(planEffectFile(ir, options, ctx, paging));
@@ -233,7 +236,7 @@ export interface PagingView {
 }
 
 /** Grouped style: paging helpers by operation id; shapes the client cannot page are reported. */
-function groupedPaging(ctx: TargetContext, services: TsService[], auth: Record<string, ClientAuth>, zod: boolean, extras: Record<string, NextOpExtras>, apiVersionFor: (s: TsService) => string | undefined, otel = false): Record<string, PagingView> {
+function groupedPaging(ctx: TargetContext, services: TsService[], auth: Record<string, ClientAuth>, zod: boolean, extras: Record<string, NextOpExtras>, apiVersionFor: (s: TsService) => string | undefined, otel = false, bigintKeys = false): Record<string, PagingView> {
   const out: Record<string, PagingView> = {};
   for (const s of services) {
     for (const g of s.groups) {
@@ -291,7 +294,7 @@ function groupedPaging(ctx: TargetContext, services: TsService[], auth: Record<s
             : {}),
           infinite: {
             hook: `useInfinite${g.name}${op.name.charAt(0).toUpperCase()}${op.name.slice(1)}`,
-            key: `[...${names.keys(s)}.${prop}.all, ${JSON.stringify(op.name)}, "infinite"${has ? ", params" : ""}]`,
+            key: `[...${names.keys(s)}.${prop}.all, ${JSON.stringify(op.name)}, "infinite"${has ? (bigintKeys ? ", keyPart(params)" : ", params") : ""}]`,
             ...(() => {
               const { pageParam, lines } = infiniteOptions(
                 plan,
@@ -317,7 +320,7 @@ function paramsImports(g: TsGroup, ops: TsOperation[]): TsImport[] {
   return ops.filter(h.hasParams).map((op) => type(names.params(g, op), names.groupFile(g)));
 }
 
-function reactQueryFiles(ir: TsIR, services: TsService[], extras: Record<string, NextOpExtras>, rq: ReactQueryOutput, paging: Record<string, PagingView>): FileSpec[] {
+function reactQueryFiles(ir: TsIR, services: TsService[], extras: Record<string, NextOpExtras>, rq: ReactQueryOutput, paging: Record<string, PagingView>, bigintKeys = false): FileSpec[] {
   const queryOps = (g: TsGroup) => g.operations.filter((op) => h.isQuery(op) && h.isHookable(op));
   const mutationOps = (g: TsGroup) => g.operations.filter((op) => !h.isQuery(op) && h.isHookable(op));
   const groups = services.flatMap((s) => s.groups);
@@ -333,7 +336,7 @@ function reactQueryFiles(ir: TsIR, services: TsService[], extras: Record<string,
       ...groups.flatMap((g) => paramsImports(g, queryOps(g))),
     ],
     "ts-nextjs/queries",
-    { services, queryOps, extras, keyPrefix: rq.keyPrefix, bigintKeys: exactJson(ir) && ir.bigNumbers === "bigint" },
+    { services, queryOps, extras, keyPrefix: rq.keyPrefix, bigintKeys },
   );
   const hooks = file(
     HOOKS,
@@ -362,7 +365,7 @@ function reactQueryFiles(ir: TsIR, services: TsService[], extras: Record<string,
       ...infiniteOps.flatMap((op) => op.result.type.imports),
     ],
     "ts-nextjs/hooks",
-    { services, queryOps, mutationOps, infinite, paging },
+    { services, queryOps, mutationOps, infinite, paging, bigintKeys: bigintKeys && infiniteOps.some(h.hasParams) },
     "use client",
   );
   return rq.hooks ? [queries, hooks] : [queries];

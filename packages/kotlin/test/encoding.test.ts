@@ -35,7 +35,11 @@ object ULongAsStringSerializer : KSerializer<ULong> {
 
     override fun serialize(encoder: Encoder, value: ULong) = encoder.encodeString(value.toString())
 
-    override fun deserialize(decoder: Decoder): ULong = decoder.decodeString().toULong()
+    override fun deserialize(decoder: Decoder): ULong = try {
+        decoder.decodeString().toULong()
+    } catch (cause: NumberFormatException) {
+        throw SerializationException("Invalid ULong", cause)
+    }
 }`);
   });
 

@@ -7,24 +7,50 @@ function literalSegment(segment: string): string {
   return bytes.replace(/%([0-9a-fA-F]{2})/g, (_match, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
 }
 
-/** Whole-segment, exact http.ServeMux routes conflict when neither path/method pair is more specific. */
+function segmentKind(segment: string): "multi" | "single" | "end" | "literal" {
+  if (/^\{p[0-9]+\.\.\.\}$/.test(segment)) return "multi";
+  if (/^\{p[0-9]+\}$/.test(segment)) return "single";
+  if (segment === "{$}") return "end";
+  return "literal";
+}
+
+/** Whole-segment, Go 1.22 http.ServeMux routes conflict when they overlap and neither is strictly more specific. */
 export function serveMuxConflict(first: GoServerRoute, second: GoServerRoute): boolean {
   const methods = new Set([first.op.verb, second.op.verb]);
   if (methods.size > 1 && !(methods.has("GET") && methods.has("HEAD"))) return false;
   const firstSegments = first.path.split("/");
   const secondSegments = second.path.split("/");
-  if (firstSegments.length !== secondSegments.length) return false;
+  const firstHasMulti = firstSegments.length > 0 && segmentKind(firstSegments[firstSegments.length - 1]!) === "multi";
+  const secondHasMulti = secondSegments.length > 0 && segmentKind(secondSegments[secondSegments.length - 1]!) === "multi";
+  if (!firstHasMulti && !secondHasMulti && firstSegments.length !== secondSegments.length) return false;
+  if (!firstHasMulti && firstSegments.length < secondSegments.length) return false;
+  if (!secondHasMulti && secondSegments.length < firstSegments.length) return false;
   let firstSpecific = first.op.verb === "HEAD" && second.op.verb === "GET";
   let secondSpecific = second.op.verb === "HEAD" && first.op.verb === "GET";
-  for (let index = 0; index < firstSegments.length; index++) {
-    const firstSegment = firstSegments[index]!;
-    const secondSegment = secondSegments[index]!;
-    const firstWildcard = /^\{p[0-9]+(\.\.\.)?\}$/.test(firstSegment);
-    const secondWildcard = /^\{p[0-9]+(\.\.\.)?\}$/.test(secondSegment);
-    if ((firstWildcard && secondSegment === "{$}") || (secondWildcard && firstSegment === "{$}")) return false;
-    if (!firstWildcard && !secondWildcard && literalSegment(firstSegment) !== literalSegment(secondSegment)) return false;
-    firstSpecific ||= !firstWildcard && secondWildcard;
-    secondSpecific ||= firstWildcard && !secondWildcard;
+  const length = Math.max(firstSegments.length, secondSegments.length);
+  for (let index = 0; index < length; index++) {
+    const firstSegment = index < firstSegments.length ? firstSegments[index]! : firstSegments[firstSegments.length - 1]!;
+    const secondSegment = index < secondSegments.length ? secondSegments[index]! : secondSegments[secondSegments.length - 1]!;
+    const firstKind = segmentKind(firstSegment);
+    const secondKind = segmentKind(secondSegment);
+    if (firstKind === "multi" && secondKind === "multi") continue;
+    if (firstKind === "multi") {
+      secondSpecific = true;
+      continue;
+    }
+    if (secondKind === "multi") {
+      firstSpecific = true;
+      continue;
+    }
+    if (firstKind === "single" && secondKind === "single") continue;
+    if (firstKind === "end" && secondKind === "end") continue;
+    if (firstKind === "end" || secondKind === "end") return false;
+    if (firstKind === "literal" && secondKind === "literal") {
+      if (literalSegment(firstSegment) !== literalSegment(secondSegment)) return false;
+      continue;
+    }
+    firstSpecific ||= firstKind === "literal" && secondKind === "single";
+    secondSpecific ||= firstKind === "single" && secondKind === "literal";
   }
   return firstSpecific === secondSpecific;
 }

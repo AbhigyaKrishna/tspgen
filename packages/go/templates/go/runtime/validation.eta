@@ -222,27 +222,141 @@ func CheckProperty(name string, input any, optional bool, shape string, c Proper
 			return fail("too many items")
 		}
 	}
-	for _, bound := range []struct {
-		text    string
-		minimum bool
-	}{{c.MinValue, true}, {c.MaxValue, false}} {
-		if bound.text == "" {
-			continue
-		}
-		number, ok := new(big.Rat).SetString(fmt.Sprint(value.Interface()))
+	if c.MinValue != "" || c.MaxValue != "" {
+		number, ok := parseDecimal(fmt.Sprint(value.Interface()))
 		if !ok {
 			return fail("invalid number")
 		}
-		limit, ok := new(big.Rat).SetString(bound.text)
-		if !ok {
-			return fail("invalid numeric constraint")
+		if c.MinValue != "" {
+			limit, ok := parseCachedDecimal(c.MinValue)
+			if !ok {
+				return fail("invalid numeric constraint")
+			}
+			if compareDecimal(number, limit) < 0 {
+				return fail("outside the declared numeric bounds")
+			}
 		}
-		comparison := number.Cmp(limit)
-		if (bound.minimum && comparison < 0) || (!bound.minimum && comparison > 0) {
-			return fail("outside the declared numeric bounds")
+		if c.MaxValue != "" {
+			limit, ok := parseCachedDecimal(c.MaxValue)
+			if !ok {
+				return fail("invalid numeric constraint")
+			}
+			if compareDecimal(number, limit) > 0 {
+				return fail("outside the declared numeric bounds")
+			}
 		}
 	}
 	return nil
+}
+
+type parsedDecimal struct {
+	sign   int
+	digits string
+	exp    *big.Int
+}
+
+func parseDecimal(text string) (parsedDecimal, bool) {
+	if text == "" {
+		return parsedDecimal{}, false
+	}
+	sign := 1
+	i := 0
+	switch text[0] {
+	case '-':
+		sign = -1
+		i = 1
+	case '+':
+		i = 1
+	}
+	rest := text[i:]
+	if rest == "" {
+		return parsedDecimal{}, false
+	}
+	mantissa, expText, hasExp := strings.Cut(rest, "e")
+	if !hasExp {
+		mantissa, expText, hasExp = strings.Cut(rest, "E")
+	}
+	whole, frac, _ := strings.Cut(mantissa, ".")
+	if strings.Contains(frac, ".") || (whole == "" && frac == "") {
+		return parsedDecimal{}, false
+	}
+	for j := 0; j < len(whole); j++ {
+		if whole[j] < '0' || whole[j] > '9' {
+			return parsedDecimal{}, false
+		}
+	}
+	for j := 0; j < len(frac); j++ {
+		if frac[j] < '0' || frac[j] > '9' {
+			return parsedDecimal{}, false
+		}
+	}
+	exp := new(big.Int)
+	if hasExp {
+		if expText == "" {
+			return parsedDecimal{}, false
+		}
+		j := 0
+		if expText[0] == '+' || expText[0] == '-' {
+			j = 1
+		}
+		if j == len(expText) {
+			return parsedDecimal{}, false
+		}
+		for ; j < len(expText); j++ {
+			if expText[j] < '0' || expText[j] > '9' {
+				return parsedDecimal{}, false
+			}
+		}
+		if _, ok := exp.SetString(expText, 10); !ok {
+			return parsedDecimal{}, false
+		}
+	}
+	raw := whole + frac
+	trimmedLeft := strings.TrimLeft(raw, "0")
+	if trimmedLeft == "" {
+		return parsedDecimal{}, true
+	}
+	leadingZeros := len(raw) - len(trimmedLeft)
+	digits := strings.TrimRight(trimmedLeft, "0")
+	exp.Add(exp, big.NewInt(int64(len(whole)-leadingZeros)))
+	return parsedDecimal{sign: sign, digits: digits, exp: exp}, true
+}
+
+func compareDecimal(a, b parsedDecimal) int {
+	if a.sign != b.sign {
+		if a.sign < b.sign {
+			return -1
+		}
+		return 1
+	}
+	if a.sign == 0 {
+		return 0
+	}
+	cmp := a.exp.Cmp(b.exp)
+	if cmp == 0 {
+		cmp = strings.Compare(a.digits, b.digits)
+	}
+	if a.sign < 0 {
+		return -cmp
+	}
+	return cmp
+}
+
+type cachedDecimal struct {
+	value parsedDecimal
+	ok    bool
+}
+
+var parsedBounds sync.Map
+
+func parseCachedDecimal(text string) (parsedDecimal, bool) {
+	if cached, ok := parsedBounds.Load(text); ok {
+		entry := cached.(cachedDecimal)
+		return entry.value, entry.ok
+	}
+	value, ok := parseDecimal(text)
+	parsedBounds.Store(text, cachedDecimal{value: value, ok: ok})
+	return value, ok
 }
 
 var compiledPatterns sync.Map

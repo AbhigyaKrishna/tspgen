@@ -146,13 +146,14 @@ export function mapOf(value: KtTypeUse): KtTypeUse {
 
 /** `Page` + [`Pet`] → `Page<Pet>` carrying the imports of both. */
 export function genericOf(base: KtTypeUse, args: readonly KtTypeUse[]): KtTypeUse {
+  const needs = [...(base.needs ?? []), ...args.flatMap((a) => a.needs ?? [])];
   return {
     text: `${base.text}<${args.map((a) => a.text).join(", ")}>`,
     imports: [...base.imports, ...args.flatMap((a) => a.imports)],
     nullable: false,
     structuredParam: true,
     generic: { base, args: [...args] },
-    ...(args.some((a) => a.needs) ? { needs: args.flatMap((a) => a.needs ?? []) } : {}),
+    ...(needs.length ? { needs } : {}),
   };
 }
 
@@ -207,7 +208,11 @@ export function serializerImports(t: KtTypeUse): string[] {
 
 /** Explicit JSON serializer, including generic arguments whose wire encoding differs from their Kotlin type. */
 export function jsonSerializer(type: KtTypeUse, parameters: readonly string[] = []): string {
-  if (type.nullable) return `${jsonSerializer({ ...type, text: type.text.replace(/\?$/, ""), nullable: false }, parameters)}.nullable`;
+  if (type.nullable) {
+    const inner = { ...type, text: type.text.replace(/\?$/, ""), nullable: false };
+    const expr = jsonSerializer(inner, parameters);
+    return parameters.includes(inner.text) ? `nullableSerializer(${expr})` : `${expr}.nullable`;
+  }
   if (type.serializer) return type.serializer;
   if (type.element) return `ListSerializer(${jsonSerializer(type.element, parameters)})`;
   if (type.value) return `MapSerializer(String.serializer(), ${jsonSerializer(type.value, parameters)})`;

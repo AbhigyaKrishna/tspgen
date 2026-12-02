@@ -1,20 +1,34 @@
-<% const r = it.op.result; const c = it.h.ktorClient; -%>
+<% const r = it.op.result; const c = it.h.ktorClient; const httpRef = c.httpExpr(it.op, it.group); -%>
 <% if (r.kind === "single") { -%>
         if (response.status.isSuccess()) {
-            return<%= it.returnLabel ?? "" %><%~ r.type.text === "Unit" ? "" : " " + c.bodyRead(r.type, it.bounded) %>
+            return<%= it.returnLabel ?? "" %><%~ r.type.text === "Unit" ? "" : " " + c.bodyRead(r.type, it.bounded, httpRef) %>
+        }
+<% } else if (c.hasSharedStatus(r.decl.variants)) { -%>
+        when {
+<% for (const branch of c.successBranches(it.op, it.bounded, httpRef)) { -%>
+            <%~ branch.condition %> -> return<%= it.returnLabel ?? "" %> <%~ branch.expression %>
+<% } -%>
         }
 <% } else { -%>
         when (response.status.value) {
-<% for (const v of r.decl.variants) { -%>
-            <%= c.statusMatch(v.statusCodes) %> -> return<%= it.returnLabel ?? "" %> <%= r.decl.name %>.<%= v.name %><%~ c.variantArgs(v, it.bounded) %>
+<% for (const v of c.sortedVariants(r.decl.variants)) { -%>
+            <%= c.statusMatch(v.statusCodes) %> -> return<%= it.returnLabel ?? "" %> <%= r.decl.name %>.<%= v.name %><%~ c.variantArgs(v, it.bounded, "responseActive", httpRef) %>
 <% } -%>
         }
 <% } -%>
-<% if (c.typedErrors(it.op)) { -%>
+<% if (c.hasProblemErrors(it.op)) { -%>
+        if (response.isProblem()) {
+            throw when (response.status.value) {
+<% for (const e of c.problemErrorBranches(it.op, it.bounded, httpRef)) { -%>
+                <%= e.match %> -> <%~ e.expr %>
+<% } -%>
+            }
+        }
+<% } else if (c.typedErrors(it.op)) { -%>
         if (response.isProblem()) throw ApiException(response.status.value, response.errorMessage())
 <% } -%>
         throw when (response.status.value) {
-<% for (const e of c.errorBranches(it.op, it.bounded)) { -%>
+<% for (const e of c.errorBranches(it.op, it.bounded, httpRef)) { -%>
             <%= e.match %> -> <%~ e.expr %>
 <% } -%>
         }

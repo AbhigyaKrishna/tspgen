@@ -84,17 +84,18 @@ export class OperationBuilder {
 
   services(api: ApiIR): PyService[] {
     const constants = new NameScope();
+    const classes = new NameScope();
     return api.services.map((service) => {
       const prefix = api.services.length > 1 ? `${snake(service.name)}_` : "";
       const auth = new Map<string, PyAuth>();
-      const attrs = new NameScope();
+      const attrs = new NameScope(["self", "base_url", "headers", "timeout", "http_client", "on_unauthorized", "custom_auth", "sse_reconnect"]);
       for (const scheme of service.auth) {
         if (scheme.type === "noAuth") continue;
         auth.set(scheme.id, this.auth(scheme, attrs));
       }
       const groupScope = new NameScope();
       const groups: PyGroup[] = service.groups.map((g) => {
-        const name = className(g.name);
+        const name = classes.claim(className(g.name));
         const opScope = new NameScope(["close"]);
         const operations = g.operations.flatMap((op) => {
           try {

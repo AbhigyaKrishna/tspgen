@@ -139,9 +139,9 @@ func (e *mixedEnum) unmarshal(data []byte, target *string) error {
 			return nil
 		}
 	case "0":
-		number, ok := new(big.Rat).SetString(string(data))
+		number, ok := parseDecimal(string(data))
 		for _, member := range e.Numbers {
-			if expected, valid := new(big.Rat).SetString(member); ok && valid && number.Cmp(expected) == 0 {
+			if expected, valid := parseCachedDecimal(member); ok && valid && compareDecimal(number, expected) == 0 {
 				*target = member
 				return nil
 			}

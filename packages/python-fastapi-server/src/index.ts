@@ -16,6 +16,7 @@ import { fastapiHelpers } from "./helpers.js";
 export interface FastApiServerOptions {
   package?: string;
   "api-version"?: ApiVersionOption;
+  "max-body-size"?: number;
 }
 
 export const fastapiServerOptionsSchema = {
@@ -24,6 +25,12 @@ export const fastapiServerOptionsSchema = {
   properties: {
     package: packageOptionSchema("server"),
     "api-version": apiVersionOptionSchema,
+    "max-body-size": {
+      type: "integer",
+      minimum: 1,
+      default: 1048576,
+      description: "Maximum size in bytes of a request body that is not streamed; larger bodies receive HTTP 413.",
+    },
   },
 } as const;
 
@@ -48,8 +55,6 @@ export const fastapiServerTarget: Target<PyIR> = {
     const groups = groupsOf(ir).map((g) => `${g.name}Service`);
     const title = ir.services[0]?.name ?? "API";
     const routes = orderedRoutes(ir, ctx.program, "FastAPI");
-    const counts = new Map<string, number>();
-    for (const r of routes) counts.set(r.op.id, (counts.get(r.op.id) ?? 0) + 1);
     const versions = Object.fromEntries(ir.services.map((s) => [s.id, apiVersionOf(ir, s.id)]));
     const apiVersion = options["api-version"];
     return [
@@ -60,8 +65,9 @@ export const fastapiServerTarget: Target<PyIR> = {
         data: {
           body: "fastapi/routes",
           services: ir.services,
-          routes: routes.map((r) => ({ ...r, routes: counts.get(r.op.id) ?? 1, version: apiVersion && versions[ir.services.find((s) => s.groups.includes(r.group))!.id] })),
+          routes: routes.map((r) => ({ ...r, version: apiVersion && versions[ir.services.find((s) => s.groups.includes(r.group))!.id] })),
           apiVersion,
+          maxBodySize: options["max-body-size"] ?? 1048576,
           imports: targetImports(ir),
           title,
         },

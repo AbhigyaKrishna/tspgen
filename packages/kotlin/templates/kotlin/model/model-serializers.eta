@@ -6,7 +6,11 @@
 
     override fun serialize(encoder: Encoder, value: <%= c.name %>) = encoder.encodeString(value.toString())
 
-    override fun deserialize(decoder: Decoder): <%= c.name %> = <%= c.name %>.parse(decoder.decodeString())
+    override fun deserialize(decoder: Decoder): <%= c.name %> = try {
+        <%= c.name %>.parse(decoder.decodeString())
+    } catch (cause: DateTimeException) {
+        throw SerializationException("Invalid <%= c.name %>", cause)
+    }
 }<% }) %><% if (it.bigDecimal) { %>
 
 /** Writes `BigDecimal` as a JSON string (`toPlainString()`); reads a JSON string or number. */
@@ -15,8 +19,11 @@
 
     override fun serialize(encoder: Encoder, value: BigDecimal) = encoder.encodeString(value.toPlainString())
 
-    override fun deserialize(decoder: Decoder): BigDecimal =
+    override fun deserialize(decoder: Decoder): BigDecimal = try {
         BigDecimal(if (decoder is JsonDecoder) decoder.decodeJsonElement().jsonPrimitive.content else decoder.decodeString())
+    } catch (cause: IllegalArgumentException) {
+        throw SerializationException("Invalid BigDecimal", cause)
+    }
 }<% } %><% if (it.uuid) { %>
 
 /** Writes `UUID` as its canonical text; reads only the canonical 36-character form (any case). */
@@ -43,7 +50,11 @@
 
     override fun serialize(encoder: Encoder, value: ULong) = encoder.encodeString(value.toString())
 
-    override fun deserialize(decoder: Decoder): ULong = decoder.decodeString().toULong()
+    override fun deserialize(decoder: Decoder): ULong = try {
+        decoder.decodeString().toULong()
+    } catch (cause: NumberFormatException) {
+        throw SerializationException("Invalid ULong", cause)
+    }
 }<% } %><% if (it.valueClassAsString && it.valueClassAsString.length > 0) { it.valueClassAsString.forEach((v) => { %>
 
 /** Writes `<%= v.className %>` as its wrapped <%= v.wraps %>, as a JSON string (`@encode(string)` on a use). */

@@ -25,7 +25,7 @@ export function pathTemplateSegments(template: string): PathPiece[][] {
     if (current.length > 0) segments.push(current);
     current = [];
   };
-  const path = template.replace(/\{[?&][^}]*\}/g, "");
+  const path = template.replace(/\{[?&][^}]*\}/g, "").replace(/\?.*$/, "");
   for (const match of path.matchAll(/\{([+#./;]?)([^}]+)\}|([^{]+)/g)) {
     const [, operator = "", vars, literal] = match;
     if (literal !== undefined) {
@@ -39,7 +39,7 @@ export function pathTemplateSegments(template: string): PathPiece[][] {
       const name = variable.replace(/[*]$|:\d+$/, "");
       if (operator === "/") {
         close();
-        segments.push([{ kind: "param", operator, name, continued: false }]);
+        current.push({ kind: "param", operator, name, continued: false });
       } else {
         current.push({ kind: "param", operator: operator as PathOperator, name, continued: i > 0 });
       }

@@ -23,7 +23,7 @@ while (taken.has(consumer)) consumer += "Socket";
 <% } -%>
             }
 <% } -%>
-<% for (const line of c.requestLines(op, it.apiVersion)) { -%>
+<% for (const line of c.requestLines(op, it.apiVersion, it.group)) { -%>
             <%~ line %>
 <% } -%>
 <% if (auth) { -%>

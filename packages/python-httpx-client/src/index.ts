@@ -6,6 +6,7 @@ import { clientHelpers, clientNames } from "./helpers.js";
 export interface HttpxClientOptions {
   package?: string;
   "api-version"?: ApiVersionOption;
+  "max-response-size"?: number;
 }
 
 export const httpxClientOptionsSchema = {
@@ -14,6 +15,13 @@ export const httpxClientOptionsSchema = {
   properties: {
     package: packageOptionSchema("client"),
     "api-version": apiVersionOptionSchema,
+    "max-response-size": {
+      type: "integer",
+      minimum: 0,
+      maximum: 2147483647,
+      default: 0,
+      description: "Maximum buffered response body size in bytes (0: unlimited). Streamed successes are not buffered. Larger bodies raise ApiError with the HTTP status.",
+    },
   },
 } as const;
 
@@ -42,7 +50,7 @@ export const httpxClientTarget: Target<PyIR> = {
     const services = ir.services.map((s) => ({ service: s, ...clientNames(s, ir.services.length) }));
     const exports = services.flatMap((s) => [s.sync, s.async]);
     return [
-      { path: `${pkg.path}/_transport.py`, template: "python/file", data: { body: "httpx/transport", modelsPackage: ir.packageName } },
+      { path: `${pkg.path}/_transport.py`, template: "python/file", data: { body: "httpx/transport", modelsPackage: ir.packageName, maxResponseSize: options["max-response-size"] ?? 0 } },
       { path: `${pkg.path}/client.py`, template: "python/file", data: {
           body: "httpx/client",
           services,

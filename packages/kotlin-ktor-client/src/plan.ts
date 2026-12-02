@@ -22,6 +22,7 @@ const SUPPORT_IMPORTS = [
   "kotlinx.serialization.json.encodeToJsonElement",
   "kotlinx.serialization.json.jsonObject",
   "kotlinx.serialization.json.jsonPrimitive",
+  "kotlinx.serialization.serializer",
 ];
 
 const API_CLIENT_IMPORTS = [
@@ -167,7 +168,7 @@ export function planClientFiles(
             ] : []),
             ...(multipartResponses ? ["io.ktor.client.call.body", "io.ktor.http.content.forEachPart", "io.ktor.utils.io.toByteArray"] : []),
             ...(jsonLines ? [
-              "io.ktor.utils.io.ByteReadChannel", "io.ktor.utils.io.readLine", "io.ktor.utils.io.writeStringUtf8",
+              "io.ktor.utils.io.ByteReadChannel", "io.ktor.utils.io.readLineTo", "io.ktor.utils.io.writeStringUtf8",
               "kotlinx.coroutines.flow.Flow", "kotlinx.coroutines.flow.collect", "kotlinx.serialization.KSerializer",
             ] : []),
             ...(webSockets.size > 0
@@ -214,11 +215,13 @@ export function planClientFiles(
               : []),
             ...(jsonPartSerializers ? ["kotlinx.serialization.KSerializer"] : []),
             ...(pageLinks ? ["io.ktor.http.URLBuilder"] : []),
+            ...(ir.serializersModule ? [ir.serializersModule] : []),
           ],
           pkg,
         ),
         body: "ktor-client/support",
         jsonLines,
+        jsonLinesLimit: runtime.maxResponseSize && runtime.maxResponseSize > 0 ? Math.min(runtime.maxResponseSize, 2147483647) : 16 * 1024 * 1024,
         rawStreams,
         webSockets: webSockets.size > 0,
         multipart,
@@ -230,6 +233,7 @@ export function planClientFiles(
         pageLinks,
         fileParts,
         apiJson,
+        ...(ir.serializersModule ? { serializersModule: ir.serializersModule.slice(ir.serializersModule.lastIndexOf(".") + 1) } : {}),
         defaultJson: `${services[0].name}Json`,
         ...(streams.any
           ? {

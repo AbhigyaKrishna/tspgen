@@ -39,8 +39,12 @@ describe("ktor client paging", () => {
         listByLinkPages(tenant = tenant, limit = limit).collect { itemsPage -> itemsPage.items.forEach { emit(it) } }
     }`);
     expect(code).toContain(`    private suspend fun listByLinkNextPage(link: String, tenant: String?): LinkPage {
-        return executeApiRequest(http, resolvePageLink(baseUrl, link), HttpMethod.Get, emptyList(), {
-            tenant?.let { header("x-tenant", it) }
+        val targetUrl = resolvePageLink(this@PetsClient.baseUrl, link)
+        val sameOrigin = isSameOrigin(this@PetsClient.baseUrl, targetUrl)
+        return executeApiRequest(this@PetsClient.http, targetUrl, HttpMethod.Get, emptyList(), {
+            if (sameOrigin) {
+                tenant?.let { header("x-tenant", it) }
+            }
         }, { response ->`);
     expect(outputs[`${DIR}/ClientSupport.kt`]).toContain(`internal fun resolvePageLink(baseUrl: String, link: String): String =
     URLBuilder(if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/").takeFrom(link).buildString()`);

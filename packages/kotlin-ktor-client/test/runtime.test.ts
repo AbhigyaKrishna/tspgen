@@ -82,7 +82,7 @@ describe("ktor client error handling", () => {
   it("disables expectSuccess per request and reads a problem's detail as the ApiException message", async () => {
     const { outputs } = await client().compile(spec);
     const pets = outputs[`${DIR}/PetsClient.kt`];
-    expect(pets).toContain("return executeApiRequest(http, baseUrl, HttpMethod.Get,");
+    expect(pets).toContain("return executeApiRequest(this@PetsClient.http, this@PetsClient.baseUrl, HttpMethod.Get,");
     expect(pets).toContain("                else -> ApiException(response.status.value, response.errorMessage())\n");
     expect(pets).not.toContain("bodyAsText");
     // No typed error body: nothing to guard.

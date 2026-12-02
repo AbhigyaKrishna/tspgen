@@ -199,7 +199,7 @@ export function createPetStoreClient(config: ClientConfig): PetStoreApiClient {
   headers?: HeadersInit;
 }`);
     expect(core).toContain(
-      "  const init: RequestInit & { next?: NextFetchOptions } = { ...config.init, ...safeInit(options), method: spec.method, headers };\n",
+      "  const init: RequestInit & { next?: NextFetchOptions } = { ...config.init, ...callInit, ...(next ? { next } : {}), method: spec.method, headers };\n",
     );
     expect(core).not.toContain("init.cache");
     expect(typecheck(outputs, { exactOptionalPropertyTypes: true })).toBe("");

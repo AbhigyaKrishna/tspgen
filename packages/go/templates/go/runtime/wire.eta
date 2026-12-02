@@ -63,28 +63,39 @@ func (value ISODuration) MarshalText() ([]byte, error) {
 		return []byte("PT0S"), nil
 	}
 	var builder strings.Builder
+	var mag uint64
 	if d < 0 {
 		builder.WriteByte('-')
-		d = -d
+		mag = uint64(-(d + 1)) + 1
+	} else {
+		mag = uint64(d)
 	}
 	builder.WriteString("PT")
-	if hours := d / time.Hour; hours > 0 {
-		builder.WriteString(strconv.FormatInt(int64(hours), 10) + "H")
-		d -= hours * time.Hour
+	if hours := mag / uint64(time.Hour); hours > 0 {
+		builder.WriteString(strconv.FormatUint(hours, 10) + "H")
+		mag %= uint64(time.Hour)
 	}
-	if minutes := d / time.Minute; minutes > 0 {
-		builder.WriteString(strconv.FormatInt(int64(minutes), 10) + "M")
-		d -= minutes * time.Minute
+	if minutes := mag / uint64(time.Minute); minutes > 0 {
+		builder.WriteString(strconv.FormatUint(minutes, 10) + "M")
+		mag %= uint64(time.Minute)
 	}
-	if d > 0 {
-		builder.WriteString(strconv.FormatFloat(d.Seconds(), 'f', -1, 64) + "S")
+	if mag > 0 {
+		secs := mag / uint64(time.Second)
+		nanos := mag % uint64(time.Second)
+		if nanos == 0 {
+			builder.WriteString(strconv.FormatUint(secs, 10) + "S")
+		} else {
+			frac := strings.TrimRight(fmt.Sprintf("%09d", nanos), "0")
+			builder.WriteString(strconv.FormatUint(secs, 10) + "." + frac + "S")
+		}
 	}
 	return []byte(builder.String()), nil
 }
 
 func (value *ISODuration) UnmarshalText(text []byte) error {
-	match := isoDurationPattern.FindStringSubmatch(string(text))
-	if match == nil || string(text) == "P" || strings.HasSuffix(string(text), "T") {
+	s := string(text)
+	match := isoDurationPattern.FindStringSubmatch(s)
+	if match == nil || s == "P" || s == "-P" || strings.HasSuffix(s, "T") {
 		return &ValidationError{Field: "value", Message: "invalid ISO 8601 duration (years and months are not supported)"}
 	}
 	units := []time.Duration{7 * 24 * time.Hour, 24 * time.Hour, time.Hour, time.Minute, time.Second}
@@ -99,13 +110,25 @@ func (value *ISODuration) UnmarshalText(text []byte) error {
 		}
 		total += amount * float64(unit)
 	}
-	if total > math.MaxInt64 {
+	rounded := math.Round(total)
+	if math.IsNaN(rounded) || math.IsInf(rounded, 0) {
 		return &ValidationError{Field: "value", Message: "duration out of range"}
 	}
 	if match[1] == "-" {
-		total = -total
+		if rounded > 9223372036854775808.0 {
+			return &ValidationError{Field: "value", Message: "duration out of range"}
+		}
+		if rounded == 9223372036854775808.0 {
+			*value = ISODuration(math.MinInt64)
+			return nil
+		}
+		*value = ISODuration(-time.Duration(rounded))
+		return nil
 	}
-	*value = ISODuration(time.Duration(math.Round(total)))
+	if rounded >= 9223372036854775808.0 {
+		return &ValidationError{Field: "value", Message: "duration out of range"}
+	}
+	*value = ISODuration(time.Duration(rounded))
 	return nil
 }
 
@@ -131,10 +154,15 @@ func (value <%= name %>) MarshalText() ([]byte, error) {
 
 func (value *<%= name %>) UnmarshalText(text []byte) error {
 	amount, err := strconv.ParseFloat(string(text), 64)
-	if err != nil || math.IsInf(amount*float64(<%= unit %>), 0) || math.Abs(amount*float64(<%= unit %>)) > math.MaxInt64 {
+	ns := math.Round(amount * float64(<%= unit %>))
+	if err != nil || math.IsNaN(ns) || math.IsInf(ns, 0) || ns >= 9223372036854775808.0 || ns < -9223372036854775808.0 {
 		return &ValidationError{Field: "value", Message: "invalid <%= label %> duration"}
 	}
-	*value = <%= name %>(time.Duration(math.Round(amount * float64(<%= unit %>))))
+	if ns == -9223372036854775808.0 {
+		*value = <%= name %>(math.MinInt64)
+		return nil
+	}
+	*value = <%= name %>(time.Duration(ns))
 	return nil
 }
 

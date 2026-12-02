@@ -245,6 +245,16 @@ function resolveLink(baseUrl: string, link: string): URL {
   const origin = (globalThis as { location?: { origin: string } }).location?.origin;
   return new URL(link, new URL(baseUrl.replace(/\/*$/, "/"), origin));
 }
+
+function isSameOrigin(baseUrl: string, target: URL): boolean {
+  try {
+    const origin = (globalThis as { location?: { origin: string } }).location?.origin;
+    const base = new URL(baseUrl.replace(/\/*$/, "/"), origin);
+    return target.origin === base.origin;
+  } catch {
+    return false;
+  }
+}
 <% } -%>
 
 /**
@@ -262,8 +272,11 @@ function safeInit(options: RequestOptions): RequestOptions {
 }
 
 /** The URL (query parameters, query credentials) and headers (client, credentials, call, parameters, cookies) of a request. */
-async function target(config: ClientConfig, spec: RequestSpec, callHeaders: HeadersInit | undefined): Promise<{ url: URL; headers: Headers<%= it.auth ? "; schemes: string[]" : "" %> }> {
+async function target(config: ClientConfig, spec: RequestSpec, callHeaders: HeadersInit | undefined): Promise<{ url: URL; headers: Headers<%= it.auth ? "; schemes: string[]" : "" %><%= it.links ? "; sameOrigin: boolean" : "" %> }> {
   const url = <% if (it.links) { %>spec.link ? resolveLink(config.baseUrl, spec.path) : <% } %>resolveUrl(config.baseUrl, spec.path);
+<% if (it.links) { -%>
+  const sameOrigin = !spec.link || isSameOrigin(config.baseUrl, url);
+<% } -%>
 <% if (it.apiVersion) { -%>
   const apiVersion = config.apiVersion === undefined ? spec.apiVersion : config.apiVersion;
 <% } -%>
@@ -286,7 +299,7 @@ async function target(config: ClientConfig, spec: RequestSpec, callHeaders: Head
 <% } -%>
 <% if (it.auth) { -%>
   // Credentials override the configured headers; per-call headers override credentials.
-  const credentials = spec.auth ? await resolveAuth(config.auth, spec.auth, config.customAuth, spec.method, url.href) : undefined;
+  const credentials = spec.auth<% if (it.links) { %> && sameOrigin<% } %> ? await resolveAuth(config.auth, spec.auth, config.customAuth, spec.method, url.href) : undefined;
   for (const [name, headerValue] of credentials?.headers ?? []) headers.set(name, headerValue);
 <% } -%>
   new Headers(callHeaders).forEach((headerValue, headerName) => headers.set(headerName, headerValue));
@@ -294,7 +307,14 @@ async function target(config: ClientConfig, spec: RequestSpec, callHeaders: Head
     const encoded = encode(headerValue);
     if (encoded !== undefined) headers.set(name, encoded);
   }
-  const cookies = Object.entries(spec.cookies ?? {}).flatMap(([name, cookieValue]) => {
+<% if (it.links) { -%>
+  if (!sameOrigin) {
+    headers.delete("authorization");
+    headers.delete("proxy-authorization");
+    headers.delete("cookie");
+  }
+<% } -%>
+  const cookies = <% if (it.links) { %>!sameOrigin ? [] : <% } %>Object.entries(spec.cookies ?? {}).flatMap(([name, cookieValue]) => {
     const encoded = encode(cookieValue);
     return encoded === undefined ? [] : [`${name}=${encodeURIComponent(encoded)}`];
   });
@@ -304,11 +324,15 @@ async function target(config: ClientConfig, spec: RequestSpec, callHeaders: Head
     for (const [name, cookieValue] of credentials.cookies) cookies.push(`${name}=${encodeURIComponent(cookieValue)}`);
   }
 <% } -%>
-  if (cookies.length > 0) headers.append("cookie", cookies.join("; "));
+  if (cookies.length > 0) {
+    const joined = cookies.join("; ");
+    const existing = headers.get("cookie");
+    headers.set("cookie", existing ? `${existing}; ${joined}` : joined);
+  }
 <% if (it.auth) { -%>
-  return { url, headers, schemes: credentials?.schemes ?? [] };
+  return { url, headers, schemes: credentials?.schemes ?? []<%= it.links ? ", sameOrigin" : "" %> };
 <% } else { -%>
-  return { url, headers };
+  return { url, headers<%= it.links ? ", sameOrigin" : "" %> };
 <% } -%>
 }
 
@@ -319,7 +343,7 @@ export function request(config: ClientConfig, spec: RequestSpec, options: Reques
 
 /** Sends a request; on a 401 to one needing credentials, asks `onUnauthorized` and sends it once more (`retried`). */
 async function send(config: ClientConfig, spec: RequestSpec, options: RequestOptions, retried: boolean): Promise<Response> {
-  const { url, headers, schemes } = await target(config, spec, options.headers);
+  const { url, headers, schemes<%= it.links ? ", sameOrigin" : "" %> } = await target(config, spec, options.headers);
 <% } else { -%>
 export async function request(config: ClientConfig, spec: RequestSpec, options: RequestOptions = {}): Promise<Response> {
   const { url, headers } = await target(config, spec, options.headers);
@@ -376,10 +400,12 @@ export async function request(config: ClientConfig, spec: RequestSpec, options: 
 <% } -%>
     const contentType = spec.contentType ?? "application/json";
     headers.set("content-type", contentType);
-    body = contentType.includes("json") || typeof spec.body !== "string" ? <%= it.exact ? "stringifyJson" : "JSON.stringify" %>(spec.body) : spec.body;
+    body = contentType.toLowerCase().includes("json") || typeof spec.body !== "string" ? <%= it.exact ? "stringifyJson" : "JSON.stringify" %>(spec.body) : spec.body;
   }
   // Client-wide init, then the call's options (@meta next defaults included); method, headers and body are the client's.
-  const init: RequestInit & { next?: NextFetchOptions } = { ...config.init, ...safeInit(options), method: spec.method, headers };
+  const callInit = safeInit(options);
+  const next = config.init?.next || callInit.next ? { ...config.init?.next, ...callInit.next } : undefined;
+  const init: RequestInit & { next?: NextFetchOptions } = { ...config.init, ...callInit, ...(next ? { next } : {}), method: spec.method, headers };
   if (body !== undefined) init.body = body;
 <% if (streaming) { -%>
   // A streamed request body needs half-duplex fetch (Node, Chromium over HTTP/2).
@@ -388,7 +414,7 @@ export async function request(config: ClientConfig, spec: RequestSpec, options: 
 <% if (it.auth) { -%>
   const response = await <%~ it.otel ? "tracedFetch(config.fetch ?? fetch, url, init, headers, spec.route)" : "(config.fetch ?? fetch)(url, init)" %>;
   // A streamed body cannot be sent twice.
-  if (response.status !== 401 || retried || !spec.auth || !config.onUnauthorized<%= streaming ? " || streamed" : "" %>) return response;
+  if (response.status !== 401 || retried || !spec.auth<% if (it.links) { %> || !sameOrigin<% } %> || !config.onUnauthorized<%= streaming ? " || streamed" : "" %>) return response;
   if ((await config.onUnauthorized({ response, method: spec.method, url: url.href, schemes })) === false) return response;
   await response.body?.cancel().catch(() => undefined);
   return send(config, spec, options, true);
@@ -416,7 +442,7 @@ export async function openWebSocket(config: ClientConfig, spec: RequestSpec, opt
 export async function readBody(res: Response): Promise<unknown> {
   const raw = await res.text();
   if (!raw) return undefined;
-  return (res.headers.get("content-type") ?? "").includes("json") ? <%= it.exact ? "parseJson" : "JSON.parse" %>(raw) : raw;
+  return (res.headers.get("content-type") ?? "").toLowerCase().includes("json") ? <%= it.exact ? "parseJson" : "JSON.parse" %>(raw) : raw;
 }
 
 <% if (it.dates) { -%>

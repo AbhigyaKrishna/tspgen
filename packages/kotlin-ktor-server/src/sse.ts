@@ -40,14 +40,19 @@ export function streamLine(mode: SseMode, call: string, wrapped = false): string
  * the `Last-Event-ID` header (unless the operation already has a parameter of that name), and for a single typed stream
  * a `Flow<SseEnvelope<Events>>` result (`SseEnvelope`, declared in ServerSupport.kt, carries each event's id and retry).
  */
-export function withSseResume(op: ServerOperation, supportPkg: string): ServerOperation {
+export function withSseResume(op: ServerOperation, supportPkg: string, flowClash = false): ServerOperation {
   const taken = new Set([...op.params.map((p) => p.name.replace(/`/g, "")), ...op.context.map((c) => c.name.replace(/`/g, "")), op.body?.name.replace(/`/g, "")]);
   const context = taken.has("lastEventId")
     ? op.context
     : [...op.context, { name: "lastEventId", type: { text: "String?", imports: [], nullable: true }, expr: 'call.request.headers["Last-Event-ID"]' }];
   const stream = op.result.kind === "single" ? op.result.stream : undefined;
   if (op.result.kind !== "single" || !stream?.events || (stream.protocol && stream.protocol !== "sse")) return { ...op, context };
-  const type = { ...op.result.type, text: `Flow<SseEnvelope<${stream.type.text}>>`, imports: [...op.result.type.imports, `${supportPkg}.SseEnvelope`] };
+  const qualifiedFlow = flowClash || op.result.type.text.startsWith("kotlinx.coroutines.flow.Flow<");
+  const flowName = qualifiedFlow ? "kotlinx.coroutines.flow.Flow" : "Flow";
+  const imports = qualifiedFlow
+    ? [...op.result.type.imports.filter((i) => i !== "kotlinx.coroutines.flow.Flow"), `${supportPkg}.SseEnvelope`]
+    : [...op.result.type.imports, `${supportPkg}.SseEnvelope`];
+  const type = { ...op.result.type, text: `${flowName}<SseEnvelope<${stream.type.text}>>`, imports };
   return { ...op, context, sseEvents: true, result: { ...op.result, type } };
 }
 

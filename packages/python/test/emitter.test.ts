@@ -55,7 +55,7 @@ describe("Python models", () => {
     expect(models).toContain("    seen: _rt.HttpDate");
     expect(models).toContain("    stamp: _rt.UnixTimestamp");
     expect(models).toContain("    ttl: _rt.DurationSecondsInt");
-    expect(models).toContain("    big: _rt.IntString");
+    expect(models).toContain("    big: _t.Annotated[_rt.IntString, _at.Ge(-(2**63)), _at.Le(2**63 - 1)]");
     expect(models).toContain("    data: _rt.Base64Bytes");
     expect(models).toContain("    url: _rt.Base64UrlBytes");
     expect(models).toContain('_rt.pattern("^[a-z]+$")');
@@ -114,6 +114,27 @@ describe("Python models", () => {
   it.skipIf(!pythonInterpreter())("generated models validate and serialize with pydantic", async () => {
     const { outputs } = await emitter({ package: "app.models" }).compile(features);
     expect(runPython(outputs, "models_check.py")).toContain("PASS");
+  }, 180000);
+
+  it.skipIf(!pythonInterpreter())("generated runtime rejects hostile input cleanly", async () => {
+    const { outputs } = await Tester.import("@typespec/http/streams")
+      .emit("@abhigyakrishna/tspgen-python", { package: "app.models" })
+      .compile(`
+      @service namespace Aud;
+      model Thing {
+        name: string;
+        @encode(DateTimeKnownEncoding.unixTimestamp, int64) ts?: utcDateTime;
+        @encode("seconds", int64) dur?: duration;
+        @encode("base64url") raw?: bytes;
+      }
+      @route("/t") interface Things {
+        @post create(@body body: Thing): Thing;
+        @get @route("/q") query(@query d: decimal): void;
+        @get @route("/p/{id}") byId(@path id: string): Thing;
+        @post @route("/ingest") ingest(...Http.Streams.JsonlStream<Thing>): void;
+      }
+    `);
+    expect(runPython(outputs, "runtime_hardening.py")).toContain("PASS");
   }, 180000);
 });
 

@@ -1,4 +1,4 @@
-internal fun AuthenticationConfig.<%= it.functionName %>() {
+internal fun AuthenticationConfig.<%= it.functionName %>(names: Set<String>? = null) {
     val configured = allProviders().toMap()
     val combinations: Map<String, List<List<String?>>> = linkedMapOf(
 <% for (const combination of it.combinations) { %>        <%~ it.h.str(combination.name) %> to listOf(
@@ -6,6 +6,7 @@ internal fun AuthenticationConfig.<%= it.functionName %>() {
 <% } %>        ),
 <% } %>    )
     for ((name, alternatives) in combinations) {
+        if (names != null && name !in names) continue
         val existing = configured[name]
         if (existing != null) {
             check(existing is TspgenAuthCombinationProvider && existing.alternatives == alternatives) {
@@ -29,19 +30,22 @@ private class TspgenAuthCombinationProvider(
 ) : AuthenticationProvider(object : AuthenticationProvider.Config(name) {}) {
     override suspend fun onAuthenticate(context: AuthenticationContext) {
         val results = linkedMapOf<String?, AuthenticationContext?>()
-        for ((providerName, provider) in delegates) {
+        suspend fun evaluate(providerName: String?): AuthenticationContext? {
+            if (providerName in results) return results[providerName]
+            val provider = delegates.getValue(providerName)
             if (provider.skipWhen.any { it(context.call) }) {
                 results[providerName] = null
-                continue
+                return null
             }
             // Isolate partial successes so they cannot satisfy the outer authentication prematurely.
             val result = AuthenticationContext(context.call)
             provider.onAuthenticate(result)
             results[providerName] = result
+            return result
         }
         val accepted = alternatives.firstOrNull { alternative ->
             alternative.isNotEmpty() && alternative.all { providerName ->
-                val result = results.getValue(providerName)
+                val result = evaluate(providerName)
                 result == null || result.principal<Any>() != null
             }
         }
@@ -51,11 +55,28 @@ private class TspgenAuthCombinationProvider(
             }
             return
         }
-        val anonymous = alternatives.any { it.isEmpty() } && results.values.all { result ->
-            result == null || (result.principal<Any>() == null &&
-                result.allFailures.all { it == AuthenticationFailedCause.NoCredentials })
+        if (alternatives.any { it.isEmpty() }) {
+            for (providerName in delegates.keys) evaluate(providerName)
+            val anonymous = results.values.all { result ->
+                result == null || (result.principal<Any>() == null &&
+                    result.allFailures.all { it == AuthenticationFailedCause.NoCredentials })
+            }
+            if (anonymous) return
         }
-        if (anonymous) return
+        // Ktor keeps challenge registrations internal, so replay the failed delegates against the outer context to
+        // surface their own challenges (e.g. WWW-Authenticate). They failed in isolation, so no principal is set.
+        val failed = results
+            .filter { (_, result) -> result != null && result.principal<Any>() == null && result.allFailures.isNotEmpty() }
+            .entries
+            .sortedBy { (_, result) -> if (AuthenticationFailedCause.InvalidCredentials in result!!.allFailures) 0 else 1 }
+        if (failed.isNotEmpty()) {
+            for ((providerName, _) in failed) delegates.getValue(providerName).onAuthenticate(context)
+            // Partial credentials never count as anonymous, even when every replayed delegate saw no credentials.
+            if (AuthenticationFailedCause.InvalidCredentials !in context.allFailures) {
+                context.error(this, AuthenticationFailedCause.InvalidCredentials)
+            }
+            return
+        }
         context.challenge(this, AuthenticationFailedCause.InvalidCredentials) { challenge, call ->
             call.respond(UnauthorizedResponse())
             challenge.complete()

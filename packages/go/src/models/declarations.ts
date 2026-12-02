@@ -1,13 +1,17 @@
 import type { GoDecl, GoField, GoIR } from "../transform.js";
 import type { GoSourceSection } from "../source.js";
 import { nullShape, propertyCheck, propertyCheckCall } from "../validation.js";
-import { stringEncoded } from "../transform/type-map.js";
+import { delimitedType, stringEncoded } from "../transform/type-map.js";
 import { additionalValidatorTag, validatorTag } from "./validator.js";
 
 function defaultJSON(field: GoField, ir: GoIR): string {
   const ref = field.ref.kind === "nullable" ? field.ref.of : field.ref;
   // String-encoded scalars decode their default from the JSON string holding its text.
   if (stringEncoded(ref) && field.default !== null) return JSON.stringify(String(field.default));
+  // Delimited arrays decode their default from the delimiter-joined JSON string.
+  if (ref.kind === "array" && delimitedType(ref.delimiter) && Array.isArray(field.default)) {
+    return JSON.stringify(field.default.map((item) => String(item)).join(ref.delimiter!));
+  }
   const stringDecimal = ref.kind === "scalar" && ["decimal", "decimal128"].includes(ref.name)
     && ir.options.decimal === "string" && field.default !== null;
   return JSON.stringify(stringDecimal ? String(field.default) : field.default);

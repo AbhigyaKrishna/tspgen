@@ -60,8 +60,9 @@ export function renderImports(file: string, imports: readonly TsImport[], extens
   for (const spec of specs) {
     const { values, types } = groups.get(spec)!;
     const typeOnly = [...types].filter((t) => !values.has(t));
-    if (values.size > 0) lines.push(`import { ${[...values].sort().join(", ")} } from "${spec}";`);
-    if (typeOnly.length > 0) lines.push(`import type { ${typeOnly.sort().join(", ")} } from "${spec}";`);
+    const quoted = JSON.stringify(spec);
+    if (values.size > 0) lines.push(`import { ${[...values].sort().join(", ")} } from ${quoted};`);
+    if (typeOnly.length > 0) lines.push(`import type { ${typeOnly.sort().join(", ")} } from ${quoted};`);
   }
   return lines;
 }

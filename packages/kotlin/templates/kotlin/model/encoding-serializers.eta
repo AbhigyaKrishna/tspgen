@@ -62,6 +62,9 @@
 }
 
 <% } -%>
+private val RFC_7231_FORMATTER: java.time.format.DateTimeFormatter =
+    java.time.format.DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'", java.util.Locale.US).withZone(java.time.ZoneOffset.UTC)
+
 private fun durationFromSeconds(value: java.math.BigDecimal): java.time.Duration {
     val parts = value.movePointRight(9).toBigIntegerExact().divideAndRemainder(java.math.BigInteger("1000000000"))
     return java.time.Duration.ofSeconds(parts[0].longValueExact(), parts[1].longValueExact())

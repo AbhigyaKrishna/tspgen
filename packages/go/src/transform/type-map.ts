@@ -86,11 +86,39 @@ export function stringScalar(base: string, root: string): GoStringScalar | undef
   return name ? { name, base, integer: false } : undefined;
 }
 
-/** Runtime wire types (`WIRE_TYPES`) the API's types, parameters and bodies use. */
-export function wireTypes(api: ApiIR, options: GoOptions): string[] {
-  const found = new Set<string>();
+export interface GoApiTypeUsage {
+  wireTypes: string[];
+  libraryImports: string[];
+  stringScalars: GoStringScalar[];
+}
+
+/** Collects wire types, optional library imports and string-encoded scalars in a single walk of the API IR. */
+export function apiTypeUsage(api: ApiIR, options: GoOptions): GoApiTypeUsage {
+  const wires = new Set<string>();
+  const libs = new Set<string>();
+  const scalars = new Map<string, GoStringScalar>();
   const seen = new Set<object>();
   const ctx: TypeContext = { types: typeIndex(api), qualifier: "", where: "type", options };
+  const recordRef = (ref: TypeRef, fromCustomScalar: boolean): void => {
+    if (ref.kind === "scalar") {
+      const wire = wireType(ref, ctx)?.text;
+      if (wire && (WIRE_TYPES as readonly string[]).includes(wire)) wires.add(wire);
+      if (!fromCustomScalar) {
+        for (const path of libraryType(ref, options)?.imports ?? []) libs.add(path);
+        if (stringEncoded(ref) && options.decimal === "shopspring" && (ref.name === "decimal" || ref.name === "decimal128")) {
+          libs.add("github.com/shopspring/decimal");
+        }
+      }
+      if (stringEncoded(ref)) {
+        const base = scalarType({ ...ref, custom: undefined, encoding: undefined, wireEncoding: undefined }, ctx);
+        const runtime = stringScalar(base.text, ref.name);
+        if (runtime) scalars.set(runtime.name, runtime);
+      }
+    } else if (ref.kind === "array") {
+      const delimited = delimitedType(ref.delimiter);
+      if (delimited) wires.add(delimited);
+    }
+  };
   const visit = (value: unknown): void => {
     if (!value || typeof value !== "object" || seen.has(value)) return;
     seen.add(value);
@@ -98,74 +126,42 @@ export function wireTypes(api: ApiIR, options: GoOptions): string[] {
       for (const item of value) visit(item);
       return;
     }
-    const ref = value as TypeRef;
-    if (ref.kind === "scalar") {
-      const text = wireType(ref, ctx)?.text;
-      if (text && (WIRE_TYPES as readonly string[]).includes(text)) found.add(text);
-    } else if (ref.kind === "array") {
-      const delimited = delimitedType(ref.delimiter);
-      if (delimited) found.add(delimited);
+    const scalar = value as { root?: unknown; encoding?: "string"; wireEncoding?: Extract<TypeRef, { kind: "scalar" }>["wireEncoding"] };
+    if (typeof scalar.root === "string") {
+      recordRef({
+        kind: "scalar",
+        name: scalar.root,
+        ...(scalar.encoding ? { encoding: scalar.encoding } : {}),
+        ...(scalar.wireEncoding ? { wireEncoding: scalar.wireEncoding } : {}),
+      }, true);
+    } else {
+      recordRef(value as TypeRef, false);
     }
     for (const item of Object.values(value)) visit(item);
   };
   visit(api.services);
   visit(api.types);
-  visit(api.customScalars.map((scalar) => ({ kind: "scalar", name: scalar.root, ...(scalar.wireEncoding ? { wireEncoding: scalar.wireEncoding } : {}) })));
-  return [...found].sort();
+  visit(api.customScalars);
+  return {
+    wireTypes: [...wires].sort(),
+    libraryImports: [...libs].sort(),
+    stringScalars: [...scalars.values()].sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
+/** Runtime wire types (`WIRE_TYPES`) the API's types, parameters and bodies use. */
+export function wireTypes(api: ApiIR, options: GoOptions): string[] {
+  return apiTypeUsage(api, options).wireTypes;
 }
 
 /** Import paths of the optional libraries (uuid, decimal, plain-date options) the API's scalars map to. */
 export function libraryImports(api: ApiIR, options: GoOptions): string[] {
-  const found = new Set<string>();
-  const seen = new Set<object>();
-  const visit = (value: unknown): void => {
-    if (!value || typeof value !== "object" || seen.has(value)) return;
-    seen.add(value);
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item);
-      return;
-    }
-    const ref = value as TypeRef;
-    if (ref.kind === "scalar") {
-      for (const path of libraryType(ref, options)?.imports ?? []) found.add(path);
-      if (stringEncoded(ref) && options.decimal === "shopspring" && (ref.name === "decimal" || ref.name === "decimal128")) {
-        found.add("github.com/shopspring/decimal");
-      }
-    }
-    for (const item of Object.values(value)) visit(item);
-  };
-  visit(api.services);
-  visit(api.types);
-  return [...found].sort();
+  return apiTypeUsage(api, options).libraryImports;
 }
 
 /** Every runtime string-scalar type the API's types, parameters and bodies use, by name. */
 export function stringScalars(api: ApiIR, options: GoOptions): GoStringScalar[] {
-  const found = new Map<string, GoStringScalar>();
-  const seen = new Set<object>();
-  const visit = (value: unknown): void => {
-    if (!value || typeof value !== "object" || seen.has(value)) return;
-    seen.add(value);
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item);
-      return;
-    }
-    // A custom scalar declaration (`CustomScalarIR`) generates an alias of its root when `scalar-style` is alias.
-    const scalar = value as { root?: unknown; encoding?: "string"; wireEncoding?: Extract<TypeRef, { kind: "scalar" }>["wireEncoding"] };
-    const ref: TypeRef = typeof scalar.root === "string"
-      ? { kind: "scalar", name: scalar.root, encoding: scalar.encoding, wireEncoding: scalar.wireEncoding }
-      : value as TypeRef;
-    if (stringEncoded(ref) && ref.kind === "scalar") {
-      const base = scalarType({ ...ref, custom: undefined, encoding: undefined, wireEncoding: undefined }, {
-        types: typeIndex(api), qualifier: "", where: "type", options,
-      });
-      const runtime = stringScalar(base.text, ref.name);
-      if (runtime) found.set(runtime.name, runtime);
-    }
-    for (const item of Object.values(value)) visit(item);
-  };
-  visit(api);
-  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return apiTypeUsage(api, options).stringScalars;
 }
 
 export function pointer(type: GoType): GoType {

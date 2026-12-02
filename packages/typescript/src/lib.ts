@@ -173,6 +173,12 @@ export const $lib = createTypeSpecLibrary({
         default: paramMessage`Type '${"id"}' is generated as SseMessage, the type untyped server-sent events use; rename it with @TS.name.`,
       },
     },
+    "invalid-name": {
+      severity: "error",
+      messages: {
+        default: paramMessage`@TS.name '${"name"}' on '${"where"}' is not a valid TypeScript identifier; using '${"fallback"}' instead.`,
+      },
+    },
     "invalid-pattern": {
       severity: "warning",
       messages: {

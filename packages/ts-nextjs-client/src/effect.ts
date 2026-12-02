@@ -110,13 +110,16 @@ export function planEffectFile(
       error,
       streams,
       schemas: ir.effect,
+      decodeWire: ir.effect && !ir.zod && ir.exactJson === true,
       services,
       clientName: (name: string) => (flat ? `${name}Client` : `${name}ApiClient`),
       optionsIndex: (op: TsOperation) =>
         flat
           ? op.params.filter((p) => p.location === "path").length +
             Number(op.body !== undefined) +
-            Number(op.params.some((p) => p.location === "query"))
+            Number(op.params.some((p) => p.location === "query")) +
+            Number(op.params.some((p) => p.location === "header")) +
+            Number(op.params.some((p) => p.location === "cookie"))
           : Number(nextjsHelpers.hasParams(op)),
       responseSchema,
       paging,

@@ -19,7 +19,7 @@ import { NoTarget } from "@typespec/compiler";
 import { apiVersionOf } from "./api-version.js";
 import { planEffectFile } from "./effect.js";
 import { clientAuth, memberType, type AuthMember, type ClientAuth } from "./auth.js";
-import { checkExactJson, exactJsonImports } from "./exact-json.js";
+import { checkExactJson, exactJson, exactJsonImports } from "./exact-json.js";
 import { nextExtras } from "./extras.js";
 import { HOOKS_INTERNALS, planFlatReactQuery, QUERIES_INTERNALS, reactQueryNames, varsKeyClash } from "./flat-react-query.js";
 import { nextjsHelpers, queryObjectType } from "./helpers.js";
@@ -143,9 +143,9 @@ function unsupported(op: TsOperation, auth: boolean): string | undefined {
   const results = op.result.kind === "union"
     ? op.result.decl.variants.map((v) => ({ contentType: v.body ? v.contentType : undefined, ok: v.stream !== undefined || v.read !== undefined }))
     : [{ contentType: op.result.contentType, ok: op.result.stream !== undefined || op.result.read !== undefined }];
-  if (results.some((r) => r.contentType && !r.contentType.includes("json") && !r.ok)) return "a non-JSON response";
+  if (results.some((r) => r.contentType && !r.contentType.toLowerCase().includes("json") && !r.ok)) return "a non-JSON response";
   if (CLIENT_MEMBERS.has(op.name) || (auth && op.name === "auth")) return "its name clashes with a client member";
-  if (op.body?.kind === "single" && !op.body.binary && !op.body.jsonLines && !op.body.rawStream && !op.body.text && !op.body.contentType.includes("json")) return "a non-JSON body";
+  if (op.body?.kind === "single" && !op.body.binary && !op.body.jsonLines && !op.body.rawStream && !op.body.text && !op.body.contentType.toLowerCase().includes("json")) return "a non-JSON body";
   return undefined;
 }
 
@@ -180,6 +180,8 @@ function method(
   paging?: TsPagingPlan,
   exact = false,
   otel = false,
+  zod = false,
+  hoistQuery?: (opName: string, schema: string) => string,
 ): FlatMethod {
   const { path, body: bodyName } = localNames(op, usesZ);
   // features.opentelemetry: request() takes the route template naming the operation's span, after the path.
@@ -231,7 +233,10 @@ function method(
   const urlExpr = dynamic ? `\`${url}${query.length > 0 ? `\${${queryCall}}` : ""}\`` : JSON.stringify(op.path);
   const checks: string[] = [];
   if (validate) {
-    for (const p of path.filter((x) => x.constrained)) checks.push(p.optional ? `if (${p.name} !== undefined) ${p.type.schema}.parse(${p.name});` : `${p.type.schema}.parse(${p.name});`);
+    for (const p of path.filter((x) => x.constrained)) {
+      const check = p.type.codec ? `z.encode(${p.type.schema}, ${p.name});` : `${p.type.schema}.parse(${p.name});`;
+      checks.push(p.optional ? `if (${p.name} !== undefined) ${check}` : check);
+    }
     if (op.body) {
       // undefined-valued keys are dropped first, as JSON.stringify drops them from what is sent; codec schemas
       // (Dates) are checked by encoding, since parsing expects wire strings
@@ -244,7 +249,8 @@ function method(
     if (query.length > 0) {
       const fields = query.map((p) => `${propertyKey(p.wireName)}: ${p.type.schema}${p.optional ? ".optional()" : ""}`);
       const object = `z.object({ ${fields.join(", ")} })`;
-      checks.push(query.some((p) => p.type.codec) ? `z.encode(${object}, ${queryName});` : `${object}.parse(${queryName});`);
+      const schemaRef = hoistQuery ? hoistQuery(op.name, object) : object;
+      checks.push(query.some((p) => p.type.codec) ? `z.encode(${schemaRef}, ${queryName});` : `${schemaRef}.parse(${queryName});`);
     }
   }
   // @meta next defaults sit under the caller's options; a stream also asks for text/event-stream.
@@ -276,7 +282,7 @@ function method(
     JSON.stringify(op.verb.toUpperCase()),
     urlExpr,
     ...route,
-    bodyName ? bodyArg(op, bodyName) : "undefined",
+    bodyName ? bodyArg(op, bodyName, exact && zod) : "undefined",
     extra.length > 0 ? `withParams(${sseInit}, ${paramsObject(headerObject)}, ${paramsObject(cookieObject)})` : sseInit,
     ...(auth ? [auth] : []),
   ];
@@ -284,7 +290,7 @@ function method(
     JSON.stringify(op.verb.toUpperCase()),
     urlExpr,
     ...route,
-    bodyName ? bodyArg(op, bodyName, exact) : "undefined",
+    bodyName ? bodyArg(op, bodyName, exact && zod) : "undefined",
     withExtra,
     ...(auth ? [auth] : []),
   ];
@@ -312,13 +318,13 @@ function method(
       args: args.join(", "),
       checks,
       ...(paramDocs.length > 0 ? { paramDocs } : {}),
-      variants: variantLines(op),
+      variants: variantLines(op, zod),
       ...(op.docs ? { docs: op.docs } : {}),
       ...(op.deprecated ? { deprecated: op.deprecated } : {}),
     };
   }
   const read = op.result.kind === "single" ? nextjsHelpers.readExpr(op.result.read, op.result.parts, op.result.type)?.replace("(res", "(response") : undefined;
-  const decode = !stream && !read && op.result.type.codec ? op.result.type.schema : undefined;
+  const decode = zod && !stream && !read && op.result.type.codec ? op.result.type.schema : undefined;
   let pagingView: PagingView | undefined;
   if (paging) {
     const slots = {
@@ -376,7 +382,7 @@ function method(
           stream: {
             element: stream.type.text,
             events: nextjsHelpers.eventsExpr(op),
-            ...(stream.type.codec ? { decode: stream.type.schema } : {}),
+            ...(zod && stream.type.codec ? { decode: stream.type.schema } : {}),
             ...(stream.protocol === "jsonl" ? { jsonLines: true } : {}),
             ...(stream.protocol === "bytes" || stream.protocol === "text" ? { raw: nextjsHelpers.rawStreamExpr(stream, "response") } : {}),
             ...(nextjsHelpers.isSse(op) ? { sse: { method: JSON.stringify(op.verb.toUpperCase()), signal: `${initName}?.signal`, args: sseArgs.join(", ") } } : {}),
@@ -390,7 +396,7 @@ function method(
 }
 
 /** `if (<status>) return { status, body?, headers? };` lines of a result union, over the flat client's `response`. */
-function variantLines(op: TsOperation): string[] {
+function variantLines(op: TsOperation, zod: boolean): string[] {
   if (op.result.kind !== "union") return [];
   const over = (expr: string) => expr.replace(/\((this\.config, )?res([,)])/g, "(response$2").replace(/\bres\./g, "response.");
   return op.result.decl.variants.map((v, i, all) => {
@@ -400,10 +406,19 @@ function variantLines(op: TsOperation): string[] {
     const parts = [`status: ${v.status ?? "response.status"}`];
     if (v.stream) {
       const s = v.stream;
-      parts.push(`body: ${s.protocol === "jsonl" ? "readJsonLines(response.body)" : s.protocol === "bytes" || s.protocol === "text" ? nextjsHelpers.rawStreamExpr(s, "response") : `decodeEvents(response.body, ${streamEvents(s)})`} as ${v.body!.text}`);
+      const rawStream = s.protocol === "jsonl"
+        ? "readJsonLines(response.body)"
+        : s.protocol === "bytes" || s.protocol === "text"
+          ? nextjsHelpers.rawStreamExpr(s, "response")
+          : `decodeEvents(response.body, ${streamEvents(s)})`;
+      if (zod && s.type.codec && s.protocol !== "bytes" && s.protocol !== "text") {
+        parts.push(`body: (async function* () { for await (const item of ${rawStream}) yield ${s.type.schema}.parse(item); })() as ${v.body!.text}`);
+      } else {
+        parts.push(`body: ${rawStream} as ${v.body!.text}`);
+      }
     } else if (v.body) {
       const read = nextjsHelpers.readExpr(v.read, v.parts, v.body);
-      parts.push(`body: ${read ? `await ${over(read)}` : v.body.codec ? `${v.body.schema}.parse(await readJson(response))` : `(await readJson(response)) as ${v.body.text}`}`);
+      parts.push(`body: ${read ? `await ${over(read)}` : zod && v.body.codec ? `${v.body.schema}.parse(await readJson(response))` : `(await readJson(response)) as ${v.body.text}`}`);
     }
     const header = (h: TsHeader) =>
       h.optional ? `...optionalEntry(${JSON.stringify(h.name)}, ${over(nextjsHelpers.headerExpr(h))})` : `${nextjsHelpers.key(h.name)}: ${over(nextjsHelpers.headerExpr(h))}`;
@@ -476,7 +491,7 @@ function isArray(p: TsParam): boolean {
   return ARRAY_TYPE.test(p.type.text);
 }
 
-function errorClass(name: string, model: TsInterface | undefined): FlatErrorClass {
+function errorClass(name: string, model: TsInterface | undefined, zod: boolean): FlatErrorClass {
   if (!model) return { name, fields: [], required: [], message: "`Request failed with status ${status}`" };
   const message = model.properties.find((p) => p.wireName === "message" && p.type.text === "string");
   return {
@@ -487,7 +502,7 @@ function errorClass(name: string, model: TsInterface | undefined): FlatErrorClas
       .map((p) => ({ key: p.key, type: p.type.text })),
     required: model.properties.filter((p) => !p.optional).map((p) => p.wireName),
     message: message ? "body?.message ?? `Request failed with status ${status}`" : "`Request failed with status ${status}`",
-    ...(model.properties.some((p) => p.type.codec) ? { decode: `${model.name}Schema` } : {}),
+    ...(zod && model.properties.some((p) => p.type.codec) ? { decode: `${model.name}Schema` } : {}),
   };
 }
 
@@ -522,9 +537,10 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
   // Dates decode through zod codecs: results, events and error bodies reference `z` and the schemas.
   const dates = ir.dateType === "date";
   // big-numbers: JSON goes through parseJson/stringifyJson; codec bodies are encoded with zod before sending.
-  const exact = ir.exactJson === true && ir.zod && ir.codecsFile !== undefined;
-  checkExactJson(ctx, ir);
-  const usesZ = validate || dates || exact;
+  const effectClient = options.features.effect === true;
+  const exact = exactJson(ir, effectClient);
+  checkExactJson(ctx, ir, effectClient);
+  const usesZ = validate || dates || (exact && ir.zod);
   const otel = options.features.opentelemetry;
 
   let model: TsInterface | undefined;
@@ -535,6 +551,9 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
   }
 
   const errorName = options["error-class"] ?? `${services[0]!.name}Error`;
+  if (!IDENTIFIER.test(errorName) || RESERVED_WORDS.has(errorName)) {
+    return fail("invalid-error-class", { name: errorName });
+  }
   const clientNames = services.map((s) => `${s.name}Client`);
   const usesUploads = services.some((s) => s.groups.some((g) => g.operations.some(isUpload)));
   const auths = new Map<string, ClientAuth>();
@@ -579,7 +598,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
     ...(allOps.some((op) => op.result.kind === "union") ? ["readJson", "requireHeader", "optionalHeader", "optionalEntry"] : []),
     ...(allOps.some((op) => op.params.some((p) => p.location === "header" || p.location === "cookie")) ? ["withParams", "paramText"] : []),
     ...(usesZ ? ["z"] : []),
-    ...(options.features.paging && allOps.some((op) => op.paging) ? ["AsyncGenerator", "Set", "String", "resolvePageLink", "requestUrl", "URL"] : []),
+    ...(options.features.paging && allOps.some((op) => op.paging) ? ["AsyncGenerator", "Set", "String", "resolvePageLink", "requestUrl", "isSameOrigin", "URL"] : []),
     ...(dates ? ["toText"] : []),
     ...(exact ? ["parseJson", "stringifyJson"] : []),
     ...(otel ? [...OTEL_IMPORTS.map((i) => i.name), "tracedFetch", "URL"] : []),
@@ -596,6 +615,16 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
   const imports: TsImport[] = [];
   const clients = [];
   const pagingViews: Record<string, PagingView> = {};
+  const querySchemas: { name: string; schema: string }[] = [];
+  const hoistedNames = new Set<string>([...exported, ...internal, ...ir.declarations.map((d) => d.name)]);
+  const hoistQuery = (opName: string, schema: string): string => {
+    const base = `_${opName}QuerySchema`;
+    let name = base;
+    for (let i = 2; hoistedNames.has(name); i++) name = `${base}${i}`;
+    hoistedNames.add(name);
+    querySchemas.push({ name, schema });
+    return name;
+  };
   for (const service of services) {
     const auth = auths.get(service.id);
     const seen = new Map<string, string>();
@@ -617,17 +646,20 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
           ...op.params.flatMap((p) => p.type.imports),
           ...(op.body?.type.imports ?? []),
           ...op.result.type.imports,
+          ...(op.result.kind === "union"
+            ? op.result.decl.variants.flatMap((v) => [...(v.body?.imports ?? []), ...(v.stream?.type.imports ?? [])])
+            : []),
         );
         const planned = options.features.paging ? pagingPlan(op, pagingTaken) : undefined;
         if (planned && "reason" in planned) {
           reportCoreDiagnostic(ctx.program, { code: "unsupported-paging", format: { operation: op.id, reason: `${planned.reason} (Next.js flat client)` }, target: NoTarget });
         }
-        const m = method(op, validate, usesZ, auth?.descriptor(op), extras[op.id]?.next, planned && !("reason" in planned) ? planned : undefined, exact, otel);
+        const m = method(op, validate, usesZ, auth?.descriptor(op), extras[op.id]?.next, planned && !("reason" in planned) ? planned : undefined, exact, otel, ir.zod, hoistQuery);
         if (m.paging) {
           pagingViews[op.id] = m.paging;
           imports.push(...op.paging!.itemType.imports);
         }
-        if (exact && op.body?.type.codec) imports.push(Z, ...op.body.type.schemaImports);
+        if (exact && ir.zod && op.body?.type.codec) imports.push(Z, ...op.body.type.schemaImports);
         if (m.checks.length > 0) {
           imports.push(
             Z,
@@ -636,6 +668,15 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
           );
         }
         if (m.decode || m.stream?.decode) imports.push(Z, ...op.result.type.schemaImports);
+        if (ir.zod && op.result.kind === "union") {
+          for (const v of op.result.decl.variants) {
+            if (v.stream && v.stream.type.codec && v.stream.protocol !== "bytes" && v.stream.protocol !== "text") {
+              imports.push(Z, ...v.stream.type.schemaImports);
+            } else if (v.body && !v.read && v.body.codec) {
+              imports.push(Z, ...v.body.schemaImports);
+            }
+          }
+        }
         methods.push(m);
       }
       groups.push({ title: group.name, methods });
@@ -662,7 +703,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
   }
   if (model) {
     imports.push({ name: model.name, from: model.file, typeOnly: true, root: "models" }, ...model.properties.flatMap((p) => p.type.imports));
-    if (model.properties.some((p) => p.type.codec)) {
+    if (ir.zod && model.properties.some((p) => p.type.codec)) {
       imports.push({ name: `${model.name}Schema`, from: model.file, typeOnly: false, root: "models" });
     }
   }
@@ -682,11 +723,12 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
       path: "client.ts",
       template: "ts/file",
       data: {
-        imports: renderImports("client", [...imports, ...exactJsonImports(ir), ...(otel ? OTEL_IMPORTS : [])], ext, prefix),
+        imports: renderImports("client", [...imports, ...exactJsonImports(ir, effectClient), ...(otel ? OTEL_IMPORTS : [])], ext, prefix),
         exact,
         body: "ts-nextjs/flat-client",
         clients,
-        error: errorClass(errorName, model),
+        querySchemas,
+        error: errorClass(errorName, model, ir.zod),
         usesQuery: queryParams.length > 0,
         usesUploads,
         usesAuth: auths.size > 0,
@@ -727,6 +769,6 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
       },
     },
     ...(options.features.effect ? [planEffectFile(ir, options, ctx, pagingViews)] : []),
-    ...(reactQuery ? planFlatReactQuery(ir, services, extras, { hooks, keyPrefix: options["query-key-prefix"] }, pagingViews) : []),
+    ...(reactQuery ? planFlatReactQuery(ir, services, extras, { hooks, keyPrefix: options["query-key-prefix"] }, pagingViews, exact && ir.bigNumbers === "bigint") : []),
   ];
 }

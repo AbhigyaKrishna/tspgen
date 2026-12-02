@@ -112,14 +112,14 @@ describe.each(STYLES)("%s client RequestInit passthrough (runtime)", (_style, cr
     expect(init.cache).toBe("no-store");
   });
 
-  it("applies client-wide init under each call's options, replacing next", async () => {
+  it("applies client-wide init under each call's options, deep-merging next", async () => {
     const fetch = json();
     const api = await create({ fetch, init: { credentials: "include", cache: "force-cache", next: { revalidate: 60 } } });
     await api.list();
     await api.list({ cache: "no-store", next: { tags: ["b"] } });
     expect(initOf(fetch, 0)).toMatchObject({ credentials: "include", cache: "force-cache", next: { revalidate: 60 } });
     expect(initOf(fetch, 1)).toMatchObject({ credentials: "include", cache: "no-store" });
-    expect(initOf(fetch, 1).next).toEqual({ tags: ["b"] });
+    expect(initOf(fetch, 1).next).toEqual({ revalidate: 60, tags: ["b"] });
   });
 
   it("resolves function headers on every request, under the call's headers", async () => {

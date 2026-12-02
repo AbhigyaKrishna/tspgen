@@ -65,7 +65,7 @@ describe("ktor client uploads", () => {
     const { outputs } = await client().compile(uploadSpec);
     const uploads = outputs[`${DIR}/UploadsClient.kt`];
     expect(uploads).toContain(`    suspend fun upload(body: Upload) {
-        return executeApiRequest(http, baseUrl, HttpMethod.Post, listOf("uploads"), {
+        return executeApiRequest(this@UploadsClient.http, this@UploadsClient.baseUrl, HttpMethod.Post, listOf("uploads"), {
             setBody(
                 MultiPartFormDataContent(
                     formData {
@@ -87,7 +87,7 @@ describe("ktor client uploads", () => {
   it("sends file bodies as bytes with their content type and filename", async () => {
     const { outputs } = await client().compile(uploadSpec);
     expect(outputs[`${DIR}/UploadsClient.kt`]).toContain(`    suspend fun file(file: HttpFile) {
-        return executeApiRequest(http, baseUrl, HttpMethod.Put, listOf("uploads", "file"), {
+        return executeApiRequest(this@UploadsClient.http, this@UploadsClient.baseUrl, HttpMethod.Put, listOf("uploads", "file"), {
             contentType(ContentType.parse(file.contentType ?: "image/png"))
             file.filename?.let { header(HttpHeaders.ContentDisposition, ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, it).toString()) }
             setBody(file.bytes)
@@ -98,11 +98,14 @@ describe("ktor client uploads", () => {
     const { outputs } = await client().compile(uploadSpec);
     const support = outputs[`${DIR}/ClientSupport.kt`];
     expect(support).toContain("import com.acme.models.HttpFile\n");
-    expect(support).toContain(`internal fun fileHeaders(file: HttpFile, part: String, defaultType: String): Headers =
-    headersOf(
-        HttpHeaders.ContentType to listOf(file.contentType ?: defaultType),
+    expect(support).toContain(`internal fun fileHeaders(file: HttpFile, part: String, defaultType: String): Headers {
+    val rawContentType = file.contentType ?: defaultType
+    require(rawContentType.none { it == '\\r' || it == '\\n' || it == '\\u0000' }) { "Invalid file Content-Type" }
+    return headersOf(
+        HttpHeaders.ContentType to listOf(ContentType.parse(rawContentType).toString()),
         HttpHeaders.ContentDisposition to listOf("\${ContentDisposition.Parameters.FileName}=\${(file.filename ?: part).quote()}"),
-    )`);
+    )
+}`);
     expect(support).toContain("import io.ktor.http.quote\n");
     expect(support).toContain("internal inline fun <reified T> HttpClient.encodeJson(value: T): String = apiJson.encodeToJsonElement(value).toString()");
     expect(support).toContain("get() = attributes.getOrNull(apiJsonKey) ?: SJson");

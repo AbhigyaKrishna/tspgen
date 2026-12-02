@@ -24,12 +24,16 @@ export function constrain(
   if (!c && !notBlank) return type;
   if (type.big) return c ? constrainBig(type, c) : type;
   const isNullable = type.schema.endsWith(NULLABLE);
-  const base = isNullable ? type.schema.slice(0, -NULLABLE.length) : type.schema;
+  const rawBase = isNullable ? type.schema.slice(0, -NULLABLE.length) : type.schema;
+  const exactArrayMatch = /^exactKeys\((z\.array\([\s\S]*\)), "\*"\)$/.exec(rawBase);
+  const base = exactArrayMatch ? exactArrayMatch[1]! : rawBase;
   const rules = refinements(base, c ?? {}, notBlank, onInvalidPattern, onUnsupportedBounds);
   if (rules.length === 0) return type;
+  const constrainedBase = `${base}${rules.join("")}`;
+  const wrapped = exactArrayMatch ? `exactKeys(${constrainedBase}, "*")` : constrainedBase;
   return {
     ...type,
-    schema: `${base}${rules.join("")}${isNullable ? NULLABLE : ""}`,
+    schema: `${wrapped}${isNullable ? NULLABLE : ""}`,
     ...(type.effectSchema ? { effectSchema: constrainEffect(type.effectSchema, base, c ?? {}, notBlank) } : {}),
   };
 }
@@ -47,9 +51,14 @@ function refinements(
   };
   if (base.startsWith("z.string()")) {
     if (base === INTEGER_STRING || base === UNSIGNED_INTEGER_STRING) {
-      if (c.minValue !== undefined) rules.push(bigintBound(">=", c.minValue));
-      if (c.maxValue !== undefined) rules.push(bigintBound("<=", c.maxValue));
-    } else if (base === DECIMAL_STRING && (c.minValue !== undefined || c.maxValue !== undefined)) {
+      for (const [key, op] of BOUNDS) {
+        const value = c[key];
+        const exact = c.numericBounds?.[key];
+        if (value === undefined && exact === undefined) continue;
+        const rule = bigintBound(op, value, exact);
+        if (rule) rules.push(rule);
+      }
+    } else if (base === DECIMAL_STRING && BOUNDS.some(([key]) => c[key] !== undefined || c.numericBounds?.[key] !== undefined)) {
       onUnsupportedBounds?.();
     }
     if (notBlank) rules.push(`.regex(/\\S/, "must not be blank")`);
@@ -109,9 +118,26 @@ function constrainBig(type: TsTypeUse, c: ConstraintsIR): TsTypeUse {
   };
 }
 
-/** `.refine((v) => BigInt(v) >= 1n)`: an exact-precision bound check for a base-10 integer sent as a string. */
-function bigintBound(op: ">=" | "<=", value: number): string {
-  return `.refine((v) => BigInt(v) ${op} ${BigInt(Math.trunc(value))}n)`;
+function integerBound(
+  op: ">=" | "<=" | ">" | "<",
+  value: number | undefined,
+  exactText?: string,
+): { op: ">=" | "<=" | ">" | "<"; target: bigint } | undefined {
+  if (exactText !== undefined && /^-?\d+$/.test(exactText)) {
+    return { op, target: BigInt(exactText) };
+  }
+  if (value === undefined || !Number.isFinite(value)) return undefined;
+  if (Number.isInteger(value)) return { op, target: BigInt(value) };
+  if (op === ">=") return { op: ">=", target: BigInt(Math.ceil(value)) };
+  if (op === "<=") return { op: "<=", target: BigInt(Math.floor(value)) };
+  if (op === ">") return { op: ">=", target: BigInt(Math.floor(value) + 1) };
+  return { op: "<=", target: BigInt(Math.ceil(value) - 1) };
+}
+
+/** `.refine((v) => /^-?\d+$/.test(v) && BigInt(v) >= 1n)`: an exact-precision bound check for a base-10 integer sent as a string. */
+function bigintBound(op: ">=" | "<=" | ">" | "<", value: number | undefined, exactText?: string): string | undefined {
+  const b = integerBound(op, value, exactText);
+  return b ? `.refine((v) => /^-?\\d+$/.test(v) && BigInt(v) ${b.op} ${b.target}n)` : undefined;
 }
 
 /** `new RegExp(…)` source for a pattern: with the `u` flag when valid there, else without; undefined if invalid. */
@@ -139,8 +165,12 @@ function constrainEffect(schema: string, base: string, c: ConstraintsIR, notBlan
   };
   if (base.startsWith("z.string()")) {
     if (base === INTEGER_STRING || base === UNSIGNED_INTEGER_STRING) {
-      for (const [value, operator] of [[c.minValue, ">="], [c.maxValue, "<="]] as const) {
-        if (value !== undefined) checks.push(`Schema.makeFilter((v: string) => /^-?\\d+$/.test(v) && BigInt(v) ${operator} ${BigInt(Math.trunc(value))}n)`);
+      for (const [key, operator] of BOUNDS) {
+        const value = c[key];
+        const exact = c.numericBounds?.[key];
+        if (value === undefined && exact === undefined) continue;
+        const b = integerBound(operator, value, exact);
+        if (b) checks.push(`Schema.makeFilter((v: string) => /^-?\\d+$/.test(v) && BigInt(v) ${b.op} ${b.target}n)`);
       }
     }
     if (notBlank) checks.push("Schema.isPattern(/\\S/)");
@@ -162,6 +192,9 @@ function constrainEffect(schema: string, base: string, c: ConstraintsIR, notBlan
   if (!checks.length) return schema;
   const nullable = schema.startsWith("Schema.NullOr(");
   const inner = nullable ? schema.slice("Schema.NullOr(".length, -1) : schema;
-  const constrained = `${inner}.check(${checks.join(", ")})`;
+  const exactEffectMatch = /^exactKeysEffect\(([\s\S]*), "\*"\)$/.exec(inner);
+  const constrained = exactEffectMatch
+    ? `exactKeysEffect(${exactEffectMatch[1]}.check(${checks.join(", ")}), "*")`
+    : `${inner}.check(${checks.join(", ")})`;
   return nullable ? `Schema.NullOr(${constrained})` : constrained;
 }

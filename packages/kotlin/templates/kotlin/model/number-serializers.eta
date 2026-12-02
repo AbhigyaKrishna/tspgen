@@ -28,13 +28,15 @@
 <% if (text) { -%>
         validateDecimal(value)
 <% } -%>
-        output.encodeJsonElement(<%~ (string ? "kotlinx.serialization.json.JsonPrimitive(" : "kotlinx.serialization.json.JsonUnquotedLiteral(") + (text ? "value" : "value.toString()") + ")" %>)
+        output.encodeJsonElement(<%~ (string ? "kotlinx.serialization.json.JsonPrimitive(" : "kotlinx.serialization.json.JsonUnquotedLiteral(") + (text ? "value" : string && type === "java.math.BigDecimal" ? "value.toPlainString()" : "value.toString()") + ")" %>)
     }
 <% if (text) { %>
-
+<% if (!string) { %>
+    private val decimalPattern = Regex("""-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?""")
+<% } %>
     private fun validateDecimal(value: String): String {
 <% if (!string) { -%>
-        if (!Regex("""-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?""").matches(value)) {
+        if (!decimalPattern.matches(value)) {
             throw kotlinx.serialization.SerializationException("Invalid JSON decimal")
         }
 <% } -%>

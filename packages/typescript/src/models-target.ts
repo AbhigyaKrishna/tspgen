@@ -51,7 +51,12 @@ function sections(decls: TsDecl[]): { title: string; decls: TsDecl[] }[] {
   const byNamespace = new Map<string, TsDecl[]>();
   for (const decl of decls) {
     const key = decl.namespace.join(".");
-    byNamespace.set(key, [...(byNamespace.get(key) ?? []), decl]);
+    let members = byNamespace.get(key);
+    if (!members) {
+      members = [];
+      byNamespace.set(key, members);
+    }
+    members.push(decl);
   }
   return [...byNamespace].map(([title, members]) => ({ title, decls: members }));
 }

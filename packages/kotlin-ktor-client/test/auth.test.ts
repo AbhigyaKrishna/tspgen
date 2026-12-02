@@ -61,7 +61,7 @@ class ShopAuth(
     private val authPlan3 = listOf(listOf(AuthScheme("Session", AuthPlacement.COOKIE, "sid", auth?.session), AuthScheme("Partner", AuthPlacement.HEADER, "X-Partner", auth?.partner)))
     suspend fun list(): List<String> {
         val credentials = AuthCall(this@ItemsClient.authPlan1, auth?.customAuth, auth?.onUnauthorized)
-        return credentials.retrying { executeApiRequest(http, baseUrl, HttpMethod.Get, listOf("items"), {
+        return credentials.retrying { executeApiRequest(this@ItemsClient.http, this@ItemsClient.baseUrl, HttpMethod.Get, listOf("items"), {
             applyAuth(credentials)
         }, { response ->
             credentials.checkRetry(response)
@@ -69,7 +69,7 @@ class ShopAuth(
     expect(items).toMatch(/\n        \}\) \}\n    \}\n/);
     // NoAuth only: nothing resolved.
     expect(items).toContain(`    suspend fun create() {
-        return executeApiRequest(http, baseUrl, HttpMethod.Post, listOf("items"), {`);
+        return executeApiRequest(this@ItemsClient.http, this@ItemsClient.baseUrl, HttpMethod.Post, listOf("items"), {`);
     // A | B | NoAuth: the NoAuth alternative is what remains when neither is satisfied.
     expect(items).toContain(
       `        val credentials = AuthCall(this@ItemsClient.authPlan2, auth?.customAuth, auth?.onUnauthorized)\n`,
@@ -219,19 +219,19 @@ class ShopAuth(
     // Resolved per connection: inside sse.connect, so a reconnect (and a 401 retry) asks the providers again.
     expect(feed).toContain(`    fun feed(): Flow<Ticks> = flow {
         val json = http.apiJson
-        val sse = TspgenSseState(sseReconnect, HttpMethod.Get)
+        val sse = TspgenSseState(this@SClient.sseReconnect, HttpMethod.Get)
         sse.connect {
             val credentials = AuthCall(this@SClient.authPlan1, auth?.customAuth, auth?.onUnauthorized)
-            credentials.retrying { http.prepareRequest {
+            credentials.retrying { this@SClient.http.prepareRequest {
                 expectSuccess = false
                 method = HttpMethod.Get
                 url {
-                    takeFrom(baseUrl)
+                    takeFrom(this@SClient.baseUrl)
                     appendPathSegments("feed", encodeSlash = true)
                 }
                 header(HttpHeaders.Accept, "text/event-stream")
                 // A reconnecting stream resumes after the last event it received.
-                sse.lastEventId?.takeIf { it.isNotEmpty() }?.let { headers["Last-Event-ID"] = it }
+                sse.lastEventId?.takeIf { it.isNotEmpty() && it.none { ch -> ch.code < 0x20 || ch.code == 0x7F } }?.let { headers["Last-Event-ID"] = it }
                 applyAuth(credentials)
             }.execute { response ->
                 credentials.checkRetry(response)`);

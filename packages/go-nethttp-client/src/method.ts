@@ -34,22 +34,58 @@ function pathLines(op: GoHTTPOperation): string[] {
   const lines: string[] = [];
   if (op.pathSteps) {
     lines.push('path := ""');
+    const declaredGroups = new Set<number>();
     for (const step of op.pathSteps) {
       if ("literal" in step) {
         lines.push(`path += ${q(step.literal)}`);
         continue;
       }
+      if (step.group !== undefined && !declaredGroups.has(step.group)) {
+        declaredGroups.add(step.group);
+        lines.push(`pathGroup${step.group} := false`);
+      }
       const param = op.params[step.param]!;
+      const prefixLines = step.group !== undefined
+        ? [
+            `sep := ${q(step.prefix)}`,
+            `if pathGroup${step.group} {`,
+            `sep = ${q(step.continuedPrefix ?? ",")}`,
+            "}",
+            `pathGroup${step.group} = true`,
+          ]
+        : [];
+      const prefixExpr = step.group !== undefined ? "sep" : q(step.prefix);
       const escape = step.reserved
-        ? ["segments := strings.Split(values[0], \"/\")", "for i := range segments {", "segments[i] = url.PathEscape(segments[i])", "}", `path += ${q(step.prefix)} + strings.Join(segments, "/")`]
-        : [`path += ${q(step.prefix)} + url.PathEscape(values[0])`];
+        ? [
+            ...prefixLines,
+            "segments := strings.Split(values[0], \"/\")",
+            "for i := range segments {",
+            "segments[i] = url.PathEscape(segments[i])",
+            "}",
+            `path += ${prefixExpr} + strings.Join(segments, "/")`,
+          ]
+        : [
+            `if values[0] == "." || values[0] == ".." {`,
+            `return nil, fmt.Errorf("invalid path parameter %s: %q", ${q(param.wireName)}, values[0])`,
+            "}",
+            ...prefixLines,
+            `path += ${prefixExpr} + url.PathEscape(values[0])`,
+          ];
       lines.push(...guarded({ ...param, optional: step.optional }, [...encodeValues({ ...param, explode: false }, `request.${param.field}`), ...escape]));
     }
     return lines;
   }
   lines.push(`path := ${q(op.path)}`);
   for (const param of op.params.filter((item) => item.location === "path")) {
-    lines.push("{", ...encodeValues({ ...param, explode: false }, `request.${param.field}`), `path = strings.ReplaceAll(path, ${q(`{${param.wireName}}`)}, url.PathEscape(values[0]))`, "}");
+    lines.push(
+      "{",
+      ...encodeValues({ ...param, explode: false }, `request.${param.field}`),
+      `if values[0] == "." || values[0] == ".." {`,
+      `return nil, fmt.Errorf("invalid path parameter %s: %q", ${q(param.wireName)}, values[0])`,
+      "}",
+      `path = strings.ReplaceAll(path, ${q(`{${param.wireName}}`)}, url.PathEscape(values[0]))`,
+      "}",
+    );
   }
   return lines;
 }
@@ -104,6 +140,7 @@ function bodyLines(op: GoHTTPOperation, ctx: ClientMethodContext): string[] {
     }
     case "jsonl": return [...open,
       "reader, writer := io.Pipe()",
+      "pipeReader = reader",
       "items := request.Body",
       "go func() {",
       "var failure error",
@@ -123,8 +160,17 @@ function bodyLines(op: GoHTTPOperation, ctx: ClientMethodContext): string[] {
 /** The request builder: path, query, body and headers; credentials are applied when sending. */
 export function requestBuilder(op: GoHTTPOperation, ctx: ClientMethodContext): string[] {
   const version = ctx.apiVersion;
+  const jsonl = op.body?.kind === "jsonl";
   const lines = [
-    `func (c *${ctx.client}) new${op.name}Request(ctx context.Context, request ${op.request.name}) (*http.Request, error) {`,
+    `func (c *${ctx.client}) new${op.name}Request(ctx context.Context, request ${op.request.name}) (${jsonl ? "_ *http.Request, retErr error" : "*http.Request, error"}) {`,
+    ...(jsonl ? [
+      "var pipeReader *io.PipeReader",
+      "defer func() {",
+      "if retErr != nil && pipeReader != nil {",
+      "_ = pipeReader.Close()",
+      "}",
+      "}()",
+    ] : []),
     ...pathLines(op),
     'u, err := url.Parse(strings.TrimRight(c.BaseURL, "/") + path)',
     "if err != nil {", "return nil, err", "}",
@@ -195,7 +241,8 @@ function streamInto(op: GoHTTPOperation, body: NonNullable<Success["body"]>, tar
   }
 }
 
-function headerLines(success: Success, ctx: ClientMethodContext): string[] {
+function headerLines(success: Success, ctx: ClientMethodContext, closeBody = false): string[] {
+  const close = closeBody ? ["resp.Body.Close()"] : [];
   return success.headers.flatMap((header) => {
     const decode = header.codec === "json"
       ? `models.DecodeJSON([]byte(values[0]), &result.${header.field}, ${ctx.wire.ignoreUnknown}, ${ctx.wire.validate}, ${ctx.wire.defaults}, ${q(header.shape)})`
@@ -206,9 +253,10 @@ function headerLines(success: Success, ctx: ClientMethodContext): string[] {
       `if values := resp.Header.Values(${q(header.wireName)}); len(values) > 0 {`,
       `if err = ${decode}; err != nil {`,
       `err = fmt.Errorf("decode header %s: %w", ${q(header.wireName)}, err)`,
+      ...close,
       "return",
       "}",
-      ...(header.optional ? [] : ["} else {", `err = fmt.Errorf("missing response header %s", ${q(header.wireName)})`, "return"]),
+      ...(header.optional ? [] : ["} else {", `err = fmt.Errorf("missing response header %s", ${q(header.wireName)})`, ...close, "return"]),
       "}",
     ];
   });
@@ -218,14 +266,14 @@ function successBranch(op: GoHTTPOperation, success: Success, ctx: ClientMethodC
   const lines: string[] = [];
   let target = "result";
   if (!op.simple) {
-    lines.push(`result = &${op.response!.name}{StatusCode: status}`, ...headerLines(success, ctx));
+    lines.push(`result = &${op.response!.name}{StatusCode: status}`, ...headerLines(success, ctx, stream));
     target = success.body ? `result.${success.body.field}` : "";
   }
   if (success.body) lines.push(...(stream ? streamInto(op, success.body, target, success, ctx) : decodeInto(success.body, target, ctx)));
   return lines;
 }
 
-function errorMapping(op: ClientOperation, ctx: ClientMethodContext): string[] {
+export function errorMapping(op: ClientOperation, ctx: ClientMethodContext): string[] {
   if (!op.errors.length) return [];
   const lines = ["if err != nil {", "var rawError *HTTPError", "if errors.As(err, &rawError) {"];
   const sorted = [...op.errors];
@@ -245,7 +293,7 @@ function errorMapping(op: ClientOperation, ctx: ClientMethodContext): string[] {
   return lines;
 }
 
-type ClientOperation = GoHTTPOperation & { errors: (GoHTTPOperation["errors"][number] & { condition: string })[] };
+export type ClientOperation = GoHTTPOperation & { errors: (GoHTTPOperation["errors"][number] & { condition: string })[] };
 
 function validationLines(op: GoHTTPOperation, ctx: ClientMethodContext): string[] {
   if (!ctx.wire.validate) return [];

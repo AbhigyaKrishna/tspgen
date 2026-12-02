@@ -18,6 +18,30 @@ CustomAuth = _t.Callable[[_api.Auth, _api.OutgoingRequest], None]
 
 _C = _t.TypeVar("_C", httpx.Client, httpx.AsyncClient)
 
+_MAX_RESPONSE_SIZE = <%= it.maxResponseSize ?? 0 %>
+_SSE_MAX_DELAY = 30.0
+_COOKIE_SAFE = "!#$%&'()*+-./:<=>?@[]^_`{|}~"
+_DEFAULT_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443}
+_CREDENTIAL_HEADERS = frozenset({"authorization", "proxy-authorization", "cookie"})
+
+
+def _origin(url: str) -> tuple[str, str, int | None] | None:
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    return scheme, (parts.hostname or "").lower(), port if port is not None else _DEFAULT_PORTS.get(scheme)
+
+
+def _cookie_header(cookies: _t.Mapping[str, str]) -> str:
+    return "; ".join(f"{name}={urllib.parse.quote(value, safe=_COOKIE_SAFE)}" for name, value in cookies.items())
+
+
+def _too_large(response: httpx.Response) -> _api.ApiError:
+    return _api.ApiError(response.status_code, f"response body exceeds {_MAX_RESPONSE_SIZE} bytes", headers=response.headers)
+
 
 def _default_client(client: _C) -> _C:
     """The HTTP client a transport creates when none is passed in<%= it.features.opentelemetry ? " (traced with OpenTelemetry)" : "" %>."""
@@ -46,12 +70,20 @@ class _Base:
         self.custom_auth = custom_auth
         self.on_unauthorized = on_unauthorized
 
-    def build(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], url: str | None = None, extra: _t.Mapping[str, str] | None = None) -> tuple[_api.OutgoingRequest, _t.Any]:
-        request = _api.OutgoingRequest(spec.method, url or self.base_url + spec.url_path(args), [], {**self.headers, **(extra or {})}, {})
+    def trusted(self, url: str | None) -> bool:
         if url is None:
+            return True
+        origin = _origin(url)
+        return origin is not None and origin == _origin(self.base_url)
+
+    def build(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], url: str | None = None, extra: _t.Mapping[str, str] | None = None) -> tuple[_api.OutgoingRequest, _t.Any]:
+        trusted = self.trusted(url)
+        headers = self.headers if trusted else {key: value for key, value in self.headers.items() if key.lower() not in _CREDENTIAL_HEADERS}
+        request = _api.OutgoingRequest(spec.method, url or self.base_url + spec.url_path(args), [], {**headers, **(extra or {})}, {})
+        if trusted:
             for param in spec.params:
                 value = args.get(param.name)
-                if value is None or param.location == "path":
+                if value is None or param.location == "path" or (url is not None and param.location == "query"):
                     continue
                 texts = param.format(value)
                 if param.location == "query":
@@ -66,7 +98,8 @@ class _Base:
                 request.headers.setdefault(name, value)
             elif not any(key == name for key, _ in request.params):
                 request.params.append((name, value))
-        _api.apply_credentials(spec, self.schemes, self.credentials, request, self.custom_auth)
+        if trusted:
+            _api.apply_credentials(spec, self.schemes, self.credentials, request, self.custom_auth)
         content = None
         body = spec.body
         if body is not None and spec.body_name is not None and args.get(spec.body_name) is not None and url is None:
@@ -90,7 +123,7 @@ class _Base:
     def kwargs(request: _api.OutgoingRequest, content: _t.Any) -> dict[str, _t.Any]:
         headers = dict(request.headers)
         if request.cookies:
-            headers["Cookie"] = "; ".join(f"{name}={value}" for name, value in request.cookies.items())
+            headers["Cookie"] = _cookie_header(request.cookies)
         return {"method": request.method, "url": request.url, "params": request.params or None, "headers": headers, "content": content}
 
     def reconnects(self, spec: _api.OperationSpec, body: _api.Body) -> bool:
@@ -107,8 +140,27 @@ class _Base:
         url = "ws" + url[4:] if url.startswith("http") else url
         headers = dict(request.headers)
         if request.cookies:
-            headers["Cookie"] = "; ".join(f"{name}={value}" for name, value in request.cookies.items())
+            headers["Cookie"] = _cookie_header(request.cookies)
         return url, headers
+
+    def next_request(self, spec: _api.OperationSpec, page: _t.Any, args: dict[str, _t.Any], seen: set[tuple[str, str]]) -> tuple[str | None, dict[str, _t.Any] | None]:
+        assert spec.paging is not None
+        link, args_ = spec.paging.next(page, args)
+        if link is not None:
+            link = self.link(link)
+            key = ("link", link)
+        elif args_ is not None and spec.paging.token is not None:
+            key = ("token", str(args_.get(spec.paging.token[1])))
+        else:
+            return link, args_
+        if key in seen:
+            raise RuntimeError(f"the next {'link' if key[0] == 'link' else 'continuation token'} {key[1]} was returned twice")
+        seen.add(key)
+        return link, args_
+
+    def sse_delays(self) -> tuple[float, float]:
+        assert self.sse_reconnect is not None
+        return self.sse_reconnect.delay, max(_SSE_MAX_DELAY, self.sse_reconnect.delay)
 
 
 class SyncTransport(_Base):
@@ -121,30 +173,42 @@ class SyncTransport(_Base):
         for attempt in (0, 1):
             request, content = self.build(spec, args, url, extra)
             response = self.http.send(self.http.build_request(**self.kwargs(request, content)), stream=stream)
-            if response.status_code == 401 and attempt == 0 and self.on_unauthorized is not None and not (spec.body is not None and spec.body.streamed):
+            if response.status_code == 401 and attempt == 0 and self.on_unauthorized is not None and self.trusted(url) and not (spec.body is not None and spec.body.streamed):
                 if self.on_unauthorized():
                     response.close()
                     continue
             return response
         raise AssertionError("unreachable")
 
+    @staticmethod
+    def _read(response: httpx.Response) -> bytes:
+        try:
+            if not _MAX_RESPONSE_SIZE:
+                return response.read()
+            chunks: list[bytes] = []
+            size = 0
+            for chunk in response.iter_bytes():
+                size += len(chunk)
+                if size > _MAX_RESPONSE_SIZE:
+                    raise _too_large(response)
+                chunks.append(chunk)
+            return b"".join(chunks)
+        finally:
+            response.close()
+
     def send(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], url: str | None = None) -> _t.Any:
         if spec.has_stream:
             return self.stream(spec, args)
-        response = self._request(spec, args, url)
-        return spec.decode(response.status_code, response.headers, response.content)
+        response = self._request(spec, args, url, stream=True)
+        return spec.decode(response.status_code, response.headers, self._read(response))
 
     def stream(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any]) -> _t.Any:
         response = self._request(spec, args, stream=True)
         if spec.is_error(response.status_code):
-            response.read()
-            response.close()
-            raise spec.response_error(response.status_code, response.headers, response.content)
+            raise spec.response_error(response.status_code, response.headers, self._read(response))
         success = spec.response(response.status_code, response.headers.get("content-type"))
         if success is None or success.body is None or not success.body.streamed:
-            response.read()
-            response.close()
-            return spec.decode(response.status_code, response.headers, response.content)
+            return spec.decode(response.status_code, response.headers, self._read(response))
         current = {"response": response}
         if self.reconnects(spec, success.body):
             items = self._reconnecting(spec, args, success.body, current)
@@ -156,7 +220,7 @@ class SyncTransport(_Base):
     def _reconnecting(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], body: _api.Body, current: dict[str, httpx.Response]) -> _t.Iterator[_t.Any]:
         assert self.sse_reconnect is not None
         last_id: str | None = None
-        delay = self.sse_reconnect.delay
+        base, max_delay = self.sse_delays()
         failures = 0
         while True:
             response = current["response"]
@@ -166,7 +230,7 @@ class SyncTransport(_Base):
                     if event.id is not None:
                         last_id = event.id
                     if event.retry is not None:
-                        delay = event.retry / 1000
+                        base = min(event.retry / 1000, max_delay)
                     yield event
                     if body.events is not None and body.events.terminal(event.event):
                         return
@@ -174,25 +238,41 @@ class SyncTransport(_Base):
                 pass
             finally:
                 response.close()
-            failures += 1
-            if failures > self.sse_reconnect.max_attempts:
-                return
-            time.sleep(delay)
-            response = self._request(spec, args, stream=True, extra={"Last-Event-ID": last_id} if last_id else None)
-            if spec.is_error(response.status_code):
-                response.read()
-                response.close()
-                raise spec.response_error(response.status_code, response.headers, response.content)
+            delay = base
+            error: Exception | None = None
+            while True:
+                failures += 1
+                if failures > self.sse_reconnect.max_attempts:
+                    if error is not None:
+                        raise error
+                    return
+                time.sleep(delay)
+                delay = min(delay * 2, max_delay)
+                try:
+                    response = self._request(spec, args, stream=True, extra={"Last-Event-ID": last_id} if last_id else None)
+                except httpx.TransportError as exc:
+                    error = exc
+                    continue
+                if response.status_code == 204:
+                    response.close()
+                    return
+                if spec.is_error(response.status_code):
+                    error = spec.response_error(response.status_code, response.headers, self._read(response))
+                    if response.status_code >= 500:
+                        continue
+                    raise error
+                break
             current["response"] = response
 
     def pages(self, spec: _api.OperationSpec, args: dict[str, _t.Any]) -> _t.Iterator[_t.Any]:
         assert spec.paging is not None
         page = self.send(spec, args)
+        seen: set[tuple[str, str]] = set()
         while True:
             yield page
-            link, args_ = spec.paging.next(page, args)
+            link, args_ = self.next_request(spec, page, args, seen)
             if link is not None:
-                page = self.send(spec, args, self.link(link))
+                page = self.send(spec, args, link)
             elif args_ is not None:
                 args = args_
                 page = self.send(spec, args)
@@ -236,7 +316,7 @@ class AsyncTransport(_Base):
             if content is not None and not isinstance(content, (bytes, bytearray)):
                 content = _aiter(content)
             response = await self.http.send(self.http.build_request(**self.kwargs(request, content)), stream=stream)
-            if response.status_code == 401 and attempt == 0 and self.on_unauthorized is not None and not (spec.body is not None and spec.body.streamed):
+            if response.status_code == 401 and attempt == 0 and self.on_unauthorized is not None and self.trusted(url) and not (spec.body is not None and spec.body.streamed):
                 retry = self.on_unauthorized()
                 if inspect.isawaitable(retry):
                     retry = await retry
@@ -246,23 +326,35 @@ class AsyncTransport(_Base):
             return response
         raise AssertionError("unreachable")
 
+    @staticmethod
+    async def _read(response: httpx.Response) -> bytes:
+        try:
+            if not _MAX_RESPONSE_SIZE:
+                return await response.aread()
+            chunks: list[bytes] = []
+            size = 0
+            async for chunk in response.aiter_bytes():
+                size += len(chunk)
+                if size > _MAX_RESPONSE_SIZE:
+                    raise _too_large(response)
+                chunks.append(chunk)
+            return b"".join(chunks)
+        finally:
+            await response.aclose()
+
     async def send(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], url: str | None = None) -> _t.Any:
         if spec.has_stream:
             return await self.stream(spec, args)
-        response = await self._request(spec, args, url)
-        return spec.decode(response.status_code, response.headers, response.content)
+        response = await self._request(spec, args, url, stream=True)
+        return spec.decode(response.status_code, response.headers, await self._read(response))
 
     async def stream(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any]) -> _t.Any:
         response = await self._request(spec, args, stream=True)
         if spec.is_error(response.status_code):
-            await response.aread()
-            await response.aclose()
-            raise spec.response_error(response.status_code, response.headers, response.content)
+            raise spec.response_error(response.status_code, response.headers, await self._read(response))
         success = spec.response(response.status_code, response.headers.get("content-type"))
         if success is None or success.body is None or not success.body.streamed:
-            await response.aread()
-            await response.aclose()
-            return spec.decode(response.status_code, response.headers, response.content)
+            return spec.decode(response.status_code, response.headers, await self._read(response))
         current = {"response": response}
         if self.reconnects(spec, success.body):
             items = self._reconnecting(spec, args, success.body, current)
@@ -274,7 +366,7 @@ class AsyncTransport(_Base):
     async def _reconnecting(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], body: _api.Body, current: dict[str, httpx.Response]) -> _t.AsyncIterator[_t.Any]:
         assert self.sse_reconnect is not None
         last_id: str | None = None
-        delay = self.sse_reconnect.delay
+        base, max_delay = self.sse_delays()
         failures = 0
         while True:
             response = current["response"]
@@ -284,7 +376,7 @@ class AsyncTransport(_Base):
                     if event.id is not None:
                         last_id = event.id
                     if event.retry is not None:
-                        delay = event.retry / 1000
+                        base = min(event.retry / 1000, max_delay)
                     yield event
                     if body.events is not None and body.events.terminal(event.event):
                         return
@@ -292,25 +384,41 @@ class AsyncTransport(_Base):
                 pass
             finally:
                 await response.aclose()
-            failures += 1
-            if failures > self.sse_reconnect.max_attempts:
-                return
-            await asyncio.sleep(delay)
-            response = await self._request(spec, args, stream=True, extra={"Last-Event-ID": last_id} if last_id else None)
-            if spec.is_error(response.status_code):
-                await response.aread()
-                await response.aclose()
-                raise spec.response_error(response.status_code, response.headers, response.content)
+            delay = base
+            error: Exception | None = None
+            while True:
+                failures += 1
+                if failures > self.sse_reconnect.max_attempts:
+                    if error is not None:
+                        raise error
+                    return
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, max_delay)
+                try:
+                    response = await self._request(spec, args, stream=True, extra={"Last-Event-ID": last_id} if last_id else None)
+                except httpx.TransportError as exc:
+                    error = exc
+                    continue
+                if response.status_code == 204:
+                    await response.aclose()
+                    return
+                if spec.is_error(response.status_code):
+                    error = spec.response_error(response.status_code, response.headers, await self._read(response))
+                    if response.status_code >= 500:
+                        continue
+                    raise error
+                break
             current["response"] = response
 
     async def pages(self, spec: _api.OperationSpec, args: dict[str, _t.Any]) -> _t.AsyncIterator[_t.Any]:
         assert spec.paging is not None
         page = await self.send(spec, args)
+        seen: set[tuple[str, str]] = set()
         while True:
             yield page
-            link, args_ = spec.paging.next(page, args)
+            link, args_ = self.next_request(spec, page, args, seen)
             if link is not None:
-                page = await self.send(spec, args, self.link(link))
+                page = await self.send(spec, args, link)
             elif args_ is not None:
                 args = args_
                 page = await self.send(spec, args)

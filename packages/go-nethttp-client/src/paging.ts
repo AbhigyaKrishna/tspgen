@@ -1,5 +1,6 @@
 import { pagingStrategy, type PagingStrategy, type PagingFieldIR, type PagingIR, type PagingParamIR, type TypeRef } from "@abhigyakrishna/tspgen-core";
 import { goName, typeUse, type GoField, type GoHTTPOperation, type GoIR, type GoOperation } from "@abhigyakrishna/tspgen-go";
+import { authLiteral, errorMapping, type ClientMethodContext, type ClientOperation } from "./method.js";
 
 export interface GoPaging {
   pages: string;
@@ -52,8 +53,7 @@ function requestField(op: GoHTTPOperation, input: PagingParamIR): GoHTTPOperatio
 
 /** Pages/Items iterators (and FromLink for next links) of a @list operation, or a reason it gets none. */
 export function pagingMethods(
-  source: GoOperation, op: GoHTTPOperation, ir: GoIR, client: string,
-  call: { auth: string; maxResponseSize: number; wire: { ignoreUnknown: boolean; validate: boolean; defaults: boolean } },
+  source: GoOperation, op: ClientOperation, ir: GoIR, client: string, ctx: ClientMethodContext,
 ): GoPaging | undefined {
   const paging: PagingIR | undefined = source.paging;
   if (!paging) return undefined;
@@ -79,7 +79,7 @@ export function pagingMethods(
       if (!input) return undefined;
     }
     step.push("var next string", ...read("next", found, "fmt.Sprint"), 'if next == "" {', "return", "}",
-      "if seen[next] {", `yield(page, fmt.Errorf("${op.name}: the ${strategy === "link" ? "next link" : "continuation token"} %s was returned twice", next))`, "return", "}",
+      "if seen[next] {", `var zero ${pageType}`, `yield(zero, fmt.Errorf("${op.name}: the ${strategy === "link" ? "next link" : "continuation token"} %s was returned twice", next))`, "return", "}",
       "seen[next] = true");
     if (strategy === "link") step.push("link = next");
     else {
@@ -91,18 +91,45 @@ export function pagingMethods(
     if (!input) return undefined;
     const type = typeUse(sourceParamType(source, input.wireName, input.location), ir).text;
     if (!/^u?int(8|16|32|64)?$|^float(32|64)$/.test(type)) return undefined;
+    const isFloat = type.startsWith("float");
     const size = paging.pageSize ? requestField(op, paging.pageSize) : undefined;
+    const sizeType = size ? typeUse(sourceParamType(source, size.wireName, size.location), ir).text : undefined;
+    const numericSize = sizeType !== undefined && /^u?int(8|16|32|64)?$|^float(32|64)$/.test(sizeType);
+    const sizeCheck: string[] = [];
+    if (size) {
+      if (numericSize) {
+        sizeCheck.push(
+          size.optional ? `if request.${size.field} != nil && count < int(*request.${size.field}) {` : `if count < int(request.${size.field}) {`,
+          "return", "}",
+        );
+      } else {
+        const valueExpr = size.optional ? `*request.${size.field}` : `request.${size.field}`;
+        sizeCheck.push(
+          ...(size.optional ? [`if request.${size.field} != nil {`] : []),
+          `if limit, parseErr := strconv.Atoi(fmt.Sprint(${valueExpr})); parseErr == nil && count < limit {`,
+          "return", "}",
+          ...(size.optional ? ["}"] : []),
+        );
+      }
+    }
     const current = input.optional ? `request.${input.field}` : `&request.${input.field}`;
+    const delta = strategy === "offset" ? "count" : "1";
+    const overflowCheck = isFloat
+      ? "next <= current"
+      : `int(delta) != ${delta} || next <= current`;
     step.push(
       "count := len(pageItems(page))",
       "if count == 0 {", "return", "}",
-      ...(size ? [
-        size.optional ? `if request.${size.field} != nil && count < int(*request.${size.field}) {` : `if count < int(request.${size.field}) {`,
-        "return", "}",
-      ] : []),
+      ...sizeCheck,
       `var current ${type}`,
       `if value := ${current}; value != nil {`, "current = *value", "}",
-      `next := current + ${strategy === "offset" ? `${type}(count)` : "1"}`,
+      `delta := ${type}(${delta})`,
+      "next := current + delta",
+      `if ${overflowCheck} {`,
+      `var zero ${pageType}`,
+      `yield(zero, fmt.Errorf("${op.name}: ${strategy} overflow"))`,
+      "return",
+      "}",
       input.optional ? `request.${input.field} = &next` : `request.${input.field} = next`,
     );
   }
@@ -146,31 +173,50 @@ export function pagingMethods(
   let link: string | undefined;
   if (strategy === "link") {
     link = `${op.name}FromLink`;
+    const auth = authLiteral(ctx);
     lines.push(
       "",
-      `// ${link} fetches the page of ${op.name} at link (absolute, or relative to BaseURL) with the request's headers and credentials.`,
+      `// ${link} fetches the page of ${op.name} at link (absolute, or relative to BaseURL); credentials are sent only to the same origin.`,
       `func (c *${client}) ${link}(ctx context.Context, link string, request ${op.request.name}) (result ${pageType}, err error) {`,
       `req, err := c.new${op.name}Request(ctx, request)`,
       "if err != nil {", "return", "}",
       "target, err := url.Parse(link)",
       "if err != nil {", "return", "}",
-      "if !target.IsAbs() {",
       'base, parseErr := url.Parse(strings.TrimRight(c.BaseURL, "/") + "/")',
       "if parseErr != nil {", "err = parseErr", "return", "}",
+      "if !target.IsAbs() {",
+      'if target.Host != "" {',
+      "target = base.ResolveReference(target)",
+      "} else {",
       'target = base.ResolveReference(&url.URL{Path: strings.TrimPrefix(target.Path, "/"), RawQuery: target.RawQuery})',
       "}",
+      "}",
+      "trusted := sameOrigin(base, target)",
       'getReq, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)',
       "if err != nil {", "return", "}",
-      "for name, values := range req.Header {", "getReq.Header[name] = values", "}",
-      `resp, err := c.send(getReq, ${call.auth})`,
+      "for name, values := range req.Header {",
+      'if strings.EqualFold(name, "Content-Type") {', "continue", "}",
+      'if !trusted && (strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Cookie")) {', "continue", "}",
+      "getReq.Header[name] = append([]string(nil), values...)",
+      "}",
+      ...(auth !== "nil" ? [
+        "var sendAuth [][]string",
+        "if trusted {",
+        `sendAuth = ${auth}`,
+        "}",
+        "resp, err := c.send(getReq, sendAuth)",
+      ] : [
+        "resp, err := c.send(getReq, nil)",
+      ]),
       "if err != nil {", "return", "}",
-      `payload, err := readResponse(resp, ${call.maxResponseSize})`,
+      `payload, err := readResponse(resp, ${ctx.maxResponseSize})`,
       "if err != nil {", "return", "}",
       `if resp.StatusCode != ${op.status} {`,
       "err = &HTTPError{StatusCode: resp.StatusCode, Body: payload, Header: resp.Header}",
+      ...errorMapping(op, ctx),
       "return",
       "}",
-      `err = models.DecodeJSON(payload, &result, ${call.wire.ignoreUnknown}, ${call.wire.validate}, ${call.wire.defaults}, ${JSON.stringify(op.responseShape)})`,
+      `err = models.DecodeJSON(payload, &result, ${ctx.wire.ignoreUnknown}, ${ctx.wire.validate}, ${ctx.wire.defaults}, ${JSON.stringify(op.responseShape)})`,
       "return",
       "}",
     );

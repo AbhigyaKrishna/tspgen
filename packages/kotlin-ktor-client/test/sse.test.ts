@@ -56,20 +56,20 @@ class FeedClient(
 ) {
     fun watch(room: String, trace: String? = null): Flow<ChannelEvents> = flow {
         val json = http.apiJson
-        val sse = TspgenSseState(sseReconnect, HttpMethod.Get)
+        val sse = TspgenSseState(this@FeedClient.sseReconnect, HttpMethod.Get)
         sse.connect {
-            http.prepareRequest {
+            this@FeedClient.http.prepareRequest {
                 expectSuccess = false
                 method = HttpMethod.Get
                 url {
-                    takeFrom(baseUrl)
+                    takeFrom(this@FeedClient.baseUrl)
                     appendPathSegments("feed", encodeSlash = true)
                     parameters.append("room", room)
                 }
                 header(HttpHeaders.Accept, "text/event-stream")
                 trace?.let { header("x-trace", it) }
                 // A reconnecting stream resumes after the last event it received.
-                sse.lastEventId?.takeIf { it.isNotEmpty() }?.let { headers["Last-Event-ID"] = it }
+                sse.lastEventId?.takeIf { it.isNotEmpty() && it.none { ch -> ch.code < 0x20 || ch.code == 0x7F } }?.let { headers["Last-Event-ID"] = it }
             }.execute { response ->
                 if (!response.status.isSuccess()) {
                     if (sse.retries(response.status.value)) return@execute
@@ -93,18 +93,18 @@ class FeedClient(
     }
 
     fun raw(): Flow<SseMessage> = flow {
-        val sse = TspgenSseState(sseReconnect, HttpMethod.Get)
+        val sse = TspgenSseState(this@FeedClient.sseReconnect, HttpMethod.Get)
         sse.connect {
-            http.prepareRequest {
+            this@FeedClient.http.prepareRequest {
                 expectSuccess = false
                 method = HttpMethod.Get
                 url {
-                    takeFrom(baseUrl)
+                    takeFrom(this@FeedClient.baseUrl)
                     appendPathSegments("feed", "raw", encodeSlash = true)
                 }
                 header(HttpHeaders.Accept, "text/event-stream")
                 // A reconnecting stream resumes after the last event it received.
-                sse.lastEventId?.takeIf { it.isNotEmpty() }?.let { headers["Last-Event-ID"] = it }
+                sse.lastEventId?.takeIf { it.isNotEmpty() && it.none { ch -> ch.code < 0x20 || ch.code == 0x7F } }?.let { headers["Last-Event-ID"] = it }
             }.execute { response ->
                 if (!response.status.isSuccess()) {
                     if (sse.retries(response.status.value)) return@execute
@@ -181,7 +181,7 @@ class FeedClient(
     expect(support).toContain(`                "retry" -> if (value.isNotEmpty() && value.all { it in '0'..'9' }) {`);
     expect(support).toContain(`                text = text.removePrefix("\\uFEFF")`);
     expect(support).toContain("internal const val MAX_SSE_SIZE: Int = 1048576\n");
-    expect(support).toContain(`check(lineSize + size <= MAX_SSE_SIZE) { "Server-sent event line longer than $MAX_SSE_SIZE bytes" }`);
+    expect(support).toContain(`check(size <= MAX_SSE_SIZE - lineSize) { "Server-sent event line longer than $MAX_SSE_SIZE bytes" }`);
     expect(support).not.toContain("ByteArrayOutputStream");
     expect(support).toContain(`            if (text.startsWith(":")) continue`);
     expect(support).toContain(`"id" -> if ('\\u0000' !in value) id = value`);
@@ -232,11 +232,11 @@ class FeedClient(
       }
     `);
     const t = outputs[`${DIR}/TClient.kt`];
-    expect(t).toContain("        val sse = TspgenSseState(sseReconnect, HttpMethod.Post)\n        sse.connect {\n");
+    expect(t).toContain("        val sse = TspgenSseState(this@TClient.sseReconnect, HttpMethod.Post)\n        sse.connect {\n");
     const support = outputs[`${DIR}/ClientSupport.kt`];
     expect(support).toContain("(settings.allowUnsafeMethods || method == io.ktor.http.HttpMethod.Get || method == io.ktor.http.HttpMethod.Head)");
     expect(support).toContain("fun retries(status: Int): Boolean = enabled && status >= 500 && failures < settings!!.maxAttempts");
-    expect(support).toContain("            kotlinx.coroutines.delay(retry ?: backoff)\n");
+    expect(support).toContain("            kotlinx.coroutines.delay(retry?.coerceIn(minRetry, settings.maxDelayMillis) ?: backoff)\n");
     expect(outputs[`${DIR}/SApiClient.kt`]).toContain("class SApiClient(http: HttpClient, baseUrl: String, sseReconnect: SseReconnect? = null) {");
   });
 

@@ -7,7 +7,7 @@ type <%= it.name %> struct {
 	<%= scheme.field %> <%= scheme.goType %>
 <% } %><% if (it.auth.custom) { %>	// CustomAuth applies credentials of schemes the generator cannot send itself (scheme is the scheme id).
 	CustomAuth func(req *http.Request, scheme string) error
-<% } %><% if (it.auth.schemes.length) { %>	// OnUnauthorized runs after a 401; returning true resends the request once with freshly resolved credentials.
+<% } %><% if (it.auth.schemes.length || it.auth.custom) { %>	// OnUnauthorized runs after a 401; returning true resends the request once with freshly resolved credentials.
 	// Requests whose bodies cannot be replayed (streams) are not resent.
 	OnUnauthorized func(ctx context.Context, resp *http.Response) (retry bool, err error)
 <% } %><% if (it.usesSSE) { %>	// SSEReconnect reopens dropped server-sent event streams with Last-Event-ID; nil disables reconnection.
@@ -49,13 +49,16 @@ func StaticBasic(username, password string) BasicCredentials {
 // global tracer and meter providers).
 var tracedClient = &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)<% if (it.timeout) { %>, Timeout: <%= it.timeout %> * time.Millisecond<% } %>}
 
+<% } else if (it.timeout) { %>// defaultTimeoutClient reuses http.DefaultTransport with the configured request timeout.
+var defaultTimeoutClient = &http.Client{Timeout: <%= it.timeout %> * time.Millisecond}
+
 <% } %>// httpClient is HTTPClient, else the generated default<% if (it.opentelemetry) { %> (traced with OpenTelemetry)<% } %>.
 func (c *<%= it.name %>) httpClient() *http.Client {
 	if c.HTTPClient != nil {
 		return c.HTTPClient
 	}
 <% if (it.opentelemetry) { %>	return tracedClient
-<% } else if (it.timeout) { %>	return &http.Client{Timeout: <%= it.timeout %> * time.Millisecond}
+<% } else if (it.timeout) { %>	return defaultTimeoutClient
 <% } else { %>	return http.DefaultClient
 <% } %>}
 <% if (it.apiVersion) { %>
@@ -77,14 +80,14 @@ func (c *<%= it.name %>) send(req *http.Request, auth [][]string) (*http.Respons
 			}
 			attemptReq.Body = body
 		}
-<% if (it.auth.schemes.length) { %>		if err := c.authorize(attemptReq, auth); err != nil {
+<% if (it.auth.schemes.length || it.auth.custom) { %>		if err := c.authorize(attemptReq, auth); err != nil {
 			return nil, err
 		}
 <% } %>		resp, err := c.httpClient().Do(attemptReq)
 		if err != nil {
 			return nil, err
 		}
-<% if (it.auth.schemes.length) { %>		replayable := req.Body == nil || req.Body == http.NoBody || req.GetBody != nil
+<% if (it.auth.schemes.length || it.auth.custom) { %>		replayable := req.Body == nil || req.Body == http.NoBody || req.GetBody != nil
 		if attempt == 0 && resp.StatusCode == http.StatusUnauthorized && len(auth) > 0 && c.OnUnauthorized != nil && replayable {
 			retry, err := c.OnUnauthorized(req.Context(), resp)
 			if err != nil {
@@ -100,7 +103,7 @@ func (c *<%= it.name %>) send(req *http.Request, auth [][]string) (*http.Respons
 <% } %>		return resp, nil
 	}
 }
-<% if (it.auth.schemes.length) { %>
+<% if (it.auth.schemes.length || it.auth.custom) { %>
 func (c *<%= it.name %>) authorize(req *http.Request, options [][]string) error {
 	if len(options) == 0 {
 		return nil
@@ -168,6 +171,27 @@ func readResponse(resp *http.Response, limit int64) ([]byte, error) {
 	}
 	return payload, nil
 }
+<% if (it.usesPagingLinks) { %>
+func effectivePort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	}
+	return ""
+}
+
+func sameOrigin(a, b *url.URL) bool {
+	return a != nil && b != nil &&
+		strings.EqualFold(a.Scheme, b.Scheme) &&
+		strings.EqualFold(a.Hostname(), b.Hostname()) &&
+		effectivePort(a) == effectivePort(b)
+}
+<% } %>
 
 // mediaMatches reports whether a response Content-Type is one of the declared media types (JSON also matches +json).
 func mediaMatches(contentType string, declared []string) bool {
@@ -261,6 +285,21 @@ func (s *Stream[T]) All() func(yield func(T, error) bool) {
 	}
 }
 <% } %><% if (it.usesJSONLines) { %>
+func readBoundedLine(reader *bufio.Reader, limit int64) ([]byte, error) {
+	var line []byte
+	for {
+		chunk, err := reader.ReadSlice('\n')
+		if limit > 0 && int64(len(line)+len(chunk)) > limit {
+			return nil, fmt.Errorf("JSON Lines entry exceeds %d bytes", limit)
+		}
+		line = append(line, chunk...)
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		return line, err
+	}
+}
+
 func newJSONLinesStream[T any](body io.ReadCloser, decode func([]byte, *T) error) *Stream[T] {
 	reader := bufio.NewReader(body)
 	return &Stream[T]{
@@ -268,14 +307,18 @@ func newJSONLinesStream[T any](body io.ReadCloser, decode func([]byte, *T) error
 		next: func() (T, error) {
 			var item T
 			for {
-				line, err := reader.ReadBytes('\n')
-				if len(bytes.TrimSpace(line)) == 0 {
+				line, err := readBoundedLine(reader, <%= it.maxResponseSize %>)
+				if err != nil && err != io.EOF {
+					return item, err
+				}
+				trimmed := bytes.TrimSpace(line)
+				if len(trimmed) == 0 {
 					if err != nil {
 						return item, err
 					}
 					continue
 				}
-				if decodeErr := decode(bytes.TrimSpace(line), &item); decodeErr != nil {
+				if decodeErr := decode(trimmed, &item); decodeErr != nil {
 					return item, decodeErr
 				}
 				return item, nil
@@ -325,6 +368,9 @@ func newSSEStream[T any](
 	if policy.MaxDelay <= 0 {
 		policy.MaxDelay = 30 * time.Second
 	}
+	if policy.MaxDelay < policy.InitialDelay {
+		policy.MaxDelay = policy.InitialDelay
+	}
 	delay := policy.InitialDelay
 	lastEventID := ""
 	done := false
@@ -337,14 +383,18 @@ func newSSEStream[T any](
 				if done {
 					return zero, io.EOF
 				}
-				message, err := readSSE(reader)
+				message, err := readSSE(reader, <%= it.maxResponseSize %>)
 				if err == nil {
 					failures = 0
 					if message.ID != "" {
 						lastEventID = message.ID
 					}
 					if message.Retry > 0 {
-						delay = time.Duration(message.Retry) * time.Millisecond
+						if int64(message.Retry) >= int64(policy.MaxDelay/time.Millisecond) {
+							delay = policy.MaxDelay
+						} else {
+							delay = time.Duration(message.Retry) * time.Millisecond
+						}
 					}
 					item, terminal, decodeErr := decode(message)
 					done = terminal
@@ -369,7 +419,11 @@ func newSSEStream[T any](
 						return zero, ctx.Err()
 					case <-timer.C:
 					}
-					delay = min(delay*2, policy.MaxDelay)
+					if delay >= policy.MaxDelay/2 {
+						delay = policy.MaxDelay
+					} else {
+						delay *= 2
+					}
 					resp, openErr := reopen(lastEventID)
 					if openErr != nil {
 						err = openErr

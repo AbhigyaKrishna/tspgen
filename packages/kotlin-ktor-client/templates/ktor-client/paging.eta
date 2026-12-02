@@ -54,24 +54,32 @@
     fun <%= p.items %>(<%= c.signature(op) %>): <%= FLOW %><<%~ p.itemType %>> = flow {
         <%= p.pages %>(<%~ p.args() %>).collect { itemsPage -> <%~ p.itemsOf("itemsPage") %>.forEach { emit(it) } }
     }
-<% if (p.strategy === "link") { const headers = op.params.filter((x) => p.linkParams.includes(x.name)); -%>
+<% if (p.strategy === "link") { const headers = op.params.filter((x) => p.linkParams.includes(x.name)); const nextLines = c.requestLines({ ...op, body: undefined }, it.apiVersion, it.group); const hasForward = nextLines.length > 0 || Boolean(auth); -%>
 
     private suspend fun <%= p.nextPage %>(link: String<%= headers.map((x) => `, ${x.name}: ${x.type.text}`).join("") %>): <%~ p.pageType %> {
 <% if (auth) { -%>
         val <%= auth.variable %> = AuthCall(<%~ auth.alternatives %>, <%~ auth.customAuth %>, <%~ auth.onUnauthorized %>)
 <% } -%>
-        return <%= auth ? auth.variable + ".retrying { " : "" %>executeApiRequest(http, resolvePageLink(baseUrl, link), HttpMethod.Get, emptyList(), {
-<% for (const line of c.requestLines({ ...op, body: undefined }, it.apiVersion)) { -%>
-            <%~ line %>
+        val targetUrl = resolvePageLink(this@<%= it.group.name %>Client.baseUrl, link)
+<% if (hasForward) { -%>
+        val sameOrigin = isSameOrigin(this@<%= it.group.name %>Client.baseUrl, targetUrl)
+<% } -%>
+        return <%= auth ? auth.variable + ".retrying { " : "" %>executeApiRequest(this@<%= it.group.name %>Client.http, targetUrl, HttpMethod.Get, emptyList(), {
+<% if (hasForward) { -%>
+            if (sameOrigin) {
+<% for (const line of nextLines) { -%>
+                <%~ line %>
 <% } -%>
 <% if (auth) { -%>
-            applyAuth(<%= auth.variable %>)
+                applyAuth(<%= auth.variable %>)
+<% } -%>
+            }
 <% } -%>
         }, { response ->
 <% if (auth) { -%>
-            <%= auth.variable %>.checkRetry(response)
+            if (sameOrigin) <%= auth.variable %>.checkRetry(response)
 <% } -%>
-<%~ it.h.indent(include("ktor-client/response", { op, h: it.h, bounded: it.bounded, returnLabel: "@executeApiRequest" }), "    ") %>
+<%~ it.h.indent(include("ktor-client/response", { op, group: it.group, h: it.h, bounded: it.bounded, returnLabel: "@executeApiRequest" }), "    ") %>
         })<%= auth ? " }" : "" %>
     }
 <% } -%>

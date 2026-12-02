@@ -23,7 +23,7 @@ const RESERVED_FIELDS = new Set([
   "model_copy", "model_dump", "model_dump_json", "model_json_schema", "model_parametrized_name", "model_post_init",
   "model_rebuild", "model_validate", "model_validate_json", "model_validate_strings", "dict", "json", "copy",
   "parse_obj", "parse_raw", "parse_file", "from_orm", "construct", "schema", "schema_json", "validate",
-  "update_forward_refs", "fields", "self",
+  "update_forward_refs", "fields", "self", "str", "int", "float", "bool", "bytes", "list", "tuple", "object",
 ]);
 
 export function fieldName(name: string): string {
@@ -177,7 +177,7 @@ export class DeclarationBuilder implements TypeNames {
         value: `tuple[${model.properties.map((p) => this.mapper.text(p.type, "", p.constraints)).join(", ") || "()"}]`,
       });
     }
-    return { typeVars, enums, classes: orderClasses(classes), aliases: orderAliases(aliases), mapper: this.mapper, builder: this };
+    return { typeVars, enums, classes: orderClasses(classes), aliases: orderAliases(lazyAliases(aliases)), mapper: this.mapper, builder: this };
   }
 
   private enumDecl(e: EnumIR): PyEnum {
@@ -202,11 +202,10 @@ export class DeclarationBuilder implements TypeNames {
   }
 
   /** Field of a model property; `literalDefault` gives a lone literal type a default (discriminator values). */
-  private field(owner: string, p: PropertyIR, scope: NameScope, literalDefault: boolean, docs = this.options.docs): PyField {
+  private field(owner: string, p: PropertyIR, name: string, literalDefault: boolean, docs = this.options.docs): PyField {
     const nullable = this.mapper.nullable(p.type);
     let annotation = this.mapper.text(p.type, "", p.constraints);
     if (p.optional && !nullable) annotation = `${annotation} | None`;
-    const name = scope.claim(fieldName(p.name));
     const kwargs: string[] = [];
     let shorthand: string | undefined;
     if (p.default !== undefined) {
@@ -258,8 +257,13 @@ export class DeclarationBuilder implements TypeNames {
     const vars = (m.typeParameters ?? []).map((p) => this.typeVar(p));
     if (vars.length) bases.push(`_t.Generic[${vars.join(", ")}]`);
     const discriminator = base?.discriminator?.property;
-    const scope = new NameScope();
-    const fields = m.properties.map((p) => this.field(m.id, p, scope, p.name === discriminator || p.wireName === discriminator, docs));
+    const lineage: ModelIR[] = [];
+    for (let at: ModelIR | undefined = m; at && !lineage.includes(at); at = at.baseId ? this.models.get(at.baseId) : undefined) lineage.push(at);
+    const exact = m.properties.filter((p) => fieldName(p.name) === p.wireName);
+    const scope = new NameScope(lineage.flatMap((x) => x.properties.map((p) => p.wireName)).filter((w) => !exact.some((p) => p.wireName === w)));
+    const names = new Map(exact.map((p) => [p, scope.claim(p.wireName)]));
+    for (const p of m.properties) if (!names.has(p)) names.set(p, scope.claim(fieldName(p.name)));
+    const fields = m.properties.map((p) => this.field(m.id, p, names.get(p)!, p.name === discriminator || p.wireName === discriminator, docs));
     const config: string[] = [];
     let extra: string | undefined;
     if (m.additionalProperties) {
@@ -336,7 +340,7 @@ export class DeclarationBuilder implements TypeNames {
         };
         classes.push({ id: `${u.id}.${tag}`, name: wrapper, bases: ["_rt.Model"], fields: [tagField, valueField], config: [] });
       } else {
-        classes.push({ id: `${u.id}.${tag}`, name: wrapper, bases: [this.mapper.text(ref)], fields: [tagField], config: [], ...this.docs(variant.docs) });
+        classes.push({ id: `${u.id}.${tag}`, name: wrapper, bases: [this.names.get(model.id)!], fields: [tagField], config: [], ...this.docs(variant.docs) });
       }
       wrappers.push(wrapper);
     }
@@ -373,6 +377,38 @@ function orderClasses(classes: PyClass[]): PyClass[] {
   return out;
 }
 
+const TOKENS = /"(?:[^"\\]|\\.)*"|(?<![\w.])[A-Za-z_][A-Za-z0-9_]*\b/g;
+
+function aliasRefs(value: string, byName: Map<string, PyAlias>): string[] {
+  return [...value.matchAll(TOKENS)].map((m) => m[0]).filter((t) => byName.has(t));
+}
+
+/** Aliases in a reference cycle become lazy `TypeAliasType`s naming the aliases of their cycle as forward references. */
+function lazyAliases(aliases: PyAlias[]): PyAlias[] {
+  const byName = new Map(aliases.map((a) => [a.name, a]));
+  const reach = (from: string): Set<string> => {
+    const seen = new Set<string>();
+    const stack = [from];
+    while (stack.length) {
+      for (const ref of aliasRefs(byName.get(stack.pop()!)!.value, byName)) {
+        if (!seen.has(ref)) {
+          seen.add(ref);
+          stack.push(ref);
+        }
+      }
+    }
+    return seen;
+  };
+  const reachable = new Map(aliases.map((a) => [a.name, reach(a.name)]));
+  return aliases.map((a) => {
+    const mine = reachable.get(a.name)!;
+    if (!mine.has(a.name)) return a;
+    const cycle = new Set([...mine].filter((n) => reachable.get(n)!.has(a.name)));
+    const value = a.value.replace(TOKENS, (t) => (cycle.has(t) ? pyString(t) : t));
+    return { ...a, value: `_te.TypeAliasType(${pyString(a.name)}, ${value})` };
+  });
+}
+
 /** Aliases evaluate eagerly: one after the aliases it names. */
 function orderAliases(aliases: PyAlias[]): PyAlias[] {
   const byName = new Map(aliases.map((a) => [a.name, a]));
@@ -381,8 +417,8 @@ function orderAliases(aliases: PyAlias[]): PyAlias[] {
   const visit = (a: PyAlias, stack: Set<string>) => {
     if (done.has(a.name) || stack.has(a.name)) return;
     stack.add(a.name);
-    for (const [, ref] of a.value.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\b/g)) {
-      const dep = byName.get(ref!);
+    for (const ref of aliasRefs(a.value, byName)) {
+      const dep = byName.get(ref);
       if (dep && dep !== a) visit(dep, stack);
     }
     done.add(a.name);

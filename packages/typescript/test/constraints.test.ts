@@ -46,9 +46,11 @@ describe("constrain", () => {
 
   it("checks @minValue/@maxValue on an @encode(string) integer with a BigInt refine", () => {
     expect(schema(scalarUse("int64", "string"), { minValue: 1, maxValue: 100 })).toBe(
-      "z.string().regex(/^-?\\d+$/).refine((v) => BigInt(v) >= 1n).refine((v) => BigInt(v) <= 100n)",
+      "z.string().regex(/^-?\\d+$/).refine((v) => /^-?\\d+$/.test(v) && BigInt(v) >= 1n).refine((v) => /^-?\\d+$/.test(v) && BigInt(v) <= 100n)",
     );
-    expect(schema(scalarUse("uint64", "string"), { minValue: 0 })).toBe("z.string().regex(/^\\d+$/).refine((v) => BigInt(v) >= 0n)");
+    expect(schema(scalarUse("uint64", "string"), { minValue: 0 })).toBe(
+      "z.string().regex(/^\\d+$/).refine((v) => /^-?\\d+$/.test(v) && BigInt(v) >= 0n)",
+    );
   });
 
   it("uint64 as a string disallows a leading '-' (unsigned); other integers still allow it", () => {

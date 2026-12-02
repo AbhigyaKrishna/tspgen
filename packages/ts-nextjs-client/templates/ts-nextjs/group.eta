@@ -51,7 +51,7 @@ export const <%= name %>Schema: z.ZodType<<%= name %>> = z.object({
 <% if (it.otel && !op.webSocket) { -%>
         route: <%~ JSON.stringify(op.path) %>,
 <% } -%>
-<% for (const line of n.specLines(op, it.auth?.descriptor(op), it.apiVersion)) { -%>
+<% for (const line of n.specLines(op, it.auth?.descriptor(op), it.apiVersion, it.exact)) { -%>
         <%~ line %>
 <% } -%>
       },

@@ -24,7 +24,7 @@ function parameterCodec(type: TypeRef): GoParameterCodec {
 }
 
 /** JSON-coded parameters are models/records; text unions and enums use the text codec (see goOperations). */
-function parameterCodecFor(param: GoOperation["params"][number], ir: GoIR): GoParameterCodec {
+function parameterCodecFor(param: { type: TypeRef }, ir: GoIR): GoParameterCodec {
   const codec = parameterCodec(param.type);
   if (codec !== "text" || param.type.kind !== "named") return codec;
   const ref = param.type;
@@ -201,7 +201,7 @@ function headerPlans(response: ResponseIR, ir: GoIR): GoHeaderPlan[] {
     wireName: header.wireName,
     optional: header.optional,
     type: optionalType(typeUse(plainList(header.type), ir), header.optional),
-    codec: parameterCodec(header.type),
+    codec: parameterCodecFor(header, ir),
     delimiter: delimiter(header.type),
     shape: nullShape(header.type, ir.api),
   }));

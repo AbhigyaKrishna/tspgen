@@ -1,5 +1,12 @@
 @PublishedApi
+<% if (it.serializersModule) { -%>
+internal val paramJson: Json = Json {
+    isLenient = true
+    serializersModule = <%= it.serializersModule %>
+}
+<% } else { -%>
 internal val paramJson: Json = Json { isLenient = true }
+<% } -%>
 <% if (it.multipart) { -%>
 
 internal fun multipartContent(parts: List<io.ktor.http.content.PartData>, mediaType: String): io.ktor.client.request.forms.MultiPartFormDataContent {
@@ -12,7 +19,7 @@ internal fun multipartContent(parts: List<io.ktor.http.content.PartData>, mediaT
 <% if (it.multipartResponses) { %><%~ include("ktor-client/multipart-response", it) %><% } %>
 
 internal inline fun <reified T> encodeParam(value: T): String =
-    when (val element = paramJson.encodeToJsonElement(value)) {
+    when (val element = paramJson.encodeToJsonElement(paramJson.serializersModule.serializer<T>(), value)) {
         is JsonPrimitive -> element.content
         else -> element.toString()
     }
@@ -31,7 +38,7 @@ internal fun <T> decodeParam(raw: String, serializer: kotlinx.serialization.KSer
 
 @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 internal inline fun <reified T> decodeParam(raw: String): T {
-    val serializer = kotlinx.serialization.serializer<T>()
+    val serializer = paramJson.serializersModule.serializer<T>()
     var descriptor = serializer.descriptor
     val isNullable = descriptor.isNullable
     // Value classes keep the JSON shape of their wrapped type.
@@ -95,11 +102,14 @@ internal fun jsonPartHeaders(contentType: String = "application/json"): Headers 
  * Headers of a file part: its content type (else `defaultType`) and filename (else the part name). The filename is
  * quoted and escaped by Ktor; `formData` adds the `form-data; name=…` disposition itself.
  */
-internal fun fileHeaders(file: HttpFile, part: String, defaultType: String): Headers =
-    headersOf(
-        HttpHeaders.ContentType to listOf(file.contentType ?: defaultType),
+internal fun fileHeaders(file: HttpFile, part: String, defaultType: String): Headers {
+    val rawContentType = file.contentType ?: defaultType
+    require(rawContentType.none { it == '\r' || it == '\n' || it == '\u0000' }) { "Invalid file Content-Type" }
+    return headersOf(
+        HttpHeaders.ContentType to listOf(ContentType.parse(rawContentType).toString()),
         HttpHeaders.ContentDisposition to listOf("${ContentDisposition.Parameters.FileName}=${(file.filename ?: part).quote()}"),
     )
+}
 <% } -%>
 <% if (it.sse) { -%>
 
@@ -172,7 +182,8 @@ internal class TspgenSseState(private val settings: SseReconnect?, method: io.kt
                 return
             }
             val backoff = minOf(settings.initialDelayMillis shl minOf(failures - 1, 30), settings.maxDelayMillis)
-            kotlinx.coroutines.delay(retry ?: backoff)
+            val minRetry = minOf(100L, settings.maxDelayMillis)
+            kotlinx.coroutines.delay(retry?.coerceIn(minRetry, settings.maxDelayMillis) ?: backoff)
         }
     }
 }
@@ -201,8 +212,11 @@ internal suspend fun ByteReadChannel.readSse(state: TspgenSseState? = null, onEv
     fun append(from: Int, to: Int) {
         val size = to - from
         if (size == 0) return
-        check(lineSize + size <= MAX_SSE_SIZE) { "Server-sent event line longer than $MAX_SSE_SIZE bytes" }
-        if (lineSize + size > line.size) line = line.copyOf(maxOf(line.size * 2, lineSize + size))
+        check(size <= MAX_SSE_SIZE - lineSize) { "Server-sent event line longer than $MAX_SSE_SIZE bytes" }
+        if (size > line.size - lineSize) {
+            val doubled = if (line.size <= MAX_SSE_SIZE / 2) line.size * 2 else MAX_SSE_SIZE
+            line = line.copyOf(minOf(MAX_SSE_SIZE, maxOf(doubled, lineSize + size)))
+        }
         buffer.copyInto(line, lineSize, from, to)
         lineSize += size
     }
@@ -249,9 +263,10 @@ internal suspend fun ByteReadChannel.readSse(state: TspgenSseState? = null, onEv
             val value = if (colon < 0) "" else text.substring(colon + 1).removePrefix(" ")
             when (field) {
                 "data" -> {
+                    val extra = (if (hasData) 1 else 0) + value.length
+                    check(extra <= MAX_SSE_SIZE - data.length) { "Server-sent event data longer than $MAX_SSE_SIZE characters" }
                     if (hasData) data.append('\n')
                     data.append(value)
-                    check(data.length <= MAX_SSE_SIZE) { "Server-sent event data longer than $MAX_SSE_SIZE characters" }
                     hasData = true
                 }
                 "event" -> event = value.ifEmpty { null }
@@ -393,7 +408,19 @@ internal fun HttpRequestBuilder.applyAuth(call: AuthCall) {
 internal fun resolvePageLink(baseUrl: String, link: String): String =
     URLBuilder(if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/").takeFrom(link).buildString()
 
+/** True when [targetUrl] has the same protocol, host (case-insensitive) and effective port as [baseUrl]. */
+internal fun isSameOrigin(baseUrl: String, targetUrl: String): Boolean {
+    val base = URLBuilder(baseUrl).build()
+    val target = URLBuilder(targetUrl).build()
+    return base.protocol.name.equals(target.protocol.name, ignoreCase = true) &&
+        base.host.equals(target.host, ignoreCase = true) &&
+        base.port == target.port
+}
+
 <% } -%>
+internal fun validatePathSegments(segments: List<String>): List<String> =
+    segments.onEach { require(it != "." && it != "..") { "Path segment must not be '.' or '..'" } }
+
 /** Shared scoped execution. Closing the statement also releases an unread response on failure or cancellation. */
 internal suspend fun <T> executeApiRequest(
     http: HttpClient,
@@ -407,7 +434,7 @@ internal suspend fun <T> executeApiRequest(
     this.method = method
     url {
         takeFrom(baseUrl)
-        appendPathSegments(segments, encodeSlash = true)
+        appendPathSegments(validatePathSegments(segments), encodeSlash = true)
     }
     configure(this)
 }.execute { response -> decode(response) }
@@ -459,7 +486,7 @@ internal suspend fun executeApiWebSocket(
                 URLProtocol.WS, URLProtocol.WSS -> protocol
                 else -> throw IllegalArgumentException("Expected an HTTP(S) or WS(S) base URL")
             }
-            appendPathSegments(segments, encodeSlash = true)
+            appendPathSegments(validatePathSegments(segments), encodeSlash = true)
         }
         configure(this)
     }) { consume(this) }

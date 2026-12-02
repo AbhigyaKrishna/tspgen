@@ -249,10 +249,12 @@ function buildOperation(
     decorators: collectDecorators(op.operation),
   };
   const streams = { sse, streamable: streamable(program, op), rejected: false };
-  ir.responses = collector.response(op.operation, () => op.responses.flatMap((r) => buildResponses(program, collector, op, r, base, op.responses.length > 1, streams)));
-  // After the responses: their models are collected under their own names first.
-  const paging = buildPaging(program, collector, op, base);
-  if (paging) ir.paging = paging;
+  collector.response(op.operation, () => {
+    ir.responses = op.responses.flatMap((r) => buildResponses(program, collector, op, r, base, op.responses.length > 1, streams));
+    // After the responses: their models are collected under their own names first, still under response visibility.
+    const paging = buildPaging(program, collector, op, base);
+    if (paging) ir.paging = paging;
+  });
   if (streams.rejected) {
     reportDiagnostic(program, {
       code: "unsupported-sse-response",
@@ -342,7 +344,7 @@ function isJsonLines(contentTypes: readonly string[]): boolean {
 }
 
 function isJsonMediaType(type: string): boolean {
-  return /[/+]json(;|$)/.test(type);
+  return /[/+]json$/.test(type.split(";")[0].trim().toLowerCase());
 }
 
 /** Whether a JSON part of this type is a JSON document rather than a text value: not a scalar, enum or literal. */
@@ -457,7 +459,17 @@ function checkJsonUses(program: Program, collector: TypeCollector, built: BuiltO
       });
     }
     warnMultipart(responses, `response of '${getTypeName(op.operation)}'`, () => op.operation);
-    if (ir.body?.kind === "single") warnMultipart([ir.body.type], `JSON body of '${getTypeName(op.operation)}'`, () => op.operation);
+    if (ir.body?.kind === "single") {
+      if (holdsFile(ir.body.type)) {
+        reportDiagnostic(program, {
+          code: "file-in-json",
+          messageId: "default",
+          format: { model: getTypeName(op.operation) },
+          target: op.operation,
+        });
+      }
+      warnMultipart([ir.body.type], `JSON body of '${getTypeName(op.operation)}'`, () => op.operation);
+    }
     const name = getTypeName(op.operation);
     warnEvents(
       [
@@ -504,7 +516,7 @@ function buildResponses(
   const suffix =
     isFixedStatus(statusCodes) ? String(statusCodes) : isDefaultStatus(statusCodes) ? "Default" : String(statusCodes.start);
   const isError = isErrorModel(program, response.type);
-  return response.responses.map((content) => {
+  return response.responses.map((content, contentIndex) => {
     const ir: ResponseIR = {
       statusCodes,
       ...(response.description ? { description: response.description } : {}),
@@ -529,7 +541,7 @@ function buildResponses(
       const stream = eventStream && streamable;
       // Rejected streams keep their declared (string) body: their events union is not collected for them.
       const events = stream ? streamEvents(program, content, streams.sse) : undefined;
-      const hint = `${base}Response${multiple ? suffix : ""}`;
+      const hint = `${base}Response${multiple ? suffix : ""}${contentIndex > 0 ? String(contentIndex + 1) : ""}`;
       ir.body = {
         type: collector.multipartResponses && content.body.bodyKind === "multipart" ? { kind: "unknown" }
           : collector.ref(events ?? content.body.type, events ? `${base}Events` : hint),
@@ -537,10 +549,24 @@ function buildResponses(
       };
       if (collector.multipartResponses && content.body.bodyKind === "multipart") {
         const body = content.body;
+        const baseModel = body.type.kind === "Model" ? partsBase(program, body.type) : undefined;
+        if (baseModel) {
+          reportDiagnostic(program, {
+            code: "unsupported-multipart-base",
+            format: {
+              model: getTypeName(body.type),
+              operation: getTypeName(op.operation),
+              base: getTypeName(baseModel),
+              baseName: baseModel.name,
+            },
+            target: op.operation,
+          });
+        }
         const parts = body.multipartKind === "model" ? body.parts.map((part) => buildPart(program, collector, part, hint))
           : buildTupleParts(program, collector, body.parts, hint);
+        const refId = `${getTypeName(op.operation)}:response:${suffix}${contentIndex > 0 ? `:${contentIndex}` : ""}`;
         ir.body.type = body.multipartKind === "model" ? collector.ref(body.type, hint)
-          : collector.multipartRef(`${getTypeName(op.operation)}:response:${suffix}`, `${hint}Multipart`, parts);
+          : collector.multipartRef(refId, `${hint}Multipart`, parts);
         ir.body.multipart = { parts, tuple: body.multipartKind === "tuple" };
       }
       if (collector.fileResponses && content.body.bodyKind === "file") {
