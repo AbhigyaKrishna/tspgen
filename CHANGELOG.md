@@ -5,7 +5,7 @@ All packages (`@abhigyakrishna/tspgen-core`, `-kotlin`, `-kotlin-ktor-server`, `
 `-python`, `-python-httpx-client`, `-python-fastapi-server`, `-python-django-server`)
 are released together with the same version.
 
-## Unreleased
+## 0.5.0 — 2026-12-02
 
 ### Added
 
