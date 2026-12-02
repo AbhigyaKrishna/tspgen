@@ -1,6 +1,7 @@
 import {
   apiVersionConstants,
   reportDiagnostic as reportCoreDiagnostic,
+  reportUnsupportedFeature,
   type ApiIR,
   type ApiVersionConstant,
   type ResolvedFeatures,
@@ -32,6 +33,8 @@ export interface TsTransformOptions {
   bigNumbers?: "number" | "bigint" | "string";
   /** `features.defaults`. */
   defaults?: boolean;
+  /** `features.format-checks`: schemas check uuid/email/url string formats. */
+  formatChecks?: boolean;
 }
 
 export function resolveTsOptions(options: Record<string, unknown>, features?: ResolvedFeatures<string>): TsTransformOptions {
@@ -48,6 +51,7 @@ export function resolveTsOptions(options: Record<string, unknown>, features?: Re
     dateType: options["date-type"] === "date" ? "date" : "string",
     bigNumbers: options["big-numbers"] === "bigint" ? "bigint" : options["big-numbers"] === "string" ? "string" : "number",
     defaults: features?.values.defaults === true,
+    formatChecks: features?.values["format-checks"] === true,
     ...(features ? { features } : {}),
   };
 }
@@ -73,6 +77,7 @@ export function transformToTs(program: Program, api: ApiIR, options: TsTransform
     });
   }
   const bigNumbers = schemas ? (options.bigNumbers ?? "number") : "number";
+  if (options.features && !schemas) reportUnsupportedFeature(program, options.features, "format-checks", "features.zod and features.effect off");
   const builder = new DeclarationBuilder(program, api, {
     layout,
     zod: options.zod,
@@ -82,6 +87,7 @@ export function transformToTs(program: Program, api: ApiIR, options: TsTransform
     dateType,
     bigNumbers,
     defaults: options.defaults === true,
+    formatChecks: options.formatChecks === true && schemas,
     ...(options.features ? { features: options.features } : {}),
   });
   const declarations = builder.build();

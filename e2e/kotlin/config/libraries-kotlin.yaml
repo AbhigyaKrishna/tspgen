@@ -1,0 +1,15 @@
+emit:
+  - "@abhigyakrishna/tspgen-kotlin"
+options:
+  "@abhigyakrishna/tspgen-kotlin":
+    emitter-output-dir: "{project-root}/../generated/libraries-kotlin"
+    package: "com.example.librarieskt"
+    uuid: kotlin
+    targets:
+      - "@abhigyakrishna/tspgen-kotlin-ktor-server":
+          output-dir: "{project-root}/../server/generated/libraries-kotlin"
+          routing-style: resources
+          features: { opentelemetry: true }
+      - "@abhigyakrishna/tspgen-kotlin-ktor-client":
+          output-dir: "{project-root}/../client/generated/libraries-kotlin"
+          features: { opentelemetry: true }

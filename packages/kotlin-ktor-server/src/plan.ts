@@ -782,6 +782,10 @@ function moduleFile(
     ...MODULE_IMPORTS,
     ...(webSockets ? ["io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter"] : []),
     ...(runtime.statusPages ? ["io.ktor.server.plugins.statuspages.StatusPages"] : []),
+    ...(runtime.openTelemetry ? [
+      "io.opentelemetry.api.GlobalOpenTelemetry", "io.opentelemetry.api.OpenTelemetry",
+      "io.opentelemetry.instrumentation.ktor.v3_0.KtorServerTelemetry",
+    ] : []),
     ...installs,
     ...unitImports,
   ];
@@ -799,6 +803,7 @@ function moduleFile(
       mounts: units.map((u) => functions.get(u)!.map((f) => f.name)),
       installs,
       statusPages: runtime.statusPages,
+      openTelemetry: runtime.openTelemetry,
       apiVersion,
       moduleFn: `${base}Module`,
       apiRoutesFn: `${base}ApiRoutes`,

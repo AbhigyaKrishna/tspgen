@@ -78,6 +78,7 @@ export interface KotlinEmitterOptions extends CoreEmitterOptions {
   decimal?: "big-decimal" | "string";
   "union-variants"?: "nested" | "top-level";
   "scalar-style"?: "inline" | "typealias" | "value-class";
+  uuid?: "string" | "java" | "kotlin";
 }
 
 const optionsSchema = {
@@ -156,6 +157,16 @@ const optionsSchema = {
       default: "big-decimal",
       description:
         "decimal/decimal128 as java.math.BigDecimal (default; generated serializer writes a JSON string, reads a string or number) or String.",
+    },
+    uuid: {
+      type: "string",
+      enum: ["string", "java", "kotlin"],
+      nullable: true,
+      default: "string",
+      description:
+        'String scalars with @format("uuid"): String (default); java: java.util.UUID with a generated serializer ' +
+        "(canonical text, malformed values rejected); kotlin: kotlin.uuid.Uuid with kotlinx.serialization's built-in " +
+        "serializer (generated files opt in to ExperimentalUuidApi; Kotlin 2.0.20+, kotlinx.serialization 1.7.2+).",
     },
     "scalar-style": {
       type: "string",

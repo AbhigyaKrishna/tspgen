@@ -21,6 +21,7 @@ import type { ReactQueryOutput } from "./flat-react-query.js";
 import { planFlatFiles } from "./flat.js";
 import { nextjsHelpers as h } from "./helpers.js";
 import { names } from "./names.js";
+import { OTEL_IMPORTS } from "./otel.js";
 import { markWebSockets } from "./websocket.js";
 import { groupedShape, infiniteOptions, itemsExpr, pagesLines, pagingPlan, type TsPagingPlan } from "./paging.js";
 import type { NextClientOptions } from "./options.js";
@@ -29,8 +30,7 @@ const CORE = "client/core";
 const Z: TsImport = { name: "z", from: "zod", typeOnly: false, external: true };
 
 const value = (name: string, from: string): TsImport => ({ name, from, typeOnly: false });
-const HTTP_ERROR_IMPORT: TsImport = { name: "HttpError", from: "api/errors", typeOnly: false, root: "models" };
-const type = (name: string, from: string): TsImport => ({ name, from, typeOnly: true });
+const HTTP_ERROR_IMPORT: TsImport = { name: "HttpError", from: "api/errors", typeOnly: false, root: "models" };const type = (name: string, from: string): TsImport => ({ name, from, typeOnly: true });
 
 /** TsIR plus the path from this target's output dir to the models output dir (see `modelsPrefix`). */
 type PlanIR = TsIR & { modelsPrefix?: string };
@@ -156,10 +156,11 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
     if (found) auth[s.id] = found;
   }
   const auths = Object.values(auth);
-  const paging = options.features.paging ? groupedPaging(ctx, services, auth, ir.zod, extras, (s) => apiVersionOf(ir, options, s)) : {};
+  const otel = options.features.opentelemetry;
+  const paging = options.features.paging ? groupedPaging(ctx, services, auth, ir.zod, extras, (s) => apiVersionOf(ir, options, s), otel) : {};
   const links = Object.values(paging).some((p) => p.link !== undefined);
   const files: FileSpec[] = [
-    file(CORE, ir, [HTTP_ERROR_IMPORT, ...exactJsonImports(ir)], "ts-nextjs/core", {
+    file(CORE, ir, [HTTP_ERROR_IMPORT, ...exactJsonImports(ir), ...(otel ? OTEL_IMPORTS : [])], "ts-nextjs/core", {
       exact: exactJson(ir),
       withoutUndefined,
       uploads,
@@ -176,12 +177,13 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
       apiVersion: services.some((s) => apiVersionOf(ir, options, s) !== undefined) ? options["api-version"] : undefined,
       dates: ir.dateType === "date" || exactJson(ir),
       links,
+      otel,
     }),
   ];
   for (const s of services) {
     for (const g of s.groups) {
       const pagingImports = g.operations.flatMap((op) => (paging[op.id] ? op.paging!.itemType.imports : []));
-      files.push(file(names.groupFile(g), ir, [...groupImports(ir, g), ...pagingImports], "ts-nextjs/group", { group: g, extras, auth: auth[s.id], apiVersion: apiVersionOf(ir, options, s), paging, exact: exactJson(ir) }));
+      files.push(file(names.groupFile(g), ir, [...groupImports(ir, g), ...pagingImports], "ts-nextjs/group", { group: g, extras, auth: auth[s.id], apiVersion: apiVersionOf(ir, options, s), paging, exact: exactJson(ir), otel }));
     }
   }
   files.push(
@@ -231,7 +233,7 @@ export interface PagingView {
 }
 
 /** Grouped style: paging helpers by operation id; shapes the client cannot page are reported. */
-function groupedPaging(ctx: TargetContext, services: TsService[], auth: Record<string, ClientAuth>, zod: boolean, extras: Record<string, NextOpExtras>, apiVersionFor: (s: TsService) => string | undefined): Record<string, PagingView> {
+function groupedPaging(ctx: TargetContext, services: TsService[], auth: Record<string, ClientAuth>, zod: boolean, extras: Record<string, NextOpExtras>, apiVersionFor: (s: TsService) => string | undefined, otel = false): Record<string, PagingView> {
   const out: Record<string, PagingView> = {};
   for (const s of services) {
     for (const g of s.groups) {
@@ -276,6 +278,7 @@ function groupedPaging(ctx: TargetContext, services: TsService[], auth: Record<s
                     '    method: "GET",',
                     "    path: link,",
                     "    link: true,",
+                    ...(otel ? [`    route: ${JSON.stringify(op.path)},`] : []),
                     ...h.specLines(linkOp, auth[s.id]?.descriptor(op), apiVersionFor(s)).map((l) => `    ${l}`),
                     "  },",
                     `  ${h.optionsExpr(extras[op.id])},`,

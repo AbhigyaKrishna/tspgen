@@ -44,6 +44,7 @@ import {
   unionOf,
   UNKNOWN,
   wireScalarUse,
+  formatUse,
   bigCodecOf,
   bigUse,
   BIG_CODECS,
@@ -89,6 +90,8 @@ export interface DeclarationOptions {
   bigNumbers?: BigNumbers;
   /** `features.defaults`: schemas fill missing optional properties with their declared defaults. */
   defaults?: boolean;
+  /** `features.format-checks`: schemas check `@format("uuid")`/`@format("email")` strings and `url`. */
+  formatChecks?: boolean;
 }
 
 const ENUM_STYLES: readonly EnumStyle[] = ["union-const", "union", "enum", "const-array"];
@@ -353,6 +356,10 @@ export class DeclarationBuilder {
         if (wire) {
           const encoded = wireScalarUse(ref.name, wire);
           if (encoded) return encoded;
+        }
+        if (this.options.formatChecks && !ref.encoding) {
+          const checked = formatUse(ref.name === "string" ? ref.custom?.format : ref.name);
+          if (checked) return checked;
         }
         return scalarUse(ref.name, ref.encoding);
       }

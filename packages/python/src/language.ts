@@ -1,7 +1,7 @@
 import type { LanguageModule } from "@abhigyakrishna/tspgen-core";
 import { resolve } from "node:path";
 import { pythonHelpers, pythonServerHelpers } from "./helpers.js";
-import { PYTHON_EMITTER, pythonFeatures, type ExtraPolicy } from "./lib.js";
+import { PYTHON_EMITTER, pythonFeatures, type ExtraPolicy, type PyLibraries } from "./lib.js";
 import { transformToPython, type PyIR } from "./transform/index.js";
 
 /** Trailing whitespace dropped, at most two blank lines in a row, one final newline. */
@@ -33,6 +33,10 @@ export const pythonLanguage: LanguageModule<PyIR> = {
       package: String(ctx.options.package ?? "models"),
       extra: (["allow", "forbid"].includes(String(ctx.options.extra)) ? ctx.options.extra : "ignore") as ExtraPolicy,
       features: ctx.features,
+      libraries: {
+        uuid: ctx.options.uuid === "uuid" ? "uuid" : "str",
+        email: ctx.options.email === "email-validator" ? "email-validator" : "str",
+      } satisfies PyLibraries,
     }),
   format: formatPython,
 };

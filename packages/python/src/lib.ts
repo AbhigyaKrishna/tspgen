@@ -32,9 +32,17 @@ export const pythonFeatures = defineFeatures({
 
 export type ExtraPolicy = "ignore" | "allow" | "forbid";
 
+/** Opt-in libraries for scalar formats; the defaults keep plain `str`. */
+export interface PyLibraries {
+  uuid: "str" | "uuid";
+  email: "str" | "email-validator";
+}
+
 export interface PythonEmitterOptions extends LanguageEmitterOptions {
   package?: string;
   extra?: ExtraPolicy;
+  uuid?: PyLibraries["uuid"];
+  email?: PyLibraries["email"];
 }
 
 const optionsSchema = {
@@ -54,6 +62,18 @@ const optionsSchema = {
       enum: ["ignore", "allow", "forbid"],
       default: "ignore",
       description: "Pydantic handling of unknown JSON properties on models that declare no additional properties.",
+    },
+    uuid: {
+      type: "string",
+      enum: ["str", "uuid"],
+      default: "str",
+      description: "String scalars with @format(\"uuid\"): plain str, or the standard library's uuid.UUID (validated when decoding).",
+    },
+    email: {
+      type: "string",
+      enum: ["str", "email-validator"],
+      default: "str",
+      description: "String scalars with @format(\"email\"): plain str, or pydantic.EmailStr (validated when decoding; needs the email-validator package).",
     },
     targets: {
       type: "array",

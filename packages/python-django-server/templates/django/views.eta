@@ -7,7 +7,9 @@ import typing as _t
 import django.http
 import django.urls
 from django.views.decorators.csrf import csrf_exempt
-
+<% if (it.features.opentelemetry) { %>from opentelemetry import propagate as _propagate
+from opentelemetry import trace as _trace
+<% } %>
 from <%= it.modelsPackage %> import api as _api
 
 Version = _t.Optional[tuple[str, str, str]]
@@ -39,13 +41,38 @@ def _chunks(request: django.http.HttpRequest) -> _t.Iterator[bytes]:
         yield chunk
 
 
-def view(
+<% if (it.features.opentelemetry) { %>_tracer = _trace.get_tracer(__name__)
+
+
+def _traced(route: str, handle: _t.Callable[..., django.http.HttpResponseBase]) -> _t.Callable[..., django.http.HttpResponseBase]:
+    """``handle`` in a server span named ``METHOD route`` (the full route the request matched); the span ends when the
+    view returns, before a streamed body is sent."""
+
+    def traced(request: django.http.HttpRequest, **path: str) -> django.http.HttpResponseBase:
+        matched = getattr(request.resolver_match, "route", None) or route
+        method = request.method or "GET"
+        with _tracer.start_as_current_span(
+            f"{method} /{matched.lstrip('/')}",
+            context=_propagate.extract(request.headers),
+            kind=_trace.SpanKind.SERVER,
+            attributes={"http.request.method": method, "http.route": "/" + matched.lstrip("/"), "url.path": request.path},
+        ) as span:
+            response = handle(request, **path)
+            span.set_attribute("http.response.status_code", response.status_code)
+            if response.status_code >= 500:
+                span.set_status(_trace.StatusCode.ERROR)
+            return response
+
+    return traced
+
+
+<% } %>def view(
     methods: dict[str, tuple[_t.Callable[..., _t.Any], _api.OperationSpec, _t.Mapping[str, _api.Auth], Version]],
     authenticator: _api.Authenticator | None,
+    route: str = "",
 ) -> _t.Callable[..., django.http.HttpResponseBase]:
     """One view per route, dispatching on the HTTP method."""
 
-    @csrf_exempt
     def handle(request: django.http.HttpRequest, **path: str) -> django.http.HttpResponseBase:
         entry = methods.get(request.method or "")
         if entry is None and request.method == "HEAD":
@@ -69,7 +96,7 @@ def view(
         except _api.ApiError as error:
             return _response(*spec.encode_error(error))
 
-    return handle
+    return csrf_exempt(<%= it.features.opentelemetry ? "_traced(route, handle)" : "handle" %>)
 
 
 def build(entries: list[Entry], authenticator: _api.Authenticator | None) -> list[django.urls.URLPattern]:
@@ -77,4 +104,4 @@ def build(entries: list[Entry], authenticator: _api.Authenticator | None) -> lis
     routes: dict[str, dict[str, tuple[_t.Callable[..., _t.Any], _api.OperationSpec, _t.Mapping[str, _api.Auth], Version]]] = {}
     for route, method, call, spec, schemes, version in entries:
         routes.setdefault(route, {})[method] = (call, spec, schemes, version)
-    return [django.urls.path(route, view(methods, authenticator)) for route, methods in routes.items()]
+    return [django.urls.path(route, view(methods, authenticator, route)) for route, methods in routes.items()]

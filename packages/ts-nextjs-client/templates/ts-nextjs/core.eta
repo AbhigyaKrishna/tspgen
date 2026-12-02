@@ -129,6 +129,10 @@ export interface PartSpec {
 export interface RequestSpec {
   method: string;
   path: string;
+<% if (it.otel) { -%>
+  /** The operation's route template ("/pets/{id}"), naming its OpenTelemetry span. */
+  route?: string;
+<% } -%>
 <% if (it.links) { -%>
   /** `path` is a next link: absolute, or relative to the base URL (as a directory). */
   link?: boolean;
@@ -227,6 +231,9 @@ export function toFormData(value: object, parts: readonly PartSpec[]): FormData 
 <%~ include("ts-nextjs/auth", { exported: true }).trimEnd() %>
 <% } -%>
 
+<% if (it.otel) { -%>
+<%~ include("ts-nextjs/otel", {}) %>
+<% } -%>
 function resolveUrl(baseUrl: string, path: string): URL {
   const origin = (globalThis as { location?: { origin: string } }).location?.origin;
   return new URL(baseUrl.replace(/\/+$/, "") + path, origin);
@@ -379,14 +386,14 @@ export async function request(config: ClientConfig, spec: RequestSpec, options: 
   if (streamed) (init as RequestInit & { duplex?: "half" }).duplex = "half";
 <% } -%>
 <% if (it.auth) { -%>
-  const response = await (config.fetch ?? fetch)(url, init);
+  const response = await <%~ it.otel ? "tracedFetch(config.fetch ?? fetch, url, init, headers, spec.route)" : "(config.fetch ?? fetch)(url, init)" %>;
   // A streamed body cannot be sent twice.
   if (response.status !== 401 || retried || !spec.auth || !config.onUnauthorized<%= streaming ? " || streamed" : "" %>) return response;
   if ((await config.onUnauthorized({ response, method: spec.method, url: url.href, schemes })) === false) return response;
   await response.body?.cancel().catch(() => undefined);
   return send(config, spec, options, true);
 <% } else { -%>
-  return (config.fetch ?? fetch)(url, init);
+  return <%~ it.otel ? "tracedFetch(config.fetch ?? fetch, url, init, headers, spec.route)" : "(config.fetch ?? fetch)(url, init)" %>;
 <% } -%>
 }
 <% if (streaming) { -%>

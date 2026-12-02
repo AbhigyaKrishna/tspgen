@@ -40,6 +40,8 @@ export interface TsTypeUse {
   exact?: true;
   /** A direct big-number use: `bigint`, or `text` (exact decimal/integer string); parameters and headers convert by it. */
   big?: "bigint" | "text";
+  /** `features.format-checks`: the schemas check a string format (uuid, email, url), so a parameter counts as constrained. */
+  checked?: true;
 }
 
 interface TsDeclBase {

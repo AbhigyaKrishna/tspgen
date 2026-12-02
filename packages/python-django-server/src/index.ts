@@ -1,4 +1,4 @@
-import { apiVersionOptionSchema, type ApiVersionOption, type Target } from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption, type Target } from "@abhigyakrishna/tspgen-core";
 import {
   apiVersionOf,
   groupsOf,
@@ -27,12 +27,20 @@ export const djangoServerOptionsSchema = {
   },
 } as const;
 
+export const djangoServerFeatures = defineFeatures({
+  opentelemetry: {
+    default: false,
+    description: "Trace each generated view with an OpenTelemetry server span named by its route (opentelemetry-api), continuing the propagated trace context.",
+  },
+});
+
 export const djangoServerTarget: Target<PyIR> = {
   name: "@abhigyakrishna/tspgen-python-django-server",
   kind: "server",
   language: "python",
   templates: resolve(import.meta.dirname, "../templates"),
   optionsSchema: djangoServerOptionsSchema,
+  features: djangoServerFeatures,
   files: (ir, ctx) => {
     const options = ctx.options as DjangoServerOptions;
     const pkg = targetPackage(ir, options.package, "server");

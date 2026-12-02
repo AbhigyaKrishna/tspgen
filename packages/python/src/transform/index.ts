@@ -1,6 +1,6 @@
 import { apiVersionConstants, type ApiIR, type ResolvedFeatures } from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
-import { reportDiagnostic, type ExtraPolicy } from "../lib.js";
+import { reportDiagnostic, type ExtraPolicy, type PyLibraries } from "../lib.js";
 import { validPackage } from "../naming.js";
 import { DeclarationBuilder } from "./declarations.js";
 import type { PyIR } from "./model.js";
@@ -15,6 +15,7 @@ export interface PyTransformOptions {
   package: string;
   extra: ExtraPolicy;
   features: ResolvedFeatures<string>;
+  libraries?: PyLibraries;
 }
 
 export function transformToPython(program: Program, api: ApiIR, options: PyTransformOptions): PyIR {
@@ -22,7 +23,7 @@ export function transformToPython(program: Program, api: ApiIR, options: PyTrans
     reportDiagnostic(program, { code: "invalid-package", format: { name: options.package }, target: NoTarget });
   }
   const docs = options.features.values.docs !== false;
-  const declarations = new DeclarationBuilder(program, api, { extra: options.extra, docs, features: options.features }).build();
+  const declarations = new DeclarationBuilder(program, api, { extra: options.extra, docs, features: options.features, libraries: options.libraries }).build();
   const builder = new OperationBuilder(program, declarations.mapper, docs, declarations.builder);
   const services = builder.services(api);
   return {

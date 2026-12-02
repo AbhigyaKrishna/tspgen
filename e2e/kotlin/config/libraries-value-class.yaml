@@ -1,0 +1,14 @@
+emit:
+  - "@abhigyakrishna/tspgen-kotlin"
+options:
+  "@abhigyakrishna/tspgen-kotlin":
+    emitter-output-dir: "{project-root}/../generated/libraries-value-class"
+    package: "com.example.librariesvc"
+    uuid: kotlin
+    # The value class generated for `scalar uuid` is named Uuid: it wraps a qualified kotlin.uuid.Uuid.
+    scalar-style: value-class
+    targets:
+      - "@abhigyakrishna/tspgen-kotlin-ktor-server":
+          output-dir: "{project-root}/../server/generated/libraries-value-class"
+      - "@abhigyakrishna/tspgen-kotlin-ktor-client":
+          output-dir: "{project-root}/../client/generated/libraries-value-class"

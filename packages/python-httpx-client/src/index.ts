@@ -1,4 +1,4 @@
-import { apiVersionOptionSchema, type ApiVersionOption, type Target } from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption, type Target } from "@abhigyakrishna/tspgen-core";
 import { apiVersionOf, packageFiles, packageOptionSchema, targetImports, targetPackage, type PyIR } from "@abhigyakrishna/tspgen-python";
 import { resolve } from "node:path";
 import { clientHelpers, clientNames } from "./helpers.js";
@@ -17,6 +17,17 @@ export const httpxClientOptionsSchema = {
   },
 } as const;
 
+export const httpxClientFeatures = defineFeatures({
+  opentelemetry: {
+    default: false,
+    description: "Trace requests with OpenTelemetry (opentelemetry-instrumentation-httpx) when no http_client is supplied.",
+  },
+  http2: {
+    default: false,
+    description: "Create the default httpx clients with HTTP/2 enabled (needs the h2 package: httpx[http2]); a supplied http_client is used as is.",
+  },
+});
+
 export const httpxClientTarget: Target<PyIR> = {
   name: "@abhigyakrishna/tspgen-python-httpx-client",
   kind: "client",
@@ -24,6 +35,7 @@ export const httpxClientTarget: Target<PyIR> = {
   templates: resolve(import.meta.dirname, "../templates"),
   helpers: { httpx: clientHelpers },
   optionsSchema: httpxClientOptionsSchema,
+  features: httpxClientFeatures,
   files: (ir, ctx) => {
     const options = ctx.options as HttpxClientOptions;
     const pkg = targetPackage(ir, options.package, "client");

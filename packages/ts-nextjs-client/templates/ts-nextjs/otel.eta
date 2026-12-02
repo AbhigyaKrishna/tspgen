@@ -1,0 +1,31 @@
+/**
+ * Sends a request in an OpenTelemetry CLIENT span named "<METHOD> <route>" (the operation's route template, e.g.
+ * "GET /pets/{id}"; the method alone for a request without one, such as a next link), with the span's trace context
+ * injected into `headers` (the request's own) by the global propagator. The span ends when the response headers
+ * arrive; a 4xx/5xx status or a network error marks it as failed. Spans go to the global tracer provider.
+ */
+async function tracedFetch(send: typeof fetch, url: string | URL, init: RequestInit, headers: globalThis.Headers, route: string | undefined): Promise<Response> {
+  const method = init.method ?? "GET";
+  const span = trace.getTracer("@abhigyakrishna/tspgen-ts-nextjs-client").startSpan(route === undefined ? method : `${method} ${route}`, {
+    kind: SpanKind.CLIENT,
+    attributes: route === undefined ? { "http.request.method": method } : { "http.request.method": method, "url.template": route },
+  });
+  const active = trace.setSpan(context.active(), span);
+  propagation.inject(active, headers, { set: (carrier, key, value) => carrier.set(key, value) });
+  try {
+    const response = await context.with(active, () => send(url, init));
+    span.setAttribute("http.response.status_code", response.status);
+    if (response.status >= 400) {
+      span.setAttribute("error.type", String(response.status));
+      span.setStatus({ code: SpanStatusCode.ERROR });
+    }
+    return response;
+  } catch (error) {
+    span.setAttribute("error.type", error instanceof Error ? error.name : "Error");
+    if (error instanceof Error) span.recordException(error);
+    span.setStatus({ code: SpanStatusCode.ERROR, message: error instanceof Error ? error.message : String(error) });
+    throw error;
+  } finally {
+    span.end();
+  }
+}

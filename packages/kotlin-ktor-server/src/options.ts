@@ -33,6 +33,11 @@ export const ktorServerFeatures = defineFeatures({
     description:
       "Server-sent event operations take a trailing lastEventId: String? parameter (the Last-Event-ID request header), and a single typed event stream returns Flow<SseEnvelope<Events>>, whose id and retry are sent as id: and retry:.",
   },
+  opentelemetry: {
+    default: false,
+    description:
+      "The module installs the OpenTelemetry Ktor server instrumentation (KtorServerTelemetry, io.opentelemetry.instrumentation:opentelemetry-ktor-3.0) with its openTelemetry parameter (default GlobalOpenTelemetry.get()); needs features.module.",
+  },
   "explicit-nulls": {
     default: true,
     description:

@@ -34,6 +34,39 @@ describe("Go validator struct tags", () => {
     });
   }, 180000);
 
+  it("adds format tags for email, uuid and url strings that stay plain strings", async () => {
+    const spec = `using TspGen; @service namespace S;
+      @format("email") scalar email extends string;
+      @format("uuid") scalar uuid extends string;
+      model Contact {
+        mail: email;
+        id: uuid;
+        site: url;
+        @minLength(3) bounded: email;
+        maybe?: email;
+        aliases: email[];
+        optionalAliases?: email[];
+        nullable: email | null;
+        encoded: string;
+      }
+      @post op write(@body contact: Contact): Contact;`;
+    const on = await Tester.emit("@abhigyakrishna/tspgen-go", { module, features: { validator: true } }).compile(spec);
+    const models = on.outputs["models/models.go"];
+    expect(models).toMatch(/Mail string .*validate:"email"/);
+    expect(models).toMatch(/Id string .*validate:"uuid"/);
+    expect(models).toMatch(/Site string .*validate:"url"/);
+    expect(models).toContain('validate:"min=3,email"');
+    expect(models).toMatch(/Maybe .*validate:"omitnil,email"/);
+    expect(models).toMatch(/Aliases \[\]string .*validate:"required,dive,email"/);
+    expect(models).toMatch(/OptionalAliases .*validate:"omitnil,dive,email"/);
+    expect(models).toMatch(/Nullable .*validate:"omitnil,email"/);
+    expect(models).toMatch(/Encoded string `json:"encoded" tsp:"required,_"`/);
+    const google = await Tester.emit("@abhigyakrishna/tspgen-go", { module, uuid: "google", features: { validator: true } }).compile(spec);
+    expect(google.outputs["models/models.go"]).not.toContain('validate:"uuid"');
+    const off = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(spec);
+    expect(off.outputs["models/models.go"]).not.toContain("validate:");
+  });
+
   it("supports validator metadata independently of generated Validate methods", async () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
       module, features: { validator: false, validation: false },

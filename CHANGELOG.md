@@ -17,6 +17,22 @@ are released together with the same version.
   parameters, RFC 6570 paths, JSON/text/bytes/file/multipart bodies and responses, replies with headers, typed errors,
   auth (bearer, basic, API keys, custom schemes, refresh on 401), SSE (with opt-in client reconnection), JSON Lines,
   raw streams, pagination, API versions and WebSockets (client and FastAPI). See [Python](docs/python.md).
+- Python optional libraries (all off by default): emitter `uuid: uuid` (`@format("uuid")` strings as `uuid.UUID`) and
+  `email: email-validator` (`@format("email")` strings as `pydantic.EmailStr`); httpx client `features.http2` and
+  `features.opentelemetry` (instrumented default client); FastAPI `features.opentelemetry` (`create_app` instrumented)
+  and Django `features.opentelemetry` (server span per view). See [Python optional libraries](docs/python.md#optional-libraries).
+- Kotlin optional libraries (off by default): emitter `uuid: java | kotlin` types `@format("uuid")` string scalars as
+  `java.util.UUID` (generated canonical-text `UUIDSerializer`) or `kotlin.uuid.Uuid` (kotlinx's serializer; files opt in to
+  `ExperimentalUuidApi`) in models, parameters and services, rejecting malformed values (400 on the server). Ktor client and
+  server `features.opentelemetry` install `opentelemetry-ktor-3.0` (`KtorClientTelemetry` in `<svc>Defaults(…)`,
+  `KtorServerTelemetry` in `<svc>Module(…)`), each with an `openTelemetry` parameter defaulting to `GlobalOpenTelemetry.get()`.
+- TypeScript optional libraries (off by default): emitter `features.format-checks` makes zod/Effect schemas check
+  `@format("uuid")`/`@format("email")` strings and `url` (models, flat-client validation, Server Actions, Express 400s); types
+  stay `string`. Next.js client and Express server `features.opentelemetry` trace with `@opentelemetry/api` only: a CLIENT span
+  per request named by its route template with injected trace context, and a SERVER span per Express route continuing it.
+- Go: `features.validator` also emits go-playground `email`, `uuid` and `url` tags for `@format("email")` strings,
+  `@format("uuid")` strings that stay `string`, and the `url` scalar.
+- `e2e/spec/libraries.tsp`: optional-library e2e suites for every language.
 - `e2e/python`: pytest suite running the generated clients against both generated servers for the shared contracts.
 
 ## 0.4.1 — 2026-12-01

@@ -25,9 +25,10 @@ function modelSerializersFile(ir: KotlinIR): FileSpec[] {
   if (ir.serializers.length === 0 && !ir.ulongAsString && valueClassAsString.length === 0) return [];
   const time = ir.serializers.filter((fqn) => fqn.startsWith("java.time."));
   const bigDecimal = ir.serializers.includes("java.math.BigDecimal");
-  // PrimitiveSerialDescriptor/PrimitiveKind are only used by the java.time / BigDecimal / ULongAsString blocks
+  const uuid = ir.serializers.includes("java.util.UUID");
+  // PrimitiveSerialDescriptor/PrimitiveKind are only used by the java.time / BigDecimal / UUID / ULongAsString blocks
   // below (the value-class-as-string block delegates to another serializer's descriptor instead).
-  const primitiveDescriptor = time.length > 0 || bigDecimal || ir.ulongAsString === true;
+  const primitiveDescriptor = time.length > 0 || bigDecimal || uuid || ir.ulongAsString === true;
   const needsLongAsString = valueClassAsString.some((v) => v.wraps === "Long");
   return [
     {
@@ -48,6 +49,7 @@ function modelSerializersFile(ir: KotlinIR): FileSpec[] {
             "kotlinx.serialization.encoding.Encoder",
             ...(ir.serializers.length > 0 ? ["kotlinx.serialization.modules.SerializersModule"] : []),
             ...(bigDecimal ? ["kotlinx.serialization.json.JsonDecoder", "kotlinx.serialization.json.jsonPrimitive"] : []),
+            ...(uuid ? ["kotlinx.serialization.SerializationException"] : []),
             ...(needsLongAsString ? ["kotlinx.serialization.builtins.LongAsStringSerializer"] : []),
           ],
           ir.modelsPackage,
@@ -55,6 +57,7 @@ function modelSerializersFile(ir: KotlinIR): FileSpec[] {
         body: "kotlin/model/model-serializers",
         classes: time.map((fqn) => ({ fqn, name: simpleName(fqn) })),
         bigDecimal,
+        uuid,
         contextual: ir.serializers.map(simpleName),
         ulongAsString: ir.ulongAsString === true,
         valueClassAsString: valueClassAsString.map((v) => ({ name: v.name, className: simpleName(v.fqn), wraps: v.wraps })),

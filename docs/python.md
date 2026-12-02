@@ -161,6 +161,32 @@ dispatching on the method (405 otherwise); decoding failures answer 400 with `{"
 bodies arrive as iterators; a chunked (unsized) request body is read only when the WSGI server terminates its input
 (`wsgi.input_terminated`, as gunicorn does). Django has no WebSocket routes (`unsupported-server-route`).
 
+## Optional libraries
+
+Like the Go emitter, the Python emitter and targets have opt-in support for common libraries. Each is off by default;
+install the library only when you turn its option on.
+
+| Option | Library | Generated code |
+|---|---|---|
+| emitter `uuid: uuid` | standard library [`uuid`](https://docs.python.org/3/library/uuid.html) | String scalars with `@format("uuid")` (`@format("uuid") scalar uuid extends string;`) as `uuid.UUID` in models, parameters and service signatures; malformed values fail validation (400 on the servers). Defaults are validated into `UUID`s. |
+| emitter `email: email-validator` | [`email-validator`](https://pypi.org/project/email-validator/) (`pip install "pydantic[email]"`) | String scalars with `@format("email")` as `pydantic.EmailStr`: syntax-checked (no DNS lookup) when decoding; email-validator normalizes the domain part. |
+| httpx client `features.http2` | [`h2`](https://pypi.org/project/h2/) (`pip install "httpx[http2]"`) | The clients a transport creates are `httpx.Client(http2=True)` / `httpx.AsyncClient(http2=True)`; an `http_client` you pass is used as is. |
+| httpx client `features.opentelemetry` | [`opentelemetry-instrumentation-httpx`](https://pypi.org/project/opentelemetry-instrumentation-httpx/) | The default client is instrumented with `HTTPXClientInstrumentor.instrument_client` (client spans, trace-context propagation); an `http_client` you pass is used as is. |
+| FastAPI `features.opentelemetry` | [`opentelemetry-instrumentation-fastapi`](https://pypi.org/project/opentelemetry-instrumentation-fastapi/) | `create_app` calls `FastAPIInstrumentor.instrument_app` (server spans named by route, `GET /pets/{id}`). Routers from `create_router` are traced by instrumenting the application you include them in. |
+| Django `features.opentelemetry` | [`opentelemetry-api`](https://pypi.org/project/opentelemetry-api/) | Each generated view runs in a server span named by the full matched route (`GET /api/pets/<str:id>`), continuing the propagated trace context, with `http.request.method`, `http.route` and `http.response.status_code`; 5xx responses and exceptions mark the span as an error. The span ends when the view returns, before a streamed body is sent. |
+
+Spans use the global OpenTelemetry tracer provider and propagators; configure the SDK and exporters in your application.
+
+```yaml
+options:
+  "@abhigyakrishna/tspgen-python":
+    uuid: uuid
+    email: email-validator
+    targets:
+      - "@abhigyakrishna/tspgen-python-httpx-client": { features: { http2: true, opentelemetry: true } }
+      - "@abhigyakrishna/tspgen-python-fastapi-server": { features: { opentelemetry: true } }
+```
+
 ## Authentication
 
 ```python

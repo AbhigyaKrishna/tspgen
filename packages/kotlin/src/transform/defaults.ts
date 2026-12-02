@@ -199,6 +199,8 @@ function scalarDefault(value: unknown, ref: TypeRef, type: KtTypeUse, qualified:
   if (typeof value === "string") {
     const date = dateDefault(value, type);
     if (date) return date;
+    const uuid = uuidDefault(value, type);
+    if (uuid) return uuid;
   }
   const numeric = value instanceof ExactNumericDefault ? value.text
     : typeof value === "number" && Number.isFinite(value) ? String(value)
@@ -222,6 +224,14 @@ function dateDefault(value: string, type: KtTypeUse): string | undefined {
     "java.time.Duration", "kotlin.time.Instant", "kotlinx.datetime.LocalDate", "kotlinx.datetime.LocalTime"];
   if (dateTypes.includes(name)) return `${name}.parse(${kotlinString(value)})`;
   return name === "kotlin.time.Duration" ? `${name}.parseIsoString(${kotlinString(value)})` : undefined;
+}
+
+/** `uuid: java` / `uuid: kotlin` defaults; undefined for other types and for malformed UUIDs. */
+function uuidDefault(value: string, type: KtTypeUse): string | undefined {
+  if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(value)) return undefined;
+  const name = expressionType(type, true);
+  if (name === "java.util.UUID") return `${name}.fromString(${kotlinString(value)})`;
+  return name === "kotlin.uuid.Uuid" ? `${name}.parse(${kotlinString(value)})` : undefined;
 }
 
 function expressionType(type: KtTypeUse, qualified: boolean): string {

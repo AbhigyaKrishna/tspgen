@@ -171,7 +171,7 @@ export class ApiBuilder {
         wireName: p.wireName,
         location: p.location,
         type,
-        constrained: type !== plain,
+        constrained: type !== plain || plain.checked === true,
         optional: p.optional,
         explode: p.explode,
         ...(delimiter !== undefined ? { delimiter } : {}),

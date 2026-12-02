@@ -190,6 +190,35 @@ export const DATE_CODECS = {
 } as const;
 export type DateWire = keyof typeof DATE_CODECS;
 
+/** zod's own email pattern (`z.regexes.email`), which Effect has no check for. */
+const EMAIL_PATTERN = "/^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$/";
+
+/**
+ * `features.format-checks`: a string checked for its format — `@format("uuid")` (RFC 9562, as z.uuid() and
+ * Schema.isUUID()), `@format("email")` (zod's email pattern in both) or the `url` scalar (z.url(); Effect: what the
+ * WHATWG URL parser accepts). The zod schema starts with `z.string()` so constraint refinements still apply.
+ * Undefined for other formats.
+ */
+export function formatUse(format: string | undefined): TsTypeUse | undefined {
+  switch (format) {
+    case "uuid":
+      return { ...simple("string", "z.string().check(z.uuid())", "Schema.String.check(Schema.isUUID())"), checked: true };
+    case "email":
+      return { ...simple("string", "z.string().check(z.email())", `Schema.String.check(Schema.isPattern(${EMAIL_PATTERN}, { expected: "an email address" }))`), checked: true };
+    case "url":
+      return {
+        ...simple(
+          "string",
+          "z.string().check(z.url())",
+          'Schema.String.check(Schema.makeFilter((value: string) => { try { new URL(value); return true; } catch { return false; } }, { expected: "a URL" }))',
+        ),
+        checked: true,
+      };
+    default:
+      return undefined;
+  }
+}
+
 /** `encoding: "string"` (only set by core on integers and decimals): a JSON string holding the number. */
 export function scalarUse(name: string, encoding?: "string"): TsTypeUse {
   if (encoding === "string") {

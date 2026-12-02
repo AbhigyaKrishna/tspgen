@@ -18,6 +18,11 @@ const PARSE: Record<string, string> = {
   "java.math.BigInteger": "toBigInteger()",
 };
 
+/** `uuid: java` / `uuid: kotlin` parameter types, imported or written qualified. */
+function uuidKind(t: KtTypeUse): "java" | "kotlin" | undefined {
+  return t.uuid;
+}
+
 /** `type` without its `?`. */
 export function bareType(type: KtTypeUse): KtTypeUse {
   return type.nullable ? { ...type, text: type.text.replace(/\?$/, ""), nullable: false } : type;
@@ -55,6 +60,12 @@ export function paramDecode(expr: string, type: KtTypeUse): string {
   }
   if (t.text === "String") return expr;
   if (javaTimeCodec(t.text, t.imports)) return `${t.text}.parse(${expr})`;
+  // UUID.fromString accepts short groups ("1-2-3-4-5"): only the canonical 36-character form is a UUID.
+  if (uuidKind(t) === "java") {
+    const check = (text: string) => `${t.text}.fromString(${text}).also { uuid -> require(uuid.toString().equals(${text}, ignoreCase = true)) { "Invalid UUID: $${text}" } }`;
+    return /^[A-Za-z_]\w*$/.test(expr) ? check(expr) : `${expr}.let { text -> ${check("text")} }`;
+  }
+  if (uuidKind(t) === "kotlin") return `${t.text}.parse(${expr})`;
   const parse = PARSE[t.text];
   return parse ? `${expr}.${parse}` : `decodeParam<${t.text}>(${expr})`;
 }
@@ -67,6 +78,6 @@ export function paramEncode(expr: string, type: KtTypeUse): string {
   if (t.underlying) return paramEncode(t.wrapper === "value-class" ? `${expr}.value` : expr, t.underlying);
   if (t.text === "String") return expr;
   if (t.text === "BigDecimal" || t.text === "java.math.BigDecimal") return `${expr}.toPlainString()`;
-  if (javaTimeCodec(t.text, t.imports) || PARSE[t.text]) return `${expr}.toString()`;
+  if (javaTimeCodec(t.text, t.imports) || PARSE[t.text] || uuidKind(t)) return `${expr}.toString()`;
   return `encodeParam(${expr})`;
 }

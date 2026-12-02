@@ -386,6 +386,32 @@ run: grouped clients decode even with `validate: false`, request bodies are `z.e
   number — the generic schema cannot know which of its keys hold one. A lossy **top-level** number body is returned by
   `parseJson` as a `JsonNumber`, so a non-big top-level number beyond double precision would fail its schema.
 
+## Optional libraries
+
+Like the Go and Python emitters, the TypeScript emitter and its targets have opt-in support for common libraries beyond
+Zod, Effect and TanStack Query. Each is off by default (generated code is unchanged); install the library only when you
+turn its option on.
+
+| Option | Library | Generated code |
+|---|---|---|
+| emitter `features.format-checks` | [`zod`](https://zod.dev) 4 / [`effect`](https://effect.website) 4 (already required by `features.zod` / `features.effect`) | String scalars with `@format("uuid")` (`@format("uuid") scalar uuid extends string;`) and `@format("email")`, and the `url` scalar, are checked by the schemas: zod `z.string().check(z.uuid())` / `z.email()` / `z.url()`; Effect `Schema.isUUID()`, zod's email pattern (`Schema.isPattern`; Effect has no email check) and a WHATWG `new URL(…)` parse (`Schema.makeFilter`). TypeScript types stay `string`. Applies wherever the schemas run: models, the flat client's `validate` checks (format-checked path parameters count as constrained), Server Action inputs and Express request validation (400). Constraints (`@minLength`, `@pattern`, …) still apply. Needs `features.zod` or `features.effect` (else `unsupported-feature`). |
+| Next.js client `features.opentelemetry` | [`@opentelemetry/api`](https://www.npmjs.com/package/@opentelemetry/api) | Every request (grouped `request()` and the flat client's `request()`, so the Effect client, paging and SSE too) is sent in a CLIENT span named by the operation's route template (`GET /pets/{id}`; next-link requests are named the same) with `http.request.method`, `url.template` and `http.response.status_code`; the trace context is injected into the request headers with `propagation.inject`. The span ends when the response headers arrive; 4xx/5xx statuses and network errors mark it as an error. WebSocket handshakes are not traced. |
+| Express server `features.opentelemetry` | [`@opentelemetry/api`](https://www.npmjs.com/package/@opentelemetry/api) | Each generated route starts with `serverSpan(route)`, a SERVER span named `METHOD <route template>` (`GET /pets/{id}`; `http.route` is the TypeSpec route, without the router's mount path) continuing the trace context extracted from the request headers, before any body parser; the handler runs in the span's context (`inSpan`), so spans it starts are its children. The span ends when the response finishes, with `http.response.status_code`; 5xx statuses and unexpected errors reaching the router's error handler (recorded as exceptions) mark it as an error. WebSocket upgrades are not traced. |
+
+Generated code depends only on `@opentelemetry/api` and uses the global tracer provider, propagator and context
+manager: configure the SDK (`@opentelemetry/sdk-trace` or `@opentelemetry/sdk-node`, an exporter, and on Node a context
+manager such as `@opentelemetry/context-async-hooks`) in your application. Without one, the API's no-op defaults make
+tracing free.
+
+```yaml
+options:
+  "@abhigyakrishna/tspgen-typescript":
+    features: { zod: true, format-checks: true }
+    targets:
+      - "@abhigyakrishna/tspgen-ts-nextjs-client": { features: { opentelemetry: true } }
+      - "@abhigyakrishna/tspgen-ts-express-server": { features: { opentelemetry: true } }
+```
+
 ## Express server
 
 `@abhigyakrishna/tspgen-ts-express-server` generates an [Express 5](https://expressjs.com) server from the same

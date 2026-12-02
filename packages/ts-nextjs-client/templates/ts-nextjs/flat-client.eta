@@ -261,11 +261,11 @@ export interface <%= c.auth.name %> {
 <% if (c.usesSend) { -%>
 
 <% if (c.auth) { -%>
-  private async send<T>(method: string, path: string, body?: unknown, init?: RequestOptions, auth?: readonly (readonly AuthScheme[])[]): Promise<T> {
-    const response = await this.request(method, path, body, init, auth);
+  private async send<T>(method: string, path: string, <%= it.otel ? "route: string | undefined, " : "" %>body?: unknown, init?: RequestOptions, auth?: readonly (readonly AuthScheme[])[]): Promise<T> {
+    const response = await this.request(method, path, <%= it.otel ? "route, " : "" %>body, init, auth);
 <% } else { -%>
-  private async send<T>(method: string, path: string, body?: unknown, init?: RequestOptions): Promise<T> {
-    const response = await this.request(method, path, body, init);
+  private async send<T>(method: string, path: string, <%= it.otel ? "route: string | undefined, " : "" %>body?: unknown, init?: RequestOptions): Promise<T> {
+    const response = await this.request(method, path, <%= it.otel ? "route, " : "" %>body, init);
 <% } -%>
     const text = await response.text();
     // An empty body (204 and the like) decodes to undefined.
@@ -307,9 +307,9 @@ export interface <%= c.auth.name %> {
 
 <% const callOptions = it.usesAccept ? `init: RequestOptions & { accept?: string${it.usesSse ? "; lastEventId?: string | undefined" : ""} } = {}` : "options: RequestOptions = {}"; -%>
 <% if (c.auth) { -%>
-  private async request(method: string, path: string, body?: unknown, <%~ callOptions %>, auth?: readonly (readonly AuthScheme[])[], retried = false): Promise<Response> {
+  private async request(method: string, path: string, <%= it.otel ? "route: string | undefined, " : "" %>body?: unknown, <%~ callOptions %>, auth?: readonly (readonly AuthScheme[])[], retried = false): Promise<Response> {
 <% } else { -%>
-  private async request(method: string, path: string, body?: unknown, <%~ callOptions %>): Promise<Response> {
+  private async request(method: string, path: string, <%= it.otel ? "route: string | undefined, " : "" %>body?: unknown, <%~ callOptions %>): Promise<Response> {
 <% } -%>
 <% if (it.usesAccept) { -%>
     const { accept, <% if (it.usesSse) { %>lastEventId, <% } %>...options } = init;
@@ -354,9 +354,9 @@ export interface <%= c.auth.name %> {
       const existing = headers.get("cookie");
       headers.set("cookie", existing ? `${existing}; ${cookies}` : cookies);
     }
-    const response = await this.doFetch(<%~ c.apiVersion && it.apiVersion.in === "query" ? "withApiVersion(url, this.defaultApiVersion)" : "url" %>, {
+    const response = await <%= it.otel ? "tracedFetch(this.doFetch, " : "this.doFetch(" %><%~ c.apiVersion && it.apiVersion.in === "query" ? "withApiVersion(url, this.defaultApiVersion)" : "url" %>, {
 <% } else { -%>
-    const response = await this.doFetch(<%~ (() => { const u = it.usesLinks ? "requestUrl(this.baseUrl, path)" : "`${this.baseUrl}${path}`"; return c.apiVersion && it.apiVersion.in === "query" ? `withApiVersion(${u}, this.defaultApiVersion)` : u; })() %>, {
+    const response = await <%= it.otel ? "tracedFetch(this.doFetch, " : "this.doFetch(" %><%~ (() => { const u = it.usesLinks ? "requestUrl(this.baseUrl, path)" : "`${this.baseUrl}${path}`"; return c.apiVersion && it.apiVersion.in === "query" ? `withApiVersion(${u}, this.defaultApiVersion)` : u; })() %>, {
 <% } -%>
       ...safeInit(options),
       method,
@@ -366,14 +366,14 @@ export interface <%= c.auth.name %> {
       // A streamed request body needs half-duplex fetch (Node, Chromium over HTTP/2).
       ...(raw && body.body instanceof ReadableStream ? { duplex: "half" } : {}),
 <% } -%>
-    });
+    }<%= it.otel ? ", headers, route" : "" %>);
 <% if (c.auth) { -%>
     // Once per call, unless the body was a stream (it cannot be sent twice).
     const onUnauthorized = this.auth.onUnauthorized;
     if (response.status === 401 && auth && !retried && onUnauthorized<%= it.usesUploads ? " && !(raw && body.body instanceof ReadableStream)" : "" %>) {
       if ((await onUnauthorized({ response, method, url, schemes: credentials?.schemes ?? [] })) !== false) {
         await response.body?.cancel().catch(() => undefined);
-        return this.request(method, path, body, <%= it.usesAccept ? "init" : "options" %>, auth, true);
+        return this.request(method, path, <%= it.otel ? "route, " : "" %>body, <%= it.usesAccept ? "init" : "options" %>, auth, true);
       }
     }
 <% } -%>
@@ -383,6 +383,9 @@ export interface <%= c.auth.name %> {
 }
 <% } -%>
 
+<% if (it.otel) { -%>
+<%~ include("ts-nextjs/otel", {}) %>
+<% } -%>
 <% if (it.usesLinks) { -%>
 /** A next link as an absolute URL: relative links resolve against the base URL (as a directory). */
 function resolvePageLink(baseUrl: string, link: string): string {

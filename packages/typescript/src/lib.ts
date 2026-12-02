@@ -51,6 +51,11 @@ export const typescriptFeatures = defineFeatures({
     override: "declaration",
     description: "Enums and closed literal unions also accept unknown values (types widened with (string & {}) / (number & {}), schemas pass them through); not for enum-style enum.",
   },
+  "format-checks": {
+    default: false,
+    description:
+      'Zod/Effect schemas check @format("uuid") and @format("email") string scalars and url strings (z.uuid()/z.email()/z.url(); Effect: Schema.isUUID(), an email pattern, a URL parse); types stay string.',
+  },
   readonly: {
     default: false,
     override: "declaration",

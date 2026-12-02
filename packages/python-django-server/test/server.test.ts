@@ -14,7 +14,7 @@ describe("Django server", () => {
     expect(outputs["app/server/service.py"]).not.toContain("async def");
     expect(urls).toContain("def urlpatterns(");
     expect(urls.indexOf('"pets/failure"')).toBeLessThan(urls.indexOf('"pets/<str:id>"'));
-    expect(outputs["app/server/_views.py"]).toContain("@csrf_exempt");
+    expect(outputs["app/server/_views.py"]).toContain("return csrf_exempt(handle)");
   });
 
   it("routes optional segments and reserved expansion; reports WebSockets", async () => {

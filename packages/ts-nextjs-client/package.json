@@ -36,11 +36,15 @@
     "@tanstack/react-query": ">=5.0.0 <6",
     "@typespec/compiler": "^1.16.0",
     "@typespec/http": "^1.16.0",
+    "@opentelemetry/api": "^1.9.0",
     "react": ">=18",
     "zod": ">=4.3.0 <5",
     "effect": ">=4.0.4 <5"
   },
   "peerDependenciesMeta": {
+    "@opentelemetry/api": {
+      "optional": true
+    },
     "@tanstack/react-query": {
       "optional": true
     },
@@ -55,6 +59,7 @@
     }
   },
   "devDependencies": {
+    "@opentelemetry/api": "^1.10.0",
     "@tanstack/react-query": "^5.100.0",
     "@types/react": "^19.3.0",
     "@typespec/compiler": "1.16.0",

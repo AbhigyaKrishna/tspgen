@@ -80,6 +80,37 @@ variant model nothing else references is declared inside it, named after its var
 (`union NodeSource { catalog: CatalogSource }` → `NodeSource.Catalog`, or `@Kotlin.name` on the model);
 variants used elsewhere stay top-level. `union-variants: top-level` keeps every variant in its own file.
 
+## Optional libraries
+
+Like the Go and Python emitters, the Kotlin emitter and Ktor targets have opt-in support for common libraries. Each is
+off by default; add the dependency only when you turn its option on.
+
+| Option | Library | Generated code |
+|---|---|---|
+| emitter `uuid: java` | JDK [`java.util.UUID`](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/UUID.html) | String scalars with `@format("uuid")` (`@format("uuid") scalar uuid extends string;`) as `UUID` in models (defaults, lists, maps, nullables), parameters and service signatures. `ModelSerializers.kt` gets a `UUIDSerializer` (registered with `@file:UseSerializers` and in `modelSerializersModule`, like the java.time ones) writing the canonical lowercase text; it and the Ktor parameter decoders accept only the canonical 36-character form in any case — `UUID.fromString`'s short forms (`1-2-3-4-5`) are rejected (400 on the server). |
+| emitter `uuid: kotlin` | stdlib [`kotlin.uuid.Uuid`](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.uuid/-uuid/) | The same scalars as `Uuid`, serialized by kotlinx.serialization's built-in `Uuid` serializer (kotlinx.serialization 1.7.2+); parameters use `Uuid.parse` / `toString()` (400 on malformed values). `Uuid` is stable since Kotlin 2.4; for 2.0.20–2.3 every generated file using it declares `@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)` (your own code using `Uuid` still opts in itself). |
+| Ktor client `features.opentelemetry` | [`opentelemetry-ktor-3.0`](https://github.com/open-telemetry/opentelemetry-java-instrumentation/tree/main/instrumentation/ktor/ktor-3.0/library) | `HttpClientConfig<*>.<svc>Defaults(format, openTelemetry = GlobalOpenTelemetry.get())` also installs `KtorClientTelemetry` (a client span per request, trace context injected into the request headers). The generated clients take any `HttpClient`: one you build without `<svc>Defaults` is used as is. |
+| Ktor server `features.opentelemetry` | [`opentelemetry-ktor-3.0`](https://github.com/open-telemetry/opentelemetry-java-instrumentation/tree/main/instrumentation/ktor/ktor-3.0/library) | `Application.<svc>Module(…, openTelemetry = GlobalOpenTelemetry.get())` installs `KtorServerTelemetry` before any other plugin (server spans named by route, `GET /members/{id}`, continuing the propagated trace context). Needs `features.module` (with `module: false` it warns; install the plugin in your own module). |
+
+`@format("email")` has no standard Kotlin type, so emails stay `String` (add your own check with `@pattern`).
+Spans use the `OpenTelemetry` you pass, by default the global one; configure the SDK and exporters in your
+application. Gradle: `implementation("io.opentelemetry.instrumentation:opentelemetry-ktor-3.0:<version>")` (e.g.
+`2.34.0-alpha`).
+
+```yaml
+options:
+  "@abhigyakrishna/tspgen-kotlin":
+    uuid: java            # or kotlin
+    targets:
+      - "@abhigyakrishna/tspgen-kotlin-ktor-client": { features: { opentelemetry: true } }
+      - "@abhigyakrishna/tspgen-kotlin-ktor-server": { features: { opentelemetry: true } }
+```
+
+```kotlin
+fun Application.module() = directoryModule(MyMembersService(), openTelemetry = otel)
+val api = DirectoryApiClient(HttpClient(CIO) { directoryDefaults(openTelemetry = otel) }, baseUrl)
+```
+
 ## Model fidelity
 
 Kotlin supports typed additional properties alongside declared fields, fixed-position tuple JSON arrays,

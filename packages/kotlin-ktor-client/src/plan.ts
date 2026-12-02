@@ -32,6 +32,13 @@ const API_CLIENT_IMPORTS = [
   "kotlinx.serialization.json.Json",
 ];
 
+/** `features.opentelemetry`: the defaults function's telemetry parameter and plugin. */
+const OPEN_TELEMETRY_IMPORTS = [
+  "io.opentelemetry.api.GlobalOpenTelemetry",
+  "io.opentelemetry.api.OpenTelemetry",
+  "io.opentelemetry.instrumentation.ktor.v3_0.KtorClientTelemetry",
+];
+
 /** The API version a service's clients send (versioned services only), with the Kotlin expression reading it from `group`'s client. */
 function apiVersionOf(ir: KotlinIR, options: KtorClientOptions, service: KtService, group?: KtGroup): (ApiVersionSend & { value: string }) | undefined {
   const option = options["api-version"];
@@ -309,10 +316,12 @@ export function planClientFiles(
               ? ["io.ktor.client.plugins.websocket.WebSockets", "io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter"]
               : []),
             ...(ir.serializersModule ? [ir.serializersModule] : []),
+            ...(runtime.openTelemetry ? OPEN_TELEMETRY_IMPORTS : []),
           ],
           pkg,
         ),
         body: "ktor-client/api-client",
+        openTelemetry: runtime.openTelemetry === true,
         webSockets: service.groups.some((group) => group.operations.some((op) => webSockets.has(op.id))),
         json: clientJsonExpr(ir, runtime),
         jsonName: `${service.name}Json`,

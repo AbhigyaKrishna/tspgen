@@ -8,7 +8,8 @@ import inspect as _inspect
 <% if (line === "import annotated_types as _at") { %>import fastapi
 import fastapi.exceptions
 import fastapi.responses
-<% } %><% } %>
+<% if (it.features.opentelemetry) { %>from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+<% } %><% } %><% } %>
 <% const groups = it.services.flatMap((s) => s.groups); if (groups.length) { %>from .service import <%~ groups.map((g) => g.name + "Service").join(", ") %>
 <% } %>
 
@@ -77,10 +78,11 @@ def create_router(
 
 
 def create_app(**services: _t.Any) -> fastapi.FastAPI:
-    """A FastAPI application serving ``create_router(**services)``."""
+    """A FastAPI application serving ``create_router(**services)``<%= it.features.opentelemetry ? ", traced with OpenTelemetry" : "" %>."""
     app = fastapi.FastAPI(title=<%= it.h.py.str(it.title) %>)
     app.include_router(create_router(**services))
-    return app
+<% if (it.features.opentelemetry) { %>    FastAPIInstrumentor.instrument_app(app)
+<% } %>    return app
 <% const done = new Set(); for (const r of it.routes) { const g = r.group; const op = r.op; if (done.has(op.id)) continue; done.add(op.id); const manual = it.h.fastapi.manualParams(op, r.routes); const manualBody = it.h.fastapi.manualBody(op); const callArgs = it.h.fastapi.nativeArguments(op, r.routes); const versionCheck = r.version ? "_check_version(" + (r.version ? "_m." + r.version : "None") + " if validate_api_version else None, " + it.h.py.str(it.apiVersion.in) + ", " + it.h.py.str(it.apiVersion.name) + ", " : ""; %>
 
 

@@ -34,6 +34,11 @@ export const nextClientFeatures = defineFeatures({
     default: true,
     description: "Flat style: isUnauthorized/isForbidden/isNotFound/isConflict getters on the error class.",
   },
+  opentelemetry: {
+    default: false,
+    description:
+      'Each request runs in an OpenTelemetry CLIENT span named by its route template ("GET /pets/{id}") with the trace context injected into its headers; uses only @opentelemetry/api (the global tracer provider and propagator).',
+  },
 });
 
 export type NextClientFeatures = Record<keyof typeof nextClientFeatures.defs, boolean>;

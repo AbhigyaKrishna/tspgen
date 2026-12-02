@@ -28,6 +28,7 @@ export function targetImports(ir: PyIR): string[] {
     "import datetime as _dt",
     "import decimal as _decimal",
     "import typing as _t",
+    "import uuid as _uuid",
     "",
     "import annotated_types as _at",
     "import pydantic as _p",

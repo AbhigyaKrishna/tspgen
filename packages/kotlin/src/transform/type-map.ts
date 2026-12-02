@@ -42,6 +42,15 @@ export type DateTimeMapping = "java.time" | "kotlin.time";
 
 export type DecimalMapping = "big-decimal" | "string";
 
+/** `uuid` option: how string scalars with `@format("uuid")` are typed. */
+export type UuidMapping = "string" | "java" | "kotlin";
+
+/** `uuid: java` / `uuid: kotlin`: [simple name, fqn]. */
+export const UUID_TYPES: Record<Exclude<UuidMapping, "string">, [string, string]> = {
+  java: ["UUID", "java.util.UUID"],
+  kotlin: ["Uuid", "kotlin.uuid.Uuid"],
+};
+
 /** `decimal: big-decimal` for decimal and decimal128. */
 const BIG_DECIMAL: [string, string] = ["BigDecimal", "java.math.BigDecimal"];
 
@@ -59,13 +68,18 @@ export function javaTimeCodec(typeText: string, imports: readonly string[]): { p
   return { parse: `${typeText}.parse(it)`, encode: "toString()" };
 }
 
-/** Classes the models serialize with a generated serializer in ModelSerializers.kt: java.time as ISO-8601 strings, BigDecimal as a decimal string. */
-export const SERIALIZED_CLASSES: readonly string[] = [...JAVA_TIME_CLASSES, "java.math.BigDecimal"];
+/**
+ * Classes the models serialize with a generated serializer in ModelSerializers.kt: java.time as ISO-8601 strings,
+ * BigDecimal as a decimal string, java.util.UUID (`uuid: java`) as its canonical text.
+ */
+export const SERIALIZED_CLASSES: readonly string[] = [...JAVA_TIME_CLASSES, "java.math.BigDecimal", "java.util.UUID"];
 
 /** Serialized classes (see SERIALIZED_CLASSES) a type use refers to, imported or written qualified. */
 export function serializedIn(type: KtTypeUse): string[] {
   const qualified: string[] = type.text.match(/java\.(?:time|math)\.[A-Za-z]+/g) ?? [];
-  return SERIALIZED_CLASSES.filter((fqn) => type.imports.includes(fqn) || qualified.includes(fqn) || type.needs?.includes(fqn));
+  // java.util.UUID only from the `uuid: java` option (`needs`); a `@Kotlin.type` mapping to it brings its own serializer.
+  return SERIALIZED_CLASSES.filter((fqn) => type.needs?.includes(fqn) ||
+    (fqn !== "java.util.UUID" && (type.imports.includes(fqn) || qualified.includes(fqn))));
 }
 
 export const JSON_ELEMENT: KtTypeUse = {

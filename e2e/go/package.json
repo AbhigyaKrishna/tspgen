@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "generate": "tsp compile ../spec/features.tsp --config tspconfig.yaml && tsp compile ../spec/paging.tsp --config config/paging.yaml && tsp compile ../spec/pet-feed.tsp --config config/feed.yaml && tsp compile spec-go/secure.tsp --config config/secure.yaml",
+    "generate": "tsp compile ../spec/features.tsp --config tspconfig.yaml && tsp compile ../spec/paging.tsp --config config/paging.yaml && tsp compile ../spec/pet-feed.tsp --config config/feed.yaml && tsp compile spec-go/secure.tsp --config config/secure.yaml && tsp compile ../spec/libraries.tsp --config config/libraries.yaml",
     "test": "pnpm generate && GIN_MODE=release go test -mod=readonly -race -count=1 -timeout=60s -v ./client ./server",
     "test:client": "pnpm generate && GIN_MODE=release go test -mod=readonly -race -count=1 -timeout=60s -v ./client",
     "test:server": "pnpm generate && GIN_MODE=release go test -mod=readonly -race -count=1 -timeout=60s -v ./server"

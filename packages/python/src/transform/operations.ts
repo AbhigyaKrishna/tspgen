@@ -46,7 +46,7 @@ export const MODELS = "_m.";
 /** Names generated clients and servers use beside operation arguments. */
 const RESERVED_ARGS = new Set([
   "self", "ctx", "request", "response", "service", "authenticator", "result", "error", "args", "spec", "websocket",
-  "fastapi", "django", "httpx", "_m", "_api", "_ops", "_rt", "_t", "_at", "_dt", "_decimal", "_p",
+  "fastapi", "django", "httpx", "_m", "_api", "_ops", "_rt", "_t", "_at", "_dt", "_decimal", "_uuid", "_p",
 ]);
 
 class Unsupported extends Error {}

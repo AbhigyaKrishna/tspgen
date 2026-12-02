@@ -9,10 +9,20 @@ import typing as _t
 import urllib.parse
 
 import httpx
+<% if (it.features.opentelemetry) { %>from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+<% } %>
 
 from <%= it.modelsPackage %> import api as _api
 
 CustomAuth = _t.Callable[[_api.Auth, _api.OutgoingRequest], None]
+
+_C = _t.TypeVar("_C", httpx.Client, httpx.AsyncClient)
+
+
+def _default_client(client: _C) -> _C:
+    """The HTTP client a transport creates when none is passed in<%= it.features.opentelemetry ? " (traced with OpenTelemetry)" : "" %>."""
+<% if (it.features.opentelemetry) { %>    HTTPXClientInstrumentor.instrument_client(client)
+<% } %>    return client
 
 
 class _Base:
@@ -105,7 +115,7 @@ class SyncTransport(_Base):
     def __init__(self, base_url: str, schemes: _t.Mapping[str, _api.Auth], credentials: _t.Mapping[str, _t.Any], headers: _t.Mapping[str, str] | None = None, timeout: float | httpx.Timeout | None = 30.0, http_client: httpx.Client | None = None, **options: _t.Any) -> None:
         super().__init__(base_url, schemes, credentials, headers, **options)
         self.owned = http_client is None
-        self.http = http_client if http_client is not None else httpx.Client(timeout=timeout)
+        self.http = http_client if http_client is not None else _default_client(httpx.Client(timeout=timeout<%= it.features.http2 ? ", http2=True" : "" %>))
 
     def _request(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], url: str | None = None, stream: bool = False, extra: _t.Mapping[str, str] | None = None) -> httpx.Response:
         for attempt in (0, 1):
@@ -218,7 +228,7 @@ class AsyncTransport(_Base):
     def __init__(self, base_url: str, schemes: _t.Mapping[str, _api.Auth], credentials: _t.Mapping[str, _t.Any], headers: _t.Mapping[str, str] | None = None, timeout: float | httpx.Timeout | None = 30.0, http_client: httpx.AsyncClient | None = None, **options: _t.Any) -> None:
         super().__init__(base_url, schemes, credentials, headers, **options)
         self.owned = http_client is None
-        self.http = http_client if http_client is not None else httpx.AsyncClient(timeout=timeout)
+        self.http = http_client if http_client is not None else _default_client(httpx.AsyncClient(timeout=timeout<%= it.features.http2 ? ", http2=True" : "" %>))
 
     async def _request(self, spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], url: str | None = None, stream: bool = False, extra: _t.Mapping[str, str] | None = None) -> httpx.Response:
         for attempt in (0, 1):

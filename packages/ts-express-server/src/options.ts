@@ -11,6 +11,11 @@ export const expressServerFeatures = defineFeatures({
     description:
       "Check handler results against their zod schemas before writing them (a ResponseValidationError goes to onError / the next error handler); overridable per router with options.validateResponses. Needs features.zod.",
   },
+  opentelemetry: {
+    default: false,
+    description:
+      'Each route handler runs in an OpenTelemetry SERVER span named "METHOD <route template>" ("GET /pets/{id}"), continuing the trace context propagated in the request headers; uses only @opentelemetry/api (the global tracer provider and propagator).',
+  },
 });
 
 export type ExpressServerFeatures = Record<keyof typeof expressServerFeatures.defs, boolean>;

@@ -22,6 +22,11 @@ export const ktorClientFeatures = defineFeatures({
     default: true,
     description: "Generate a <Service>Auth credential-provider parameter from @useAuth.",
   },
+  opentelemetry: {
+    default: false,
+    description:
+      "<svc>Defaults(…) also installs the OpenTelemetry Ktor client instrumentation (KtorClientTelemetry, io.opentelemetry.instrumentation:opentelemetry-ktor-3.0) with its openTelemetry parameter (default GlobalOpenTelemetry.get()).",
+  },
 });
 
 export type KtorClientFeatures = Record<keyof typeof ktorClientFeatures.defs, boolean>;

@@ -155,7 +155,10 @@ err := validate.Struct(pet) // pet is a generated model; import github.com/go-pl
 ```
 
 Tags cover string lengths, collection sizes, numeric bounds representable in native Go numeric types,
-literals, enums, and nested models/collections (`dive`). Optional pointers and nullable values use
+literals, enums, string formats, and nested models/collections (`dive`). Strings declared with `@format("email")`
+get `email`, `@format("uuid")` strings that stay plain `string` get `uuid` (not with `uuid: google`, whose
+`uuid.UUID` type is checked when decoding), and the `url` scalar gets `url`; they compose with the other tags
+(`min=3,email`, `omitnil,dive,email` for an optional list). Formats are not otherwise enforced by the generated checks. Optional pointers and nullable values use
 `omitnil`; optional value fields use `omitempty`, so their zero values skip tag checks. Required pointers,
 slices and maps use `required`; required scalar fields accept zero values unless a declared constraint
 excludes them. Regex patterns, bounds on `json.Number`/string decimals, literals containing `0x2C` or
@@ -321,7 +324,7 @@ uses it (run `go mod tidy` to add its `go.sum` entries and transitive requiremen
 | `decimal: shopspring` | [`github.com/shopspring/decimal`](https://github.com/shopspring/decimal) | `decimal`/`decimal128` as `decimal.Decimal`, written as exact JSON numbers (the library's own JSON form is a string); `@encode(string)` decimals as `models.StringDecimal` (embedding `decimal.Decimal`), written as JSON strings. Bounds are checked exactly. |
 | `uuid: google` | [`github.com/google/uuid`](https://github.com/google/uuid) | String scalars with `@format("uuid")` (`@format("uuid") scalar uuid extends string;`) as `uuid.UUID`, in models and parameters; malformed values are rejected when decoding. |
 | `plain-date: civil` | [`github.com/golang-sql/civil`](https://github.com/golang-sql/civil) | `plainDate` and `plainTime` as `civil.Date` and `civil.Time` (ISO 8601 text). |
-| `features.validator` | [`github.com/go-playground/validator/v10`](https://github.com/go-playground/validator) | `validate` struct tags (see above); no dependency is added. |
+| `features.validator` | [`github.com/go-playground/validator/v10`](https://github.com/go-playground/validator) | `validate` struct tags (see above), including `email`, `uuid` and `url` for formatted strings; no dependency is added. |
 | target `features.opentelemetry` | [`otelhttp`](https://pkg.go.dev/go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp) | Client: the default HTTP client sends through `otelhttp.NewTransport` (an `HTTPClient` you supply is used as is). net/http server: each route is an `otelhttp` handler named by its pattern (`GET /pets/{p2}`), also through `RegisterRoutes`. Gin: `NewHandler` installs middleware naming spans by the Gin route. Spans, metrics and propagation use the global OpenTelemetry providers; requires Go 1.26 or newer (the target's version is raised automatically). |
 
 ## Generic client methods (Go 1.27+)

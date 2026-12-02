@@ -251,6 +251,8 @@ interface Ctx {
   types: Set<string>;
   /** `api-version` of a versioned service: where the version travels and the served version. */
   apiVersion?: ApiVersionOption & { version: string };
+  /** `features.opentelemetry`: every route runs in a SERVER span (serverSpan, inSpan). */
+  otel?: boolean;
 }
 
 /** Why an operation cannot be served, or undefined. */
@@ -533,10 +535,13 @@ function httpRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: Serve
       lines.push("undeclaredStatus(res, result.status, " + str(op.id) + ");");
     }
   }
-  const header = "router." + op.verb + "(" + routeArg(route) + ", " + [...(middleware ? [middleware] : []), "async (req, res) => {"].join(", ");
+  // features.opentelemetry: the span starts before any body parser; the handler runs in its context.
+  if (c.otel) c.use.add("serverSpan").add("inSpan");
+  const routeHandler = c.otel ? "inSpan(async (req, res) => {" : "async (req, res) => {";
+  const header = "router." + op.verb + "(" + routeArg(route) + ", " + [...(c.otel ? ["serverSpan(" + str(op.path) + ")"] : []), ...(middleware ? [middleware] : []), routeHandler].join(", ");
   // Event streams see the Last-Event-ID a reconnecting client sends.
   const ctxFields = "req, res" + (streamsEvents(op) ? ", lastEventId: req.get(\"last-event-id\")" : "");
-  return { route, lines: [header, "  const ctx: HandlerContext = { " + ctxFields + " };", ...lines.map((l) => "  " + l), "});"] };
+  return { route, lines: [header, "  const ctx: HandlerContext = { " + ctxFields + " };", ...lines.map((l) => "  " + l), c.otel ? "}));" : "});"] };
 }
 
 function socketRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: ServerAuth | undefined, c: Ctx): string[] {
@@ -598,8 +603,8 @@ function returnType(op: TsOperation): string {
   return r.type.text;
 }
 
-function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boolean, validateResponses: boolean, apiVersion?: Ctx["apiVersion"]): { spec: FileSpec; sockets: boolean } | undefined {
-  const c: Ctx = { ir, validate, use: new Set(), imports: [], hoisted: [], types: new Set(), ...(apiVersion ? { apiVersion } : {}) };
+function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boolean, validateResponses: boolean, apiVersion?: Ctx["apiVersion"], otel = false): { spec: FileSpec; sockets: boolean } | undefined {
+  const c: Ctx = { ir, validate, use: new Set(), imports: [], hoisted: [], types: new Set(), ...(apiVersion ? { apiVersion } : {}), ...(otel ? { otel } : {}) };
   const auth = serverAuth(program, s);
   const groups: ExpressGroup[] = [];
   const routes: Route[] = [];
@@ -728,9 +733,10 @@ export function planExpressFiles(tsIR: TsIR, options: ExpressServerOptions, ctx:
     reportUnsupportedFeature(ctx.program, ctx.features, "validate-responses", "neither features.zod nor features.effect on the TypeScript emitter");
   }
   const validateResponses = options.features["validate-responses"] && dialect !== undefined;
+  const otel = options.features.opentelemetry;
   const services = ir.services.filter((s) => s.groups.length > 0);
   const planned = services.flatMap((s) => {
-    const result = serviceFile(ctx.program, ir, s, validate, validateResponses, apiVersionOf(ir, options, s));
+    const result = serviceFile(ctx.program, ir, s, validate, validateResponses, apiVersionOf(ir, options, s), otel);
     return result ? [{ service: s, ...result }] : [];
   });
   if (planned.length === 0) return [];
@@ -756,9 +762,12 @@ export function planExpressFiles(tsIR: TsIR, options: ExpressServerOptions, ctx:
         HTTP_ERROR,
         ...(dialect ? [dialect.base] : []),
         ...(exact ? [codecs("parseJson"), codecs("stringifyJson")] : []),
+        ...(otel
+          ? [external("context", "@opentelemetry/api"), external("propagation", "@opentelemetry/api"), external("SpanKind", "@opentelemetry/api"), external("SpanStatusCode", "@opentelemetry/api"), external("trace", "@opentelemetry/api"), external("Context", "@opentelemetry/api", true), external("Span", "@opentelemetry/api", true)]
+          : []),
       ],
       "ts-express/runtime",
-      { apiVersion: apiVersioned, exact },
+      { apiVersion: apiVersioned, exact, otel },
     ),
     ...(sockets
       ? [

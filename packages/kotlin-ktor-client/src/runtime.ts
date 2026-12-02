@@ -10,6 +10,8 @@ export interface ClientRuntime {
   streaming?: boolean;
   maxResponseSize?: number;
   maxErrorSize?: number;
+  /** `features.opentelemetry`: the defaults function installs KtorClientTelemetry. */
+  openTelemetry?: boolean;
 }
 
 export const DEFAULT_CLIENT_RUNTIME: ClientRuntime = {
@@ -30,6 +32,7 @@ export function clientRuntime(options: KtorClientOptions): ClientRuntime {
     streaming: features.streaming ?? false,
     maxResponseSize: options["max-response-size"] ?? 0,
     maxErrorSize: options["max-error-size"] ?? 0,
+    openTelemetry: features.opentelemetry ?? false,
   };
 }
 

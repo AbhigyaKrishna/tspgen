@@ -25,9 +25,16 @@
 <%= it.h.visibility(it) %>val <%= it.jsonName %>: Json = <%~ it.json %>
 
 /**
- * Installs JSON content negotiation compatible with the generated models.
+ * Installs JSON content negotiation compatible with the generated models<% if (it.openTelemetry) { %>, and the OpenTelemetry
+ * client instrumentation (a client span per request, trace context propagated in the request headers) reporting to
+ * [openTelemetry]<% } %>.
  */
-<%= it.h.visibility(it) %>fun HttpClientConfig<*>.<%= it.defaultsFn %>(format: Json = <%= it.jsonName %>) {
+<%= it.h.visibility(it) %>fun HttpClientConfig<*>.<%= it.defaultsFn %>(format: Json = <%= it.jsonName %><% if (it.openTelemetry) { %>, openTelemetry: OpenTelemetry = GlobalOpenTelemetry.get()<% } %>) {
+<% if (it.openTelemetry) { -%>
+    install(KtorClientTelemetry) {
+        setOpenTelemetry(openTelemetry)
+    }
+<% } -%>
 <% if (it.webSockets) { -%>
     install(WebSockets) {
         contentConverter = KotlinxWebsocketSerializationConverter(format)

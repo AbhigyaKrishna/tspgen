@@ -1,8 +1,13 @@
 <% const s = it.h.ktorServer; const params = it.units.map((u) => `${s.paramName(u)}: ${u.serviceName}`).join(", "); const args = it.units.map((u) => s.paramName(u)).join(", "); -%>
 /**
- * Installs content negotiation<%= it.statusPages ? ", error handling" : "" %> and all <%= it.service.name %> routes.
+ * Installs <%= it.openTelemetry ? "OpenTelemetry tracing (a server span per request, named by its route, reporting to [openTelemetry]), " : "" %>content negotiation<%= it.statusPages ? ", error handling" : "" %> and all <%= it.service.name %> routes.
  */
-<%= it.h.visibility(it) %>fun Application.<%= it.moduleFn %>(<%= params %><%= it.apiVersion ? `${params ? ", " : ""}validateApiVersion: Boolean = true` : "" %>) {
+<%= it.h.visibility(it) %>fun Application.<%= it.moduleFn %>(<%= [params, ...(it.apiVersion ? ["validateApiVersion: Boolean = true"] : []), ...(it.openTelemetry ? ["openTelemetry: OpenTelemetry = GlobalOpenTelemetry.get()"] : [])].filter(Boolean).join(", ") %>) {
+<% if (it.openTelemetry) { -%>
+    install(KtorServerTelemetry) {
+        setOpenTelemetry(openTelemetry)
+    }
+<% } -%>
 <% if (it.apiVersion) { -%>
     attributes.put(<%= it.apiVersion.key %>, validateApiVersion)
 <% } -%>

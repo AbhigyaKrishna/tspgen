@@ -61,6 +61,8 @@ import {
   serializerExpr,
   type DateTimeMapping,
   type DecimalMapping,
+  type UuidMapping,
+  UUID_TYPES,
 } from "./type-map.js";
 
 type UnionShape = "enum" | "string-alias" | "open-enum" | "sealed-interface" | "untagged" | "json";
@@ -69,6 +71,7 @@ export interface DeclarationOptions {
   modelsPackage: string;
   dateTime?: DateTimeMapping;
   decimal?: DecimalMapping;
+  uuid?: UuidMapping;
   /** nested: variant models only a sealed union uses are declared inside it. */
   unionVariants?: "nested" | "top-level";
   enumMemberNaming: EnumMemberNaming;
@@ -271,7 +274,7 @@ export class DeclarationBuilder {
       case "scalar": {
         const fqn = decoratorArg(ref.custom?.decorators, "Kotlin.type");
         if (fqn) return fqnTypeUse(fqn);
-        const std = this.stdScalarUse(ref.name);
+        const std = this.stdScalarUse(ref.name, ref.custom?.format);
         const base = this.encodings.typeUse(ref.encoding === "string" ? this.stringEncoded(std) : std, ref.name, ref.wireEncoding);
         const decl = ref.custom ? this.decls.get(ref.custom.id) : undefined;
         if (decl?.kind === "typealias") {
@@ -317,7 +320,15 @@ export class DeclarationBuilder {
     return scalarTypeUse("float64");
   }
 
-  private stdScalarUse(name: string): KtTypeUse {
+  /** `ownName`: the declaration being built from this scalar (not yet registered for `hasName`). */
+  private stdScalarUse(name: string, format?: string, ownName?: string): KtTypeUse {
+    const uuid = this.options.uuid;
+    if (name === "string" && format === "uuid" && (uuid === "java" || uuid === "kotlin")) {
+      const [text, fqn] = UUID_TYPES[uuid];
+      // java.util.UUID has no kotlinx serializer: `needs` asks for the generated UUIDSerializer (see serializedIn).
+      const extra = { uuid, ...(uuid === "java" ? { needs: [fqn] } : {}) } as const;
+      return this.hasName(text) || text === ownName ? { text: fqn, imports: [], nullable: false, ...extra } : { text, imports: [fqn], nullable: false, ...extra };
+    }
     if (this.options.features?.values["precise-numbers"] && (name === "decimal" || name === "decimal128")) {
       if (this.options.decimal === "string") {
         this.numberSerializers.add("DecimalTextSerializer");
@@ -534,7 +545,7 @@ export class DeclarationBuilder {
       mappedPackage(this.options.packages, s.namespace) ??
       this.options.modelsPackage;
     const scopes = metaScopes(s.decorators);
-    const std = this.stdScalarUse(s.root);
+    const std = this.stdScalarUse(s.root, s.format, name);
     const value = this.encodings.typeUse(s.encoding === "string" ? this.stringEncoded(std) : std, s.root, s.wireEncoding);
     const base = {
       id: s.id,

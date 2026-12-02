@@ -12,7 +12,7 @@ import {
   type UnionIR,
 } from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
-import { reportDiagnostic, type ExtraPolicy } from "../lib.js";
+import { reportDiagnostic, type ExtraPolicy, type PyLibraries } from "../lib.js";
 import { className, identifier, memberName, NameScope, pyLiteral, pyString, snake } from "../naming.js";
 import type { PyAlias, PyClass, PyEnum, PyField, PyTypeVar } from "./model.js";
 import { TypeMapper, type TypeNames } from "./types.js";
@@ -34,6 +34,7 @@ export interface DeclarationsOptions {
   extra: ExtraPolicy;
   docs: boolean;
   features?: ResolvedFeatures<string>;
+  libraries?: PyLibraries;
 }
 
 export interface Declarations {
@@ -97,6 +98,10 @@ export class DeclarationBuilder implements TypeNames {
   /** Whether `name` is already a declaration name. */
   taken(name: string): boolean {
     return this.owners.has(name);
+  }
+
+  get libraries(): PyLibraries | undefined {
+    return this.options.libraries;
   }
 
   reference(id: string): string | undefined {

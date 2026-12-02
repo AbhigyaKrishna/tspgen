@@ -20,6 +20,8 @@ export interface ServerRuntime {
   ignoreUnknownKeys: boolean;
   encodeDefaults: boolean;
   explicitNulls: boolean;
+  /** `features.opentelemetry`: the module installs KtorServerTelemetry. */
+  openTelemetry: boolean;
   /** `sse-headers` entries as Kotlin string literals, in configured order. */
   sseHeaders: [string, string][];
 }
@@ -34,6 +36,7 @@ export function serverRuntime(options: KtorServerOptions): ServerRuntime {
     ignoreUnknownKeys: features["ignore-unknown-keys"],
     encodeDefaults: features["encode-defaults"],
     explicitNulls: features["explicit-nulls"],
+    openTelemetry: features.opentelemetry ?? false,
     sseHeaders: Object.entries(options["sse-headers"] ?? { "Cache-Control": "no-store", "X-Accel-Buffering": "no" }).map(
       ([name, value]) => [kotlinString(name), kotlinString(value)],
     ),
@@ -46,7 +49,10 @@ export function serverRuntime(options: KtorServerOptions): ServerRuntime {
  * `features.errors: false` warns.
  */
 export function checkRuntime(program: Program, options: KtorServerOptions, features: ResolvedFeatures<string>): boolean {
-  if (!options.features.module) reportUnsupportedFeature(program, features, "status-pages", "features.module: false");
+  if (!options.features.module) {
+    reportUnsupportedFeature(program, features, "status-pages", "features.module: false");
+    reportUnsupportedFeature(program, features, "opentelemetry", "features.module: false");
+  }
   else if (!options.features.errors) reportUnsupportedFeature(program, features, "status-pages", "features.errors: false");
   const owned = Object.keys(options["sse-headers"] ?? {}).filter((name) => WRITER_HEADERS.includes(name.toLowerCase()));
   if (owned.length === 0) return true;

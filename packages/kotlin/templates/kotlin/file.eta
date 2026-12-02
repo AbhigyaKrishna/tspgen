@@ -1,8 +1,9 @@
 <%~ include("kotlin/common/header", it) %>
-<% for (const a of [...(it.fileAnnotations ?? []), ...(it.ctx?.options?.["file-annotations"] ?? []).map((a) => a.trim().replace(/^@file:/, ""))]) { %>@file:<%~ a %>
+<% const body = include(it.body, it); const uuidOptIn = it.ctx?.options?.uuid === "kotlin" && ((it.imports ?? []).includes("kotlin.uuid.Uuid") || /\bUuid\b/.test(body)); -%>
+<% for (const a of [...(it.fileAnnotations ?? []), ...(uuidOptIn ? ["OptIn(kotlin.uuid.ExperimentalUuidApi::class)"] : []), ...(it.ctx?.options?.["file-annotations"] ?? []).map((a) => a.trim().replace(/^@file:/, ""))]) { %>@file:<%~ a %>
 <% } %>package <%= it.package %>
 
 <% for (const i of it.imports) { %>import <%= i %>
 <% } %>
 
-<%~ include(it.body, it) %>
+<%~ body %>

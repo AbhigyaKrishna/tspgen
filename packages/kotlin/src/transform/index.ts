@@ -3,7 +3,7 @@ import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic, type EnumMemberNaming } from "../lib.js";
 import { DeclarationBuilder } from "./declarations.js";
 import type { KotlinIR, KtDecl, KtService, KtTypeUse, ScalarStyle } from "./model.js";
-import { SERIALIZED_CLASSES, serializedIn, type DateTimeMapping, type DecimalMapping } from "./type-map.js";
+import { SERIALIZED_CLASSES, serializedIn, type DateTimeMapping, type DecimalMapping, type UuidMapping } from "./type-map.js";
 import { ApiBuilder } from "./operations.js";
 
 export * from "./model.js";
@@ -18,6 +18,8 @@ export interface KotlinTransformOptions {
   validation?: boolean;
   dateTime?: DateTimeMapping;
   decimal?: DecimalMapping;
+  /** String scalars with @format("uuid"): String (default), java.util.UUID or kotlin.uuid.Uuid. */
+  uuid?: UuidMapping;
   unionVariants?: "nested" | "top-level";
   /** Generate the API version constants (default true). */
   apiVersion?: boolean;
@@ -41,6 +43,7 @@ export function resolveKotlinOptions(
     validation: features?.values.validation !== false,
     dateTime: options["date-time"] === "kotlin.time" ? "kotlin.time" : "java.time",
     decimal: options.decimal === "string" ? "string" : "big-decimal",
+    uuid: options.uuid === "java" || options.uuid === "kotlin" ? options.uuid : "string",
     unionVariants: options["union-variants"] === "top-level" ? "top-level" : "nested",
     apiVersion: features?.values["api-version"] !== false,
     scalarStyle: (["typealias", "value-class"] as const).find((s) => s === options["scalar-style"]) ?? "inline",
@@ -58,6 +61,7 @@ export function transformToKotlin(program: Program, api: ApiIR, options: KotlinT
     validation: options.validation,
     dateTime: options.dateTime,
     decimal: options.decimal,
+    uuid: options.uuid,
     unionVariants: options.unionVariants,
     scalarStyle: options.scalarStyle,
     ...(options.features ? { features: options.features } : {}),

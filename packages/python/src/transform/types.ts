@@ -1,4 +1,5 @@
 import type { ConstraintsIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { PyLibraries } from "../lib.js";
 import { pyLiteral, pyString } from "../naming.js";
 
 const SIZED_INTS: Record<string, string> = {
@@ -36,7 +37,7 @@ const SCALARS: Record<string, string> = {
 const INTEGER = /^(u?int(8|16|32|64)|integer|safeint)$/;
 
 /** The Python annotation of a TypeSpec std scalar use, honouring `@encode`. */
-export function scalarText(ref: Extract<TypeRef, { kind: "scalar" }>): string {
+export function scalarText(ref: Extract<TypeRef, { kind: "scalar" }>, libraries?: Partial<PyLibraries>): string {
   const name = ref.name;
   const encoding = ref.encoding ?? ref.custom?.encoding;
   const wire = ref.wireEncoding ?? ref.custom?.wireEncoding;
@@ -64,7 +65,11 @@ export function scalarText(ref: Extract<TypeRef, { kind: "scalar" }>): string {
         break;
     }
   }
-  if (ref.custom?.format === "uuid" && name === "string") return "str";
+  if (name === "string") {
+    const format = ref.custom?.format;
+    if (format === "uuid") return libraries?.uuid === "uuid" ? "_uuid.UUID" : "str";
+    if (format === "email" && libraries?.email === "email-validator") return "_p.EmailStr";
+  }
   return SCALARS[name] ?? "str";
 }
 
@@ -108,6 +113,8 @@ export interface TypeNames {
   reference(id: string): string | undefined;
   typeVar(name: string): string;
   unsupported(what: string, reason: string): void;
+  /** Opt-in scalar libraries (read when mapping, after construction). */
+  readonly libraries?: PyLibraries;
 }
 
 /** Renders TypeRefs as Python annotations; `q` qualifies user declarations (`_m.` outside the models module). */
@@ -148,7 +155,7 @@ export class TypeMapper {
       case "map":
         return `dict[str, ${this.text(ref.of, q)}]`;
       case "scalar": {
-        const text = scalarText(ref);
+        const text = scalarText(ref, this.names.libraries);
         const meta = constraintMetadata(ref.custom?.constraints, false);
         return meta.length ? `_t.Annotated[${text}, ${meta.join(", ")}]` : text;
       }

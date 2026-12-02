@@ -1,4 +1,4 @@
-import { apiVersionOptionSchema, type ApiVersionOption, type Target } from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption, type Target } from "@abhigyakrishna/tspgen-core";
 import {
   apiVersionOf,
   groupsOf,
@@ -27,6 +27,13 @@ export const fastapiServerOptionsSchema = {
   },
 } as const;
 
+export const fastapiServerFeatures = defineFeatures({
+  opentelemetry: {
+    default: false,
+    description: "create_app instruments its application with OpenTelemetry (opentelemetry-instrumentation-fastapi); routers from create_router are instrumented with the application you include them in.",
+  },
+});
+
 export const fastapiServerTarget: Target<PyIR> = {
   name: "@abhigyakrishna/tspgen-python-fastapi-server",
   kind: "server",
@@ -34,6 +41,7 @@ export const fastapiServerTarget: Target<PyIR> = {
   templates: resolve(import.meta.dirname, "../templates"),
   helpers: { fastapi: fastapiHelpers },
   optionsSchema: fastapiServerOptionsSchema,
+  features: fastapiServerFeatures,
   files: (ir, ctx) => {
     const options = ctx.options as FastApiServerOptions;
     const pkg = targetPackage(ir, options.package, "server");

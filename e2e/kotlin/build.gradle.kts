@@ -23,11 +23,15 @@ val ktorModules = listOf(
     "ktor-client-content-negotiation",
 )
 
+// features.opentelemetry (Ktor client and server targets): the OpenTelemetry Ktor 3 instrumentation.
+val openTelemetryKtor = "io.opentelemetry.instrumentation:opentelemetry-ktor-3.0:2.34.0-alpha"
+
 dependencies {
     ktorModules.forEach {
         implementation("io.ktor:$it:$ktor")
         testFixturesImplementation("io.ktor:$it:$ktor")
     }
+    implementation(openTelemetryKtor)
     implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.8.0")
     testFixturesImplementation("org.jetbrains.kotlinx:kotlinx-datetime:0.8.0")
 }
@@ -55,6 +59,8 @@ subprojects {
         "testImplementation"(testFixtures(project(":")))
         ktorModules.forEach { "testImplementation"("io.ktor:$it:$ktor") }
         "testImplementation"("org.jetbrains.kotlinx:kotlinx-datetime:0.8.0")
+        "testImplementation"(openTelemetryKtor)
+        "testImplementation"("io.opentelemetry:opentelemetry-sdk-testing:1.68.0")
         "testImplementation"("io.ktor:ktor-server-test-host:$ktor")
         "testImplementation"("io.ktor:ktor-server-cio:$ktor")
         "testImplementation"("io.ktor:ktor-client-cio:$ktor")

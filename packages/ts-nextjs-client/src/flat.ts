@@ -25,6 +25,7 @@ import { HOOKS_INTERNALS, planFlatReactQuery, QUERIES_INTERNALS, reactQueryNames
 import { nextjsHelpers, queryObjectType } from "./helpers.js";
 import { markWebSockets } from "./websocket.js";
 import { flatShape, infiniteOptions, itemsExpr, pagesLines, pagingPlan, type TsPagingPlan } from "./paging.js";
+import { OTEL_IMPORTS } from "./otel.js";
 import type { PagingView } from "./plan.js";
 import { reportDiagnostic as reportCoreDiagnostic } from "@abhigyakrishna/tspgen-core";
 import type { NextClientOptions } from "./options.js";
@@ -178,8 +179,11 @@ function method(
   next: Record<string, unknown> | undefined,
   paging?: TsPagingPlan,
   exact = false,
+  otel = false,
 ): FlatMethod {
   const { path, body: bodyName } = localNames(op, usesZ);
+  // features.opentelemetry: request() takes the route template naming the operation's span, after the path.
+  const route = otel ? [JSON.stringify(op.path)] : [];
   const query = op.params.filter((p) => p.location === "query");
   // An optional path parameter stays positional: callers pass undefined to leave its segment out.
   const params = path.map((p) => `${p.name}: ${p.type.text}${p.optional ? " | undefined" : ""}`);
@@ -271,6 +275,7 @@ function method(
   const sseArgs = [
     JSON.stringify(op.verb.toUpperCase()),
     urlExpr,
+    ...route,
     bodyName ? bodyArg(op, bodyName) : "undefined",
     extra.length > 0 ? `withParams(${sseInit}, ${paramsObject(headerObject)}, ${paramsObject(cookieObject)})` : sseInit,
     ...(auth ? [auth] : []),
@@ -278,6 +283,7 @@ function method(
   const args = [
     JSON.stringify(op.verb.toUpperCase()),
     urlExpr,
+    ...route,
     bodyName ? bodyArg(op, bodyName, exact) : "undefined",
     withExtra,
     ...(auth ? [auth] : []),
@@ -327,6 +333,7 @@ function method(
     const sendArgs = [
       '"GET"',
       "resolvePageLink(this.baseUrl, link)",
+      ...route,
       "undefined",
       extra.length > 0 ? `withParams(${initArg}, ${paramsObject(headerObject)}, ${paramsObject(cookieObject)})` : initArg,
       ...(auth ? [auth] : []),
@@ -518,6 +525,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
   const exact = ir.exactJson === true && ir.zod && ir.codecsFile !== undefined;
   checkExactJson(ctx, ir);
   const usesZ = validate || dates || exact;
+  const otel = options.features.opentelemetry;
 
   let model: TsInterface | undefined;
   if (options["error-model"]) {
@@ -574,6 +582,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
     ...(options.features.paging && allOps.some((op) => op.paging) ? ["AsyncGenerator", "Set", "String", "resolvePageLink", "requestUrl", "URL"] : []),
     ...(dates ? ["toText"] : []),
     ...(exact ? ["parseJson", "stringifyJson"] : []),
+    ...(otel ? [...OTEL_IMPORTS.map((i) => i.name), "tracedFetch", "URL"] : []),
     ...(auths.size > 0 ? AUTH_LOCALS : []),
     // Key paths (`shopKeys.nodes.all`) are not identifiers; they only matter for the duplicate check below.
     ...(reactQuery
@@ -613,7 +622,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
         if (planned && "reason" in planned) {
           reportCoreDiagnostic(ctx.program, { code: "unsupported-paging", format: { operation: op.id, reason: `${planned.reason} (Next.js flat client)` }, target: NoTarget });
         }
-        const m = method(op, validate, usesZ, auth?.descriptor(op), extras[op.id]?.next, planned && !("reason" in planned) ? planned : undefined, exact);
+        const m = method(op, validate, usesZ, auth?.descriptor(op), extras[op.id]?.next, planned && !("reason" in planned) ? planned : undefined, exact, otel);
         if (m.paging) {
           pagingViews[op.id] = m.paging;
           imports.push(...op.paging!.itemType.imports);
@@ -673,7 +682,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
       path: "client.ts",
       template: "ts/file",
       data: {
-        imports: renderImports("client", [...imports, ...exactJsonImports(ir)], ext, prefix),
+        imports: renderImports("client", [...imports, ...exactJsonImports(ir), ...(otel ? OTEL_IMPORTS : [])], ext, prefix),
         exact,
         body: "ts-nextjs/flat-client",
         clients,
@@ -703,6 +712,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
         usesWithoutUndefined: validate && ops.some((op) => op.body !== undefined),
         usesDates: dates,
         usesLinks: Object.values(pagingViews).some((p) => p.link !== undefined),
+        otel,
       },
     },
     {

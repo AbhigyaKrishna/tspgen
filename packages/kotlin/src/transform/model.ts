@@ -44,6 +44,8 @@ export interface KtTypeUse {
   underlying?: KtTypeUse;
   /** `"value-class"`: values are wrapped (`PetId(raw)`; `id.value` for the raw value). */
   wrapper?: "value-class";
+  /** A `@format("uuid")` string scalar typed by the `uuid` option (not a `@Kotlin.type` mapping to the same class). */
+  uuid?: "java" | "kotlin";
   /** Classes whose generated serializers this type needs though it does not name them (typealiases of java.time). */
   needs?: string[];
 }

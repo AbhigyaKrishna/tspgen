@@ -37,6 +37,16 @@ function numericBounds(ref: TypeRef, constraints: ConstraintsIR, ir: GoIR): stri
   return tags;
 }
 
+/** Validator tags for `@format("email")`/`@format("uuid")` strings and `url` scalars that stay plain Go strings. */
+function formatTags(ref: TypeRef, ir: GoIR): string[] {
+  if (ref.kind !== "scalar" || ref.encoding || ref.wireEncoding) return [];
+  if (typeUse(ref, ir, "").text !== typeUse({ ...ref, custom: undefined }, ir, "").text) return [];
+  if (ref.name === "url") return ["url"];
+  if (ref.name !== "string") return [];
+  const format = ref.custom?.format;
+  return format === "email" || format === "uuid" ? [format] : [];
+}
+
 function valueTags(ref: TypeRef, constraints: ConstraintsIR, ir: GoIR): string[] {
   const tags: string[] = [];
   for (const [tag, value] of [
@@ -45,7 +55,7 @@ function valueTags(ref: TypeRef, constraints: ConstraintsIR, ir: GoIR): string[]
   ] as const) {
     if (value !== undefined) tags.push(`${tag}=${value}`);
   }
-  tags.push(...numericBounds(ref, constraints, ir));
+  tags.push(...numericBounds(ref, constraints, ir), ...formatTags(ref, ir));
   if (ref.kind === "array" || ref.kind === "map") {
     tags.push("dive", ...typeTags(ref.of, ir));
   } else if (ref.kind === "literal" && ref.value !== null) {
