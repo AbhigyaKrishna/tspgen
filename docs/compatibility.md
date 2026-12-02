@@ -1,6 +1,6 @@
 # Implementation compatibility matrix
 
-This matrix describes **tspgen 0.5.0**, audited against implementation and tests on 2026-12-02.
+This matrix describes **tspgen 0.5.1**, audited against implementation and tests on 2026-12-03.
 It covers the shipped Kotlin, TypeScript, Go and Python emitters, rather than the capabilities of the
 TypeSpec compiler or other emitters. The repository pins
 `@typespec/compiler` and `@typespec/http` **1.16.0**, and versioning/events/streams/SSE

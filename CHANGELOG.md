@@ -5,6 +5,48 @@ All packages (`@abhigyakrishna/tspgen-core`, `-kotlin`, `-kotlin-ktor-server`, `
 `-python`, `-python-httpx-client`, `-python-fastapi-server`, `-python-django-server`)
 are released together with the same version.
 
+## 0.5.1 — 2026-12-03
+
+### Added
+
+- **TypeScript** (`-typescript`, `-ts-nextjs-client`):
+  - `@abhigyakrishna/tspgen-typescript/invalid-name` diagnostic rejecting non-identifier or path-traversal `@TS.name` values.
+  - `@abhigyakrishna/tspgen-ts-nextjs-client/invalid-error-class` diagnostic rejecting invalid `error-class` identifiers.
+- **Kotlin** (`-kotlin-ktor-client`, `-kotlin-ktor-server`):
+  - Bounded JSON Lines reading (`readBoundedLine` / `JsonLineTooLongException`, default `maxLineLength` 64 KiB client / 100 KiB server, answering HTTP 413 on the server when exceeded).
+- **Python** (`-python-httpx-client`, `-python-fastapi-server`):
+  - `max-response-size` option on `-python-httpx-client` (bytes, default `0`: unlimited): buffered response bodies above it raise `ApiError`.
+  - `max-body-size` option on `-python-fastapi-server` (bytes, default 1 MiB): non-streamed request bodies above it get HTTP 413.
+
+### Fixed
+
+Security, correctness, and performance fixes from a full audit across all 15 packages, each with regression tests:
+
+- **Core (`@abhigyakrishna/tspgen-core`)**:
+  - Reject output paths escaping the output directory (`..`, absolute paths, NUL bytes, manifest overwrites) in `writeOutputs` and `runPipeline`, and clear stale `outputDirs` when all files are removed.
+  - Prevent prototype pollution in `mergeMeta` and guard feature lookups with `Object.hasOwn`.
+  - Preserve extra properties on anonymous models spreading one named model; collect multi-level `@discriminator` inheritance; collect `paging.itemType` under response visibility (`payloadVisibility`).
+  - Fix generic template collection: stop permanently caching failed mutually recursive generic declarations, stop leaking first-instance scalar constraints onto template properties, and include literal arguments in `templateArgsName`.
+  - Fix `collectDefault` for union-typed arrays/tuples and empty `fromISO` arguments; guard recursive union defaults against cycles.
+  - Handle `{/path}.json` and literal `?query` components in `pathTemplateSegments`, normalize JSON media-type detection, report `file-in-json` and `unsupported-multipart-base` on response bodies, and disambiguate multiple response content-type hints.
+  - Make `lineComments` linear-time with CR/LS/PS handling, strip trailing punctuation in `pascal`, report formatter failures via diagnostics, and resolve ESM conditional `exports` in the module loader.
+- **Kotlin (`@abhigyakrishna/tspgen-kotlin`, `-kotlin-ktor-client`, `-kotlin-ktor-server`)**:
+  - Models: treat `decimal`/`decimal128` as JSON numbers in untagged unions under `precise-numbers`; wrap `java.time`, `BigDecimal`, and `ULong` deserializers to throw `SerializationException`; format `BigDecimalAsStringSerializer` with `toPlainString()`; avoid invalid `TSerializer.nullable` on unconstrained generic `json-class` models; propagate `@file:UseSerializers` for `OptionalValue` and `List` of `java.time` typealiases; deduplicate colliding enum and open-enum constant names; escape nested `/*` and `*/` in KDoc comments; hoist regexes, date formatters, `knownKeys`, and untagged-union literals.
+  - Ktor client: guard cross-origin `nextLink` requests with `isSameOrigin` so credentials and `Authorization`/`Cookie` headers are not leaked; reject `.`/`..` path segments; validate `file.contentType` in multipart headers; qualify `this@<Group>Client` references against parameter shadowing; clamp SSE retry delays, guard `MAX_SSE_SIZE` overflow, and sanitize `Last-Event-ID`; sort sealed success variants by specificity, disambiguate shared statuses by `Content-Type`, and preserve declared `problem+json` typed errors (including in scoped streams); install `modelSerializersModule` in `paramJson`; escape `/*`/`*/` in `apiVersion` doc comments; implement `readBoundedLine` over `readLineTo` for Ktor 3 compatibility.
+  - Ktor server: check `Content-Type` before parsing JSON bodies; sanitize multipart response `contentType` against CRLF/NUL injection; scope `installAuthCombinations` per service/route-set, evaluate delegates lazily, and replay failed delegates onto the outer context to preserve challenges without accessing Ktor internals; enforce `api-version` on WebSocket handshakes; install `modelSerializersModule` in `paramJson`; route non-exploded query lists via DSL in `resources` style and skip unused `@Resource` classes; reject empty required `{+path}` tailcards; validate `file.contentTypes` and support optional file bodies in `receiveFile`; qualify `Flow` when a model is named `Flow`.
+- **TypeScript (`@abhigyakrishna/tspgen-typescript`, `-ts-nextjs-client`, `-ts-express-server`)**:
+  - Models: escape import specifiers and reject path-traversal `@TS.name` values; reject huge-exponent integers in `toIntegerText` without OOM/`RangeError` and harden the `stringifyJson` fallback against injection; fix `bigint` bounds (exclusive, fractional, exact, non-numeric) and preserve array bounds on `exactKeys`; avoid stack overflow on recursive unions in `isStructured()` and recursive models in `objectDefaultable()`; deduplicate colliding enum keys and emit valid code for empty enums; escape `*/` and newlines in JSDoc comments and banners.
+  - Next.js client: strip credentials and `Authorization`/`Cookie` headers on cross-origin `nextLink` URLs and fix flat-client `resolveAuth` URL handling; escape `pathExpr` literals and server-client env values; account for header and cookie parameters in flat Effect client `optionsIndex` so `AbortSignal` cancels fetches; preserve `Date` and `bigint` values in React Query `keyPart` and `useInfiniteQuery` keys; import union-variant codec schemas in flat clients, encode constrained codec path params and SSE bodies, and support Effect clients with `big-numbers` without `zod`; clamp SSE retry delays and remove WebSocket abort listeners on close.
+  - Express server: enforce `maxLineLength` (413) in `jsonLinesBody`, reject empty multipart boundaries and excessive part counts (413), and strip CR/LF/NUL from multipart filenames and SSE events; validate structured JSON parameters, `Date[]` codecs/constraints/unix timestamps, and `@encode(string)` `int64` params with `big-numbers: bigint`; reject `Infinity`/`-Infinity` and invalid UTF-8/charsets on raw streams; fix compound auth (`[ApiKey, Basic] | NoAuth`) and ignore `Object.prototype` properties in `authorize`; enforce `apiVersion` on WebSocket handshakes, fix WebSocket and root optional wildcard route sorting, and allow commas in single-variable WebSocket paths; hoist Effect body/response schemas and fix `close` listener leaks across backpressure drains.
+- **Go (`@abhigyakrishna/tspgen-go`, `-go-nethttp-client`, `-go-nethttp-server`, `-go-gin-server`)**:
+  - Models & runtime: reject huge decimal exponents, handle case-variant JSON keys, fix wire durations, delimited array defaults, and union `jsonKinds`; reserve parameter runtime helpers and API version constants against identifier clashes; quote `modelsDir` paths with spaces in `go.mod` `replace` directives; escape `/*`/`*/` in comments.
+  - net/http client: guard `FromLink` against cross-origin credential leaks, map paging errors, and handle paging edge cases; support custom-only auth schemes in HTTP and WebSocket clients; reject `.`/`..` path segments; handle bare CR in SSE and bound streamed bodies; support multi-variable RFC 6570 path templates.
+  - net/http & Gin servers: support `CustomAuth` combined with `NoAuth`; fix grouped `net/http` server compilation with `features.opentelemetry`; fix `ServeMux` cross-length catch-all conflict detection while allowing `{x}` + `{+rest}`; guard nil branches on shared-status responses and handle model response headers; fix Gin OpenTelemetry status and byte counting; bound request bodies and JSON Lines.
+- **Python (`@abhigyakrishna/tspgen-python`, `-python-httpx-client`, `-python-fastapi-server`, `-python-django-server`)**:
+  - Models & runtime: generate unique names for duplicate namespace interfaces and colliding `Client.__init__` parameters; enforce timezone-aware `utcDateTime`; fix scalar shadowing, recursive unions, wrapper bases, `@encode(string)` integer bounds, and snake_case/camelCase alias clashes; sanitize SSE frames/headers/IDs against CR/LF injection, reject non-ASCII SSE retry values, bound JSON Lines and SSE parser buffers, reject extreme timestamp/duration and deeply nested JSON payloads, strictly validate `Base64UrlBytes`, percent-encode `.`/`..` path segments, and format exact `Decimal` parameters without float rounding.
+  - httpx client: strip credentials and `Authorization`/`Cookie` headers on cross-origin `nextLink` URLs, detect repeated paging links/tokens, percent-encode cookie values, clamp SSE retry delays, and handle SSE reconnect failures cleanly.
+  - FastAPI & Django servers: decode all FastAPI parameters after authentication (answering 400 on invalid values) and serve `HEAD` routes; route Django operations by positional path shape regardless of parameter names.
+
 ## 0.5.0 — 2026-12-02
 
 ### Added
