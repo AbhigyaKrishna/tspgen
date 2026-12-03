@@ -316,6 +316,16 @@ func (o *Optional[T]) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+<% if (it.xml) { %>
+func (o *Optional[T]) decodePresent(decode func(target any) error) error {
+	var value T
+	if err := decode(&value); err != nil {
+		return err
+	}
+	*o = OptionalOf(value)
+	return nil
+}
+<% } %>
 func (o Optional[T]) presence() (any, int) {
 	if o.state != presenceValue {
 		return nil, o.state

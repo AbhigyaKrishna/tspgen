@@ -7,6 +7,10 @@ export interface NextFetchOptions {
   tags?: string[];
 }
 
+<% if (it.features.retry) { -%>
+<%~ include("ts-nextjs/retry-options", {}).trimEnd() %>
+
+<% } -%>
 /** Client-wide fetch options (init in ClientOptions): every RequestInit field but method, body, headers, signal and window. */
 export interface RequestDefaults extends Omit<globalThis.RequestInit, "method" | "body" | "headers" | "signal" | "window"> {
   next?: NextFetchOptions;
@@ -16,7 +20,20 @@ export interface RequestDefaults extends Omit<globalThis.RequestInit, "method" |
 export interface RequestOptions extends RequestDefaults {
   signal?: AbortSignal;
   headers?: globalThis.HeadersInit;
+<% if (it.features.retry) { -%>
+  /** Retry policy of this call (default: the client's). */
+  retry?: RetryOptions | false;
+<% } -%>
+<% if (it.helpers.conditions) { -%>
+  /** If-Match, If-None-Match, If-Modified-Since, If-Unmodified-Since of operations declaring them. */
+  conditions?: RequestConditions;
+<% } -%>
 }
+
+<% if (it.helpers.conditions || it.helpers.repeatability || it.helpers.patch) { -%>
+<%~ include("ts-nextjs/request-helpers", { helpers: it.helpers, zod: it.zod }).trimEnd() %>
+
+<% } -%>
 
 /**
  * `options` without `method`, `body`, `headers` or `window`: `RequestOptions` excludes them at the type level, but a
@@ -24,11 +41,17 @@ export interface RequestOptions extends RequestDefaults {
  * into fetch's init so they can never override the client's own `method`/`headers`/`body` or leak `window` through.
  */
 function safeInit(options: RequestOptions): RequestOptions {
+<% if (it.helpers.conditions) { -%>
+  if (options.conditions !== undefined) throw new TypeError("The operation declares no conditional headers");
+<% } -%>
   const rest = { ...options } as Record<string, unknown>;
   delete rest["method"];
   delete rest["body"];
   delete rest["headers"];
   delete rest["window"];
+<% if (it.features.retry) { -%>
+  delete rest["retry"];
+<% } -%>
   return rest as RequestOptions;
 }
 <% if (it.apiVersion?.in === "query") { -%>
@@ -56,6 +79,10 @@ export interface ClientOptions {
   headers?: HeadersInput;
   /** Fetch options for every request (credentials, cache, next, …); per-call options override them. */
   init?: RequestDefaults;
+<% if (it.features.retry) { -%>
+  /** Retry policy; nothing is retried when unset. */
+  retry?: RetryOptions;
+<% } -%>
 <% if (it.apiVersion) { -%>
   /**
    * Value of the <%= it.apiVersion.name %> <%= it.apiVersion.in === "header" ? "header" : "query parameter" %> of versioned services: the version the client was generated for unless set;
@@ -153,10 +180,14 @@ export interface <%= c.auth.name %> {
 }
 <% } -%>
 
+<% const options = c.auth ? `ClientOptions<${c.auth.name}>` : "ClientOptions"; -%>
 <%~ it.h.jsdoc(c.docs) %>export class <%= c.name %> {
   private readonly baseUrl: string;
   private readonly doFetch: typeof fetch;
   private readonly headers: HeadersInput | undefined;
+<% if (it.features.retry) { -%>
+  private readonly retry: RetryOptions | undefined;
+<% } -%>
 <% if (c.apiVersion) { -%>
   private readonly defaultApiVersion: string | undefined;
 <% } -%>
@@ -168,11 +199,11 @@ export interface <%= c.auth.name %> {
 <% } -%>
 <% if (c.auth) { -%>
   /** The options' auth, customAuth and onUnauthorized. */
-  private readonly auth: ClientOptions<<%= c.auth.name %>>;
+  private readonly auth: <%~ c.server ? `Omit<${options}, "baseUrl">` : options %>;
 <% } -%>
 
-  constructor(options: ClientOptions<% if (c.auth) { %><<%= c.auth.name %>><% } %>) {
-    this.baseUrl = options.baseUrl.replace(/\/$/, "");
+  constructor(options: <%~ c.server ? `Omit<${options}, "baseUrl"> & ${c.server.members}${c.server.required ? "" : " = {}"}` : options %>) {
+    this.baseUrl = <%~ c.server ? `(${c.server.expr("options")})` : "options.baseUrl" %>.replace(/\/$/, "");
     const doFetch: typeof fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     const defaults = options.init;
     // Client-wide fetch options sit under each request's own.
@@ -184,6 +215,9 @@ export interface <%= c.auth.name %> {
           return doFetch(input, { ...defaults, ...init, ...(next ? { next } : {}) } as globalThis.RequestInit);
         };
     this.headers = options.headers;
+<% if (it.features.retry) { -%>
+    this.retry = options.retry;
+<% } -%>
 <% if (c.apiVersion) { -%>
     this.defaultApiVersion = options.apiVersion === false ? undefined : (options.apiVersion ?? <%~ c.apiVersion %>);
 <% } -%>
@@ -213,7 +247,7 @@ export interface <%= c.auth.name %> {
 <% if (m.stream) { -%>
   async *<%= m.name %>(<%~ m.params %>): <%~ m.returnType %> {
 <% } else { -%>
-  <% if (m.void || m.checks.length > 0 || m.decode || m.read || m.variants) { %>async <% } %><%= m.name %>(<%~ m.params %>): Promise<<%~ m.returnType %>> {
+  <% if (m.void || m.headBoolean || m.checks.length > 0 || m.decode || m.read || m.variants) { %>async <% } %><%= m.name %>(<%~ m.params %>): Promise<<%~ m.returnType %>> {
 <% } -%>
 <% for (const check of m.checks) { -%>
     <%~ check %>
@@ -251,6 +285,14 @@ export interface <%= c.auth.name %> {
 <% } else if (m.read) { -%>
     const response = await this.request(<%~ m.args %>);
     return <%~ m.read %>;
+<% } else if (m.headBoolean) { -%>
+    try {
+      await this.request(<%~ m.args %>);
+      return true;
+    } catch (error) {
+      if (error instanceof <%= e.name %> && error.status === 404) return false;
+      throw error;
+    }
 <% } else if (m.void) { -%>
     await this.request(<%~ m.args %>);
 <% } else if (m.decode) { -%>
@@ -352,7 +394,7 @@ export interface <%= c.auth.name %> {
     }
 <% } -%>
 <% if (it.usesAccept) { -%>
-    // A stream's Accept (text/event-stream, application/jsonl), unless a header sets one.
+    // The operation's Accept (a stream's, or the media types it reads), unless a header sets one.
     if (accept !== undefined && !headers.has("accept")) headers.set("accept", accept);
 <% } -%>
 <% if (it.usesSse) { -%>
@@ -380,9 +422,9 @@ export interface <%= c.auth.name %> {
       const existing = headers.get("cookie");
       headers.set("cookie", existing ? `${existing}; ${cookies}` : cookies);
     }
-    const response = await <%= it.otel ? "tracedFetch(this.doFetch, " : "this.doFetch(" %><%~ c.apiVersion && it.apiVersion.in === "query" ? "withApiVersion(url, this.defaultApiVersion)" : "url" %>, {
+    const response = await <%~ it.features.retry ? "withRetry(() => " : "" %><%= it.otel ? "tracedFetch(this.doFetch, " : "this.doFetch(" %><%~ c.apiVersion && it.apiVersion.in === "query" ? "withApiVersion(url, this.defaultApiVersion)" : "url" %>, {
 <% } else { -%>
-    const response = await <%= it.otel ? "tracedFetch(this.doFetch, " : "this.doFetch(" %><%~ (() => { const u = it.usesLinks ? "url" : "`${this.baseUrl}${path}`"; return c.apiVersion && it.apiVersion.in === "query" ? `withApiVersion(${u}, this.defaultApiVersion)` : u; })() %>, {
+    const response = await <%~ it.features.retry ? "withRetry(() => " : "" %><%= it.otel ? "tracedFetch(this.doFetch, " : "this.doFetch(" %><%~ (() => { const u = it.usesLinks ? "url" : "`${this.baseUrl}${path}`"; return c.apiVersion && it.apiVersion.in === "query" ? `withApiVersion(${u}, this.defaultApiVersion)` : u; })() %>, {
 <% } -%>
       ...safeInit(options),
       method,
@@ -392,7 +434,7 @@ export interface <%= c.auth.name %> {
       // A streamed request body needs half-duplex fetch (Node, Chromium over HTTP/2).
       ...(raw && body.body instanceof ReadableStream ? { duplex: "half" } : {}),
 <% } -%>
-    }<%= it.otel ? ", headers, route" : "" %>);
+    }<%= it.otel ? ", headers, route" : "" %>)<%~ it.features.retry ? `, method, ${it.usesUploads ? "raw && body.body instanceof ReadableStream" : "false"}, options.signal, options.retry ?? this.retry)` : "" %>;
 <% if (c.auth) { -%>
     // Once per call, unless the body was a stream (it cannot be sent twice).
     const onUnauthorized = this.auth.onUnauthorized;
@@ -416,6 +458,10 @@ export interface <%= c.auth.name %> {
 <% for (const qs of it.querySchemas) { -%>
 const <%= qs.name %> = <%~ qs.schema %>;
 <% } -%>
+
+<% } -%>
+<% if (it.features.retry) { -%>
+<%~ include("ts-nextjs/retry", {}).trimEnd() %>
 
 <% } -%>
 <% if (it.usesLinks) { -%>
@@ -460,6 +506,10 @@ interface PartSpec {
   multi: boolean;
   /** Declared content type: given to untyped blobs of a file part; a JSON part's (application/json when absent). */
   contentType?: string;
+<% if (it.partEncode) { -%>
+  /** The value as sent (dates in their declared form). */
+  encode?: (value: unknown) => unknown;
+<% } -%>
 }
 
 /**
@@ -467,13 +517,16 @@ interface PartSpec {
  * with their name (the part name for a plain Blob) and, when untyped, the part's declared content type; multi
  * parts append every item; absent parts are skipped.
  */
-function toFormData(value: object, parts: readonly PartSpec[]): globalThis.FormData {
+function toFormData(<%= it.partEncode ? "source" : "value" %>: object, parts: readonly PartSpec[]): globalThis.FormData {
   const form = new globalThis.FormData();
-  const record = value as Record<string, unknown>;
+  const record = <%= it.partEncode ? "source" : "value" %> as Record<string, unknown>;
   for (const part of parts) {
     const raw = record[part.key ?? part.name];
     if (raw === undefined || raw === null) continue;
-    for (const item of part.multi && Array.isArray(raw) ? raw : [raw]) {
+    for (const <%= it.partEncode ? "value" : "item" %> of part.multi && Array.isArray(raw) ? raw : [raw]) {
+<% if (it.partEncode) { -%>
+      const item: unknown = part.encode ? part.encode(value) : value;
+<% } -%>
       if (part.kind === "file") {
         const blob = item as globalThis.Blob;
         const name = typeof globalThis.File !== "undefined" && blob instanceof globalThis.File ? blob.name : part.name;
@@ -490,7 +543,7 @@ function toFormData(value: object, parts: readonly PartSpec[]): globalThis.FormD
 
 <% } -%>
 <% if (it.reads.length > 0 || it.jsonLinesResponses || it.jsonLinesRequests || it.rawStreamResponses.length > 0 || it.rawStreamRequests) { -%>
-<%~ include("ts-nextjs/readers", { exact: it.exact, exported: false, reads: it.reads, jsonLinesRequests: it.jsonLinesRequests, jsonLinesResponses: it.jsonLinesResponses, rawStreamResponses: it.rawStreamResponses, rawStreamRequests: it.rawStreamRequests }) %>
+<%~ include("ts-nextjs/readers", { exact: it.exact, itemEncode: it.itemEncode, partDecode: it.partDecode, exported: false, reads: it.reads, jsonLinesRequests: it.jsonLinesRequests, jsonLinesResponses: it.jsonLinesResponses, rawStreamResponses: it.rawStreamResponses, rawStreamRequests: it.rawStreamRequests }) %>
 <% } -%>
 <% if (it.usesWebSockets) { -%>
 <%~ include("ts-nextjs/websocket", { exported: true }) %>
@@ -503,7 +556,10 @@ function toFormData(value: object, parts: readonly PartSpec[]): globalThis.FormD
 
 <% } -%>
 async function toError(response: Response): Promise<<%= e.name %>> {
-<% if (it.exact) { -%>
+<% if (it.errorXml.length > 0) { -%>
+  const text = await response.text().catch(() => "");
+  const body = (response.headers.get("content-type") ?? "").toLowerCase().includes("xml") ? xmlErrorBody(text) : jsonErrorBody(text);
+<% } else if (it.exact) { -%>
   const body: unknown = await response.text().then(parseJson).catch(() => undefined);
 <% } else { -%>
   const body: unknown = await response.json().catch(() => undefined);
@@ -532,6 +588,28 @@ function isErrorBody(value: unknown): value is <%= e.model %> {
 }
 <% } -%>
 
+<% if (it.errorXml.length > 0) { -%>
+function jsonErrorBody(text: string): unknown {
+  try {
+    return <%= it.exact ? "parseJson" : "JSON.parse" %>(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/** An XML error body as the first declared type it fits, else its text. */
+function xmlErrorBody(text: string): unknown {
+  for (const type of <%~ JSON.stringify(it.errorXml) %> as const) {
+    try {
+      return decodeXml(type, text);
+    } catch {
+      // not this type
+    }
+  }
+  return text;
+}
+
+<% } -%>
 <% if (it.usesUnions) { -%>
 /** A JSON response body; an empty one is undefined. */
 async function readJson(response: Response): Promise<unknown> {

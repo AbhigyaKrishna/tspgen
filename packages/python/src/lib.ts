@@ -24,6 +24,10 @@ export const pythonFeatures = defineFeatures({
     default: false,
     description: "Expose custom declared HTTP streams (HttpStream with bytes or string bodies) as iterables of bytes or str chunks; application code owns record framing.",
   },
+  "package-files": {
+    default: false,
+    description: "Emit pyproject.toml and README.md beside the models package, for the packages written to the same directory (options package-name, package-version).",
+  },
   "lifecycle-models": {
     default: false,
     description: "Generate lifecycle-specific request/read payload models (HTTP visibility, PATCH optionality).",
@@ -43,6 +47,8 @@ export interface PythonEmitterOptions extends LanguageEmitterOptions {
   extra?: ExtraPolicy;
   uuid?: PyLibraries["uuid"];
   email?: PyLibraries["email"];
+  "package-name"?: string;
+  "package-version"?: string;
 }
 
 const optionsSchema = {
@@ -75,6 +81,19 @@ const optionsSchema = {
       default: "str",
       description: "String scalars with @format(\"email\"): plain str, or pydantic.EmailStr (validated when decoding; needs the email-validator package).",
     },
+    "package-name": {
+      type: "string",
+      nullable: true,
+      pattern: "^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$",
+      description: "Distribution name in pyproject.toml (features.package-files); by default the models package's, with hyphens.",
+    },
+    "package-version": {
+      type: "string",
+      nullable: true,
+      pattern: "^[0-9][0-9A-Za-z.+!-]*$",
+      default: "0.1.0",
+      description: "Distribution version in pyproject.toml (features.package-files).",
+    },
     targets: {
       type: "array",
       nullable: true,
@@ -105,6 +124,14 @@ export const $lib = createTypeSpecLibrary({
     "unsupported-paging": {
       severity: "warning",
       messages: { default: paramMessage`No paging helpers for '${"id"}': ${"reason"}.` },
+    },
+    "unsupported-mock": {
+      severity: "warning",
+      messages: { default: paramMessage`The mock of '${"id"}' answers 501: no sample value for ${"reason"}.` },
+    },
+    "duplicate-version": {
+      severity: "error",
+      messages: { default: paramMessage`Versions '${"first"}' and '${"second"}' both become '${"name"}' in Python package names; rename one, or generate a single version.` },
     },
     "invalid-package": {
       severity: "error",

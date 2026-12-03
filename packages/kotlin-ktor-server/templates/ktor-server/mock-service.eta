@@ -1,0 +1,12 @@
+/** Answers every operation of [<%= it.unit.serviceName %>] with a fixed sample value. */
+<%= it.h.visibility(it) %>open class Mock<%= it.unit.serviceName %> : <%= it.unit.serviceName %> {
+<% it.methods.forEach((m, i) => { -%>
+<% if (i > 0) { -%>
+
+<% } -%>
+<%~ it.h.annotations(m.annotations, "    ") %>    override suspend fun <%= m.name %>(<%~ m.params %>)<%~ m.result %><% if (m.body) { %> =
+        <%~ m.body %>
+<% } else { %> {}
+<% } -%>
+<% }) -%>
+}

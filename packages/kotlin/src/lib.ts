@@ -47,6 +47,10 @@ export const kotlinFeatures = defineFeatures({
     default: true,
     description: "Generate sealed wrappers with JSON serializers for untagged unions. Ambiguous JSON is rejected.",
   },
+  "package-files": {
+    default: false,
+    description: "Generate build.gradle.kts, settings.gradle.kts and a README.md publishing the generated code as one library (package-name, package-version).",
+  },
   ...coreFeatures,
   validation: {
     default: true,
@@ -79,6 +83,8 @@ export interface KotlinEmitterOptions extends CoreEmitterOptions {
   "union-variants"?: "nested" | "top-level";
   "scalar-style"?: "inline" | "typealias" | "value-class";
   uuid?: "string" | "java" | "kotlin";
+  "package-name"?: string;
+  "package-version"?: string;
 }
 
 const optionsSchema = {
@@ -195,6 +201,19 @@ const optionsSchema = {
         "requires all generated code (models and every target's output) to compile in ONE Gradle module: it " +
         "breaks layouts where models-output-dir / a target's output-dir point at different modules.",
     },
+    "package-name": {
+      type: "string",
+      nullable: true,
+      pattern: "^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+$",
+      description: 'features.package-files: the library\'s Maven coordinates, "group:artifact" (default "<package>:<last segment of package>").',
+    },
+    "package-version": {
+      type: "string",
+      nullable: true,
+      minLength: 1,
+      default: "0.1.0",
+      description: "features.package-files: the library's version.",
+    },
     "file-annotations": {
       type: "array",
       items: { type: "string" },
@@ -247,6 +266,24 @@ export const $lib = createTypeSpecLibrary({
       severity: "error",
       messages: {
         default: paramMessage`Model '${"id"}' is generated as '${"fqn"}', the exception the generated checks throw. Rename it with @Kotlin.name.`,
+      },
+    },
+    "unsupported-xml": {
+      severity: "warning",
+      messages: {
+        default: paramMessage`Operation '${"operation"}' is skipped: its XML body cannot be generated (${"reason"}).`,
+      },
+    },
+    "ambiguous-route": {
+      severity: "warning",
+      messages: {
+        default: paramMessage`Operations ${"operations"} share the route ${"route"} and differ neither by response nor by request content types; the Ktor server only reaches the first.`,
+      },
+    },
+    "mock-sample": {
+      severity: "warning",
+      messages: {
+        default: paramMessage`The mock of '${"operation"}' throws NotImplementedError: ${"reason"}.`,
       },
     },
     "http-file-conflict": {

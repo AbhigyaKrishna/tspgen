@@ -12,7 +12,7 @@ export const kotlinLanguage: LanguageModule<KotlinIR> = {
   helpers: kotlinHelpers,
   features: kotlinFeatures,
   movedOptions: kotlinMovedOptions,
-  ir: { tuples: true, wireEncodings: true, exactLiterals: true, fileResponses: true, multipartResponses: true, jsonLines: true, streamingResponses: true, rawStreams: true, payloadVisibility: true },
+  ir: { tuples: true, wireEncodings: true, exactLiterals: true, fileResponses: true, multipartResponses: true, jsonLines: true, streamingResponses: true, rawStreams: true, payloadVisibility: true, xml: true, uniqueGroups: true },
   transform: (api, ctx) => transformToKotlin(ctx.program, api, resolveKotlinOptions(ctx.options, ctx.features)),
   format: (_path, content) =>
     content.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim() + "\n",

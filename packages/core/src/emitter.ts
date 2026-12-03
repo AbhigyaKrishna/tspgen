@@ -1,7 +1,9 @@
-import { resolvePath, type EmitContext } from "@typespec/compiler";
+import { NoTarget, resolvePath, type EmitContext } from "@typespec/compiler";
+import { reportDiagnostic } from "./lib.js";
 import { checkMovedOptions } from "./moved-options.js";
 import { coreMovedOptions, type CoreEmitterOptions } from "./options.js";
 import { loadPlugins } from "./plugins/load.js";
+import { loadVersioning, serviceVersions } from "./ir/versioning.js";
 import type { TspGenPlugin } from "./plugins/plugin.js";
 import { normalizeDir } from "./output/manifest.js";
 import { runPipeline } from "./pipeline/run.js";
@@ -32,18 +34,39 @@ export async function emitLanguage<L>(
   const templateDir = options["template-dir"];
   const dir = (spec: string | undefined) => (spec ? resolveOutputDir(spec, baseDir, context.emitterOutputDir) : undefined);
   const modelsDir = dir(options["models-output-dir"]);
-  await runPipeline<L>({
-    program,
-    outputDir: context.emitterOutputDir,
-    language,
-    targets: [
-      ...builtinTargets.map((target) => ({ target, options: {}, ...(modelsDir ? { outputDir: modelsDir } : {}) })),
-      ...targets.map((t) => ({ ...t, ...(t.outputDir ? { outputDir: dir(t.outputDir) } : {}) })),
-    ],
-    plugins: plugins as TspGenPlugin<L>[],
-    templateDir: templateDir ? resolvePath(baseDir, templateDir) : undefined,
-    emitterOptions: { ...options },
-  });
+  const run = (version?: string) => {
+    const within = (path: string) => (version === undefined ? path : resolvePath(path, version));
+    const targetDir = (path: string | undefined) => (path ? { outputDir: within(path) } : {});
+    return runPipeline<L>({
+      program,
+      outputDir: within(context.emitterOutputDir),
+      language,
+      targets: [
+        ...builtinTargets.map((target) => ({ target, options: {}, ...targetDir(modelsDir) })),
+        ...targets.map((t) => ({ ...t, ...targetDir(dir(t.outputDir)) })),
+      ],
+      plugins: plugins as TspGenPlugin<L>[],
+      templateDir: templateDir ? resolvePath(baseDir, templateDir) : undefined,
+      emitterOptions: { ...options, ...(version === undefined ? {} : { version, "all-versions": version }) },
+    });
+  };
+  if (options.version !== "all") return run();
+  const loaded = await loadVersioning(program);
+  if (loaded.failed) return;
+  const versions = serviceVersions(program, loaded.versioning);
+  // A version named "all" is selected like any other.
+  if (versions.length === 0 || versions.includes("all")) return run();
+  const clash = versions.find((v, i) => versions.findIndex((other) => versionKey(other) === versionKey(v)) < i);
+  if (clash !== undefined) {
+    reportDiagnostic(program, { code: "version-name-clash", format: { version: clash }, target: NoTarget });
+    return;
+  }
+  for (const version of versions) await run(version);
+}
+
+/** What versions generated side by side must differ in: names become directories, packages and modules. */
+function versionKey(version: string): string {
+  return version.toLowerCase().replace(/[^a-z0-9]+/g, "_");
 }
 
 /** `{project-root}` / `{emitter-output-dir}` interpolated; relative paths resolve against the project root. */

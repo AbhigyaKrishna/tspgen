@@ -1,0 +1,15 @@
+"""Serves the mock services: ``python -m <%= it.packageName %>`` (needs uvicorn)."""
+
+from __future__ import annotations
+
+import os
+
+from .mocks import MockAuthenticator, mock_services
+from .routes import create_app
+
+app = create_app(**mock_services(), authenticator=MockAuthenticator())
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8000")))

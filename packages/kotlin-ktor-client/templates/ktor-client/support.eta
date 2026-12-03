@@ -67,9 +67,32 @@ internal suspend fun HttpResponse.errorMessage(): String {
     if (!isProblem()) return text
     return runCatching { Json.parseToJsonElement(text).jsonObject["detail"]?.jsonPrimitive?.contentOrNull }.getOrNull() ?: text
 }
+<% if (it.xml) { -%>
+
+/** The charset of an XML response's content type; the document itself declares it otherwise. */
+internal fun HttpResponse.xmlCharset(): String? = contentType()?.charset()?.name()
+<% } -%>
+<% if (it.mergePatch) { -%>
+
+/**
+ * A merge-patch body whose properties at [nulls] are null. They are named by their JSON name, nested ones by a JSON
+ * Pointer ("/address/street"); objects on the way are added when missing.
+ */
+internal fun mergePatch(value: JsonElement?, nulls: Set<String>): TextContent {
+    fun set(target: JsonElement?, path: List<String>): JsonObject {
+        val fields = target as? JsonObject ?: emptyMap()
+        val key = path.first()
+        return JsonObject(fields + (key to if (path.size == 1) JsonNull else set(fields[key], path.drop(1))))
+    }
+    val patch = nulls.fold(value ?: JsonObject(emptyMap())) { patch, name ->
+        set(patch, if (name.startsWith("/")) name.drop(1).split('/').map { it.replace("~1", "/").replace("~0", "~") } else listOf(name))
+    }
+    return TextContent(patch.toString(), ContentType("application", "merge-patch+json"))
+}
+<% } -%>
 <% if (it.apiJson) { -%>
 
-private val apiJsonKey = AttributeKey<Json>("tspgen.json")
+private val apiJsonKey = AttributeKey<Json>("tspgen.json<%= it.versionSegment ? "." + it.versionSegment : "" %>")
 
 /**
  * Installed by the API client's defaults function: remembers its Json, so multipart JSON parts, event payloads and
@@ -429,6 +452,96 @@ internal suspend fun <T> executeApiRequest(
     segments: List<String>,
     configure: HttpRequestBuilder.() -> Unit,
     decode: suspend (HttpResponse) -> T,
+<% if (it.retry) { -%>
+    retry: RetryPolicy? = null,
+): T {
+    var attempt = 0
+    while (true) {
+        val policy = retry?.takeIf { attempt < it.maxRetries && it.covers(method) }
+        var wait: Long? = null
+        try {
+            return http.prepareRequest {
+                expectSuccess = false
+                this.method = method
+                url {
+                    takeFrom(baseUrl)
+                    appendPathSegments(validatePathSegments(segments), encodeSlash = true)
+                }
+                configure(this)
+            }.execute { response ->
+                if (policy != null && response.status.value in policy.statuses) {
+                    wait = policy.waitMillis(attempt, response.headers["Retry-After"])
+                    if (wait != null) throw ApiRetry()
+                }
+                decode(response)
+            }
+        } catch (e: ApiRetry) {
+            kotlinx.coroutines.delay(wait!!)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: java.io.IOException) {
+            kotlinx.coroutines.delay((policy ?: throw e).backoffMillis(attempt))
+        } catch (e: java.nio.channels.UnresolvedAddressException) {
+            kotlinx.coroutines.delay((policy ?: throw e).backoffMillis(attempt))
+        }
+        attempt++
+    }
+}
+
+/** Leaves a response callback to send the request again. */
+private class ApiRetry : RuntimeException() {
+    override fun fillInStackTrace(): Throwable = this
+}
+
+/**
+ * Sending failed requests again: those answered with one of [statuses] and those whose connection fails (an
+ * IOException), after [initialDelayMillis] doubled per attempt up to [maxDelayMillis] and shortened at random by up to
+ * [jitter], or after the response's `Retry-After`. Only GET, HEAD, PUT, DELETE and OPTIONS requests are sent again
+ * unless [retryUnsafeMethods] is set; streamed requests and responses never are.
+ */
+<%= it.h.visibility(it) %>data class RetryPolicy(
+    /** Attempts after the first one. */
+    val maxRetries: Int = 3,
+    /** Delay before the first retry, in milliseconds. */
+    val initialDelayMillis: Long = 500,
+    /** Longest backoff delay, in milliseconds. */
+    val maxDelayMillis: Long = 30_000,
+    /** Share of the delay that is random, from 0 to 1. */
+    val jitter: Double = 0.5,
+    /** A longer `Retry-After`, in milliseconds, is not waited for: the response is returned as it is. */
+    val maxRetryAfterMillis: Long = 60_000,
+    /** Also send POST and PATCH requests again, which may not be safe to send twice. */
+    val retryUnsafeMethods: Boolean = false,
+    /** Response statuses to retry. */
+    val statuses: Set<Int> = setOf(408, 429, 500, 502, 503, 504),
+) {
+    init {
+        require(maxRetries >= 0 && initialDelayMillis >= 0 && maxDelayMillis >= 0 && maxRetryAfterMillis >= 0) { "Retry limits must not be negative" }
+        require(jitter in 0.0..1.0) { "jitter must be between 0 and 1" }
+    }
+
+    internal fun covers(method: HttpMethod): Boolean =
+        retryUnsafeMethods || method in setOf(HttpMethod.Get, HttpMethod.Head, HttpMethod.Put, HttpMethod.Delete, HttpMethod.Options)
+
+    internal fun backoffMillis(attempt: Int): Long {
+        val factor = 1L shl minOf(attempt, 30)
+        val delay = if (initialDelayMillis > maxDelayMillis / factor) maxDelayMillis else initialDelayMillis * factor
+        return delay - (delay * jitter * kotlin.random.Random.nextDouble()).toLong()
+    }
+
+    /** The wait before the next attempt; null when the server asks for more than [maxRetryAfterMillis]. */
+    internal fun waitMillis(attempt: Int, retryAfter: String?): Long? {
+        val asked = retryAfter?.trim()?.let { text ->
+            if (text.isNotEmpty() && text.all { it in '0'..'9' }) (text.toLongOrNull() ?: Long.MAX_VALUE).coerceAtMost(Long.MAX_VALUE / 1000) * 1000
+            else runCatching {
+                val at = java.time.ZonedDateTime.parse(text, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()
+                java.time.Duration.between(java.time.Instant.now(), at).toMillis().coerceAtLeast(0)
+            }.getOrNull()
+        } ?: return backoffMillis(attempt)
+        return asked.takeIf { it <= maxRetryAfterMillis }
+    }
+}
+<% } else { -%>
 ): T = http.prepareRequest {
     expectSuccess = false
     this.method = method
@@ -438,6 +551,7 @@ internal suspend fun <T> executeApiRequest(
     }
     configure(this)
 }.execute { response -> decode(response) }
+<% } -%>
 <% if (it.bounded) { -%>
 
 /** Reads at most limit + 1 bytes to detect overflow, including responses without Content-Length. */

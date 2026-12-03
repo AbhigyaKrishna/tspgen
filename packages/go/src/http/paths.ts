@@ -4,7 +4,7 @@ import type { GoOperation } from "../transform.js";
 /** One step building a client request path: literal text, or a parameter's escaped value with its prefix. */
 export type PathStep =
   | { literal: string }
-  | { param: number; prefix: string; continuedPrefix?: string; group?: number; optional: boolean; reserved: boolean };
+  | { param: number; prefix: string; continuedPrefix?: string; group?: number; optional: boolean; reserved: boolean; operator?: "/" | "." | ";" };
 
 /**
  * Steps expanding the operation's URI template (RFC 6570: `{/id}` segments, `{+path}` reserved, `{.ext}` labels,
@@ -23,7 +23,7 @@ export function pathSteps(op: GoOperation): PathStep[] | undefined {
     if (pieces.length === 1 && only.kind === "param" && only.operator === "/") {
       const i = index(only.name);
       if (i >= 0) {
-        steps.push({ param: i, prefix: "/", optional: op.params[i]!.optional, reserved: false });
+        steps.push({ param: i, prefix: "/", optional: op.params[i]!.optional, reserved: false, operator: "/" });
         continue;
       }
     }
@@ -53,6 +53,7 @@ export function pathSteps(op: GoOperation): PathStep[] | undefined {
         prefix,
         ...(activeGroup !== undefined ? { continuedPrefix, group: activeGroup } : {}),
         optional: op.params[i]!.optional,
+        ...(piece.operator === "." || piece.operator === ";" ? { operator: piece.operator } : {}),
         reserved: piece.operator === "+" || piece.operator === "#",
       });
     }

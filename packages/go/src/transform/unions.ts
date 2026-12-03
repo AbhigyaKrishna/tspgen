@@ -19,7 +19,8 @@ type UnionSource = UnionIR | Discriminated;
 type Labeled = { label: string; variant: GoUnionVariant };
 
 export function isDiscriminated(model: ModelIR): model is Discriminated {
-  return model.discriminator !== undefined;
+  // Without derived models there is nothing to dispatch on: the model is a plain struct.
+  return model.discriminator !== undefined && Object.keys(model.discriminator.mapping).length > 0;
 }
 
 /** Members every union struct declares besides its variant fields. */
@@ -189,7 +190,14 @@ function hierarchyVariants(model: Discriminated, api: ApiIR, program: Program, o
 }
 
 function declaredVariants(source: UnionIR, api: ApiIR, program: Program, options: GoOptions): Labeled[] {
-  return source.variants.map((variant, index) => {
+  // `UD | UD` lists one type twice.
+  const refs = new Set<string>();
+  const variants = source.variants.filter((variant) => {
+    if (variant.name || variant.type.kind !== "named") return true;
+    const key = JSON.stringify(variant.type);
+    return !refs.has(key) && refs.add(key);
+  });
+  return variants.map((variant, index) => {
     const name = variant.name ? goName(variant.name, options.naming) : variantName(variant.type, api, options);
     const values = source.discriminator && variant.name ? [variant.name] : [];
     const label = `${source.id}.${variant.name ?? index}`;

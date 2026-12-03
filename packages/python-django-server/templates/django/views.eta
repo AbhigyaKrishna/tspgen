@@ -17,11 +17,24 @@ from <%= it.modelsPackage %> import api as _api
 Version = _t.Optional[tuple[str, str, str]]
 """(expected API version, location, name)"""
 
-Entry = tuple[str, str, tuple[str, ...], _t.Any, _api.OperationSpec, _t.Mapping[str, _api.Auth], Version]
+<% if (it.shared) { %>Media = tuple[tuple[_t.Optional[str], ...], tuple[str, ...]]
+"""(request media types, response media types)"""
+
+Entry = tuple[
+    str, str, tuple[str, ...], _t.Any, _api.OperationSpec, _t.Mapping[str, _api.Auth], Version, tuple[_t.Optional[str], ...], tuple[str, ...]
+]
+"""(route, method, path parameter names by position, service method, operation spec, auth schemes, API version check,
+request media types, response media types)"""
+
+Method = tuple[tuple[str, ...], _t.Callable[..., _t.Any], _api.OperationSpec, _t.Mapping[str, _api.Auth], Version, Media]
+
+Methods = dict[str, list[Method]]
+"""The operations of a route by HTTP method; several are told apart by their media types."""
+<% } else { %>Entry = tuple[str, str, tuple[str, ...], _t.Any, _api.OperationSpec, _t.Mapping[str, _api.Auth], Version]
 """(route, method, path parameter names by position, service method, operation spec, auth schemes, API version check)"""
 
 Method = tuple[tuple[str, ...], _t.Callable[..., _t.Any], _api.OperationSpec, _t.Mapping[str, _api.Auth], Version]
-
+<% } %>
 
 async def _async_chunks(chunks: _t.Iterable[bytes]) -> _t.AsyncIterator[bytes]:
     iterator = iter(chunks)
@@ -76,7 +89,7 @@ def _named(route: str, names: tuple[str, ...]) -> str:
 
 
 def _traced(
-    route: str, methods: dict[str, Method], handle: _t.Callable[..., django.http.HttpResponseBase]
+    route: str, methods: <%= it.shared ? "Methods" : "dict[str, Method]" %>, handle: _t.Callable[..., django.http.HttpResponseBase]
 ) -> _t.Callable[..., django.http.HttpResponseBase]:
     """``handle`` in a server span named ``METHOD route`` (the full route the request matched); the span ends when the
     view returns, before a streamed body is sent."""
@@ -86,7 +99,7 @@ def _traced(
         entry = methods.get(method) or methods.get("GET")
         matched = getattr(request.resolver_match, "route", None) or route
         if entry is not None:
-            matched = _named(matched, entry[0])
+            matched = _named(matched, entry[0]<%= it.shared ? "[0]" : "" %>)
         with _tracer.start_as_current_span(
             f"{method} /{matched.lstrip('/')}",
             context=_propagate.extract(request.headers),
@@ -103,7 +116,7 @@ def _traced(
 
 
 <% } %>def view(
-    methods: dict[str, Method],
+    methods: <%= it.shared ? "Methods" : "dict[str, Method]" %>,
     authenticator: _api.Authenticator | None,
     route: str = "",
 ) -> _t.Callable[..., django.http.HttpResponseBase]:
@@ -115,8 +128,21 @@ def _traced(
             entry = methods.get("GET")
         if entry is None:
             return django.http.HttpResponseNotAllowed(sorted(methods))
-        names, call, spec, schemes, version = entry
-        path = {name: positional[f"p{index}"] for index, name in enumerate(names) if f"p{index}" in positional}
+<% if (it.shared) { %>        try:
+            index, accepted = _api.negotiate(
+                [candidate[5] for candidate in entry], request.headers.get("Content-Type"), request.headers.get("Accept")
+            )
+        except _api.NotNegotiable as error:
+            return django.http.HttpResponse(error.json(), status=error.status, content_type="application/json")
+        names, call, spec, schemes, version, _ = entry[index]
+
+        def header(name: str) -> str | None:
+            if len(entry) > 1 and accepted is not None and name.lower() == "accept":
+                return accepted
+            return request.headers.get(name)
+
+<% } else { %>        names, call, spec, schemes, version = entry
+<% } %>        path = {name: positional[f"p{index}"] for index, name in enumerate(names) if f"p{index}" in positional}
         ctx = _api.RequestContext(request, last_event_id=request.headers.get("Last-Event-ID"))
         try:
             if version is not None:
@@ -124,7 +150,7 @@ def _traced(
             _api.authenticate(spec, schemes, authenticator, ctx, request.headers.get, request.GET.get, request.COOKIES.get)
             streamed = spec.body is not None and spec.body.streamed
             args = _api.parse_args(
-                spec, path, request.GET.getlist, request.headers.get, request.COOKIES.get,
+                spec, path, request.GET.getlist, <%= it.shared ? "header" : "request.headers.get" %>, request.COOKIES.get,
                 None if streamed else request.body, _chunks(request) if streamed else None,
             )
             return _response(*spec.encode_result(call(ctx, **args)), asgi=isinstance(request, ASGIRequest))
@@ -138,7 +164,10 @@ def _traced(
 
 def build(entries: list[Entry], authenticator: _api.Authenticator | None) -> list[django.urls.URLPattern]:
     """URL patterns of ``entries`` (already most specific route first), one view per route."""
-    routes: dict[str, dict[str, Method]] = {}
+<% if (it.shared) { %>    routes: dict[str, Methods] = {}
+    for route, method, names, call, spec, schemes, version, consumes, produces in entries:
+        routes.setdefault(route, {}).setdefault(method, []).append((names, call, spec, schemes, version, (consumes, produces)))
+<% } else { %>    routes: dict[str, dict[str, Method]] = {}
     for route, method, names, call, spec, schemes, version in entries:
         routes.setdefault(route, {}).setdefault(method, (names, call, spec, schemes, version))
-    return [django.urls.path(route, view(methods, authenticator, route)) for route, methods in routes.items()]
+<% } %>    return [django.urls.path(route, view(methods, authenticator, route)) for route, methods in routes.items()]

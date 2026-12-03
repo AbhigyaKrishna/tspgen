@@ -9,6 +9,8 @@ import type {
   StatusCodes,
 } from "@abhigyakrishna/tspgen-core";
 
+import type { XmlBodyUse, XmlShapeDecl } from "./xml.js";
+
 /** A Kotlin type as written at a use site, with the imports it needs. */
 export interface KtTypeUse {
   text: string;
@@ -19,6 +21,8 @@ export interface KtTypeUse {
   /** An HTTP file value with filename, content type and bytes. */
   file?: boolean;
   multipart?: { parts: KtPart[]; contentType: string; tuple: boolean };
+  /** An XML body (request, response or error): its `XmlBody` expression and media type. */
+  xml?: XmlBodyUse & { contentType: string };
   /** Element of a `List` (set by `listOf`); parameter codecs convert list items with it. */
   element?: KtTypeUse;
   /** Value of a `Map<String, …>` (set by `mapOf`); keys are always `String`. */
@@ -115,6 +119,8 @@ export interface KtDataClass extends KtDeclBase {
 export interface KtSealedInterface extends KtDeclBase {
   kind: "sealed-interface";
   discriminator: string;
+  /** Several discriminators in one hierarchy: subtypes by discriminator value, which the classes then declare themselves. */
+  cases?: { value: string; type: string }[];
   properties: KtProperty[];
   implements: string[];
   /** Variant data classes declared inside the interface (`union-variants: nested`); FQN `<fqn>.<name>`. */
@@ -145,7 +151,7 @@ export interface KtEnum extends KtDeclBase {
 
 export interface KtUntaggedUnion extends KtDeclBase {
   kind: "untagged-union";
-  variants: { name: string; type: KtTypeUse; guard: string; literal?: string; docs?: string; annotations?: string[] }[];
+  variants: { name: string; type: KtTypeUse; guard: string; literal?: string; after?: string[]; docs?: string; annotations?: string[] }[];
   discriminator?: { property: string; envelopeProperty: string };
 }
 
@@ -198,6 +204,8 @@ export interface KtParam {
   checks?: string[];
   name: string;
   wireName: string;
+  /** The values of a string literal (union) type. */
+  literals?: string[];
   location: "path" | "query" | "header" | "cookie";
   type: KtTypeUse;
   optional: boolean;
@@ -214,6 +222,8 @@ export interface KtBody {
   name: string;
   type: KtTypeUse;
   contentType: string;
+  /** Every declared content type of the body. */
+  contentTypes?: string[];
   optional: boolean;
   kind: "single" | "multipart" | "file";
   /** Parts of a multipart body, in declaration order. */
@@ -251,6 +261,8 @@ export interface KtResponse {
   /** The body type; for a stream, its element type (the events interface or `SseMessage`). */
   body?: KtTypeUse;
   contentType?: string;
+  /** Every declared content type of the body. */
+  contentTypes?: string[];
   stream?: KtStream;
 }
 
@@ -313,6 +325,9 @@ export interface KtPaging {
   itemType: KtTypeUse;
   items: KtPagingField;
   nextLink?: KtPagingField;
+  prevLink?: KtPagingField;
+  firstLink?: KtPagingField;
+  lastLink?: KtPagingField;
   continuationToken?: { response: KtPagingField; request: KtPagingParam };
   offset?: KtPagingParam;
   pageIndex?: KtPagingParam;
@@ -344,6 +359,8 @@ export interface KtService {
 
 export interface KotlinIR {
   basePackage: string;
+  /** `version: all`: the segment of this version that its packages end with. */
+  versionSegment?: string;
   modelsPackage: string;
   apiPackage: string;
   declarations: KtDecl[];
@@ -372,6 +389,8 @@ export interface KotlinIR {
   optionalValue?: string;
   /** Exact arbitrary-precision numeric serializers used by generated types. */
   numberSerializers?: string[];
+  /** XML support (XmlSupport.kt), when an operation has an XML body: its package and the models' shapes. */
+  xml?: { package: string; shapes: XmlShapeDecl[] };
   encodingSerializers?: import("./encodings.js").EncodingSerializer[];
   /** `@encode(string)` on uint64 is used: ModelSerializers.kt declares `ULongAsStringSerializer`. */
   ulongAsString?: boolean;

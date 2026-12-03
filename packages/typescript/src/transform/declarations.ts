@@ -100,6 +100,8 @@ const ENUM_STYLES: readonly EnumStyle[] = ["union-const", "union", "enum", "cons
 export class DeclarationBuilder {
   private readonly decls = new Map<string, TsDecl>();
   private readonly declNames = new Set<string>();
+  /** Declaration names by type id (see `nameDeclarations`). */
+  private names = new Map<string, string>();
   private readonly mapped = new Map<string, TsTypeUse>();
   /** Template instances mapped with @TS.type: rendered as `<name><args>`. */
   private readonly generic = new Map<string, { base: TsTypeUse; args: TypeRef[] }>();
@@ -126,6 +128,7 @@ export class DeclarationBuilder {
       else this.mapped.set(t.id, override);
     }
     const own = this.api.types.filter((t) => !this.mapped.has(t.id) && !this.generic.has(t.id));
+    this.names = this.nameDeclarations(own);
     for (const t of own) {
       const decl = this.shell(t);
       this.decls.set(t.id, decl);
@@ -394,8 +397,32 @@ export class DeclarationBuilder {
     }
   }
 
+  /**
+   * The name of every declaration: `@TS.name`, else its TypeSpec name. Types still sharing a name (Cat in two
+   * namespaces) take as many of their namespaces, innermost first, as tell them apart; `@TS.name` is never changed.
+   */
+  private nameDeclarations(own: TypeIR[]): Map<string, string> {
+    const names = new Map(own.map((t) => [t.id, this.resolveName(t.decorators, typeName(t.name), t.id)]));
+    const explicit = (t: TypeIR) => decoratorArg(t.decorators, "TS.name") === names.get(t.id);
+    const sharing = new Map<string, TypeIR[]>();
+    for (const t of own) sharing.set(names.get(t.id)!, [...(sharing.get(names.get(t.id)!) ?? []), t]);
+    const taken = new Set(names.values());
+    for (const types of sharing.values()) {
+      const open = types.length > 1 ? types.filter((t) => !explicit(t)) : [];
+      const depth = Math.max(0, ...open.map((t) => t.namespace.length));
+      for (let k = 1; k <= depth; k++) {
+        const qualified = open.map((t) => typeName([...t.namespace.slice(-k), t.name].join("_")));
+        if (new Set(qualified).size < qualified.length || qualified.some((n) => taken.has(n))) continue;
+        open.forEach((t, i) => names.set(t.id, qualified[i]!));
+        for (const n of qualified) taken.add(n);
+        break;
+      }
+    }
+    return names;
+  }
+
   private shell(t: TypeIR): TsDecl {
-    const name = this.resolveName(t.decorators, typeName(t.name), t.id);
+    const name = this.names.get(t.id)!;
     const safeFile = name.replace(/[/\\]+/g, "_").replace(/\.\./g, "_");
     const scopes = metaScopes(t.decorators);
     const meta = resolveMeta(scopes, "typescript");
@@ -622,6 +649,11 @@ export class DeclarationBuilder {
       readonly: false,
       jsdoc: [],
     });
+  }
+
+  /** The model and its base models, outermost first. */
+  chainOf(model: ModelIR): ModelIR[] {
+    return this.chain(model);
   }
 
   private chain(model: ModelIR): ModelIR[] {

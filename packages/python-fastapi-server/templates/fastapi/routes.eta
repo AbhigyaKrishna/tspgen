@@ -9,7 +9,8 @@ import inspect as _inspect
 import fastapi.responses
 <% if (it.features.opentelemetry) { %>from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 <% } %><% } %><% } %>
-<% const groups = it.services.flatMap((s) => s.groups); if (groups.length) { %>from .service import <%~ groups.map((g) => g.name + "Service").join(", ") %>
+<% if (it.features["swagger-ui"]) { %>from . import _docs
+<% } %><% const groups = it.services.flatMap((s) => s.groups); if (groups.length) { %>from .service import <%~ groups.map((g) => g.name + "Service").join(", ") %>
 <% } %>
 
 _MAX_BODY_SIZE = <%= it.maxBodySize %>
@@ -108,7 +109,68 @@ def _parameters(spec: _api.OperationSpec, path: str) -> dict[str, _t.Any]:
     return {"parameters": parameters} if parameters else {}
 
 
-def create_router(
+<% if (it.sets.some((s) => s.length > 1)) { %>class _Collector:
+    """Stands in for a router to collect the endpoint of an operation."""
+
+    def __init__(self) -> None:
+        self.endpoint: _t.Any = None
+        self.options: dict[str, _t.Any] = {}
+
+    def api_route(self, path: str, **options: _t.Any) -> _t.Callable[[_t.Any], _t.Any]:
+        def add(endpoint: _t.Any) -> _t.Any:
+            self.endpoint = endpoint
+            self.options = options
+            return endpoint
+
+        return add
+
+    def add_api_route(self, *args: _t.Any, **options: _t.Any) -> None:
+        self.options["head"] = True
+
+
+def _dispatch(
+    router: fastapi.APIRouter,
+    services: dict[str, _t.Any],
+    members: tuple[tuple[str, _t.Callable[..., None], _api.OperationSpec, str, int, tuple[str, ...], tuple[str | None, ...], tuple[str, ...]], ...],
+    authenticator: _api.Authenticator | None,
+    *args: _t.Any,
+) -> None:
+    """One route for operations sharing a method and path, chosen by the request's media types."""
+    found: list[tuple[_t.Any, dict[str, _t.Any], _api.OperationSpec, str, tuple[str, ...], tuple[str | None, ...], tuple[str, ...]]] = []
+    for group, register, spec, path, variant, names, consumes, produces in members:
+        service = services[group]
+        if service is None:
+            continue
+        collector = _Collector()
+        register(collector, service, authenticator, path, variant, *args)
+        found.append((collector.endpoint, collector.options, spec, path, names, consumes, produces))
+    if not found:
+        return
+    _, options, _, path, names, _, _ = found[0]
+    media = [(consumes, produces) for *_, consumes, produces in found]
+
+    async def dispatch(request: fastapi.Request) -> fastapi.Response:
+        try:
+            index, accepted = _api.negotiate(media, request.headers.get("content-type"), request.headers.get("accept"))
+        except _api.NotNegotiable as error:
+            return fastapi.Response(content=error.json(), status_code=error.status, media_type="application/json")
+        endpoint, _, spec, _, own, _, _ = found[index]
+        scope = dict(request.scope)
+        values = [request.path_params[name] for name in names]
+        scope["path_params"] = dict(zip(own, values))
+        if accepted is not None and any(p.location == "header" and p.wire.lower() == "accept" for p in spec.params):
+            headers = [(key, value) for key, value in scope["headers"] if key != b"accept"]
+            scope["headers"] = [*headers, (b"accept", accepted.encode("latin-1"))]
+        return await endpoint(fastapi.Request(scope, request.receive))
+
+    head = any(o.pop("head", False) for _, o, *_ in found)
+    responses = {status: response for _, o, *_ in reversed(found) for status, response in o["responses"].items()}
+    router.add_api_route(path, dispatch, **{**options, "responses": responses})
+    if head:
+        router.add_api_route(path, dispatch, methods=["HEAD"], status_code=options["status_code"], response_model=None, include_in_schema=False)
+
+
+<% } %>def create_router(
 <% if (groups.length) { %>    *,
 <% for (const g of groups) { %>    <%= g.attr %>: <%= g.name %>Service | None = None,
 <% } %>    authenticator: _api.Authenticator | None = None,
@@ -121,16 +183,44 @@ def create_router(
     router = fastapi.APIRouter()
 <% if (it.routes.length) { %>    services: dict[str, _t.Any] = {<%~ groups.map((g) => it.h.py.str(g.attr) + ": " + g.attr).join(", ") %>}
     for group, register, path, variant in _ROUTES:
-        service = services[group]
+<% if (it.sets.some((s) => s.length > 1)) { %>        if not group:
+            register(router, services, authenticator<%= it.apiVersion ? ", validate_api_version" : "" %>)
+            continue
+<% } %>        service = services[group]
         if service is not None:
             register(router, service, authenticator, path, variant<%= it.apiVersion ? ", validate_api_version" : "" %>)
 <% } %>    return router
 
 
-def create_app(**services: _t.Any) -> fastapi.FastAPI:
+<% if (it.features["swagger-ui"]) { %>def docs_router(
+    openapi: str | None = _docs.OPENAPI, *, docs_route: str = _docs.DOCS_ROUTE, openapi_route: str = _docs.OPENAPI_ROUTE
+) -> fastapi.APIRouter:
+    """The Swagger UI page and the OpenAPI document: a file path, a URL, or (None) the one FastAPI generates."""
+    router = fastapi.APIRouter()
+
+    def page() -> fastapi.Response:
+        return fastapi.responses.HTMLResponse(_docs.page(openapi, docs_route, openapi_route))
+
+    def document(request: fastapi.Request) -> fastapi.Response:
+        if openapi is None:
+            return fastapi.responses.JSONResponse(request.app.openapi())
+        if _docs.is_url(openapi):
+            return fastapi.responses.RedirectResponse(openapi)
+        found = _docs.document(openapi)
+        if found is None:
+            raise fastapi.HTTPException(404)
+        return fastapi.Response(found[0], media_type=found[1])
+
+    router.add_api_route(docs_route, page, methods=["GET", "HEAD"], include_in_schema=False)
+    router.add_api_route(openapi_route, document, methods=["GET", "HEAD"], include_in_schema=False)
+    return router
+
+
+<% } %>def create_app(**services: _t.Any) -> fastapi.FastAPI:
     """A FastAPI application serving ``create_router(**services)``<%= it.features.opentelemetry ? ", traced with OpenTelemetry" : "" %>."""
-    app = fastapi.FastAPI(title=<%= it.h.py.str(it.title) %>)
-    app.include_router(create_router(**services))
+    app = fastapi.FastAPI(title=<%= it.h.py.str(it.title) %><%= it.features["swagger-ui"] ? ", docs_url=None, redoc_url=None, openapi_url=None" : "" %>)
+<% if (it.features["swagger-ui"]) { %>    app.include_router(docs_router())
+<% } %>    app.include_router(create_router(**services))
 <% if (it.features.opentelemetry) { %>    FastAPIInstrumentor.instrument_app(app)
 <% } %>    return app
 <% const done = new Set(); for (const r of it.routes) { const g = r.group; const op = r.op; if (done.has(op.id)) continue; done.add(op.id); const manual = it.h.fastapi.manualParams(op); const manualBody = it.h.fastapi.manualBody(op); const versionCheck = r.version ? "_check_version(" + (r.version ? "_m." + r.version : "None") + " if validate_api_version else None, " + it.h.py.str(it.apiVersion.in) + ", " + it.h.py.str(it.apiVersion.name) + ", " : ""; %>
@@ -189,7 +279,7 @@ def _<%= g.attr %>_<%= op.name %>(router: fastapi.APIRouter, service: <%= g.name
             return _bad_request(error)
         except _api.ApiError as error:
             return _respond(*spec.encode_error(error))
-<% if (op.verb.toUpperCase() === "GET") { %>
+<% if (r.autoHead) { %>
     router.add_api_route(
         path,
         <%= g.attr %>_<%= op.name %>,
@@ -198,11 +288,19 @@ def _<%= g.attr %>_<%= op.name %>(router: fastapi.APIRouter, service: <%= g.name
         response_model=None,
         include_in_schema=False,
     )
-<% } %><% } %><% } %><% if (it.routes.length) { %>
+<% } %><% } %><% } %><% let index = 0; for (const set of it.sets) { if (set.length < 2) continue; %>
+
+
+def _shared_<%= index++ %>(router: fastapi.APIRouter, services: dict[str, _t.Any], authenticator: _api.Authenticator | None<%= it.apiVersion ? ", validate_api_version: bool = True" : "" %>) -> None:
+    _dispatch(router, services, (
+<% for (const r of set) { %>        (<%= it.h.py.str(r.group.attr) %>, _<%= r.group.attr %>_<%= r.op.name %>, _ops.<%= r.op.spec %>, <%= it.h.py.str(it.h.fastapi.routePath(r.route)) %>, <%= r.variant %>, (<%~ r.names.map((n) => it.h.py.str(n) + ",").join(" ") %>), <%~ r.consumes %>, <%~ r.produces %>),
+<% } %>    ), authenticator<%= it.apiVersion ? ", validate_api_version" : "" %>)
+<% } %><% if (it.routes.length) { %>
 
 
 _ROUTES: tuple[tuple[str, _t.Callable[..., None], str, int], ...] = (
-<% for (const r of it.routes) { %>    (<%= it.h.py.str(r.group.attr) %>, _<%= r.group.attr %>_<%= r.op.name %>, <%= it.h.py.str(it.h.fastapi.routePath(r.route)) %>, <%= r.variant %>),
-<% } %>)
+<% let shared = 0; for (const set of it.sets) { const r = set[0]; if (set.length > 1) { %>    ("", _shared_<%= shared++ %>, <%= it.h.py.str(it.h.fastapi.routePath(r.route)) %>, 0),
+<% } else { %>    (<%= it.h.py.str(r.group.attr) %>, _<%= r.group.attr %>_<%= r.op.name %>, <%= it.h.py.str(it.h.fastapi.routePath(r.route)) %>, <%= r.variant %>),
+<% } } %>)
 """Route registrations, most specific path first (Starlette tries routes in order)."""
 <% } %>

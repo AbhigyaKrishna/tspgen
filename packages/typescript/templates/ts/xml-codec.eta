@@ -1,0 +1,336 @@
+/** Thrown for XML that is malformed or does not fit its type, and for values XML cannot hold. */
+export class XmlError extends Error {
+  override readonly name = "XmlError";
+}
+
+interface XmlName {
+  name: string;
+  ns?: { namespace: string; prefix: string };
+}
+
+type XmlValue =
+  | "string"
+  | "number"
+  | "boolean"
+  | { type: string }
+  | { list: XmlValue; item: XmlName }
+  | { map: XmlValue }
+  | { unsupported: string };
+
+interface XmlField extends XmlName {
+  key: string;
+  value: XmlValue;
+  attribute?: true;
+  text?: true;
+  unwrapped?: true;
+  required?: true;
+  nullable?: true;
+}
+
+interface XmlType {
+  fields?: XmlField[];
+  rest?: XmlValue;
+  by?: XmlField;
+  variants?: Record<string, XmlValue>;
+}
+
+const types: Record<string, XmlType> = <%~ JSON.stringify(it.xml.types, null, 2) %>;
+
+const bodies = <%~ JSON.stringify(it.xml.roots, null, 2) %> satisfies Record<string, XmlName & { value: XmlValue }>;
+
+/** The types sent or received as XML. */
+export type XmlBody = keyof typeof bodies;
+
+const MAX_DEPTH = 128;
+const NAME = /^[\p{L}_][\p{L}\p{N}\p{M}._·-]*$/u;
+const INVALID_CHARACTER = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff}]/u;
+
+/** One variant of a discriminated type, or the type itself. */
+function resolveType(name: string, discriminator: (by: XmlField) => unknown): XmlValue | XmlType {
+  const type = types[name]!;
+  if (!type.by || !type.variants) return type;
+  const value = String(discriminator(type.by));
+  if (!Object.hasOwn(type.variants, value)) throw new XmlError("Unknown " + type.by.key + " '" + value + "'");
+  return type.variants[value]!;
+}
+
+/** The fields of the model called name, following discriminators. */
+function modelOf(name: string, discriminator: (by: XmlField) => unknown): XmlType {
+  let found: XmlValue | XmlType = { type: name };
+  while (typeof found === "object" && "type" in found) found = resolveType(found.type, discriminator);
+  if (typeof found === "object" && "unsupported" in found) throw new XmlError(found.unsupported);
+  if (typeof found !== "object" || !("fields" in found)) throw new XmlError(name + " is not a model");
+  return found;
+}
+
+function put(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+// Writing
+
+const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "\t": "&#9;", "\n": "&#10;", "\r": "&#13;" };
+
+function escapeXml(text: string): string {
+  if (INVALID_CHARACTER.test(text)) throw new XmlError("The text has a character XML cannot hold");
+  return text.replace(/[&<>"\t\n\r]/g, (c) => ESCAPES[c]!);
+}
+
+class XmlWriter {
+  /** Prefix by namespace. */
+  private readonly prefixes = new Map<string, string>();
+
+  private name(xml: XmlName): string {
+    if (!xml.ns) return xml.name;
+    let prefix = this.prefixes.get(xml.ns.namespace);
+    if (prefix === undefined) {
+      const used = [...this.prefixes.values()];
+      const base = xml.ns.prefix || "ns";
+      prefix = base;
+      for (let i = 2; used.includes(prefix); i++) prefix = base + i;
+      this.prefixes.set(xml.ns.namespace, prefix);
+    }
+    return prefix + ":" + xml.name;
+  }
+
+  private scalar(value: unknown): string {
+    if (typeof value === "object" && (value === null || Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype)) {
+      throw new XmlError("Expected a scalar");
+    }
+    return escapeXml(String(value));
+  }
+
+  /** Attributes and content of an element holding value. */
+  private content(type: XmlValue, value: unknown, depth: number): { attributes: string; content: string } {
+    if (depth > MAX_DEPTH) throw new XmlError("The value is nested too deeply");
+    if (typeof type === "string") return { attributes: "", content: this.scalar(value) };
+    if ("unsupported" in type) throw new XmlError(type.unsupported);
+    if ("list" in type) {
+      if (!Array.isArray(value)) throw new XmlError("Expected an array");
+      return { attributes: "", content: value.map((item) => this.element(type.item, type.list, item, depth)).join("") };
+    }
+    if (typeof value !== "object" || value === null) throw new XmlError("Expected an object");
+    const object = value as Record<string, unknown>;
+    if ("map" in type) return { attributes: "", content: this.entries(type.map, object, [], depth) };
+    const model = modelOf(type.type, (by) => object[by.key]);
+    const fields = model.fields ?? [];
+    let attributes = "";
+    let content = "";
+    for (const field of fields) {
+      const member = Object.hasOwn(object, field.key) ? object[field.key] : undefined;
+      if (member === undefined || member === null) continue;
+      if (typeof field.value === "object" && "unsupported" in field.value) throw new XmlError(field.value.unsupported);
+      if (field.attribute) attributes += " " + this.name(field) + '="' + this.scalar(member) + '"';
+      else if (field.text) content += this.scalar(member);
+      else if (field.unwrapped) {
+        if (!Array.isArray(member)) throw new XmlError(field.key + ": expected an array");
+        for (const item of member) content += this.element(field, field.value, item, depth);
+      } else content += this.element(field, field.value, member, depth);
+    }
+    if (model.rest) content += this.entries(model.rest, object, fields.map((f) => f.key), depth);
+    return { attributes, content };
+  }
+
+  private entries(type: XmlValue, object: Record<string, unknown>, except: string[], depth: number): string {
+    let content = "";
+    for (const [key, value] of Object.entries(object)) {
+      if (except.includes(key) || value === undefined || value === null) continue;
+      if (!NAME.test(key)) throw new XmlError("'" + key + "' is not a valid element name");
+      content += this.element({ name: key }, type, value, depth);
+    }
+    return content;
+  }
+
+  element(xml: XmlName, type: XmlValue, value: unknown, depth: number, root = false): string {
+    const name = this.name(xml);
+    const { attributes, content } = this.content(type, value, depth + 1);
+    const namespaces = root ? [...this.prefixes].map(([uri, prefix]) => " xmlns:" + prefix + '="' + escapeXml(uri) + '"').join("") : "";
+    const open = "<" + name + namespaces + attributes;
+    return content === "" ? open + " />" : open + ">" + content + "</" + name + ">";
+  }
+}
+
+/** The XML document of a value in its JSON form. */
+export function encodeXml(body: XmlBody, value: unknown): string {
+  const root: XmlName & { value: XmlValue } = bodies[body];
+  return '<?xml version="1.0" encoding="UTF-8"?>' + new XmlWriter().element(root, root.value, value, 0, true);
+}
+
+// Reading
+
+interface XmlElement {
+  local: string;
+  namespace: string;
+  attributes: { local: string; namespace: string; value: string }[];
+  children: XmlElement[];
+  text: string;
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+/** Resolves character references and the five predefined entities; others are refused. */
+function unescapeXml(text: string): string {
+  return text.replace(/&([^;&]*);?/g, (match: string, name: string) => {
+    if (match.endsWith(";") && Object.hasOwn(ENTITIES, name)) return ENTITIES[name]!;
+    const digits = match.endsWith(";") ? /^#(?:x([0-9a-fA-F]{1,6})|([0-9]{1,7}))$/.exec(name) : null;
+    const code = digits ? (digits[1] ? parseInt(digits[1], 16) : Number(digits[2])) : 0;
+    const character = String.fromCodePoint(code <= 0x10ffff ? code : 0);
+    if (INVALID_CHARACTER.test(character)) throw new XmlError("Unsupported entity reference");
+    return character;
+  });
+}
+
+/** Parses a document. Document type declarations, and with them custom entities, are refused. */
+function parseXml(source: string): XmlElement {
+  const text = source.replace(/^\u{feff}/u, "").replace(/\r\n?/g, "\n");
+  if (INVALID_CHARACTER.test(text)) throw new XmlError("Invalid character");
+  const stack: { element: XmlElement; name: string; scope: Map<string, string> }[] = [];
+  let root: XmlElement | undefined;
+  let i = 0;
+  const until = (end: string, from: number): number => {
+    const at = text.indexOf(end, from);
+    if (at < 0) throw new XmlError("Expected '" + end + "'");
+    return at;
+  };
+  const split = (name: string): [string, string] => {
+    const parts = name.split(":");
+    if (parts.length > 2 || !parts.every((p) => NAME.test(p))) throw new XmlError("Invalid name '" + name + "'");
+    return parts.length === 2 ? [parts[0]!, parts[1]!] : ["", parts[0]!];
+  };
+  const resolve = (scope: Map<string, string>, prefix: string): string => {
+    const found = prefix === "xml" ? "http://www.w3.org/XML/1998/namespace" : scope.get(prefix);
+    if (found === undefined && prefix !== "") throw new XmlError("Unknown namespace prefix '" + prefix + "'");
+    return found ?? "";
+  };
+  const addText = (content: string): void => {
+    const top = stack[stack.length - 1];
+    if (top) top.element.text += content;
+    else if (content.trim() !== "") throw new XmlError("Unexpected text outside the root element");
+  };
+  const tag = /<([^\s<>/="']+)((?:\s+[^\s<>/="']+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>/y;
+  while (i < text.length) {
+    if (text[i] !== "<") {
+      const next = text.indexOf("<", i);
+      const end = next < 0 ? text.length : next;
+      addText(unescapeXml(text.slice(i, end)));
+      i = end;
+    } else if (text.startsWith("<!--", i)) {
+      i = until("-->", i + 4) + 3;
+    } else if (text.startsWith("<![CDATA[", i)) {
+      const end = until("]]>", i + 9);
+      if (stack.length === 0) throw new XmlError("Unexpected text outside the root element");
+      addText(text.slice(i + 9, end));
+      i = end + 3;
+    } else if (text.startsWith("<!", i)) {
+      throw new XmlError("Document type declarations are not allowed");
+    } else if (text.startsWith("<?", i)) {
+      i = until("?>", i + 2) + 2;
+    } else if (text.startsWith("</", i)) {
+      const end = until(">", i + 2);
+      const open = stack.pop();
+      if (!open || open.name !== text.slice(i + 2, end).trimEnd()) throw new XmlError("Unexpected end tag");
+      i = end + 1;
+    } else {
+      tag.lastIndex = i;
+      const match = tag.exec(text);
+      if (!match) throw new XmlError("Invalid start tag");
+      const name = match[1]!;
+      const parent = stack[stack.length - 1];
+      if (!parent && root) throw new XmlError("More than one root element");
+      if (stack.length >= MAX_DEPTH) throw new XmlError("The document is nested too deeply");
+      const pairs = [...match[2]!.matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(
+        (m): [string, string] => [m[1]!, unescapeXml((m[2] ?? m[3]!).replace(/[\t\n]/g, " "))],
+      );
+      if (new Set(pairs.map(([key]) => key)).size < pairs.length) throw new XmlError("Duplicate attribute");
+      let scope = parent?.scope ?? new Map<string, string>();
+      for (const [key, value] of pairs) {
+        if (key !== "xmlns" && !key.startsWith("xmlns:")) continue;
+        if (scope === parent?.scope) scope = new Map(scope);
+        scope.set(key === "xmlns" ? "" : split(key)[1], value);
+      }
+      const [prefix, local] = split(name);
+      const element: XmlElement = { local, namespace: resolve(scope, prefix), attributes: [], children: [], text: "" };
+      for (const [key, value] of pairs) {
+        if (key === "xmlns" || key.startsWith("xmlns:")) continue;
+        const [p, l] = split(key);
+        element.attributes.push({ local: l, namespace: p === "" ? "" : resolve(scope, p), value });
+      }
+      if (parent) parent.element.children.push(element);
+      else root = element;
+      if (match[3] === "") stack.push({ element, name, scope });
+      i = tag.lastIndex;
+    }
+  }
+  if (stack.length > 0) throw new XmlError("Missing end tag");
+  if (!root) throw new XmlError("Missing root element");
+  return root;
+}
+
+function matches(found: { local: string; namespace: string }, xml: XmlName): boolean {
+  return found.local === xml.name && (!xml.ns || found.namespace === xml.ns.namespace);
+}
+
+/** What holds a field: an attribute's or text value, or the elements of its name. */
+function find(element: XmlElement, field: XmlField): string | XmlElement[] | undefined {
+  if (field.attribute) return element.attributes.find((a) => matches(a, field))?.value;
+  if (field.text) return element.text.trim();
+  const found = element.children.filter((c) => matches(c, field));
+  // An element in no namespace is preferred over a same-named one in another.
+  return field.ns || !found.some((c) => c.namespace === "") ? found : found.filter((c) => c.namespace === "");
+}
+
+function readScalar(type: "string" | "number" | "boolean", text: string, where: string): string | number | boolean {
+  if (type === "string") return text;
+  const value = text.trim();
+  if (type === "boolean") {
+    if (value === "true" || value === "1") return true;
+    if (value === "false" || value === "0") return false;
+  } else if (value !== "" && /^[-+\d.eE]+$/.test(value) && !Number.isNaN(Number(value))) return Number(value);
+  throw new XmlError(where + ": expected a " + type);
+}
+
+function readValue(type: XmlValue, element: XmlElement): unknown {
+  if (typeof type === "string") {
+    if (element.children.length > 0) throw new XmlError(element.local + ": expected text");
+    return readScalar(type, element.text, element.local);
+  }
+  if ("unsupported" in type) throw new XmlError(type.unsupported);
+  if ("list" in type) return element.children.filter((c) => matches(c, type.item)).map((c) => readValue(type.list, c));
+  const object: Record<string, unknown> = {};
+  if ("map" in type) {
+    for (const child of element.children) put(object, child.local, readValue(type.map, child));
+    return object;
+  }
+  const model = modelOf(type.type, (by) => {
+    const found = find(element, by);
+    return Array.isArray(found) ? found[0]?.text.trim() : found;
+  });
+  const known = new Set<XmlElement>();
+  for (const field of model.fields ?? []) {
+    const found = find(element, field);
+    const where = element.local + "." + field.name;
+    if (Array.isArray(found)) for (const child of found) known.add(child);
+    if (found === undefined || (Array.isArray(found) && found.length === 0)) {
+      if (field.required && field.unwrapped) put(object, field.key, []);
+      else if (field.required && field.nullable) put(object, field.key, null);
+    } else if (!Array.isArray(found)) {
+      if (typeof field.value !== "string") readValue(field.value, element);
+      else if (found !== "" || field.required || field.attribute) put(object, field.key, readScalar(field.value, found, where));
+    } else if (field.unwrapped) {
+      put(object, field.key, found.map((child) => readValue(field.value, child)));
+    } else {
+      if (found.length > 1) throw new XmlError(where + " occurs more than once");
+      put(object, field.key, readValue(field.value, found[0]!));
+    }
+  }
+  if (model.rest) for (const child of element.children) if (!known.has(child)) put(object, child.local, readValue(model.rest, child));
+  return object;
+}
+
+/** Reads an XML document into the JSON form of its type. */
+export function decodeXml(body: XmlBody, source: string): unknown {
+  const root: XmlName & { value: XmlValue } = bodies[body];
+  const element = parseXml(source);
+  if (!matches(element, root)) throw new XmlError("Expected a '" + root.name + "' element, got '" + element.local + "'");
+  return readValue(root.value, element);
+}

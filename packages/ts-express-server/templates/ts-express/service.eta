@@ -57,6 +57,9 @@ export function <%= n.router(s) %>(handlers: <%= n.serviceHandlers(s) %>, option
 <% if (it.apiVersion) { -%>
   const apiVersion = options.validateApiVersion === false ? undefined : ({ in: <%~ JSON.stringify(it.apiVersion.in) %>, name: <%~ JSON.stringify(it.apiVersion.name) %>, version: <%~ JSON.stringify(it.apiVersion.version) %> } as const);
 <% } -%>
+<% if (it.allVersions) { -%>
+  router.use((req, _res, next) => next(otherVersion(req, apiVersion) ? "router" : undefined));
+<% } -%>
 <% if (it.schemaLib) { -%>
   const validateResponses = options.validateResponses ?? <%= it.validateResponses %>;
 <% } -%>
@@ -78,6 +81,6 @@ export function <%= n.attach(s) %>(server: Server, handlers: <%= n.serviceHandle
 <% for (const socket of it.sockets) { -%>
 <%~ socket.split("\n").map((l) => "    " + l).join("\n") %>
 <% } -%>
-  ], options);
+  ], options<%~ it.allVersions ? ", (req) => !otherVersion(req, apiVersion)" : "" %>);
 }
 <% } -%>

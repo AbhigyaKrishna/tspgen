@@ -1,0 +1,47 @@
+private const val SWAGGER_UI = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0"
+
+/**
+ * Serves the OpenAPI document of the <%= it.service.name %> API at [openApiRoute] and Swagger UI at [docsPath]. [openApi] is a file read on
+ * each request (only that file is ever served) or an http(s) URL the page loads.
+ */
+<%= it.h.visibility(it) %>fun Route.<%= it.docsFn %>(
+    openApi: String = <%~ it.h.str(it.openApi) %>,
+    docsPath: String = <%~ it.h.str(it.docsPath) %>,
+    openApiRoute: String = <%~ it.h.str(it.openApiRoute) %>,
+) {
+    val remote = openApi.startsWith("https://", ignoreCase = true) || openApi.startsWith("http://", ignoreCase = true)
+    get(openApiRoute) {
+        if (remote) return@get call.respondRedirect(openApi)
+        val document = withContext(Dispatchers.IO) {
+            try {
+                File(openApi).readBytes()
+            } catch (_: IOException) {
+                null
+            }
+        } ?: return@get call.respond(HttpStatusCode.NotFound)
+        val yaml = openApi.endsWith(".yaml", ignoreCase = true) || openApi.endsWith(".yml", ignoreCase = true)
+        call.respondBytes(document, if (yaml) ContentType("application", "yaml") else ContentType.Application.Json)
+    }
+    get(docsPath) {
+        // Relative to where these routes are mounted.
+        val url = if (remote) openApi else call.request.path().trimEnd('/').removeSuffix(docsPath) + openApiRoute
+        call.respondText(
+            """
+            <!DOCTYPE html>
+            <html lang="en">
+            <head>
+            <meta charset="utf-8">
+            <title>${<%~ it.h.str(it.service.name + " API") %>.escapeHTML()}</title>
+            <link rel="stylesheet" href="$SWAGGER_UI/swagger-ui.css" integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc" crossorigin="anonymous">
+            </head>
+            <body>
+            <div id="swagger-ui" data-url="${url.escapeHTML()}"></div>
+            <script src="$SWAGGER_UI/swagger-ui-bundle.js" integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+" crossorigin="anonymous"></script>
+            <script>SwaggerUIBundle({ url: document.getElementById("swagger-ui").dataset.url, dom_id: "#swagger-ui" })</script>
+            </body>
+            </html>
+            """.trimIndent(),
+            ContentType.Text.Html,
+        )
+    }
+}

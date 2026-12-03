@@ -1,5 +1,8 @@
 <% const op = it.op; const c = it.h.ktorClient; const consumer = c.streamConsumer(op); const signature = c.signature(op); const segments = c.pathSegments(op); const hasPathParams = op.params.some((p) => p.location === "path"); const auth = it.extras[op.id].auth; -%>
     suspend fun <%= op.name %>(<%~ signature ? signature + ", " : "" %><%= consumer %>: suspend (<%= op.result.type.text %>) -> Unit) {
+<% for (const line of c.fillLines(op)) { -%>
+        <%~ line %>
+<% } -%>
 <% for (const check of [...op.params.flatMap(parameter => parameter.checks ?? []), ...(op.body?.checks ?? [])]) { -%>
         <%~ check %>
 <% } -%>
@@ -42,3 +45,6 @@
             }
         }<%= auth ? " }" : "" %>
     }
+<% if (op.conditions) { -%>
+<%~ include("ktor-client/conditional", { h: it.h, op, name: op.name, tailDecl: consumer + ": suspend (" + op.result.type.text + ") -> Unit", tailArg: consumer }) -%>
+<% } -%>

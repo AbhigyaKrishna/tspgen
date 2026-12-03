@@ -27,19 +27,37 @@ describe("Ktor server URI-template routes", () => {
   it("reports expressions Ktor cannot route", async () => {
     const [, diagnostics] = await server().compileAndDiagnose(`
       @service namespace S;
-      @get @route("/m{;color}") op matrix(@path color?: string): void;
+      @get @route("/m{#color}") op matrix(@path color: string): void;
       @get @route("/f/{+path}/tail") op inner(@path path: string): void;
     `);
     const messages = diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-core/unsupported-path-expression").map((d) => d.message);
-    expect(messages.some((m) => m.includes("'{;color}'"))).toBe(true);
+    expect(messages.some((m) => m.includes("'{#color}'"))).toBe(true);
     expect(messages.some((m) => m.includes("'{+path}'") && m.includes("last path segment"))).toBe(true);
   });
 
-  it("reports tailcards and mid-path optional segments in resources routing", async () => {
-    const [, diagnostics] = await server({ "routing-style": "resources" }).compileAndDiagnose(spec);
-    const messages = diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-core/unsupported-path-expression").map((d) => d.message);
-    expect(messages.some((m) => m.includes("Items.reserved"))).toBe(true);
-    expect(messages.some((m) => m.includes("Items.segment"))).toBe(true);
-    expect(messages.some((m) => m.includes("Items.simple"))).toBe(false);
+  it("uses DSL routes for what type-safe resources cannot express", async () => {
+    const [{ outputs }, diagnostics] = await server({ "routing-style": "resources" }).compileAndDiagnose(spec);
+    expect(diagnostics).toEqual([]);
+    const routes = Object.entries(outputs).find(([k]) => k.endsWith("ItemsRoutes.kt"))![1];
+    expect(routes).toContain('get("/items/files/{path...}")');
+    expect(routes).toContain('get("/items/seg/{id}/x")');
+    expect(routes).toContain('get("/items/seg/x")');
+    expect(routes).toContain('@Resource("/items/opt/{id?}")');
+  });
+
+  it.each(["dsl", "resources"])("routes optional label and matrix parameters and lists (%s)", async (style) => {
+    const [{ outputs }, diagnostics] = await server({ "routing-style": style }).compileAndDiagnose(`
+      @service namespace S;
+      @get @route("/a{.ext}") op label(@path ext?: string): void;
+      @get @route("/b{;color}/x") op matrix(@path color?: string): void;
+      @get @route("/c/{.ext}") op alone(@path ext?: string): void;
+      @get @route("/d{;p*}") op list(@path p?: string[]): void;
+      @get @route("/e{.p*}") op map(@path p: Record<int32>): void;
+    `);
+    expect(diagnostics).toEqual([]);
+    const routes = Object.entries(outputs).find(([k]) => k.endsWith("SRoutes.kt"))![1];
+    for (const path of ["/a.{ext}", "/a", "/b;color={color}/x", "/b/x", "/c/.{ext}", "/c/", "/d;{p}", "/d", "/e.{p}"]) expect(routes).toContain(`get("${path}")`);
+    expect(routes).toContain('val ext = call.parameters["ext"]?.takeIf { it.isNotEmpty() }');
+    expect(routes).toContain('?.split(";")?.map { it.removePrefix("p=") }');
   });
 });

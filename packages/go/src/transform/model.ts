@@ -1,4 +1,4 @@
-import type { ApiIR, AuthRequirementIR, ConstraintsIR, FileBodyIR, PagingIR, ParamIR, PartIR, ResponseIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, AuthRequirementIR, ConstraintsIR, FileBodyIR, PagingIR, ParamIR, PartIR, ResponseIR, TypeRef, XmlPropertyIR } from "@abhigyakrishna/tspgen-core";
 import type { GoOptions } from "../options.js";
 
 export interface GoType {
@@ -19,6 +19,8 @@ export interface GoField {
   docs?: string;
   /** An optional nullable field typed `Optional[T]` (features.optional-presence). */
   presence?: boolean;
+  /** XML form, for models reachable from an XML body. */
+  xml?: XmlPropertyIR;
 }
 
 interface GoDeclaration {
@@ -110,6 +112,10 @@ export interface GoIR {
   libraries: string[];
   /** Runtime `@encode` wire types the API uses (`HTTPDate`, `PipeDelimited`, …). */
   wireTypes: string[];
+  /** Operations carry XML bodies: the models runtime has the XML codec. */
+  xml: boolean;
+  /** Parameters, headers or XML carry base64 bytes: the parameter codec handles `[]byte`. */
+  bytesText: boolean;
 }
 
 /** A runtime named type holding `base` that is encoded as a JSON string. */
@@ -123,7 +129,7 @@ export interface GoStringScalar {
 }
 
 /** How an HTTP body travels: JSON, scalar text, raw bytes, a file, multipart parts, or a stream. */
-export type GoBodyKind = "json" | "text" | "bytes" | "file" | "multipart" | "sse" | "jsonl" | "raw-bytes" | "raw-text";
+export type GoBodyKind = "json" | "xml" | "text" | "bytes" | "file" | "multipart" | "sse" | "jsonl" | "raw-bytes" | "raw-text";
 
 export interface GoBody {
   kind: GoBodyKind;
@@ -134,6 +140,8 @@ export interface GoBody {
   constraints?: ConstraintsIR;
   /** JSON Lines item type. */
   item?: TypeRef;
+  /** Root element of an XML body ("prefix|namespace|name"). */
+  xmlRoot?: string;
   parts?: PartIR[];
   file?: FileBodyIR;
 }
@@ -168,5 +176,7 @@ export interface GoOperation {
   paging?: PagingIR;
   /** `@meta("go", #{ webSocket: true })`: a GET handshake upgraded to a WebSocket connection. */
   webSocket?: boolean;
+  /** Another operation has the same verb and path. */
+  shared?: boolean;
   docs?: string;
 }

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = <%~ it.h.py.str(it.name) %>
+version = <%~ it.h.py.str(it.version) %>
+description = <%~ it.h.py.str(it.title.replace(/\s+/g, " ")) %>
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+<% for (const d of it.dependencies) { %>    <%~ it.h.py.str(d) %>,
+<% } %>]
+
+[tool.setuptools.packages.find]
+include = [<%~ it.include.map((p) => it.h.py.str(p)).join(", ") %>]
+namespaces = true
+
+[tool.setuptools.package-data]
+"*" = ["py.typed"]

@@ -3,7 +3,7 @@
  * Application attribute switching the <%= it.service %> API version check off: put `false` (the module's
  * `validateApiVersion` parameter does) to accept any <%= v.in === "header" ? "header" : "query parameter" %> value.
  */
-<%= it.h.visibility(it) %>val <%= v.key %>: AttributeKey<Boolean> = AttributeKey(<%~ it.h.str(v.key) %>)
+<%= it.h.visibility(it) %>val <%= v.key %>: AttributeKey<Boolean> = AttributeKey(<%~ it.h.str(v.key + (it.versionSegment ? "." + it.versionSegment : "")) %>)
 
 /** The version of the <%= it.service %> API this server implements; requests must send it in the <%= safeName %> <%= v.in === "header" ? "header" : "query parameter" %>. */
 <%= it.h.visibility(it) %>const val <%= v.constant %>: String = <%~ it.h.str(v.value) %>

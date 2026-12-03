@@ -18,7 +18,8 @@ export const ktorServerTarget: Target<KotlinIR> = {
   features: ktorServerFeatures,
   movedOptions: ktorServerMovedOptions,
   files: (ir, ctx) => {
-    const options = ctx.options as unknown as KtorServerOptions;
+    const given = ctx.options as unknown as KtorServerOptions;
+    const options = given.package && ir.versionSegment ? { ...given, package: `${given.package}.${ir.versionSegment}` } : given;
     if (!checkRuntime(ctx.program, options, ctx.features)) return [];
     return planServerFiles(
       ir,
@@ -30,6 +31,7 @@ export const ktorServerTarget: Target<KotlinIR> = {
         return path !== undefined && resolve(path) !== resolve(TEMPLATES, `${template}.eta`);
       },
       serverRuntime(options),
+      ctx.features.values["precise-numbers"] === true,
     );
   },
 };

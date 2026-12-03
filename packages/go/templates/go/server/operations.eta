@@ -15,8 +15,8 @@
 <% } %>}
 
 <% if (it.transport.registerComment) { %>// <%= it.transport.registerComment %>
-<% } %>func <%= it.register %>(router <%= it.transport.routerType %>, service <%= it.service %>, opts ...Option) {
+<% } %>func <%= it.register %>(router <%= it.transport.routerType %>, service <%~ it.registerService ?? it.service %>, opts ...Option) {
 	o := newServerOptions(opts)
 	_ = o
-<% for (const op of it.operations) { %><%~ include(it.transport.handlerTemplate, { ...it, op }) %>
+<% for (const op of it.routes) { %><%~ include(it.transport.handlerTemplate, { ...it, op }) %>
 <% } %>}

@@ -6,6 +6,8 @@ export interface CoreEmitterOptions extends SelectionOptions {
   plugins?: string[];
   "models-output-dir"?: string;
   version?: string;
+  /** Set by `version: all` on each run: languages qualify module and package names with it. Not a user option. */
+  "all-versions"?: string;
   /** Banner text without comment syntax (`features.header`). */
   "header-text"?: string;
   /** On/off gates: core, language and plugin features. */
@@ -54,7 +56,8 @@ export const coreEmitterOptionsSchemaProperties = {
     type: "string",
     nullable: true,
     description:
-      "Version of @versioned services to generate: a version enum member's name or value (default: the latest).",
+      "Version of @versioned services to generate: a version enum member's name or value (default: the latest), or " +
+      "\"all\" to generate each version in a subdirectory named after it.",
   },
   "header-text": {
     type: "string",

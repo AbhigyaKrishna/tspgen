@@ -39,6 +39,8 @@ export interface GoServerTransport {
   finishRoute: (path: string) => string;
   /** Go expression reading a path parameter's raw text; `fallible` when it returns (string, error). */
   pathValue: (key: string, rest: boolean) => { expression: string; fallible: boolean };
+  /** Go expression reading the escaped text of the path segment matched by a wildcard, or of the rest of the path. */
+  pathSegment: (key: string, rest: boolean) => string;
   /** Whether two accepted routes cannot coexist in the router (checked before rendering). */
   conflicts?: (first: GoServerRoute, second: GoServerRoute) => boolean;
 }

@@ -74,5 +74,6 @@ export const serveMuxTransport: GoServerTransport = {
   routeParam: (key, rest) => `{${key}${rest ? "..." : ""}}`,
   finishRoute: (path) => path.endsWith("/") ? `${path}{$}` : path,
   pathValue: (key) => ({ expression: `r.PathValue(${JSON.stringify(key)})`, fallible: false }),
+  pathSegment: (key, rest) => `pathSegment(r, ${key.slice(1)}, ${rest})`,
   conflicts: serveMuxConflict,
 };

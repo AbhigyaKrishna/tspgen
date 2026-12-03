@@ -93,7 +93,7 @@ describe("ktor client paging", () => {
       @list op list(@query @continuationToken token?: string): {
         @header("x-next") @continuationToken next?: string;
         @body body: { @pageItems items: Pet[] };
-      };
+      } | { @statusCode _: 202; @body body: string };
     `);
     expect(outputs["client/com/acme/client/SClient.kt"]).not.toContain("listPages");
     expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-core/unsupported-paging");

@@ -13,7 +13,7 @@
         <%= it.call %>
         call.respond(<%= s.status(r.status) %>)
 <% } else { -%>
-        <%~ s.respond(s.status(r.status), r.type, it.call) %>
+        <%~ s.respond(s.status(r.status), r.type, it.call, r.contentType) %>
 <% } -%>
 <% } else { -%>
         when (val result = <%= it.call %>) {
@@ -31,7 +31,7 @@
                 call.response.status(<%~ status %>)
                 <%~ s.streamLine(it.op, "result.body", true) %>
 <% } else if (v.body) { -%>
-                <%~ s.respond(status, v.body, "result.body") %>
+                <%~ s.respond(status, v.body, "result.body", v.contentType) %>
 <% } else { -%>
                 call.respond(<%= status %>)
 <% } -%>

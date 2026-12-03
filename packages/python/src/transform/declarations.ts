@@ -13,7 +13,7 @@ import {
 } from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic, type ExtraPolicy, type PyLibraries } from "../lib.js";
-import { className, identifier, memberName, NameScope, pyLiteral, pyString, snake } from "../naming.js";
+import { className, identifier, memberName, NameScope, pascal, pyLiteral, pyString, snake } from "../naming.js";
 import type { PyAlias, PyClass, PyEnum, PyField, PyTypeVar } from "./model.js";
 import { TypeMapper, type TypeNames } from "./types.js";
 
@@ -142,8 +142,9 @@ export class DeclarationBuilder implements TypeNames {
   build(): Declarations {
     const types = this.api.types.filter((t) => !(t.kind === "model" && t.multipart) && !(t.kind === "union" && (t.events || t.jsonLines)));
     for (const type of this.api.types) this.types.set(type.id, type);
+    const qualified = qualifiedNames(types);
     for (const type of types) {
-      this.names.set(type.id, this.claim(className(type.name), type.id));
+      this.names.set(type.id, this.claim(qualified.get(type.id) ?? className(type.name), type.id));
       if (type.kind === "model") this.models.set(type.id, type);
     }
     for (const model of this.models.values()) {
@@ -317,7 +318,7 @@ export class DeclarationBuilder implements TypeNames {
     const key = fieldName(d.property);
     for (const variant of u.variants) {
       const tag = variant.name ?? "";
-      const wrapper = this.claim(className(`${u.name} ${tag}`), `${u.id}.${tag}`);
+      const wrapper = this.claim(className(`${className(u.name) === name ? u.name : name} ${tag}`), `${u.id}.${tag}`);
       const tagField: PyField = {
         name: key,
         wireName: d.property,
@@ -346,6 +347,36 @@ export class DeclarationBuilder implements TypeNames {
     }
     return { id: u.id, name, ...this.docs(u.docs), value: unionText(wrappers, key) };
   }
+}
+
+/**
+ * Names of types whose class name is another's too, by type id: prefixed with as many of their closest namespaces as
+ * tell them apart. Types no namespace tells apart are left out (`duplicate-name` reports them).
+ */
+function qualifiedNames(types: { id: string; name: string }[]): Map<string, string> {
+  const groups = new Map<string, { id: string; name: string }[]>();
+  for (const type of types) {
+    const name = className(type.name);
+    groups.set(name, [...(groups.get(name) ?? []), type]);
+  }
+  const used = new Set(groups.keys());
+  const out = new Map<string, string>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const namespaces = group.map((t) => t.id.replace(/<.*$/, "").split(".").slice(0, -1));
+    for (let depth = 1; depth <= Math.max(...namespaces.map((n) => n.length)); depth++) {
+      const names = group.map((t, i) => className([...namespaces[i]!.slice(-depth), t.name].map((part) => pascal(part)).join("")));
+      // A type of the global namespace keeps its own name.
+      const free = names.every((name, i) => namespaces[i]!.length === 0 || !used.has(name));
+      if (!free || new Set(names).size < names.length) continue;
+      names.forEach((name, i) => {
+        used.add(name);
+        out.set(group[i]!.id, name);
+      });
+      break;
+    }
+  }
+  return out;
 }
 
 /** `_t.Union[...]`; with a discriminator field, an Annotated tagged union. */

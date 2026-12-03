@@ -1,15 +1,25 @@
 <% const op = it.op; const s = it.h.ktorServer; const path = it.path ?? op.path; const needsWsHandshake = op.webSocket && (op.params.length > 0 || Boolean(it.unit.apiVersion && !it.unit.apiVersion.skip.includes(op.id))); -%>
 <% if (needsWsHandshake && !it.validatedHandshake) { -%>
 <%~ include("ktor-server/websocket-route", it) -%>
+<% } else if (op.dispatch && !it.selected) { const calls = s.selectors(op); const inner = include("ktor-server/routes/dsl-route", { ...it, selected: true }).trimEnd(); -%>
+    route(<%~ it.h.str(path) %>, <%= s.httpMethod(op.verb) %>) {
+<% calls.forEach((call, i) => { -%>
+<%= "    ".repeat(i + 2) %><%~ call %> {
+<% }) -%>
+<%~ it.h.indent(inner, "    ".repeat(calls.length + 1)) %>
+<% calls.forEach((_, i) => { -%>
+<%= "    ".repeat(calls.length - i + 1) %>}
+<% }) -%>
+    }
 <% } else { -%>
-    <%= op.webSocket ? "webSocket" : op.verb %><%~ path ? "(" + it.h.str(path) + ")" : "" %> {
+    <%= it.selected ? "handle" : op.webSocket ? "webSocket" : op.verb %><%~ path && !it.selected ? "(" + it.h.str(path) + ")" : "" %> {
 <% if (it.unit.apiVersion && !op.webSocket && !it.unit.apiVersion.skip.includes(op.id)) { -%>
         call.<%= it.unit.apiVersion.fn %>()
 <% } -%>
 <% for (const p of op.params) { -%>
-        val <%= p.name %> = <%~ s.paramExpr(p) %>
+        val <%= p.name %> = <%~ s.paramExpr(p, op) %>
 <% } -%>
-<% const checks = op.params.flatMap(p => p.checks ?? []); if (checks.length && !it.validatedHandshake) { -%>
+<% const checks = s.paramChecks(op); if (checks.length && !it.validatedHandshake) { -%>
         validRequest {
 <% for (const check of checks) { -%>
             <%~ check %>

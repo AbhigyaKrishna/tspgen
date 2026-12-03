@@ -1,0 +1,45 @@
+<%~ include("kotlin/common/header", it) %>
+plugins {
+    kotlin("jvm") version "2.4.20"
+    kotlin("plugin.serialization") version "2.4.20"
+    `java-library`
+    `maven-publish`
+}
+
+group = <%~ it.h.str(it.group) %>
+version = <%~ it.h.str(it.version) %>
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+<% for (const d of it.dependencies) { -%>
+    api(<%~ it.h.str(d) %>)
+<% } -%>
+}
+
+kotlin {
+    jvmToolchain(17)
+<% if (it.kotlinTime) { -%>
+    compilerOptions {
+        optIn.add("kotlin.time.ExperimentalTime")
+    }
+<% } -%>
+    sourceSets.main {
+        kotlin.srcDirs(<%~ it.sources.map((s) => it.h.str(s)).join(", ") %>)
+    }
+}
+
+java {
+    withSourcesJar()
+}
+
+publishing {
+    publications {
+        create<MavenPublication>("library") {
+            artifactId = <%~ it.h.str(it.artifact) %>
+            from(components["java"])
+        }
+    }
+}

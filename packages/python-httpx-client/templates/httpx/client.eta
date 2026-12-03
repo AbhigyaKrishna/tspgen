@@ -2,11 +2,26 @@
 
 from __future__ import annotations
 
-<% for (const line of it.imports) { %><%~ line %>
+<% if (it.services.some((s) => s.variables.length)) { %>import re
+<% } %><% for (const line of it.imports) { %><%~ line %>
 <% if (line === "import annotated_types as _at") { %>import httpx
 <% } %><% } %>
-from ._transport import AsyncTransport, CustomAuth, SyncTransport
-<% for (const flavor of ["sync", "async"]) { const isAsync = flavor === "async"; const aw = isAsync ? "await " : ""; const ad = isAsync ? "async " : ""; %>
+<% if (it.features["request-helpers"]) { %>from . import _helpers
+<% } %><% if (it.features.retry) { %>from ._retry import RetryPolicy
+<% } %>from ._transport import AsyncTransport, CustomAuth, SyncTransport
+<% if (it.services.some((s) => s.variables.length)) { %>
+
+def _server_url(base_url: str | None, template: str, variables: dict[str, tuple[str | None, tuple[str, ...]]]) -> str:
+    """``base_url``, else the declared server URL with its variables filled in."""
+    if base_url is not None:
+        return base_url
+    for name, (value, allowed) in variables.items():
+        if value is None:
+            raise ValueError(f"pass base_url or the server variable {name!r}")
+        if allowed and value not in allowed:
+            raise ValueError(f"server variable {name!r} must be one of {', '.join(allowed)}, not {value!r}")
+    return re.sub(r"\{([^{}]+)\}", lambda match: str(variables[match[1]][0]).rstrip("/") if match[1] in variables else match[0], template)
+<% } %><% for (const flavor of ["sync", "async"]) { const isAsync = flavor === "async"; const aw = isAsync ? "await " : ""; const ad = isAsync ? "async " : ""; %>
 <% for (const { service: s } of it.services) { for (const g of s.groups) { %>
 
 class <%= isAsync ? "Async" : "" %><%= g.name %>Operations:
@@ -24,39 +39,49 @@ class <%= isAsync ? "Async" : "" %><%= g.name %>Operations:
     <%= ad %>def <%= op.name %>(<%~ it.h.httpx.methodParameters(op, isAsync).join(", ") %>) -> <%~ it.h.httpx.returnAnnotation(op, isAsync) %>:
 <%~ doc %>
         return <%= aw %>self._transport.stream(_ops.<%= op.spec %>, <%~ it.h.httpx.argumentDict(op) %>)
+<% } else if (it.features["head-as-boolean"] && op.verb === "head") { %>
+    <%= ad %>def <%= op.name %>(<%~ it.h.httpx.methodParameters(op, isAsync).join(", ") %>) -> bool:
+<%~ doc %>
+        return <%= aw %>self._transport.exists(_ops.<%= op.spec %>, <%~ it.h.httpx.argumentDict(op) %>)
 <% } else { %>
     <%= ad %>def <%= op.name %>(<%~ it.h.httpx.methodParameters(op, isAsync).join(", ") %>) -> <%~ it.h.httpx.returnAnnotation(op, isAsync) %>:
 <%~ doc %>
         return <%= aw %>self._transport.send(_ops.<%= op.spec %>, <%~ it.h.httpx.argumentDict(op) %>)
 <% } %><% if (op.paging) { %>
-    def <%= op.name %>_pages(<%~ it.h.httpx.methodParameters(op, isAsync).join(", ") %>) -> _t.<%= isAsync ? "AsyncIterator" : "Iterator" %>[<%~ op.successAnnotation %>]:
+    def <%= op.name %>_pages(<%~ it.h.httpx.methodParameters(op, isAsync).join(", ") %>) -> _t.<%= isAsync ? "AsyncIterator" : "Iterator" %>[<%~ it.h.httpx.returnAnnotation(op, isAsync) %>]:
         """Every page of ``<%= op.name %>``, following the paging links or parameters."""
         return self._transport.pages(_ops.<%= op.spec %>, <%~ it.h.httpx.argumentDict(op) %>)
 
     def <%= op.name %>_items(<%~ it.h.httpx.methodParameters(op, isAsync).join(", ") %>) -> _t.<%= isAsync ? "AsyncIterator" : "Iterator" %>[<%~ op.paging.item %>]:
         """Every item of every page of ``<%= op.name %>``."""
         return self._transport.items(_ops.<%= op.spec %>, <%~ it.h.httpx.argumentDict(op) %>)
-<% } %><% } %><% } } %><% for (const entry of it.services) { const s = entry.service; const name = isAsync ? entry.async : entry.sync; const base = it.h.httpx.defaultBaseUrl(s); const version = it.versions[s.id]; %>
+<% if (it.features["page-links"]) { const pageArg = it.h.httpx.pageArgument(op); for (const kind of ["prev", "first", "last"]) { if (!op.paging[kind + "Link"]) continue; %>
+    <%= ad %>def <%= op.name %>_<%= kind %>_page(<%~ it.h.httpx.methodParameters(op, isAsync, [], [pageArg + ": " + it.h.httpx.returnAnnotation(op, isAsync)]).join(", ") %>) -> <%~ it.h.httpx.returnAnnotation(op, isAsync) %> | None:
+        """The page the <%= kind === "prev" ? "previous" : kind %>-page link of ``<%= pageArg %>`` leads to, or None without one."""
+        return <%= aw %>self._transport.linked_page(_ops.<%= op.spec %>, <%~ it.h.httpx.argumentDict(op) %>, <%= pageArg %>, "<%= kind %>")
+<% } } %><% } %><% } %><% } } %><% for (const entry of it.services) { const s = entry.service; const name = isAsync ? entry.async : entry.sync; const base = it.h.httpx.defaultBaseUrl(s); const version = it.versions[s.id]; %>
 
 
 class <%= name %>:
-<%~ it.h.py.docstring((s.docs ?? "Client of " + s.name + ".") + (s.auth.length ? "\n\nCredentials (each a value, or a callable returning one per request):\n\n" + s.auth.map((a) => "- ``" + a.attr + "``: " + a.docs).join("\n") : "") + "\n\n``on_unauthorized`` is called after a 401 response; when it returns true the request is sent once more\n(not for streamed request bodies). ``custom_auth(scheme, request)`` applies schemes without generated support.\n``sse_reconnect`` (an ``SseReconnect``) resumes GET server-sent event streams with ``Last-Event-ID``." + (version ? "\n\nThe API version is sent as ``" + it.apiVersion.name + "`` (" + it.apiVersion.in + "); pass ``api_version=None`` to omit it." : ""), "    ") %>
+<%~ it.h.py.docstring((s.docs ?? "Client of " + s.name + ".") + (s.auth.length ? "\n\nCredentials (each a value, or a callable returning one per request):\n\n" + s.auth.map((a) => "- ``" + a.attr + "``: " + a.docs).join("\n") : "") + "\n\n``on_unauthorized`` is called after a 401 response; when it returns true the request is sent once more\n(not for streamed request bodies). ``custom_auth(scheme, request)`` applies schemes without generated support.\n``sse_reconnect`` (an ``SseReconnect``) resumes GET server-sent event streams with ``Last-Event-ID``." + (it.features.retry ? "\n\n``" + entry.retry + "`` (a ``RetryPolicy``) retries failed requests; none are retried by default." : "") + (entry.variables.length ? "\n\nWithout ``base_url`` the server URL is ``" + s.servers[0].url + "``, filled in with:\n\n" + entry.variables.map((v) => "- ``" + v.argument + "``" + (v.docs ? ": " + v.docs : "")).join("\n") : "") + (version ? "\n\nThe API version is sent as ``" + it.apiVersion.name + "`` (" + it.apiVersion.in + "); pass ``api_version=None`` to omit it." : ""), "    ") %>
 
     def __init__(
         self,
-        base_url: str<%~ base ? " = " + it.h.py.str(base) : "" %>,
+        base_url: str<%~ entry.variables.length ? " | None = None" : base ? " = " + it.h.py.str(base) : "" %>,
         *,
-<% for (const a of s.auth) { %>        <%= a.attr %>: <%~ it.h.httpx.credentialAnnotation(a.kind) %> = None,
+<% for (const v of entry.variables) { %>        <%= v.argument %>: <%~ v.annotation %>,
+<% } %><% for (const a of s.auth) { %>        <%= a.attr %>: <%~ it.h.httpx.credentialAnnotation(a.kind) %> = None,
 <% } %>        headers: _t.Mapping[str, str] | None = None,
         timeout: float | httpx.Timeout | None = 30.0,
         http_client: httpx.<%= isAsync ? "AsyncClient" : "Client" %> | None = None,
         on_unauthorized: _t.Callable[[], _t.Any] | None = None,
         custom_auth: CustomAuth | None = None,
         sse_reconnect: _api.SseReconnect | None = None,
-<% if (version) { %>        api_version: str | None = _m.<%= version %>,
+<% if (it.features.retry) { %>        <%= entry.retry %>: RetryPolicy | None = None,
+<% } %><% if (version) { %>        api_version: str | None = _m.<%= version %>,
 <% } %>    ) -> None:
         self._transport = <%= isAsync ? "AsyncTransport" : "SyncTransport" %>(
-            base_url,
+            <%~ entry.variables.length ? "_server_url(base_url, " + it.h.py.str(s.servers[0].url) + ", {" + entry.variables.map((v) => it.h.py.str(v.name) + ": (" + v.argument + ", (" + v.values.map((x) => it.h.py.str(x) + ",").join(" ") + "))").join(", ") + "})" : "base_url" %>,
             <%= it.hasOperations ? "_ops." + s.authTable : "{}" %>,
             {<%~ s.auth.map((a) => it.h.py.str(a.attr) + ": " + a.attr).join(", ") %>},
             headers,
@@ -65,7 +90,8 @@ class <%= name %>:
             custom_auth=custom_auth,
             on_unauthorized=on_unauthorized,
             sse_reconnect=sse_reconnect,
-<% if (version) { %>            api_version=None if api_version is None else (api_version, <%= it.h.py.str(it.apiVersion.in) %>, <%= it.h.py.str(it.apiVersion.name) %>),
+<% if (it.features.retry) { %>            retry=<%= entry.retry %>,
+<% } %><% if (version) { %>            api_version=None if api_version is None else (api_version, <%= it.h.py.str(it.apiVersion.in) %>, <%= it.h.py.str(it.apiVersion.name) %>),
 <% } %>        )
 <% for (const g of s.groups) { %>        self.<%= g.attr %> = <%= isAsync ? "Async" : "" %><%= g.name %>Operations(self._transport)
 <% } %>

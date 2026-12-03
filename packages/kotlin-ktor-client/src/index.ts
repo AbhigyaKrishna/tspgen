@@ -15,7 +15,8 @@ export const ktorClientTarget: Target<KotlinIR> = {
   optionsSchema: ktorClientOptionsSchema,
   features: ktorClientFeatures,
   files: (ir, ctx) => {
-    const options = ctx.options as unknown as KtorClientOptions;
+    const given = ctx.options as unknown as KtorClientOptions;
+    const options = given.package && ir.versionSegment ? { ...given, package: `${given.package}.${ir.versionSegment}` } : given;
     return planClientFiles(ir, options, ctx.program, clientRuntime(options));
   },
 };

@@ -32,6 +32,12 @@ function parameterCodecFor(param: { type: TypeRef }, ir: GoIR): GoParameterCodec
   return decl?.kind === "enum" || (decl?.kind === "union" && decl.text) ? "text" : "json";
 }
 
+function pathExpansion(param: GoOperation["params"][number], ir: GoIR): "list" | "record" | undefined {
+  if (param.location !== "path") return undefined;
+  if (param.type.kind === "array") return delimiter(param.type) === "," ? "list" : undefined;
+  return param.type.kind === "map" && parameterCodecFor({ type: param.type.of }, ir) === "text" ? "record" : undefined;
+}
+
 function plainList(type: TypeRef): TypeRef {
   return type.kind === "array" && type.delimiter ? { ...type, delimiter: undefined } : type;
 }
@@ -132,6 +138,7 @@ function eventPlan(name: string, events: EventIR[], ir: GoIR): GoEventType {
 export function bodyType(body: GoBody, ir: GoIR, role: GoRole, names: { form: string; event: string }, response: boolean): string {
   switch (body.kind) {
     case "json":
+    case "xml":
     case "text": return response ? typeUse(body.type, ir).text : optionalType(typeUse(body.type, ir), body.optional);
     case "bytes": return "[]byte";
     case "file": return "*File";
@@ -177,6 +184,7 @@ export interface GoSuccessPlan {
     pointer?: boolean;
     form?: GoForm;
     event?: GoEventType;
+    xmlRoot?: string;
     item?: { type: string; shape: string };
     /** A JSON body that is nullable or unknown may be null. */
     nullable: boolean;
@@ -248,6 +256,7 @@ function successPlans(op: GoOperation, ir: GoIR, role: GoRole): GoSuccessPlan[] 
         shape: body.kind === "json" ? nullShape(body.type, ir.api) : "_",
         contentType: body.contentTypes[0] ?? defaultContentType(body.kind),
         contentTypes: body.contentTypes,
+        ...(body.xmlRoot ? { xmlRoot: body.xmlRoot } : {}),
         nullable: body.kind === "json" && (body.type.kind === "nullable" || body.type.kind === "unknown"),
         ...(body.kind === "multipart" ? { form: formPlan(n.form, body.parts ?? [], ir) } : {}),
         ...(body.kind === "sse" && success.response.body?.stream?.events ? { event: eventPlan(n.event, success.response.body.stream.events, ir) } : {}),
@@ -284,6 +293,7 @@ function names(op: GoOperation, success: GoResponse | undefined, response: boole
 export function defaultContentType(kind: GoBodyKind): string {
   switch (kind) {
     case "json": return "application/json";
+    case "xml": return "application/xml";
     case "text": return "text/plain";
     case "bytes":
     case "file":
@@ -306,7 +316,8 @@ export function httpOperationPlan(op: GoOperation, ir: GoIR, ctx: TargetContext,
     optional: op.body.optional,
     nullable: op.body.kind === "json" && (op.body.type.kind === "nullable" || op.body.type.kind === "unknown"),
     shape: op.body.kind === "json" ? nullShape(op.body.type, ir.api) : "_",
-    check: op.body.kind === "json" || op.body.kind === "text" ? bodyCheckCall(op, ir) : undefined,
+    ...(op.body.xmlRoot ? { xmlRoot: op.body.xmlRoot } : {}),
+    check: op.body.kind === "json" || op.body.kind === "xml" || op.body.kind === "text" ? bodyCheckCall(op, ir) : undefined,
     type: bodyType(op.body, ir, role, bodyNames, false),
     contentType: op.body.contentTypes[0] ?? defaultContentType(op.body.kind),
     contentTypes: op.body.contentTypes,
@@ -332,6 +343,8 @@ export function httpOperationPlan(op: GoOperation, ir: GoIR, ctx: TargetContext,
     status: op.status,
     simple,
     webSocket: op.webSocket === true,
+    /** Media types to accept when another operation shares the route. */
+    accept: op.shared ? [...new Set(op.successes.flatMap((item) => item.body?.contentTypes ?? []))] : [],
     imports: operationTypeImports(op, ir),
     docs: op.docs?.split("\n") ?? [],
     request: { name: requestName(op, options), fields },
@@ -344,6 +357,8 @@ export function httpOperationPlan(op: GoOperation, ir: GoIR, ctx: TargetContext,
       check: checks[index],
       codec: parameterCodecFor(param, ir),
       explode: param.explode,
+      /** A path list or flat record, expanded per RFC 6570 rather than as one value. */
+      expansion: pathExpansion(param, ir),
       delimiter: delimiter(param.type),
       shape: nullShape(param.type, ir.api),
     })),
@@ -362,6 +377,7 @@ export function httpOperationPlan(op: GoOperation, ir: GoIR, ctx: TargetContext,
     errors: errors.map((error) => ({
       ...typedErrorPlan(error, ir, role),
       response: error.response,
+      ...(error.xmlRoot ? { xmlRoot: error.xmlRoot } : {}),
       shape: error.body ? nullShape(error.body, ir.api) : undefined,
       imports: error.body ? typeUse(error.body, ir).imports ?? [] : [],
     })),
@@ -384,7 +400,7 @@ function operationTypeImports(op: GoOperation, ir: GoIR): string[] {
   const refs: TypeRef[] = op.params.map((param) => param.type);
   if (op.body) {
     if (op.body.item) refs.push(op.body.item);
-    else if (op.body.kind === "json" || op.body.kind === "text") refs.push(op.body.type);
+    else if (["json", "xml", "text"].includes(op.body.kind)) refs.push(op.body.type);
     for (const part of op.body.parts ?? []) if (part.kind !== "file") refs.push(part.type);
   }
   for (const success of op.successes) {
@@ -392,7 +408,7 @@ function operationTypeImports(op: GoOperation, ir: GoIR): string[] {
     const body = success.body;
     if (!body) continue;
     if (body.item) refs.push(body.item);
-    else if (body.kind === "json" || body.kind === "text") refs.push(body.type);
+    else if (["json", "xml", "text"].includes(body.kind)) refs.push(body.type);
     for (const part of body.parts ?? []) if (part.kind !== "file") refs.push(part.type);
     for (const event of success.response.body?.stream?.events ?? []) refs.push(event.payload);
   }

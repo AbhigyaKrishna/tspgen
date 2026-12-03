@@ -151,7 +151,7 @@ fun Route.petStoreApiRoutes(petsService: PetsService) {
     expect(support).toContain("while (descriptor.isInline)");
   });
 
-  it("parses and writes java.time parameters and headers as ISO-8601; kotlin.time goes through kotlinx", async () => {
+  it("parses and writes java.time parameters as ISO-8601 and header dates as HTTP dates; kotlin.time goes through kotlinx", async () => {
     const spec = `
       @service namespace S;
       @route("/slots") op list(@path day: plainDate, @query at: utcDateTime[], @header("x-length") length?: duration): {
@@ -162,7 +162,7 @@ fun Route.petStoreApiRoutes(petsService: PetsService) {
     expect(java).toContain(`val day = call.pathParam("day").convertParam("day") { LocalDate.parse(it) }`);
     expect(java).toContain(`?.map { it.convertParam("at") { Instant.parse(it) } }`);
     expect(java).toContain(`val length = call.headerParam("x-length")?.convertParam("x-length") { Duration.parse(it) }`);
-    expect(java).toContain(`call.response.header("x-next", result.next.toString())`);
+    expect(java).toContain(`call.response.header("x-next", encodeParam(result.next, java_time_Instant_rfc7231_stringSerializer))`);
     const clash = (
       await server().compile(`
         @service namespace S;
@@ -177,6 +177,6 @@ fun Route.petStoreApiRoutes(petsService: PetsService) {
     expect(module).not.toContain("modelSerializersModule");
     const kotlin = (await server({}, { "date-time": "kotlin.time" }).compile(spec)).outputs[`${DIR}/SRoutes.kt`];
     expect(kotlin).toContain(`{ decodeParam<LocalDate>(it) }`);
-    expect(kotlin).toContain(`call.response.header("x-next", encodeParam(result.next))`);
+    expect(kotlin).toContain(`call.response.header("x-next", encodeParam(result.next, kotlin_time_Instant_rfc7231_stringSerializer))`);
   });
 });

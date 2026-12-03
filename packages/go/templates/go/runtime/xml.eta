@@ -1,0 +1,611 @@
+
+const (
+	xmlInstanceNamespace = "http://www.w3.org/2001/XMLSchema-instance"
+	xmlMaxDepth          = 1000
+)
+
+// xmlField is a parsed tspxml tag: how a struct field appears in XML.
+type xmlField struct {
+	kind       string
+	name, item xmlName
+}
+
+type xmlName struct{ prefix, namespace, local string }
+
+func parseXMLName(parts []string) xmlName {
+	return xmlName{prefix: parts[0], namespace: parts[1], local: parts[2]}
+}
+
+func parseXMLField(field reflect.StructField) (xmlField, bool) {
+	parts := strings.Split(field.Tag.Get("tspxml"), "|")
+	if len(parts) != 7 {
+		return xmlField{}, false
+	}
+	return xmlField{kind: parts[0], name: parseXMLName(parts[1:4]), item: parseXMLName(parts[4:7])}, true
+}
+
+// xmlElement is an XML element, built before it is written or while it is read.
+type xmlElement struct {
+	name       xmlName
+	attributes []xmlAttribute
+	children   []*xmlElement
+	text       strings.Builder
+}
+
+type xmlAttribute struct {
+	name  xmlName
+	value string
+}
+
+// EncodeXML writes a generated model as an XML document. root is "prefix|namespace|name". Nil properties are omitted.
+func EncodeXML(input any, root string) ([]byte, error) {
+	value := dereference(reflect.ValueOf(input))
+	if absent(value) {
+		return nil, errors.New("an XML body must not be null")
+	}
+	element := &xmlElement{name: parseXMLName(strings.Split(root, "|"))}
+	if err := fillXML(element, value, 0); err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	out.WriteString(xml.Header)
+	scope := map[string]string{}
+	var declared []xmlAttribute
+	collectXMLPrefixes(element, scope, &declared)
+	if err := writeXML(&out, element, scope, declared, ""); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+func collectXMLPrefixes(element *xmlElement, scope map[string]string, declared *[]xmlAttribute) {
+	add := func(name xmlName) {
+		if name.namespace == "" || name.prefix == "" {
+			return
+		}
+		if _, ok := scope[name.prefix]; !ok {
+			scope[name.prefix] = name.namespace
+			*declared = append(*declared, xmlAttribute{name: xmlName{prefix: "xmlns", local: name.prefix}, value: name.namespace})
+		}
+	}
+	add(element.name)
+	for _, attribute := range element.attributes {
+		add(attribute.name)
+	}
+	for _, child := range element.children {
+		collectXMLPrefixes(child, scope, declared)
+	}
+}
+
+// writeXML writes element; scope maps declared prefixes to namespaces, defaultNamespace is the inherited xmlns.
+func writeXML(out *bytes.Buffer, element *xmlElement, scope map[string]string, attributes []xmlAttribute, defaultNamespace string) error {
+	local := map[string]string{}
+	for prefix, namespace := range scope {
+		local[prefix] = namespace
+	}
+	declare := func(name xmlName) {
+		if name.prefix != "" && name.namespace != "" && local[name.prefix] != name.namespace {
+			local[name.prefix] = name.namespace
+			attributes = append(attributes, xmlAttribute{name: xmlName{prefix: "xmlns", local: name.prefix}, value: name.namespace})
+		}
+	}
+	declare(element.name)
+	for _, attribute := range element.attributes {
+		declare(attribute.name)
+		if attribute.name.prefix != "" && local[attribute.name.prefix] != attribute.name.namespace {
+			return fmt.Errorf("XML prefix %s names two namespaces in one element", attribute.name.prefix)
+		}
+	}
+	if element.name.prefix == "" && element.name.namespace != defaultNamespace {
+		defaultNamespace = element.name.namespace
+		attributes = append(attributes, xmlAttribute{name: xmlName{local: "xmlns"}, value: defaultNamespace})
+	}
+	if element.name.prefix != "" && local[element.name.prefix] != element.name.namespace {
+		return fmt.Errorf("XML prefix %s names two namespaces in one element", element.name.prefix)
+	}
+	out.WriteString("<" + element.name.String())
+	for _, attribute := range append(attributes, element.attributes...) {
+		out.WriteString(" " + attribute.name.String() + "=\"")
+		if err := escapeXML(out, attribute.value); err != nil {
+			return err
+		}
+		out.WriteByte('"')
+	}
+	out.WriteByte('>')
+	if err := escapeXML(out, element.text.String()); err != nil {
+		return err
+	}
+	for _, child := range element.children {
+		if err := writeXML(out, child, local, nil, defaultNamespace); err != nil {
+			return err
+		}
+	}
+	out.WriteString("</" + element.name.String() + ">")
+	return nil
+}
+
+func (name xmlName) String() string {
+	if name.prefix != "" {
+		return name.prefix + ":" + name.local
+	}
+	return name.local
+}
+
+// escapeXML fails on characters XML cannot hold rather than replacing them.
+func escapeXML(out *bytes.Buffer, text string) error {
+	for i, r := range text {
+		if r == utf8.RuneError {
+			if _, size := utf8.DecodeRuneInString(text[i:]); size == 1 {
+				return errors.New("XML text must be valid UTF-8")
+			}
+		}
+		if (r < 0x20 && r != '\t' && r != '\n' && r != '\r') || r == 0xFFFE || r == 0xFFFF {
+			return fmt.Errorf("XML text cannot hold the character %U", r)
+		}
+	}
+	return xml.EscapeText(out, []byte(text))
+}
+
+var (
+	textUnmarshalerType  = reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()
+	parameterDecoderType = reflect.TypeOf((*parameterDecoder)(nil)).Elem()
+	jsonUnmarshalerType  = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
+)
+
+// xmlText reports whether a type is XML text; delimited lists (one JSON string) are listed separately.
+func xmlText(typeOf reflect.Type) (text, delimited bool) {
+	pointer := reflect.PointerTo(typeOf)
+	if pointer.Implements(textUnmarshalerType) || pointer.Implements(parameterDecoderType) {
+		return true, false
+	}
+	switch typeOf.Kind() {
+	case reflect.Struct, reflect.Map, reflect.Pointer, reflect.Interface:
+		return false, false
+	case reflect.Slice:
+		if typeOf.Elem().Kind() == reflect.Uint8 {
+			return true, false
+		}
+		return pointer.Implements(jsonUnmarshalerType), pointer.Implements(jsonUnmarshalerType)
+	}
+	return true, false
+}
+
+func encodeXMLText(value reflect.Value, delimited bool) (string, error) {
+	if !delimited {
+		return EncodeParameter(value.Interface())
+	}
+	raw, err := json.Marshal(value.Interface())
+	if err != nil {
+		return "", err
+	}
+	var text string
+	err = json.Unmarshal(raw, &text)
+	return text, err
+}
+
+func fillXML(element *xmlElement, value reflect.Value, depth int) error {
+	if depth > xmlMaxDepth {
+		return errors.New("XML value is nested too deeply")
+	}
+	if text, delimited := xmlText(value.Type()); text {
+		raw, err := encodeXMLText(value, delimited)
+		if err != nil {
+			return err
+		}
+		element.text.WriteString(raw)
+		return nil
+	}
+	switch value.Kind() {
+	case reflect.Struct:
+		for i := 0; i < value.NumField(); i++ {
+			field, ok := parseXMLField(value.Type().Field(i))
+			if !ok {
+				continue
+			}
+			if err := fillXMLField(element, field, value.Type().Field(i), value.Field(i), depth); err != nil {
+				return fmt.Errorf("%s: %w", field.name.local, err)
+			}
+		}
+		return nil
+	case reflect.Map:
+		keys := make([]string, 0, value.Len())
+		for _, key := range value.MapKeys() {
+			keys = append(keys, key.String())
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			if !validXMLName(key) {
+				return fmt.Errorf("%q is not an XML element name", key)
+			}
+			item := dereference(value.MapIndex(reflect.ValueOf(key).Convert(value.Type().Key())))
+			if !item.IsValid() {
+				return fmt.Errorf("%s: must not be null", key)
+			}
+			child := &xmlElement{name: xmlName{local: key}}
+			if err := fillXML(child, item, depth+1); err != nil {
+				return fmt.Errorf("%s: %w", key, err)
+			}
+			element.children = append(element.children, child)
+		}
+		return nil
+	}
+	return fmt.Errorf("%s has no XML form", value.Type())
+}
+
+var xmlNamePattern = regexp.MustCompile(`^[\pL_][\pL\pN_.\-]*$`)
+
+func validXMLName(name string) bool { return xmlNamePattern.MatchString(name) }
+
+func fillXMLField(element *xmlElement, field xmlField, info reflect.StructField, value reflect.Value, depth int) error {
+	tag := info.Tag.Get("tsp")
+	optional := strings.HasPrefix(tag, "optional,")
+	if inner, state, ok := presentValue(value); ok {
+		if state != presenceValue {
+			return nil
+		}
+		value = inner
+	} else if optional && strings.Contains(info.Tag.Get("json"), ",omitempty") && emptyXML(value) {
+		return nil
+	}
+	value = dereference(value)
+	if !value.IsValid() {
+		if !optional && !strings.HasPrefix(tag, "required,?") {
+			return errors.New("required property is missing")
+		}
+		return nil
+	}
+	text, delimited := xmlText(value.Type())
+	switch field.kind {
+	case "attr", "text":
+		raw, err := encodeXMLText(value, delimited)
+		if err != nil {
+			return err
+		}
+		if field.kind == "text" {
+			element.text.WriteString(raw)
+		} else {
+			element.attributes = append(element.attributes, xmlAttribute{name: field.name, value: raw})
+		}
+		return nil
+	case "list":
+		return fillXMLItems(element, field.name, value, depth)
+	}
+	if value.Kind() == reflect.Slice && !text && value.IsNil() && (optional || strings.HasPrefix(tag, "required,?")) {
+		return nil
+	}
+	child := &xmlElement{name: field.name}
+	element.children = append(element.children, child)
+	if value.Kind() == reflect.Slice && !text {
+		return fillXMLItems(child, field.item, value, depth)
+	}
+	return fillXML(child, value, depth+1)
+}
+
+func emptyXML(value reflect.Value) bool {
+	switch value.Kind() {
+	case reflect.Slice, reflect.Map:
+		return value.Len() == 0
+	case reflect.Struct:
+		return false
+	}
+	return value.IsZero()
+}
+
+func fillXMLItems(element *xmlElement, name xmlName, value reflect.Value, depth int) error {
+	for i := 0; i < value.Len(); i++ {
+		item := dereference(value.Index(i))
+		if !item.IsValid() {
+			return fmt.Errorf("item %d must not be null", i)
+		}
+		child := &xmlElement{name: name}
+		if err := fillXML(child, item, depth+1); err != nil {
+			return fmt.Errorf("item %d: %w", i, err)
+		}
+		element.children = append(element.children, child)
+	}
+	return nil
+}
+
+// DecodeXML reads one XML document into a generated model. Document type declarations are rejected, so no entity is
+// ever defined or fetched. root is "prefix|namespace|name".
+func DecodeXML(data []byte, target any, ignoreUnknown, validate, defaults bool, root string) error {
+	element, err := parseXML(data)
+	if err != nil {
+		return err
+	}
+	name := parseXMLName(strings.Split(root, "|"))
+	if element.name.local != name.local || (name.namespace != "" && element.name.namespace != name.namespace) {
+		return fmt.Errorf("unexpected XML root element %s", element.name.local)
+	}
+	options := xmlDecodeOptions{strict: !ignoreUnknown, validate: validate, defaults: defaults}
+	if err := options.decode(element, reflect.ValueOf(target).Elem()); err != nil {
+		return err
+	}
+	if validate {
+		return ValidateValue(target)
+	}
+	return nil
+}
+
+func parseXML(data []byte) (*xmlElement, error) {
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	var root *xmlElement
+	var stack []*xmlElement
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			if root == nil {
+				return nil, errors.New("missing XML root element")
+			}
+			return root, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch token := token.(type) {
+		case xml.Directive:
+			return nil, errors.New("XML document type declarations are not allowed")
+		case xml.StartElement:
+			if len(stack) >= xmlMaxDepth {
+				return nil, errors.New("XML document is nested too deeply")
+			}
+			element := &xmlElement{name: xmlName{namespace: token.Name.Space, local: token.Name.Local}}
+			for _, attribute := range token.Attr {
+				if attribute.Name.Space == "xmlns" || (attribute.Name.Space == "" && attribute.Name.Local == "xmlns") {
+					continue
+				}
+				element.attributes = append(element.attributes, xmlAttribute{
+					name: xmlName{namespace: attribute.Name.Space, local: attribute.Name.Local}, value: attribute.Value,
+				})
+			}
+			if len(stack) > 0 {
+				parent := stack[len(stack)-1]
+				parent.children = append(parent.children, element)
+			} else if root != nil {
+				return nil, errors.New("XML document has more than one root element")
+			} else {
+				root = element
+			}
+			stack = append(stack, element)
+		case xml.EndElement:
+			stack = stack[:len(stack)-1]
+		case xml.CharData:
+			if len(stack) > 0 {
+				stack[len(stack)-1].text.Write(token)
+			} else if len(bytes.TrimSpace(bytes.TrimPrefix(token, []byte("\xef\xbb\xbf")))) > 0 {
+				return nil, errors.New("unexpected text outside the XML root element")
+			}
+		}
+	}
+}
+
+type xmlDecodeOptions struct{ strict, validate, defaults bool }
+
+func (options xmlDecodeOptions) decode(element *xmlElement, target reflect.Value) error {
+	for target.Kind() == reflect.Pointer {
+		if target.IsNil() {
+			target.Set(reflect.New(target.Type().Elem()))
+		}
+		target = target.Elem()
+	}
+	if text, delimited := xmlText(target.Type()); text {
+		if len(element.children) > 0 {
+			return fmt.Errorf("unexpected XML element %s", element.children[0].name.local)
+		}
+		return decodeXMLText(element.text.String(), target, delimited)
+	}
+	switch target.Kind() {
+	case reflect.Struct:
+		return options.decodeStruct(element, target)
+	case reflect.Map:
+		entries := reflect.MakeMap(target.Type())
+		for _, child := range element.children {
+			key := reflect.ValueOf(child.name.local).Convert(target.Type().Key())
+			if entries.MapIndex(key).IsValid() {
+				return fmt.Errorf("duplicate XML element %s", child.name.local)
+			}
+			item := reflect.New(target.Type().Elem()).Elem()
+			if err := options.decode(child, item); err != nil {
+				return &ValidationError{Field: child.name.local, Message: err.Error()}
+			}
+			entries.SetMapIndex(key, item)
+		}
+		target.Set(entries)
+		return nil
+	}
+	return fmt.Errorf("%s has no XML form", target.Type())
+}
+
+func decodeXMLText(raw string, target reflect.Value, delimited bool) error {
+	if delimited {
+		encoded, err := json.Marshal(raw)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(encoded, target.Addr().Interface())
+	}
+	if target.Kind() != reflect.String {
+		raw = strings.TrimSpace(raw)
+	}
+	if target.Kind() == reflect.Slice {
+		// Base64 text may be wrapped.
+		raw = strings.Join(strings.Fields(raw), "")
+	}
+	if target.Kind() == reflect.Bool && (raw == "1" || raw == "0") {
+		raw = strconv.FormatBool(raw == "1")
+	}
+	return DecodeParameter(raw, target.Addr().Interface())
+}
+
+// matchXML prefers a field declared in the element's namespace, then one declared without a namespace.
+func matchXML(fields []xmlField, name xmlName, attribute bool) int {
+	found := -1
+	for i, field := range fields {
+		if field.kind == "" || field.kind == "text" || (field.kind == "attr") != attribute || field.name.local != name.local {
+			continue
+		}
+		if field.name.namespace == name.namespace {
+			return i
+		}
+		if field.name.namespace == "" && !attribute {
+			found = i
+		}
+	}
+	return found
+}
+
+func (options xmlDecodeOptions) decodeStruct(element *xmlElement, target reflect.Value) error {
+	typeOf := target.Type()
+	fields := make([]xmlField, typeOf.NumField())
+	for i := range fields {
+		fields[i], _ = parseXMLField(typeOf.Field(i))
+	}
+	present := make([]bool, len(fields))
+	for _, attribute := range element.attributes {
+		index := matchXML(fields, attribute.name, true)
+		if index < 0 {
+			if options.strict && attribute.name.namespace != xmlInstanceNamespace && attribute.name.namespace != "http://www.w3.org/XML/1998/namespace" {
+				return fmt.Errorf("unknown XML attribute %s", attribute.name.local)
+			}
+			continue
+		}
+		present[index] = true
+		if err := options.decodeField(&xmlElement{}, attribute.value, target.Field(index), true); err != nil {
+			return &ValidationError{Field: attribute.name.local, Message: err.Error()}
+		}
+	}
+	lists := map[int][]*xmlElement{}
+	hasText := false
+	for _, child := range element.children {
+		index := matchXML(fields, child.name, false)
+		if index < 0 {
+			if options.strict {
+				return fmt.Errorf("unknown XML element %s", child.name.local)
+			}
+			continue
+		}
+		if fields[index].kind == "list" {
+			lists[index] = append(lists[index], child)
+			continue
+		}
+		if present[index] {
+			return fmt.Errorf("duplicate XML element %s", child.name.local)
+		}
+		present[index] = true
+		if isNilXML(child) {
+			if !strings.Contains(typeOf.Field(index).Tag.Get("tsp"), ",?") {
+				return &ValidationError{Field: child.name.local, Message: "must not be null"}
+			}
+			continue
+		}
+		var err error
+		if fields[index].item.local != "" {
+			err = options.decodeItems(child, fields[index].item, target.Field(index))
+		} else {
+			err = options.decodeField(child, "", target.Field(index), false)
+		}
+		if err != nil {
+			return &ValidationError{Field: child.name.local, Message: err.Error()}
+		}
+	}
+	for i, field := range fields {
+		info := typeOf.Field(i)
+		optional := strings.HasPrefix(info.Tag.Get("tsp"), "optional,")
+		switch field.kind {
+		case "":
+			continue
+		case "text":
+			hasText = true
+			raw := element.text.String()
+			if optional && raw == "" {
+				break
+			}
+			present[i] = true
+			if err := options.decodeField(&xmlElement{}, raw, target.Field(i), true); err != nil {
+				return &ValidationError{Field: field.name.local, Message: err.Error()}
+			}
+		case "list":
+			if len(lists[i]) == 0 && (optional || strings.Contains(info.Tag.Get("tsp"), ",?")) {
+				break
+			}
+			present[i] = true
+			if err := options.decodeItems(&xmlElement{children: lists[i]}, field.name, target.Field(i)); err != nil {
+				return &ValidationError{Field: field.name.local, Message: err.Error()}
+			}
+		}
+		if present[i] {
+			continue
+		}
+		if fallback := info.Tag.Get("default"); options.defaults && fallback != "" {
+			if err := json.Unmarshal([]byte(fallback), target.Field(i).Addr().Interface()); err != nil {
+				return err
+			}
+			continue
+		}
+		required := !optional && !strings.HasPrefix(info.Tag.Get("tsp"), "required,?")
+		if required && options.validate && info.Tag.Get("tspvalidate") != "false" {
+			return &ValidationError{Field: field.name.local, Message: "required property is missing"}
+		}
+	}
+	if options.strict && !hasText && strings.TrimSpace(element.text.String()) != "" {
+		return errors.New("unexpected XML text")
+	}
+	return nil
+}
+
+func isNilXML(element *xmlElement) bool {
+	for _, attribute := range element.attributes {
+		if attribute.name.namespace == xmlInstanceNamespace && attribute.name.local == "nil" {
+			return attribute.value == "true" || attribute.value == "1"
+		}
+	}
+	return false
+}
+
+// decodeField decodes an element (or, for attributes and text content, raw text) into a struct field.
+func (options xmlDecodeOptions) decodeField(element *xmlElement, raw string, target reflect.Value, text bool) error {
+	if optional, ok := target.Addr().Interface().(interface {
+		decodePresent(func(any) error) error
+	}); ok {
+		return optional.decodePresent(func(inner any) error {
+			return options.decodeField(element, raw, reflect.ValueOf(inner).Elem(), text)
+		})
+	}
+	if text {
+		element = &xmlElement{}
+		element.text.WriteString(raw)
+	}
+	return options.decode(element, target)
+}
+
+func (options xmlDecodeOptions) decodeItems(element *xmlElement, name xmlName, target reflect.Value) error {
+	if optional, ok := target.Addr().Interface().(interface {
+		decodePresent(func(any) error) error
+	}); ok {
+		return optional.decodePresent(func(inner any) error {
+			return options.decodeItems(element, name, reflect.ValueOf(inner).Elem())
+		})
+	}
+	for target.Kind() == reflect.Pointer {
+		if target.IsNil() {
+			target.Set(reflect.New(target.Type().Elem()))
+		}
+		target = target.Elem()
+	}
+	items := reflect.MakeSlice(target.Type(), 0, len(element.children))
+	for i, child := range element.children {
+		if child.name.local != name.local {
+			if options.strict {
+				return fmt.Errorf("unknown XML element %s", child.name.local)
+			}
+			continue
+		}
+		item := reflect.New(target.Type().Elem()).Elem()
+		if err := options.decode(child, item); err != nil {
+			return fmt.Errorf("item %d: %w", i, err)
+		}
+		items = reflect.Append(items, item)
+	}
+	target.Set(items)
+	return nil
+}

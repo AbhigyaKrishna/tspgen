@@ -55,6 +55,6 @@ export function commonPrefix(paths: readonly string[]): string {
   const split = paths.map((p) => p.split("/").filter(Boolean));
   const first = split[0] ?? [];
   let n = 0;
-  while (n < first.length && !first[n].startsWith("{") && split.every((segments) => segments[n] === first[n])) n++;
+  while (n < first.length && !first[n].includes("{") && split.every((segments) => segments[n] === first[n])) n++;
   return n === 0 ? "" : `/${first.slice(0, n).join("/")}`;
 }

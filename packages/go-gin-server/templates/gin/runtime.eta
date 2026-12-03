@@ -5,8 +5,15 @@
 	router.UnescapePathValues = false
 	router.HandleMethodNotAllowed = true
 <% if (it.opentelemetry) { %>	router.Use(openTelemetry(<%= JSON.stringify(it.service) %>))
+<% } %><% if (it.docs) { %>	RegisterDocs(router)
 <% } %>	RegisterRoutes(router, service, opts...)
 	return router
+}
+
+<% } %><% if (it.docs) { %>// RegisterDocs serves the Swagger UI page and the OpenAPI document, without authentication.
+func RegisterDocs(router gin.IRoutes) {
+	router.GET(<%~ JSON.stringify(it.docs.docsRoute) %>, func(c *gin.Context) { serveDocs(c.Writer) })
+	router.GET(<%~ JSON.stringify(it.docs.openapiRoute) %>, func(c *gin.Context) { serveOpenAPI(c.Writer, c.Request) })
 }
 
 <% } %>func escapedRoute(path string) string {
@@ -40,7 +47,22 @@ func pathValue(c *gin.Context, key string) (string, error) {
 	return "", errors.New("missing path parameter")
 }
 
-// pathRest returns the unescaped remainder of the path matched by the catch-all *key.
+<% if (it.segments) { %>// pathSegment returns the escaped path segment matched by the wildcard :key, or the rest of the path matched by *key.
+func pathSegment(c *gin.Context, key string, rest bool) string {
+	pattern := strings.Split(c.FullPath(), "/")
+	path := strings.Split(c.Request.URL.EscapedPath(), "/")
+	for i := len(pattern) - 1; i >= 0; i-- {
+		if rest && pattern[i] == "*"+key && i < len(path) {
+			return strings.Join(path[i:], "/")
+		}
+		if pattern[i] == ":"+key && i < len(path) {
+			return path[i]
+		}
+	}
+	return ""
+}
+
+<% } %>// pathRest returns the unescaped remainder of the path matched by the catch-all *key.
 func pathRest(c *gin.Context, key string) (string, error) {
 	pattern := strings.Split(c.FullPath(), "/")
 	path := strings.Split(c.Request.URL.EscapedPath(), "/")

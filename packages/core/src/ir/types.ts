@@ -102,11 +102,13 @@ export interface ModelIR extends NamedTypeBase {
   typeParameters?: string[];
   /** Declares `HttpPart` properties: a multipart body shape, never serialized as JSON. */
   multipart?: boolean;
+  xml?: XmlIR;
 }
 
 export interface PropertyIR extends DocInfo {
   name: string;
   wireName: string;
+  xml?: XmlPropertyIR;
   type: TypeRef;
   optional: boolean;
   default?: unknown;
@@ -199,6 +201,37 @@ export interface ServerIR {
   url: string;
   description?: string;
   parameters: string[];
+  /** The `{name}` variables of `url`, in declaration order; present only when there are any. */
+  variables?: ServerVariableIR[];
+}
+
+export interface ServerVariableIR extends DocInfo {
+  name: string;
+  /** Default value as text; a variable without one must be supplied. */
+  default?: string;
+  /** Allowed values (an enum or string-literal union). */
+  values?: string[];
+}
+
+/** XML form of a declaration or property (`BuildOptions.xml`, specs with an XML body only). */
+export interface XmlIR {
+  /** Element or attribute name (`@encodedName("application/xml", …)` / `@Xml.name`, else the declared name). */
+  name: string;
+  ns?: XmlNamespaceIR;
+}
+
+export interface XmlNamespaceIR {
+  namespace: string;
+  prefix: string;
+}
+
+export interface XmlPropertyIR extends XmlIR {
+  /** `@Xml.attribute`: an attribute of the parent element. */
+  attribute?: boolean;
+  /** `@Xml.unwrapped`: array items directly in the parent; a scalar as the parent's text content. */
+  unwrapped?: boolean;
+  /** Element name of one item of an array property (its type's XML name). */
+  item?: XmlIR;
 }
 
 /** An auth scheme; `ServiceIR.auth` lists every scheme the service or any of its operations uses. */

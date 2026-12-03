@@ -1,0 +1,50 @@
+<% for (const server of it.servers) { const type = `Server${server.suffix}Variables`; %>
+<% if (server.fallback !== undefined) { %>
+// Default<%= server.suffix %>BaseURL is the declared server<%= server.variables.length ? " with its default variables" : "" %><% if (server.description) { %>: <%= server.description.replace(/\s+/g, " ") %><% } %>.
+const Default<%= server.suffix %>BaseURL = <%~ JSON.stringify(server.fallback) %>
+
+<% } %><% for (const variable of server.variables) { %><% if (variable.values.length) { %>
+// <%= variable.type %> is a value of the server variable <%= variable.name %>.
+type <%= variable.type %> string
+
+const (
+<% for (const value of variable.values) { %>	<%= value.name %> <%= variable.type %> = <%~ JSON.stringify(value.value) %>
+<% } %>)
+
+<% } %><% } %><% if (server.variables.length) { %>
+// <%= type %> are the variables of the server URL <%~ server.url %>; empty ones take their default.
+type <%= type %> struct {
+<% for (const variable of server.variables) { %><% for (const line of variable.docs) { %>	// <%~ line %>
+<% } %><% if (variable.default === undefined) { %>	// Required.
+<% } %>	<%= variable.field %> <%= variable.type %>
+<% } %>}
+
+// URL fills the variables into the server URL.
+func (v <%= type %>) URL() (string, error) {
+	replacements := make([]string, 0, <%= server.variables.length * 2 %>)
+<% for (const variable of server.variables) { %>	{
+		value := string(v.<%= variable.field %>)
+		if value == "" {
+<% if (variable.default === undefined) { %>			return "", errors.New(<%~ JSON.stringify(`server variable ${variable.name} is required`) %>)
+<% } else { %>			value = <%~ JSON.stringify(variable.default) %>
+<% } %>		}
+<% if (variable.values.length) { %>		switch value {
+		case <%~ [...new Set(variable.values.map((item) => JSON.stringify(item.value)))].join(", ") %>:
+		default:
+			return "", fmt.Errorf("server variable %s does not allow %q", <%~ JSON.stringify(variable.name) %>, value)
+		}
+<% } %>		replacements = append(replacements, <%~ JSON.stringify(`{${variable.name}}`) %>, value)
+	}
+<% } %>	return strings.NewReplacer(replacements...).Replace(<%~ JSON.stringify(server.url) %>), nil
+}
+
+// New<%= it.name %>ForServer<%= server.suffix %> constructs a client for the server URL with variables filled in.
+func New<%= it.name %>ForServer<%= server.suffix %>(variables <%= type %>) (*<%= it.name %>, error) {
+	baseURL, err := variables.URL()
+	if err != nil {
+		return nil, err
+	}
+<% if (it.hasConstructor) { %>	return New<%= it.name %>(baseURL), nil
+<% } else { %>	return &<%= it.name %>{BaseURL: baseURL}, nil
+<% } %>}
+<% } %><% } %>

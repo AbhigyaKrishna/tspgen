@@ -17,7 +17,8 @@ import pydantic as _p
 import pydantic_core as _pc
 
 from . import _runtime as _rt
-
+<% if (it.uses.xml) { %>from . import _xml
+<% } %>
 __all__ = [
     "ApiError",
     "AsyncStream",
@@ -567,9 +568,11 @@ class Body(_Lazy):
         *,
         parts: tuple[Part, ...] = (),
         events: Events | None = None,
-    ) -> None:
+<% if (it.uses.xml) { %>        xml: _xml.Root | None = None,
+<% } %>    ) -> None:
         super().__init__(annotation)
-        self.kind = kind
+<% if (it.uses.xml) { %>        self.xml = xml
+<% } %>        self.kind = kind
         self.content_type = content_type
         self.parts = parts
         self.events = events
@@ -594,7 +597,12 @@ class Body(_Lazy):
         if self.kind == "multipart":
             content, content_type = _encode_form(value, self.parts, self.content_type)
             return content, content_type, {}
-        return self.to_json(value), self.content_type, {}
+<% if (it.uses.xml) { %>        if self.kind == "xml":
+            assert self.xml is not None
+            return _xml.encode(self.xml, _json.loads(self.to_json(value), parse_float=_decimal.Decimal)), self.content_type, {}
+<% } %><% if (it.uses.mergePatch) { %>        if _header_params(self.content_type)[0] == "application/merge-patch+json":
+            return _rt.exact_json(self.adapter.dump_json(value, by_alias=True, context=_rt.MERGE_PATCH)), self.content_type, {}
+<% } %>        return self.to_json(value), self.content_type, {}
 
     def decode(self, content: bytes, content_type: str | None = None, headers: _t.Mapping[str, str] | None = None) -> _t.Any:
         if self.kind == "bytes":
@@ -607,7 +615,10 @@ class Body(_Lazy):
             return File(content, params.get("filename"), content_type)
         if self.kind == "multipart":
             return _decode_form(content, content_type or self.content_type, self.annotation, self.parts)
-        return self.from_json(content)
+<% if (it.uses.xml) { %>        if self.kind == "xml":
+            assert self.xml is not None
+            return self.adapter.validate_python(_xml.decode(self.xml, content))
+<% } %>        return self.from_json(content)
 
     # streams
 
@@ -754,26 +765,44 @@ class Auth:
     wire: str
 
 
-@_dataclasses.dataclass(frozen=True)
+<% if (it.uses.replyPaging) { %>PagingField = _t.Union[tuple[str, ...], str]
+"""An attribute path into the page body, or the name of a response header."""
+
+
+<% } %>@_dataclasses.dataclass(frozen=True)
 class Paging:
     """How a ``@list`` operation pages: attribute paths into the page body and the parameters that select a page."""
 
     items: tuple[str, ...]
-    next_link: tuple[str, ...] | None = None
-    token: tuple[tuple[str, ...], str] | None = None
+<% const field = it.uses.replyPaging ? "PagingField" : "tuple[str, ...]"; %>    next_link: <%~ field %> | None = None
+    token: tuple[<%~ field %>, str] | None = None
     offset: str | None = None
     page_index: str | None = None
     page_size: str | None = None
-
+<% if (it.uses.pageLinks) { %>    prev_link: <%~ field %> | None = None
+    first_link: <%~ field %> | None = None
+    last_link: <%~ field %> | None = None
+<% } %>
     @staticmethod
-    def _at(page: _t.Any, path: tuple[str, ...]) -> _t.Any:
-        for name in path:
+    def _at(page: _t.Any, path: <%~ field %>) -> _t.Any:
+<% if (it.uses.replyPaging) { %>        if isinstance(path, str):
+            headers = page.headers if isinstance(page, Reply) else {}
+            return next((value for key, value in headers.items() if key.lower() == path.lower()), None)
+        if isinstance(page, Reply):
+            page = page.body
+<% } %>        for name in path:
             if page is None:
                 return None
             page = page.get(name) if isinstance(page, dict) else getattr(page, name, None)
         return page
 
-    def items_of(self, page: _t.Any) -> list[_t.Any]:
+<% if (it.uses.pageLinks) { %>    def link_of(self, page: _t.Any, kind: str) -> str | None:
+        """The ``prev``, ``first`` or ``last`` page link of a page."""
+        path = {"prev": self.prev_link, "first": self.first_link, "last": self.last_link}[kind]
+        link = self._at(page, path) if path is not None else None
+        return str(link) if link else None
+
+<% } %>    def items_of(self, page: _t.Any) -> list[_t.Any]:
         return list(self._at(page, self.items) or [])
 
     def next(self, page: _t.Any, args: dict[str, _t.Any]) -> tuple[str | None, dict[str, _t.Any] | None]:
@@ -795,7 +824,57 @@ class Paging:
 
 
 _RESERVED = ":/?#[]@!$&'()*+,;="
+<% if (it.uses.pathExpansion) { %>
 
+def _expand(param: Param, operator: str, continued: bool, value: _t.Any, safe: str) -> str:
+    """RFC 6570 expansion of an array or structured path parameter; nested values travel as JSON."""
+    data = _json.loads(param.to_json(value), parse_float=_decimal.Decimal)
+
+    def quoted(item: _t.Any) -> str:
+        return _urlparse.quote(_text(item), safe=safe)
+
+    separator = operator if operator in ("/", ".", ";") else ","
+    record = isinstance(data, dict) and not any(isinstance(item, (dict, list)) for item in data.values())
+    named = operator == ";"
+    if record and param.explode:
+        text = separator.join(f"{quoted(key)}={quoted(item)}" for key, item in data.items())
+        named = False
+    elif record:
+        text = ",".join(quoted(part) for pair in data.items() for part in pair)
+    elif param.array and isinstance(data, list):
+        joiner = _urlparse.quote(param.delimiter, safe=",")
+        if param.explode:
+            joiner = f";{param.wire}=" if operator == ";" else separator
+        text = joiner.join(quoted(item) for item in data)
+    else:
+        text = _urlparse.quote(param.to_json(value).decode("utf-8"), safe=safe)
+    prefix = operator if operator in ("/", ".", ";", "#") else ""
+    if continued:
+        prefix = separator
+    return prefix + (f"{param.wire}={text}" if named else text)
+
+
+def _parse_path(spec: OperationSpec, param: Param, text: str) -> _t.Any:
+    """Server side: the value of a path parameter (its text is what the route's literals leave)."""
+    operator = next((p[0] for p in spec.path if not isinstance(p, str) and p[1] == param.name), "")
+    separator = operator if operator in ("/", ".", ";") else ","
+    if param.array and param.explode:
+        items = text.split(f";{param.wire}=" if operator == ";" else separator)
+        return param._validate_items(items)
+    if not param.json or text[:1] in ("{", "[", '"'):
+        return param.parse([text])
+    if param.explode:
+        pairs = [tuple(part.partition("=")[::2]) for part in text.split(separator) if "=" in part]
+        if len(pairs) != text.count(separator) + 1:
+            raise ValueError("expected name=value pairs")
+    else:
+        parts = text.split(",")
+        if len(parts) % 2:
+            raise ValueError("expected names and values in turn")
+        pairs = list(zip(parts[::2], parts[1::2]))
+    return param.adapter.validate_strings(dict(pairs))
+
+<% } %>
 
 class OperationSpec:
     """Everything a client or server needs to know about one HTTP operation.
@@ -819,7 +898,8 @@ class OperationSpec:
         auth: tuple[tuple[str, ...], ...] | None = None,
         paging: Paging | None = None,
         websocket: bool = False,
-    ) -> None:
+<% if (it.uses.accept) { %>        accept: str | None = None,
+<% } %>    ) -> None:
         self.name = name
         self.method = method
         self.path = path
@@ -833,7 +913,8 @@ class OperationSpec:
         self.auth = auth
         self.paging = paging
         self.websocket = websocket
-
+<% if (it.uses.accept) { %>        self.accept = accept
+<% } %>
     def param(self, name: str) -> Param:
         return next(p for p in self.params if p.name == name)
 
@@ -876,7 +957,10 @@ class OperationSpec:
             if value is None:
                 continue
             param = self.param(name)
-            texts = param.format(value)
+<% if (it.uses.pathExpansion) { %>            if param.array or param.json:
+                out.append(_expand(param, operator, continued, value, _RESERVED if operator in ("+", "#") else ""))
+                continue
+<% } %>            texts = param.format(value)
             safe = _RESERVED if operator in ("+", "#") else ""
             quoted = [_urlparse.quote(t, safe=safe) for t in texts]
             if operator in ("", "/"):
@@ -942,7 +1026,7 @@ class OperationSpec:
 
     def _encode(self, status: int, value: _t.Any, content_type: str | None = None) -> tuple[_t.Any, str | None, dict[str, str]]:
         spec = self.response(status, content_type)
-        if spec is not None and spec.body is not None and spec.body.kind == "json":
+        if spec is not None and spec.body is not None and <%~ it.uses.xml ? 'spec.body.kind in ("json", "xml")' : 'spec.body.kind == "json"' %>:
             annotation = spec.body.annotation
             if isinstance(annotation, type) and issubclass(annotation, _p.BaseModel) and not isinstance(value, annotation):
                 spec = None  # an undeclared body for this status (e.g. a plain message): sent as is
@@ -1051,7 +1135,7 @@ def parse_args(
                 errors.append({"loc": [param.location, param.wire], "msg": "Field required", "type": "missing"})
             continue
         try:
-            args[param.name] = param.parse(texts)
+            args[param.name] = <%~ it.uses.pathExpansion ? '_parse_path(spec, param, texts[0]) if param.location == "path" else param.parse(texts)' : "param.parse(texts)" %>
         except _p.ValidationError as error:
             errors.extend(_issues([param.location, param.wire], error))
         except ValueError as error:
@@ -1086,7 +1170,100 @@ def check_api_version(expected: str, location: str, name: str, header: _t.Callab
         raise BadRequest([{"loc": [location, name], "msg": f"API version must be {expected!r}", "type": "api_version"}])
 
 
-# -- authentication ---------------------------------------------------------------------------------------------------
+<% if (it.uses.shared) { %># -- content negotiation ----------------------------------------------------------------------------------------------
+
+
+class NotNegotiable(Exception):
+    """No operation of a shared route fits the request's media types (415 or 406)."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+    def json(self) -> bytes:
+        return _json.dumps({"detail": str(self)}).encode("utf-8")
+
+
+def _media(value: str) -> str:
+    return value.partition(";")[0].strip().lower()
+
+
+def _covers(pattern: str, media: str) -> int:
+    """How specifically a media range covers a media type: 3 exact, 2 ``type/*``, 1 ``*/*``, 0 not at all."""
+    if pattern == media:
+        return 3
+    if pattern in ("*/*", "*"):
+        return 1
+    return 2 if pattern.endswith("/*") and media.startswith(pattern[:-1]) else 0
+
+
+def _ranges(accept: str) -> list[tuple[str, float]]:
+    ranges: list[tuple[str, float]] = []
+    for entry in accept.split(","):
+        media, *params = entry.split(";")
+        if not media.strip():
+            continue
+        quality = 1.0
+        for param in params:
+            key, _, value = param.partition("=")
+            if key.strip().lower() == "q":
+                value = value.strip()
+                quality = float(value) if _re.fullmatch(r"0(\.\d*)?|1(\.0*)?", value, _re.ASCII) else 0.0
+        ranges.append((_media(media), quality))
+    return ranges
+
+
+def _quality(media: str, ranges: list[tuple[str, float]]) -> float:
+    """The quality the most specific matching range gives a media type (itself possibly a wildcard)."""
+    best = (0, 0.0)
+    for pattern, quality in ranges:
+        rank = _covers(pattern, media) or (1 if _covers(media, pattern) else 0)
+        if rank:
+            best = max(best, (rank, quality))
+    return best[1]
+
+
+def negotiate(
+    candidates: _t.Sequence[tuple[tuple[str | None, ...], tuple[str, ...]]], content_type: str | None, accept: str | None
+) -> tuple[int, str | None]:
+    """Server side: the operation of a shared route a request is for, and the media type it accepts.
+
+    ``candidates`` hold the request and the response media types of each operation (``None``: no request body).
+    Operations with different request media types are told apart by ``Content-Type``, the others by ``Accept``.
+    """
+    chosen = list(range(len(candidates)))
+    if len(chosen) == 1:
+        return 0, None
+    if len({frozenset(_media(c or "") for c in consumes) for consumes, _ in candidates}) > 1:
+        ranks: dict[int, int] = {}
+        for index in chosen:
+            consumes = candidates[index][0]
+            if content_type:
+                ranks[index] = max((_covers(_media(c), _media(content_type)) for c in consumes if c is not None), default=0)
+            else:
+                ranks[index] = 1 if None in consumes else 0
+        best = max(ranks.values())
+        if best == 0:
+            raise NotNegotiable(415, "unsupported request content type")
+        chosen = [index for index in chosen if ranks[index] == best]
+    ranges = _ranges(accept) if accept else []
+    if not ranges:
+        return chosen[0], next(iter(candidates[chosen[0]][1]), None)
+    found: tuple[float, int, str | None] | None = None
+    for index in chosen:
+        produces = candidates[index][1]
+        if not produces:
+            return index, None
+        for value in produces:
+            quality = _quality(_media(value), ranges)
+            if quality > 0 and (found is None or quality > found[0]):
+                found = (quality, index, value)
+    if found is None:
+        raise NotNegotiable(406, "no acceptable response media type")
+    return found[1], found[2]
+
+
+<% } %># -- authentication ---------------------------------------------------------------------------------------------------
 
 
 class Authenticator:

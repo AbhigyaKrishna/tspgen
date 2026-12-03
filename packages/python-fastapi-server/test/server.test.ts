@@ -110,7 +110,7 @@ describe("FastAPI server", () => {
       model E { a?: string; }
       @get @route("/opt/{id}") op simple(@path id?: string): E;
       @get @route("/files/{+path}") op reserved(@path path: string): E;
-      @get @route("/label{.ext}") op label(@path ext: string): E;
+      @get @route("/label{#ext}") op label(@path ext: string): E;
     `);
     const routes = outputs["server/routes.py"]!;
     expect(routes).toContain('"/opt/{id}"');

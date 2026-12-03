@@ -10,8 +10,8 @@ import type { PagingView } from "./plan.js";
 export interface ReactQueryOutput {
   /** hooks.ts (`features.hooks`). */
   hooks: boolean;
-  /** `query-key-prefix`: first element of every query key. */
-  keyPrefix: string | undefined;
+  /** First elements of every query key (`query-key-prefix`, the version of a `version: all` build). */
+  keyPrefix: readonly string[];
 }
 
 /** Names queries.ts imports besides generated ones; a generated type with one of these names would clash. */
@@ -229,7 +229,7 @@ export function planFlatReactQuery(
       (args) => `client.${op.name}(${[...args, "{ signal }"].join(", ")})`,
       (link) => `client.${view.plan.link}(${[link, ...base.args, "{ signal }"].join(", ")})`,
     );
-    const key = [...(rq.keyPrefix ? [rq.keyPrefix] : []), service, prop, op.name, "infinite"].map((p) => JSON.stringify(p)).join(", ");
+    const key = [...rq.keyPrefix, service, prop, op.name, "infinite"].map((p) => JSON.stringify(p)).join(", ");
     return {
       op: op.name,
       hook: `useInfinite${op.name.charAt(0).toUpperCase()}${op.name.slice(1)}`,

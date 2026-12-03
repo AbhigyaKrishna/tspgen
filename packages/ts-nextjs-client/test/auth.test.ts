@@ -277,10 +277,12 @@ export const fixed = new ShopClient({
     expectDiagnostics(diagnostics, []);
   });
 
-  it("rejects an operation named auth only when the client has auth", async () => {
-    const [, diagnostics] = await nextjs(flat).compileAndDiagnose(`@service @useAuth(BearerAuth) namespace S; @route("/a") op auth(): void;`);
-    expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-unsupported", message: /client member/ });
-    const [, clean] = await nextjs(flat).compileAndDiagnose(`@service namespace S; @route("/a") op auth(): void;`);
+  it("renames an operation named auth only when the client has auth", async () => {
+    const [renamed, diagnostics] = await nextjs(flat).compileAndDiagnose(`@service @useAuth(BearerAuth) namespace S; @route("/a") op auth(): void;`);
+    expectDiagnostics(diagnostics, []);
+    expect(renamed.outputs["client.ts"]).toContain("async auth_(");
+    const [plain, clean] = await nextjs(flat).compileAndDiagnose(`@service namespace S; @route("/a") op auth(): void;`);
     expectDiagnostics(clean, []);
+    expect(plain.outputs["client.ts"]).toContain("async auth(");
   });
 });

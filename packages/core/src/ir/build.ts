@@ -2,6 +2,7 @@ import type { Model, Program } from "@typespec/compiler";
 import { buildServices } from "./services.js";
 import type { SseLibraries } from "./sse.js";
 import { TypeCollector } from "./type-collector.js";
+import type { XmlLibrary } from "./xml.js";
 import type { ApiIR } from "./types.js";
 import { resolveServices, type ResolvedService, type VersioningApi } from "./versioning.js";
 
@@ -26,6 +27,12 @@ export interface BuildOptions {
   rawStreams?: boolean;
   /** Preserve the text of numeric literals JavaScript numbers cannot represent exactly. */
   exactLiterals?: boolean;
+  /** Rename same-named interfaces of different namespaces, for languages without a scheme of their own. */
+  uniqueGroups?: boolean;
+  /** Describe the XML form of models and properties in specs with XML bodies (`ModelIR.xml`, `PropertyIR.xml`). */
+  xml?: boolean;
+  /** `@typespec/xml` (`loadXmlLibrary`): attributes, unwrapping and namespaces; names are resolved without it. */
+  xmlLibrary?: XmlLibrary;
   /** Generate context-specific HTTP payload models using lifecycle visibility and PATCH optionality. */
   payloadVisibility?: boolean;
   /**
@@ -63,6 +70,8 @@ export function buildApiIR(program: Program, options: BuildOptions = {}): ApiIR 
     multipartResponses: options.multipartResponses,
     streamingResponses: options.streamingResponses,
     rawStreams: options.rawStreams,
+    uniqueGroups: options.uniqueGroups,
+    xml: options.xml, xmlLibrary: options.xmlLibrary,
   });
   const resolved = options.services ?? resolveServices(program, options.versioning, options.version).services;
   const services = buildServices(program, collector, resolved, options.sse);

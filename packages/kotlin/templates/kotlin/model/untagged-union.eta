@@ -17,7 +17,12 @@
             val element = input.decodeJsonElement()
             val matches = mutableListOf<<%= d.name %>>()
 <% for (const v of d.variants) { -%>
+<% if (v.after) { -%>
+            // The first variant declaring a value wins.
+            if (matches.none { <%~ v.after.map((n) => "it is " + n).join(" || ") %> }) if (<%~ v.guard %>) try {
+<% } else { -%>
             if (<%~ v.guard %>) try {
+<% } -%>
 <% if (v.literal !== undefined) { -%>
                 if (element == literal<%= v.name %>) {
                     matches += <%= v.name %>(input.json.decodeFromJsonElement<%= it.h.serializerExpr(v.type) ? "" : "<" + v.type.text + ">" %>(<%~ it.h.serializerExpr(v.type) ? it.h.serializerExpr(v.type) + ", " : "" %>element))

@@ -4,8 +4,10 @@ import {
   getTypeName,
   isErrorModel,
   NoTarget,
+  serializeValueAsJson,
   type Interface,
   type Model,
+  type ModelProperty,
   type Namespace,
   type Program,
   type Type,
@@ -28,6 +30,7 @@ import { collectDecorators, enclosingNamespaceDecorators } from "./decorators.js
 import { docInfo } from "./docs.js";
 import { declaresStream, isEventStream, streamElement, streamEvents, type SseLibraries } from "./sse.js";
 import { buildPaging } from "./paging.js";
+import { hasXmlBody } from "./xml.js";
 import { hasParts, isBytes, splitNamespace, type TypeCollector } from "./type-collector.js";
 import type { ResolvedService } from "./versioning.js";
 import type {
@@ -38,6 +41,7 @@ import type {
   ParamIR,
   PartIR,
   ResponseIR,
+  ServerVariableIR,
   ServiceIR,
   StatusCodes,
   TypeRef,
@@ -56,6 +60,7 @@ export function buildServices(
     program.reportDiagnostics(diagnostics);
     return service;
   });
+  if (httpServices.some((service) => service.operations.some(hasXmlBody))) collector.enableXml();
   const built: BuiltOperation[] = [];
   const result = httpServices.map((service, i) => {
     collector.enterService(services[i]);
@@ -132,6 +137,7 @@ function buildService(
     built.push([op, ir]);
     group.operations.push(ir);
   }
+  if (collector.uniqueGroups) disambiguate([...groups.values()]);
   const fullName = getNamespaceFullName(ns);
   const title = getService(program, ns)?.title;
   return {
@@ -140,15 +146,82 @@ function buildService(
     ...(title ? { title } : {}),
     namespace: splitNamespace(fullName),
     ...docInfo(program, ns),
-    servers: (getServers(program, ns) ?? []).map((s) => ({
+    // Decorators run bottom-up, so getServers lists the last @server first.
+    servers: [...(getServers(program, ns) ?? [])].reverse().map((s) => ({
       url: s.url,
       ...(s.description ? { description: s.description } : {}),
       parameters: [...s.parameters.keys()],
+      ...(s.parameters.size > 0 ? { variables: [...s.parameters.values()].map((p) => serverVariable(program, p)) } : {}),
     })),
     auth: schemes.all(),
     ...(version ? { version } : {}),
     groups: [...groups.values()],
   };
+}
+
+/** A parameter's type; dates in headers default to rfc7231, unless they (or their scalar) declare an encoding. */
+function headerRef(collector: TypeCollector, location: string, prop: ModelProperty, hint: string): TypeRef {
+  const ref = collector.propertyRef(prop, hint);
+  return location === "header" && collector.wireEncodings && !collector.declaresEncoding(prop) ? httpDate(ref) : ref;
+}
+
+function httpDate(ref: TypeRef): TypeRef {
+  if (ref.kind === "nullable" || ref.kind === "array") return { ...ref, of: httpDate(ref.of) };
+  const date = ref.kind === "scalar" && !ref.wireEncoding && (ref.name === "utcDateTime" || ref.name === "offsetDateTime");
+  return date ? { ...ref, wireEncoding: { name: "rfc7231", type: "string" } } : ref;
+}
+
+function serverVariable(program: Program, prop: ModelProperty): ServerVariableIR {
+  const value = prop.defaultValue ? serializeValueAsJson(program, prop.defaultValue, prop.type) : undefined;
+  const values = stringValues(prop.type);
+  return {
+    name: prop.name,
+    ...(value !== undefined && value !== null && typeof value !== "object" ? { default: String(value) } : {}),
+    ...(values.length > 0 ? { values } : {}),
+    ...docInfo(program, prop),
+  };
+}
+
+/** The closed set of values of an enum, literal or union of literals; [] for an open type. */
+function stringValues(type: Type): string[] {
+  switch (type.kind) {
+    case "String":
+      return [type.value];
+    case "EnumMember":
+      return [String(type.value ?? type.name)];
+    case "Enum":
+      return [...type.members.values()].map((m) => String(m.value ?? m.name));
+    case "UnionVariant":
+      return stringValues(type.type);
+    case "Union": {
+      const values = [...type.variants.values()].map((v) => stringValues(v.type));
+      return values.some((v) => v.length === 0) ? [] : values.flat();
+    }
+    default:
+      return [];
+  }
+}
+
+/**
+ * Same-named interfaces of different namespaces would generate the same classes: each takes as many enclosing
+ * namespace names (innermost first) as make it unique (`SimpleExpansionStandard`).
+ */
+function disambiguate(groups: OperationGroupIR[]): void {
+  const taken = new Map<string, OperationGroupIR[]>();
+  for (const group of groups) taken.set(group.name, [...(taken.get(group.name) ?? []), group]);
+  for (const [name, same] of taken) {
+    if (same.length < 2) continue;
+    const others = new Set(groups.filter((g) => !same.includes(g)).map((g) => g.name));
+    // A namespace's own operations form a group named after it: its last namespace segment is that name.
+    const outer = (g: OperationGroupIR) => (g.container === "namespace" ? g.namespace.slice(0, -1) : g.namespace);
+    const depth = Math.max(...same.map((g) => outer(g).length));
+    for (let n = 1; n <= depth; n++) {
+      const names = same.map((g) => [...outer(g).slice(-n), name].map(pascal).join(""));
+      if (n < depth && (new Set(names).size < names.length || names.some((candidate) => others.has(candidate)))) continue;
+      same.forEach((g, i) => (g.name = names[i]));
+      break;
+    }
+  }
 }
 
 function namespaceOf(container: Namespace | Interface): string[] {
@@ -230,7 +303,7 @@ function buildOperation(
       name: p.param.name,
       wireName: p.name,
       location: p.type,
-      type: collector.propertyRef(p.param, `${base}${pascal(p.param.name)}`),
+      type: headerRef(collector, p.type, p.param, `${base}${pascal(p.param.name)}`),
       optional: p.param.optional,
       explode: "explode" in p ? Boolean(p.explode) : false,
       ...(constraints ? { constraints } : {}),
@@ -527,7 +600,7 @@ function buildResponses(
               {
                 name: p.property.name,
                 wireName: p.options.name,
-                type: collector.propertyRef(p.property, `${base}${pascal(p.property.name)}`),
+                type: headerRef(collector, "header", p.property, `${base}${pascal(p.property.name)}`),
                 optional: p.property.optional,
               },
             ]

@@ -3,7 +3,7 @@ import { NoTarget } from "@typespec/compiler";
 import { resolve } from "node:path";
 import { reportDiagnostic } from "../lib.js";
 import { effectiveGoVersion, type GoHTTPOptions } from "./options.js";
-import { fileName, goName, validModule, validPackage } from "../naming.js";
+import { fileName, goName, validModule, validPackage, versionedModule, versionedPackage } from "../naming.js";
 import type { GoIR, GoOperation } from "../transform/model.js";
 
 export interface OperationUnit {
@@ -26,6 +26,15 @@ export function operationUnits(ops: GoOperation[], ir: GoIR, grouping: GoHTTPOpt
     names.add(unit.name);
   }
   return [...units.values()];
+}
+
+/** A target's options; `version: all` qualifies its package and module with the version. */
+export function httpTargetOptions<T extends GoHTTPOptions>(ctx: TargetContext, defaultPackage: string): T {
+  const options = ctx.options as unknown as T;
+  const version = ctx.emitterOptions["all-versions"] as string | undefined;
+  if (version === undefined) return options;
+  const name = options.package ?? defaultPackage;
+  return { ...options, package: versionedPackage(name, version), module: versionedModule(options.module, name, version) };
 }
 
 export function checkHTTPConfiguration(ir: GoIR, ctx: TargetContext, options: GoHTTPOptions, packageName: string, minimum: string): string {

@@ -66,6 +66,12 @@ export const $lib = createTypeSpecLibrary({
         default: paramMessage`Version '${"version"}' is not a version of service '${"service"}'; valid versions: ${"versions"}. Nothing is generated.`,
       },
     },
+    "version-name-clash": {
+      severity: "error",
+      messages: {
+        default: paramMessage`Version '${"version"}' differs from another version only in case or punctuation, so 'version: all' cannot generate both; generate them separately. Nothing is generated.`,
+      },
+    },
     "unused-version": {
       severity: "warning",
       messages: {

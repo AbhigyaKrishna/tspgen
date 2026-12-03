@@ -1,0 +1,16 @@
+/** Serves the mocks of the <%= it.service.name %> API on the port in the PORT environment variable, else 8080. */
+<%= it.h.visibility(it) %>fun main() {
+    embeddedServer(CIO, port = System.getenv("PORT")?.toIntOrNull() ?: 8080) {
+<% if (it.providers.length) { -%>
+        // Every request is let in: the mocks check no credentials.
+        install(Authentication) {
+            for (name in listOf(<%~ it.providers.join(", ") %>)) {
+                provider(name) {
+                    authenticate { context -> context.principal(name, UserIdPrincipal("mock")) }
+                }
+            }
+        }
+<% } -%>
+        <%= it.moduleFn %>(<%= it.mocks.join(", ") %>)
+    }.start(wait = true)
+}

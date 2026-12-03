@@ -39,6 +39,10 @@ export const goFeatures = defineFeatures({
     default: true,
     description: "Generate the models go.mod. Client/server targets have their own go-mod feature.",
   },
+  "package-files": {
+    default: false,
+    description: "Generate a README.md next to the module's go.mod.",
+  },
   "raw-streams": {
     default: false,
     description: "Expose custom declared HTTP streams (HttpStream with bytes or string bodies) as io.Reader request bodies and streamed response bodies; application code owns record framing.",
@@ -109,8 +113,16 @@ export const $lib = createTypeSpecLibrary({
       messages: { default: paramMessage`'${"name"}' is not a valid Go module path.` },
     },
     "unsupported-operation": {
-      severity: "error",
-      messages: { default: paramMessage`Cannot generate Go operation '${"id"}': ${"reason"}.` },
+      severity: "warning",
+      messages: { default: paramMessage`Go operation '${"id"}' is skipped: ${"reason"}.` },
+    },
+    "unsupported-error": {
+      severity: "warning",
+      messages: { default: paramMessage`Go operation '${"id"}' has no typed error for status ${"status"}: ${"reason"}. It is returned as HTTPError.` },
+    },
+    "mock-sample": {
+      severity: "warning",
+      messages: { default: paramMessage`The mock of Go operation '${"id"}' returns an error: ${"reason"}.` },
     },
   },
   emitter: { options: optionsSchema as unknown as JSONSchemaType<GoEmitterOptions> },

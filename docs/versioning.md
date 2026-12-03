@@ -1,7 +1,7 @@
 # Versioning
 
 Specs using [`@typespec/versioning`](https://typespec.io/docs/libraries/versioning/reference/) generate code for
-**one version** per emit. Install the library next to the compiler (it is an optional peer dependency of
+**one version** per emit, or every version with `version: all`. Install the library next to the compiler (it is an optional peer dependency of
 `@abhigyakrishna/tspgen-core`, loaded only when a spec imports it):
 
 ```bash
@@ -20,11 +20,9 @@ model Pet {
 }
 ```
 
-- The `version` option (both emitters) picks the version by enum member name (`v1`) or value (`"2024-01-01"`;
+- The `version` option (every language emitter) picks the version by enum member name (`v1`) or value (`"2024-01-01"`;
   a member name wins over another member's value); unset, the latest version (the last enum member) is
-  generated. Unlike `@typespec/openapi3`, which writes a document per version, one emit generates one version:
-  emit twice (e.g. two `tspconfig` files, or `--option "@abhigyakrishna/tspgen-kotlin.version=v1"` with another
-  output directory and package) to generate several.
+  generated. `version: all` generates each one; see [Every version at once](#every-version-at-once).
 - A `version` that is not a version of a versioned service is an error (`unknown-version`, listing the valid
   versions) and **nothing is written** — the previous output (and its manifest) is left as it was. The same
   holds when `@typespec/versioning` cannot be loaded (`module-load-failed`).
@@ -56,6 +54,30 @@ model Pet {
   verb and route in a later version (`@removed(Versions.v2) op getV1` + `@added(Versions.v2) op getV2`) fails
   with `@typespec/http/duplicate-operation`, whatever version is generated. Mark both `@sharedRoute`, or keep
   one operation and change it with `@returnTypeChangedFrom` / `@typeChangedFrom` / `@added` parameters.
+
+## Every version at once
+
+```yaml
+options:
+  "@abhigyakrishna/tspgen-kotlin":
+    version: all
+```
+
+Each version is generated into a subdirectory named after its enum member (`v1/`, `v2/`) of every output directory, and all
+of them can be used in one program:
+
+| Language | What tells versions apart |
+|---|---|
+| Kotlin | Package names end with the version: `com.acme.v2.models` |
+| Go | Module and package names end with it: `modelsv2`; a version starting with a digit gets an underscore (`models_2024_01_01`) |
+| Python | Package names end with it: `app.models_v2` |
+| TypeScript | The directory: import `./v1` and `./v2`. React Query keys and package names carry the version |
+
+- Without the Express server's `api-version` option, mount each version under its own path.
+- Version names that differ only in case or punctuation (`1.0` and `1_0`) fail with `version-name-clash` and nothing is
+  written. Python also reports other clashes (`1.0` and `v1.0`) as `duplicate-version`; Kotlin does not.
+- A version named `all` is selected like any other. A spec without versions warns `unused-version`.
+- After changing `version` to or from `all`, delete the old output.
 
 ## Sending the version on the wire
 

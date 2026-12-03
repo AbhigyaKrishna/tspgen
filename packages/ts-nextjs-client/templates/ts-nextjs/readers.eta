@@ -41,6 +41,10 @@ function dispositionName(disposition: string | null): string | undefined {
   kind: "file" | "text" | "json";
   multi: boolean;
   contentType?: string;
+<% if (it.partDecode) { -%>
+  /** The value a received one stands for (dates). */
+  decode?: (value: unknown) => unknown;
+<% } -%>
 }
 
 /**
@@ -64,7 +68,12 @@ function dispositionName(disposition: string | null): string | undefined {
         return entry.filename !== undefined && typeof globalThis.File !== "undefined" ? new globalThis.File([blob], entry.filename, { type: blob.type }) : blob;
       }
       const text = new TextDecoder().decode(entry.data);
+<% if (it.partDecode) { -%>
+      const value: unknown = part.kind === "json" ? <%= it.exact ? "parseJson" : "JSON.parse" %>(text) : text;
+      return part.decode ? part.decode(value) : value;
+<% } else { -%>
       return part.kind === "json" ? <%= it.exact ? "parseJson" : "JSON.parse" %>(text) : text;
+<% } -%>
     });
     result[part.key ?? part.name] = part.multi ? values : values[0];
   }
@@ -169,7 +178,7 @@ const MAX_JSON_LINE = 1 << 24;
 <% } -%>
 <% if (it.jsonLinesRequests) { -%>
 /** A JSON Lines request body: each item of `items` as one JSON value and "\n", pulled as the body is sent. */
-<%= ex %>function jsonLinesBody(items: AsyncIterable<unknown> | Iterable<unknown>): ReadableStream<Uint8Array> {
+<%= ex %>function jsonLinesBody(items: AsyncIterable<unknown> | Iterable<unknown><%= it.itemEncode ? ", encode?: (item: unknown) => unknown" : "" %>): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const iterator: AsyncIterator<unknown> | Iterator<unknown> =
     Symbol.asyncIterator in items ? items[Symbol.asyncIterator]() : items[Symbol.iterator]();
@@ -177,7 +186,7 @@ const MAX_JSON_LINE = 1 << 24;
     async pull(controller) {
       const next = await iterator.next();
       if (next.done) controller.close();
-      else controller.enqueue(encoder.encode(`${<%= it.exact ? "stringifyJson" : "JSON.stringify" %>(next.value)}\n`));
+      else controller.enqueue(encoder.encode(`${<%= it.exact ? "stringifyJson" : "JSON.stringify" %>(<%= it.itemEncode ? "encode ? encode(next.value) : next.value" : "next.value" %>)}\n`));
     },
     async cancel() {
       await iterator.return?.();

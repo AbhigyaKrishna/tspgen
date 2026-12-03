@@ -1,5 +1,5 @@
 <% const n = it.h.nextjs; -%>
-<% const key = (...parts) => [...(!it.keyPrefix ? [] : [it.keyPrefix]), ...parts].map((p) => it.h.str(p)).join(", "); -%>
+<% const key = (...parts) => [...[it.keyPrefix ?? []].flat(), ...parts].map((p) => it.h.str(p)).join(", "); -%>
 <% if (it.bigintKeys) { -%>
 /**
  * A query-key part with every `bigint` as `{ bigint: "<digits>" }`: TanStack Query hashes keys with JSON.stringify,

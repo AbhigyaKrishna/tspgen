@@ -1,0 +1,56 @@
+const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const IDEMPOTENT = new Set(["GET", "HEAD", "OPTIONS", "TRACE", "PUT", "DELETE"]);
+
+/** The delay a Retry-After header asks for, in milliseconds. */
+function retryAfter(response: globalThis.Response): number | undefined {
+  const value = response.headers.get("retry-after")?.trim();
+  if (!value) return undefined;
+  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  const at = globalThis.Date.parse(value);
+  return globalThis.Number.isNaN(at) ? undefined : Math.max(0, at - globalThis.Date.now());
+}
+
+/** Waits; rejects with the signal's reason when it aborts first. */
+function retryDelay(ms: number, signal: globalThis.AbortSignal | null | undefined): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", abort, { once: true });
+  });
+}
+
+/** Sends a request again as `retry` says. A body that can be read only once (`oneShot`) is never sent again. */
+async function withRetry(
+  send: () => Promise<globalThis.Response>,
+  method: string,
+  oneShot: boolean,
+  signal: globalThis.AbortSignal | null | undefined,
+  retry: RetryOptions | false | undefined,
+): Promise<globalThis.Response> {
+  if (!retry || oneShot || (!retry.unsafeMethods && !IDEMPOTENT.has(method))) return send();
+  const maxRetries = retry.maxRetries ?? 3;
+  const maxDelay = retry.maxDelay ?? 30_000;
+  for (let attempt = 0; ; attempt++) {
+    const backoff = Math.min(maxDelay, (retry.baseDelay ?? 500) * 2 ** attempt);
+    let delay = backoff / 2 + Math.random() * (backoff / 2);
+    try {
+      const response = await send();
+      if (!RETRY_STATUS.has(response.status) || attempt >= maxRetries) return response;
+      const asked = retryAfter(response);
+      if (asked !== undefined && asked > maxDelay) return response;
+      if (asked !== undefined) delay = asked;
+      await response.body?.cancel().catch(() => undefined);
+    } catch (error) {
+      const name = (error as { name?: unknown } | null | undefined)?.name;
+      if (signal?.aborted || name === "AbortError" || name === "TimeoutError" || attempt >= maxRetries) throw error;
+    }
+    await retryDelay(delay, signal);
+  }
+}

@@ -15,6 +15,9 @@ while (taken.has(consumer)) consumer += "Stream";
 -%>
     /** Streams response bytes within [<%= consumer %>]; the channel must not escape the callback. */
     suspend fun <<%= resultType %>> <%= it.extras[op.id].streamName %>(<%= signature %><%= signature ? ", " : "" %><%= consumer %>: suspend (ByteReadChannel) -> <%= resultType %>): <%= resultType %> {
+<% for (const line of c.fillLines(op)) { -%>
+        <%~ line %>
+<% } -%>
 <% if (auth) { -%>
         val <%= auth.variable %> = AuthCall(<%~ auth.alternatives %>, <%~ auth.customAuth %>, <%~ auth.onUnauthorized %>)
 <% } -%>
@@ -59,3 +62,6 @@ while (taken.has(consumer)) consumer += "Stream";
             }
         }<%= auth ? " }" : "" %>
     }
+<% if (op.conditions) { -%>
+<%~ include("ktor-client/conditional", { h: it.h, op, name: it.extras[op.id].streamName, fn: "suspend fun <" + resultType + ">", returns: resultType, tailDecl: consumer + ": suspend (ByteReadChannel) -> " + resultType, tailArg: consumer }) -%>
+<% } -%>

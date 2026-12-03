@@ -30,6 +30,9 @@
 <% } -%>
     routing {
         <%= it.apiRoutesFn %>(<%= args %>)
+<% if (it.docsFn) { -%>
+        <%= it.docsFn %>()
+<% } -%>
     }
 }
 

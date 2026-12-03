@@ -8,11 +8,36 @@
 from __future__ import annotations
 
 <% for (const line of it.imports) { %><%~ line %>
-<% if (line === "import annotated_types as _at") { %>import django.urls
-<% } %><% } %>
+<% if (line === "import annotated_types as _at") { %><% if (it.features["swagger-ui"]) { %>import django.http
+<% } %>import django.urls
+<% if (it.features["swagger-ui"]) { %>from django.views.decorators.http import require_safe
+<% } %><% } %><% } %>
 <% const groups = it.services.flatMap((s) => s.groups); if (groups.length) { %>from .service import <%~ groups.map((g) => g.name + "Service").join(", ") %>
+<% } %><% if (it.features["swagger-ui"]) { %>from . import _docs
 <% } %>from ._views import Entry, build
+<% if (it.features["swagger-ui"]) { %>
 
+def docs_urlpatterns(
+    openapi: str = _docs.OPENAPI or "", *, docs_route: str = _docs.DOCS_ROUTE, openapi_route: str = _docs.OPENAPI_ROUTE
+) -> list[django.urls.URLPattern]:
+    """The Swagger UI page and the OpenAPI document (a file path or a URL)."""
+
+    def page(request: django.http.HttpRequest) -> django.http.HttpResponse:
+        return django.http.HttpResponse(_docs.page(openapi, docs_route, openapi_route))
+
+    def document(request: django.http.HttpRequest) -> django.http.HttpResponse:
+        if _docs.is_url(openapi):
+            return django.http.HttpResponseRedirect(openapi)
+        found = _docs.document(openapi)
+        if found is None:
+            return django.http.HttpResponseNotFound()
+        return django.http.HttpResponse(found[0], content_type=found[1])
+
+    return [
+        django.urls.path(docs_route.lstrip("/"), require_safe(page)),
+        django.urls.path(openapi_route.lstrip("/"), require_safe(document)),
+    ]
+<% } %>
 
 def urlpatterns(
 <% if (groups.length) { %>    *,
@@ -26,6 +51,6 @@ def urlpatterns(
 <% } %>    """
 <% if (it.apiVersion) { %>    version = (lambda expected: (expected, <%= it.h.py.str(it.apiVersion.in) %>, <%= it.h.py.str(it.apiVersion.name) %>) if validate_api_version else None)
 <% } %>    table: list[Entry] = [
-<% for (const e of it.entries) { %>        (<%= it.h.py.str(e.path) %>, <%= it.h.py.str(e.op.verb.toUpperCase()) %>, (<%~ e.params.map((n) => it.h.py.str(n) + ",").join(" ") %>), <%= e.group.attr %> and <%= e.group.attr %>.<%= e.op.name %>, _ops.<%= e.op.spec %>, _ops.<%= e.authTable %>, <%~ e.version ? "version(_m." + e.version + ")" : "None" %>),
+<% for (const e of it.entries) { %>        (<%= it.h.py.str(e.path) %>, <%= it.h.py.str(e.op.verb.toUpperCase()) %>, (<%~ e.params.map((n) => it.h.py.str(n) + ",").join(" ") %>), <%= e.group.attr %> and <%= e.group.attr %>.<%= e.op.name %>, _ops.<%= e.op.spec %>, _ops.<%= e.authTable %>, <%~ e.version ? "version(_m." + e.version + ")" : "None" %><% if (it.shared) { %>, <%~ e.consumes %>, <%~ e.produces %><% } %>),
 <% } %>    ]
-    return build([entry for entry in table if entry[3] is not None], <%= groups.length ? "authenticator" : "None" %>)
+    return <%= it.features["swagger-ui"] ? "docs_urlpatterns() + " : "" %>build([entry for entry in table if entry[3] is not None], <%= groups.length ? "authenticator" : "None" %>)

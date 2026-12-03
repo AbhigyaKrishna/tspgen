@@ -1,0 +1,335 @@
+"""XML bodies: conversion between XML documents and the JSON-shaped data of the models.
+
+Documents with a DTD (and so any entity declaration) are rejected.
+"""
+
+from __future__ import annotations
+
+import dataclasses as _dataclasses
+import decimal as _decimal
+import re as _re
+import typing as _t
+import xml.etree.ElementTree as _ET
+
+__all__ = ["Root", "decode", "encode"]
+
+MAX_DEPTH = 100
+
+Shape = tuple[_t.Any, ...]
+"""``("text", kind)``, ``("joined", delimiter, kind)``, ``("list", item name, shape)``, ``("map", shape)``, ``("model", key)`` or
+``("nullable", shape)`` (null when absent)."""
+
+
+@_dataclasses.dataclass(frozen=True)
+class Model:
+    """``props``: (JSON name, XML name, mode, shape); mode: element, attribute, text (content) or items (unwrapped array)."""
+
+    props: tuple[tuple[str, str, str, Shape], ...]
+    extra: Shape | None = None
+    discriminator: tuple[str, str, bool, dict[str, str]] | None = None
+
+
+@_dataclasses.dataclass(frozen=True)
+class Root:
+    """The root element of a body and its shape."""
+
+    name: str
+    shape: Shape
+
+
+PREFIXES: dict[str, str] = {
+<% for (const [uri, prefix] of it.xmlPrefixes) { %>    <%~ it.h.py.str(uri) %>: <%~ it.h.py.str(prefix) %>,
+<% } %>}
+
+MODELS: dict[str, Model] = {
+<% for (const m of it.xmlModels) { %>    <%~ it.h.py.str(m.key) %>: Model(
+        (
+<% for (const p of m.props) { %>            <%~ p %>,
+<% } %>        ),
+<% if (m.extra) { %>        extra=<%~ m.extra %>,
+<% } %><% if (m.discriminator) { %>        discriminator=<%~ m.discriminator %>,
+<% } %>    ),
+<% } %>}
+
+STRICT = <%= it.extra === "forbid" ? "True" : "False" %>
+"""Unknown elements and attributes are errors."""
+
+_XSI = "http://www.w3.org/2001/XMLSchema-instance"
+_INVALID = _re.compile("[^\t\n\r -" + chr(0xD7FF) + chr(0xE000) + "-" + chr(0xFFFD) + chr(0x10000) + "-" + chr(0x10FFFF) + "]")
+_NAME = _re.compile(r"[^\W\d][\w.\-]*")
+_NUMBER = _re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?", _re.ASCII)
+
+
+def _text(value: _t.Any, where: str) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, _decimal.Decimal):
+        return format(value, "f" if -30 < value.adjusted() < 30 else "e")
+    if value is None or isinstance(value, (dict, list)):
+        raise ValueError(f"{where} has no XML text form")
+    return str(value)
+
+
+def _joined(value: _t.Any, delimiter: str, where: str) -> str:
+    items = [_text(item, where) for item in value]
+    if any(item == "" or delimiter in item for item in items):
+        raise ValueError(f"{where}: an item is empty or contains the delimiter {delimiter!r}")
+    return delimiter.join(items)
+
+
+def _concrete(model: Model, data: _t.Mapping[str, _t.Any]) -> Model:
+    if model.discriminator is None:
+        return model
+    key = model.discriminator[3].get(_text(data.get(model.discriminator[0], ""), "discriminator"))
+    return model if key is None else MODELS[key]
+
+
+def _fill(element: _ET.Element, shape: Shape, value: _t.Any, where: str, depth: int) -> None:
+    if depth > MAX_DEPTH:
+        raise ValueError("XML nesting too deep")
+    kind = shape[0]
+    if kind == "text":
+        element.text = _text(value, where)
+    elif kind == "joined":
+        element.text = _joined(value, shape[1], where)
+    elif kind == "list":
+        for item in value:
+            _fill(_ET.SubElement(element, shape[1]), shape[2], item, where, depth + 1)
+    elif kind == "map":
+        for key, item in value.items():
+            _fill_entry(element, key, shape[1], item, where, depth)
+    else:
+        model = _concrete(MODELS[shape[1]], value)
+        for wire, name, mode, inner in model.props:
+            item = value.get(wire)
+            if item is None:
+                continue
+            at = f"{where}.{wire}"
+            if inner[0] == "nullable":
+                inner = inner[1]
+            if mode == "attribute":
+                element.set(name, _joined(item, inner[1], at) if inner[0] == "joined" else _text(item, at))
+            elif mode == "text":
+                _fill(element, inner, item, at, depth)
+            elif mode == "items":
+                for entry in item:
+                    _fill(_ET.SubElement(element, name), inner, entry, at, depth + 1)
+            else:
+                _fill(_ET.SubElement(element, name), inner, item, at, depth + 1)
+        known = {wire for wire, *_ in model.props}
+        for key, item in value.items():
+            if key in known:
+                continue
+            if model.extra is None:
+                raise ValueError(f"{where}.{key} is not declared, so it has no XML form")
+            _fill_entry(element, key, model.extra, item, where, depth)
+
+
+def _fill_entry(element: _ET.Element, key: str, shape: Shape, value: _t.Any, where: str, depth: int) -> None:
+    if not _NAME.fullmatch(key):
+        raise ValueError(f"{where}: {key!r} is not an XML element name")
+    if value is not None:
+        _fill(_ET.SubElement(element, key), shape, value, f"{where}.{key}", depth + 1)
+
+
+def _escape(value: str, attribute: bool = False) -> str:
+    if _INVALID.search(value):
+        raise ValueError("text holds characters XML cannot carry")
+    value = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\r", "&#13;")
+    if attribute:
+        value = value.replace('"', "&quot;").replace("\n", "&#10;").replace("\t", "&#9;")
+    return value
+
+
+def _prefixes(root: _ET.Element) -> dict[str, str]:
+    prefixes: dict[str, str] = {}
+    for element in root.iter():
+        for name in (element.tag, *element.attrib):
+            if not name.startswith("{"):
+                continue
+            uri = name[1:].partition("}")[0]
+            if uri in prefixes:
+                continue
+            prefix = PREFIXES.get(uri, "")
+            count = 0
+            while not _NAME.fullmatch(prefix) or prefix.lower().startswith("xml") or prefix in prefixes.values():
+                count += 1
+                prefix = f"ns{count}"
+            prefixes[uri] = prefix
+    return prefixes
+
+
+def _write(element: _ET.Element, prefixes: dict[str, str], out: list[str], root: bool = False) -> None:
+    def qualified(name: str) -> str:
+        if not name.startswith("{"):
+            return name
+        uri, _, local = name[1:].partition("}")
+        return f"{prefixes[uri]}:{local}"
+
+    tag = qualified(element.tag)
+    out.append(f"<{tag}")
+    if root:
+        out.extend(f' xmlns:{prefix}="{_escape(uri, True)}"' for uri, prefix in prefixes.items())
+    out.extend(f' {qualified(name)}="{_escape(value, True)}"' for name, value in element.attrib.items())
+    if not element.text and len(element) == 0:
+        out.append(" />")
+        return
+    out.append(">")
+    out.append(_escape(element.text or ""))
+    for child in element:
+        _write(child, prefixes, out)
+    out.append(f"</{tag}>")
+
+
+def encode(root: Root, data: _t.Any) -> bytes:
+    """The XML document of JSON-shaped data."""
+    element = _ET.Element(root.name)
+    _fill(element, root.shape, data, root.name.rpartition("}")[2], 1)
+    out = ['<?xml version="1.0" encoding="UTF-8"?>']
+    _write(element, _prefixes(element), out, root=True)
+    return "".join(out).encode("utf-8")
+
+
+class _Builder(_ET.TreeBuilder):
+    def __init__(self) -> None:
+        super().__init__()
+        self._depth = 0
+
+    def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
+        raise ValueError("XML documents with a DTD are not accepted")
+
+    def start(self, tag: str, attrs: dict[str, str]) -> _ET.Element:  # type: ignore[override]
+        self._depth += 1
+        if self._depth > MAX_DEPTH:
+            raise ValueError("XML nesting too deep")
+        return super().start(tag, attrs)
+
+    def end(self, tag: str) -> _ET.Element:
+        self._depth -= 1
+        return super().end(tag)
+
+
+def _content(element: _ET.Element) -> str:
+    return (element.text or "") + "".join(child.tail or "" for child in element)
+
+
+def _value(text: str, kind: str) -> _t.Any:
+    if kind == "str":
+        return text
+    text = text.strip()
+    if kind == "int" and _re.fullmatch(r"[+-]?\d{1,4000}", text, _re.ASCII):
+        return int(text)
+    if kind == "float" and _NUMBER.fullmatch(text):
+        return float(text)
+    if kind == "decimal" and _NUMBER.fullmatch(text):
+        return _decimal.Decimal(text)
+    if kind == "bool" and text in ("true", "false", "1", "0"):
+        return text in ("true", "1")
+    return text
+
+
+def _joined_value(text: str, shape: Shape) -> list[_t.Any]:
+    return [_value(item, shape[2]) for item in text.split(shape[1])] if text.strip() else []
+
+
+def _text_value(text: str, shape: Shape) -> _t.Any:
+    return _joined_value(text, shape) if shape[0] == "joined" else _value(text, shape[1])
+
+
+def _leaf(element: _ET.Element) -> str:
+    if len(element):
+        raise ValueError(f"unexpected child elements in <{element.tag}>")
+    return element.text or ""
+
+
+def _named(element: _ET.Element, name: str) -> list[_ET.Element]:
+    """Children called ``name``; an unqualified name also matches in the parent's own namespace."""
+    found = [child for child in element if child.tag == name]
+    if found or name.startswith("{") or not element.tag.startswith("{"):
+        return found
+    inherited = element.tag[: element.tag.index("}") + 1] + name
+    return [child for child in element if child.tag == inherited]
+
+
+def _read(element: _ET.Element, shape: Shape) -> _t.Any:
+    if element.get(f"{{{_XSI}}}nil") in ("true", "1"):
+        return None
+    kind = shape[0]
+    if kind in ("text", "joined"):
+        return _text_value(_leaf(element), shape)
+    if kind == "list":
+        items = _named(element, shape[1])
+        if len(items) != len(element):
+            raise ValueError(f"unexpected elements in <{element.tag}>")
+        return [_read(item, shape[2]) for item in items]
+    if kind == "map":
+        data: dict[str, _t.Any] = {}
+        for child in element:
+            _entry(data, child, shape[1])
+        return data
+    return _read_model(element, MODELS[shape[1]])
+
+
+def _entry(data: dict[str, _t.Any], child: _ET.Element, shape: Shape) -> None:
+    key = child.tag.rpartition("}")[2]
+    if key in data:
+        raise ValueError(f"<{key}> is repeated")
+    data[key] = _read(child, shape)
+
+
+def _read_model(element: _ET.Element, model: Model) -> dict[str, _t.Any]:
+    if model.discriminator is not None:
+        _, name, attribute, mapping = model.discriminator
+        tags = [] if attribute else _named(element, name)
+        tag = element.get(name) if attribute else _leaf(tags[0]) if tags else None
+        key = mapping.get((tag or "").strip())
+        model = model if key is None else MODELS[key]
+    data: dict[str, _t.Any] = {}
+    used: set[int] = set()
+    attributes: set[str] = set()
+    for wire, name, mode, shape in model.props:
+        if shape[0] == "nullable":
+            data[wire] = None
+            shape = shape[1]
+        if mode == "attribute":
+            attributes.add(name)
+            text = element.get(name)
+            if text is not None:
+                data[wire] = _text_value(text, shape)
+        elif mode == "text":
+            data[wire] = _text_value(_content(element), shape)
+        else:
+            found = _named(element, name)
+            used.update(id(child) for child in found)
+            if mode == "items":
+                # No element is the only way an unwrapped array can be empty.
+                data[wire] = [_read(child, shape) for child in found]
+            elif len(found) > 1:
+                raise ValueError(f"<{name}> is repeated")
+            elif found:
+                data[wire] = _read(found[0], shape)
+    for child in element:
+        if id(child) in used:
+            continue
+        if model.extra is not None:
+            _entry(data, child, model.extra)
+        elif STRICT:
+            raise ValueError(f"unexpected element <{child.tag}>")
+    if STRICT:
+        unknown = [name for name in element.attrib if name not in attributes and not name.startswith("{")]
+        if unknown:
+            raise ValueError(f"unexpected attribute {unknown[0]!r}")
+    return data
+
+
+def decode(root: Root, content: bytes) -> _t.Any:
+    """JSON-shaped data of an XML document; raises ``ValueError`` for malformed or unsafe documents."""
+    parser = _ET.XMLParser(target=_Builder())
+    try:
+        parser.feed(content)
+        element = parser.close()
+    except (_ET.ParseError, LookupError) as error:
+        raise ValueError(f"malformed XML: {error}") from None
+    if element.tag != root.name:
+        raise ValueError(f"expected the root element <{root.name}>, not <{element.tag}>")
+    return _read(element, root.shape)

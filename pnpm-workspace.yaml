@@ -1,3 +1,12 @@
 packages:
   - "packages/*"
   - "e2e/*"
+
+# @typespec/http-specs (e2e/conformance) depends on @typespec/spector, whose open ranges would otherwise load newer
+# TypeSpec libraries next to the pinned ones.
+overrides:
+  "@typespec/spector>@typespec/compiler": 1.16.0
+  "@typespec/spector>@typespec/http": 1.16.0
+  "@typespec/spector>@typespec/rest": 0.86.0
+  "@typespec/spector>@typespec/versioning": 0.86.0
+  "@typespec/spec-api>@typespec/compiler": 1.16.0

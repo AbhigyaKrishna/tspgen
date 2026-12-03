@@ -12,6 +12,11 @@ export interface ClientRuntime {
   maxErrorSize?: number;
   /** `features.opentelemetry`: the defaults function installs KtorClientTelemetry. */
   openTelemetry?: boolean;
+  retry?: boolean;
+  serverUrl?: boolean;
+  pageLinks?: boolean;
+  headAsBoolean?: boolean;
+  requestHelpers?: boolean;
 }
 
 export const DEFAULT_CLIENT_RUNTIME: ClientRuntime = {
@@ -33,6 +38,11 @@ export function clientRuntime(options: KtorClientOptions): ClientRuntime {
     maxResponseSize: options["max-response-size"] ?? 0,
     maxErrorSize: options["max-error-size"] ?? 0,
     openTelemetry: features.opentelemetry ?? false,
+    retry: features.retry ?? false,
+    serverUrl: features["server-url"] ?? true,
+    pageLinks: features["page-links"] ?? false,
+    headAsBoolean: features["head-as-boolean"] ?? false,
+    requestHelpers: features["request-helpers"] ?? false,
   };
 }
 

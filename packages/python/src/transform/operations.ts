@@ -3,6 +3,8 @@ import {
   authKind,
   declarationScopes,
   isFixedStatus,
+  isXmlBody,
+  isXmlMediaType,
   mergeScopes,
   metaScopes,
   pathTemplateSegments,
@@ -32,6 +34,7 @@ import type {
   PyGroup,
   PyOperation,
   PyPaging,
+  PyPagingField,
   PyParam,
   PyPart,
   PyPathPiece,
@@ -39,6 +42,8 @@ import type {
   PyService,
 } from "./model.js";
 import type { TypeMapper } from "./types.js";
+import { Unsupported } from "./unsupported.js";
+import type { XmlBuilder } from "./xml.js";
 
 /** Qualifier of the models module inside target modules. */
 export const MODELS = "_m.";
@@ -48,8 +53,6 @@ const RESERVED_ARGS = new Set([
   "self", "ctx", "request", "response", "service", "authenticator", "result", "error", "args", "spec", "websocket",
   "fastapi", "django", "httpx", "_m", "_api", "_ops", "_rt", "_t", "_at", "_dt", "_decimal", "_uuid", "_p",
 ]);
-
-class Unsupported extends Error {}
 
 function isJson(contentType: string | undefined): boolean {
   return contentType === undefined || /[/+]json(\s*;|$)/i.test(contentType);
@@ -64,10 +67,45 @@ function isBytes(ref: TypeRef): boolean {
   return r.kind === "file" || (r.kind === "scalar" && r.name === "bytes");
 }
 
+/** Dates in headers are HTTP dates unless `@encode` says otherwise (the TypeSpec default). */
+function headerDate(ref: TypeRef): TypeRef {
+  if (ref.kind === "nullable") return { ...ref, of: headerDate(ref.of) };
+  if (ref.kind !== "scalar" || !/^(utc|offset)DateTime$/.test(ref.name) || ref.wireEncoding || ref.custom?.wireEncoding) return ref;
+  return { ...ref, wireEncoding: { name: "rfc7231", type: "string" } };
+}
+
+/** The media type a body is sent as: JSON when it offers JSON beside XML. */
+function mediaType(contentTypes: string[], fallback: string): string {
+  const first = contentTypes[0] ?? fallback;
+  return isXmlMediaType(first) ? (contentTypes.find((t) => !isXmlMediaType(t) && isJson(t)) ?? first) : first;
+}
+
+function literals(ref: TypeRef, types: ApiIR["types"]): string[] | undefined {
+  if (ref.kind === "nullable") return literals(ref.of, types);
+  if (ref.kind === "literal") return typeof ref.value === "string" ? [ref.value] : undefined;
+  if (ref.kind !== "named") return undefined;
+  const type = types.find((t) => t.id === ref.id);
+  if (type?.kind === "enum") return type.members.every((m) => typeof m.value === "string") ? type.members.map((m) => String(m.value)) : undefined;
+  if (type?.kind !== "union") return undefined;
+  const values = type.variants.map((v) => literals(v.type, types));
+  return values.every((v) => v !== undefined) ? values.flat() : undefined;
+}
+
+/** A string sent as is (an XML document the application writes itself). */
+function isString(ref: TypeRef): boolean {
+  const r = stripNull(ref);
+  return (r.kind === "scalar" && r.name === "string") || (r.kind === "literal" && typeof r.value === "string");
+}
+
 const STREAM_KINDS = new Set<PyBodyKind>(["sse", "jsonl", "raw-bytes", "raw-text"]);
 
 export function isStreamKind(kind: PyBodyKind | undefined): boolean {
   return kind !== undefined && STREAM_KINDS.has(kind);
+}
+
+/** What operations sharing a verb and path have in common. */
+export function routeKey(op: { verb: string; path: string }): string {
+  return `${op.verb} ${op.path.replace(/\{[^}]*\}/g, "{}")}`;
 }
 
 /** Builds the HTTP operations every Python target renders. */
@@ -80,9 +118,13 @@ export class OperationBuilder {
     private readonly mapper: TypeMapper,
     private readonly docs: boolean,
     private readonly types: DeclarationBuilder,
+    readonly xml: XmlBuilder,
   ) {}
 
+  private api: ApiIR | undefined;
+
   services(api: ApiIR): PyService[] {
+    this.api = api;
     const constants = new NameScope();
     const classes = new NameScope();
     return api.services.map((service) => {
@@ -110,6 +152,13 @@ export class OperationBuilder {
         });
         return { id: g.id, name, attr: groupScope.claim(identifier(snake(g.name))), ...(this.docs && g.docs ? { docs: g.docs } : {}), operations };
       });
+      const routes = groups.flatMap((g) => g.operations);
+      for (const op of routes) {
+        const shared = routes.filter((o) => routeKey(o) === routeKey(op)).length > 1;
+        const xml = op.responses.some((r) => !r.isError && r.body?.kind === "xml");
+        const declared = op.params.some((p) => p.location === "header" && p.wireName.toLowerCase() === "accept");
+        if ((shared || xml) && !declared && op.produces.length) op.accept = op.produces.join(", ");
+      }
       return {
         id: service.id,
         name: className(service.name),
@@ -143,10 +192,11 @@ export class OperationBuilder {
     const inner = stripNull(p.type);
     const array = inner.kind === "array";
     const textual = this.types.textual(inner) || (array && this.types.textual(inner.of));
-    if (isBytes(inner)) throw new Unsupported(`bytes or file parameter '${p.name}'`);
+    const item = inner.kind === "array" ? stripNull(inner.of) : inner;
+    if (item.kind === "file") throw new Unsupported(`file parameter '${p.name}'`);
     if (inner.kind === "unknown") throw new Unsupported(`unknown-typed parameter '${p.name}'`);
     const json = !textual;
-    const annotation = this.mapper.text(p.type, MODELS, p.constraints);
+    const annotation = this.mapper.text(p.location === "header" ? headerDate(p.type) : p.type, MODELS, p.constraints);
     return {
       name: args.claim(identifier(snake(p.name))),
       wireName: p.wireName,
@@ -198,6 +248,8 @@ export class OperationBuilder {
       ...(body ? { body } : {}),
       responses,
       defaultStatus,
+      ...(op.body ? { consumes: [...new Set(op.body.contentTypes), ...(op.body.optional ? [null] : [])] } : {}),
+      produces: this.produces(op),
       successAnnotation: types.length ? types.join(" | ") : "None",
       reply: mixed || (!streamed.length && (new Set(successes.map((r) => r.statusExpr)).size > 1 || successes.some((r) => r.headers.length > 0))),
       ...(streamed.length && !mixed ? { stream: streamed[0]!.body!.kind } : {}),
@@ -205,6 +257,12 @@ export class OperationBuilder {
       ...(paging ? { paging } : {}),
       ...(options && op.auth ? { auth: options.map((o) => o.map((id) => auth.get(id)!.attr)) } : {}),
     };
+  }
+
+  private produces(op: OperationIR): string[] {
+    const accept = op.params.find((p) => p.location === "header" && p.wireName.toLowerCase() === "accept");
+    const declared = accept ? literals(accept.type, this.api?.types ?? []) : undefined;
+    return [...new Set(declared ?? op.responses.filter((r) => !r.isError).flatMap((r) => r.body?.contentTypes ?? []))];
   }
 
   /** `@meta("python", #{ webSocket: true })` on an operation, interface or namespace. */
@@ -225,21 +283,23 @@ export class OperationBuilder {
       return undefined;
     };
     if (op.responses.filter((r) => !r.isError).length > 1) return warn("the operation has several success responses");
-    const path = (field: PagingFieldIR) => (field.location === "body" ? field.path.map((s) => fieldName(s.name)) : undefined);
+    const path = (field: PagingFieldIR): PyPagingField | undefined => {
+      if (field.location === "body") return field.path.map((s) => fieldName(s.name));
+      return field.header ? { header: field.header } : undefined;
+    };
     const param = (p: { location: string; name: string } | undefined) => {
       if (!p) return undefined;
       if (p.location === "body") return null;
       return params.find((x) => x.name === identifier(snake(p.name)))?.name ?? null;
     };
     const items = path(paging.items);
-    if (!items) return warn("its items are not in the response body");
+    if (!Array.isArray(items)) return warn("its items are not in the response body");
     const nextLink = paging.nextLink ? path(paging.nextLink) : undefined;
-    if (paging.nextLink && !nextLink) return warn("its next link is a response header");
     let token: PyPaging["token"];
     if (paging.continuationToken) {
       const response = path(paging.continuationToken.response);
       const request = param(paging.continuationToken.request);
-      if (!response || !request) return warn("its continuation token is not a response body value sent back as a parameter");
+      if (!response || !request) return warn("its continuation token is not sent back as a parameter");
       token = { response, param: request };
     }
     const offset = param(paging.offset);
@@ -249,6 +309,10 @@ export class OperationBuilder {
     return {
       items,
       ...(nextLink ? { nextLink } : {}),
+      ...Object.fromEntries((["prevLink", "firstLink", "lastLink"] as const).flatMap((kind) => {
+        const link = paging[kind] ? path(paging[kind]) : undefined;
+        return link ? [[kind, link]] : [];
+      })),
       ...(token ? { token } : {}),
       ...(offset ? { offset } : {}),
       ...(pageIndex ? { pageIndex } : {}),
@@ -262,6 +326,7 @@ export class OperationBuilder {
     if (existing) return existing;
     const scope = new NameScope();
     const pyParts: PyPart[] = parts.map((part, index) => {
+      if (part.kind === "json" && isXmlBody(part.contentTypes)) throw new Unsupported(`the XML part '${part.name}' of a multipart body`);
       const value = part.kind === "file" ? "_api.File" : this.mapper.text(part.type, "");
       const qualified = part.kind === "file" ? "_api.File" : this.mapper.text(part.type, MODELS);
       const wire = part.name || `part${index + 1}`;
@@ -310,20 +375,23 @@ export class OperationBuilder {
     if (b.kind === "file") {
       return { name, annotation: "_api.File", kind: "file", contentType: b.file?.contentTypes[0] ?? b.contentTypes[0] ?? "application/octet-stream", optional: b.optional, ...docs };
     }
-    const contentType = b.contentTypes[0] ?? "application/json";
+    const contentType = mediaType(b.contentTypes, "application/json");
     const kind = this.payloadKind(b.type, contentType);
     const annotation = kind === "bytes" ? "bytes" : this.mapper.text(b.type, MODELS, b.constraints);
-    return { name, annotation, kind, contentType, optional: b.optional, ...docs };
+    return { name, annotation, kind, contentType, optional: b.optional, ...docs, ...(kind === "xml" ? { xml: this.xml.body(b.type) } : {}) };
   }
 
   private payloadKind(ref: TypeRef, contentType: string): PyBodyKind {
     if (isBytes(ref) && !isJson(contentType)) return "bytes";
     if (isJson(contentType)) return "json";
+    if (isXmlMediaType(contentType) && !isString(ref)) return "xml";
     if (this.types.textual(ref)) return "text";
     throw new Unsupported(`content type '${contentType}' needs a text-compatible or bytes body`);
   }
 
   private events(stream: StreamIR): PyEvent[] | undefined {
+    const xml = stream.events?.find((e) => isXmlMediaType(e.contentType) && !this.types.textual(e.payload));
+    if (xml) throw new Unsupported(`the XML payload of event '${xml.name}'`);
     return stream.events?.map((e) => ({
       name: e.name,
       annotation: this.mapper.text(e.payload, MODELS),
@@ -350,9 +418,9 @@ export class OperationBuilder {
     } else if (b?.file) {
       body = { annotation: "_api.File", kind: "file", contentType: b.file.contentTypes[0] ?? b.contentTypes[0] ?? "application/octet-stream" };
     } else if (b) {
-      const contentType = b.contentTypes[0] ?? "application/json";
+      const contentType = mediaType(b.contentTypes, "application/json");
       const kind = this.payloadKind(b.type, contentType);
-      body = { annotation: kind === "bytes" ? "bytes" : this.mapper.text(b.type, MODELS), kind, contentType };
+      body = { annotation: kind === "bytes" ? "bytes" : this.mapper.text(b.type, MODELS), kind, contentType, ...(kind === "xml" ? { xml: this.xml.body(b.type) } : {}) };
     }
     const codes = r.statusCodes;
     const statusExpr = codes === "default" ? "None" : typeof codes === "number" ? String(codes) : `(${codes.start}, ${codes.end})`;
@@ -385,7 +453,8 @@ export class OperationBuilder {
         }
         const param = params.find((p) => p.location === "path" && p.wireName === piece.name);
         if (!param) throw new Unsupported(`path parameter '${piece.name}' is not declared`);
-        pieces.push({ kind: "param", text: param.name, operator: piece.operator, continued: piece.continued, wire: piece.name, optional: param.optional });
+        pieces.push({ kind: "param", text: param.name, operator: piece.operator, continued: piece.continued, wire: piece.name, optional: param.optional,
+          ...(param.explode && (param.array || param.json) ? { exploded: param.json ? "record" as const : "array" as const } : {}) });
       }
     }
     if (pieces.length === 0) pieces.push({ kind: "literal", text: "/" });

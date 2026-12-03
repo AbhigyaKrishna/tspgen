@@ -1,6 +1,7 @@
 import { reportUnsupportedFeature, type ApiVersionConstant, type FileSpec, type Target } from "@abhigyakrishna/tspgen-core";
 import { relativeSpecifier, renderImports, type TsImport } from "./imports.js";
 import { tsHelpers } from "./helpers.js";
+import { packageFiles } from "./package-files.js";
 import type { TsDecl, TsIR } from "./transform/model.js";
 import { codecsHelperImports } from "./transform/type-map.js";
 
@@ -71,7 +72,7 @@ export const tsModelsTarget: Target<TsIR> = {
   language: "typescript",
   files: (ir, ctx) => {
     const ext = ir.importExtension;
-    const files: FileSpec[] = [];
+    const files: FileSpec[] = ctx.features.values["package-files"] ? packageFiles(ir, ctx) : [];
     if (ir.layout === "single-file") {
       reportUnsupportedFeature(ctx.program, ctx.features, "barrel", 'layout "single-file"');
       if (ir.declarations.length > 0 || ir.apiVersions.length > 0) {
@@ -122,6 +123,7 @@ export const tsModelsTarget: Target<TsIR> = {
         files.push(barrel("models/index", ir.declarations.map((d) => d.file), ext, ir.apiVersions));
       }
     }
+    if (ir.xml) files.push({ path: `${ir.xml.file}.ts`, template: "ts/file", data: { imports: [], body: "ts/xml-codec", xml: ir.xml } });
     if (!ir.apiActive) return files;
     files.push({
       path: "api/errors.ts",

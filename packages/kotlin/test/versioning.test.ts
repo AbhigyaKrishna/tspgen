@@ -1,6 +1,7 @@
 import { resolvePath } from "@typespec/compiler";
 import { createTester, expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
+import { versionSegment } from "../src/transform/packages.js";
 import { emitter, LEGACY_FEATURES } from "./tester.js";
 
 const VersionedTester = createTester(resolvePath(import.meta.dirname, ".."), {
@@ -101,5 +102,23 @@ const val API_VERSION: String = "2024-06-01"
   it("emits no constant for unversioned services", async () => {
     const { outputs } = await emitter().compile(`@service namespace S; model M { a: string }`);
     expect(Object.keys(outputs).some((f) => f.endsWith("ApiVersionConstants.kt"))).toBe(false);
+  });
+});
+
+describe("version: all", () => {
+  it("ends every package with the version", async () => {
+    const { outputs } = await versioned({ version: "all", features: { "package-files": true }, "package-name": "com.acme:pets" }).compile(
+      spec.replace("namespace PetStore;", "namespace PetStore; op list(): Pet;").replace("model Toy", '@Kotlin.packageName("org.toys") model Toy'),
+    );
+    expect(outputs["v1/models/com/acme/v1/models/Pet.kt"]).toContain("package com.acme.v1.models\n");
+    expect(outputs["v2/models/com/acme/v2/models/Pet.kt"]).toContain("package com.acme.v2.models\n");
+    expect(outputs["v2/models/org/toys/v2/Toy.kt"]).toContain("package org.toys.v2\n");
+    expect(outputs["v2/settings.gradle.kts"]).toContain('"pets-v2"');
+  });
+});
+
+describe("versionSegment", () => {
+  it.each([["v1", "v1"], ["2024-01-01", "v2024_01_01"], ["V1.0", "v1_0"], ["preview", "vpreview"]])("%s", (version, segment) => {
+    expect(versionSegment(version)).toBe(segment);
   });
 });

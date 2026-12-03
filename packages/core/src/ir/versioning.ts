@@ -70,6 +70,15 @@ export async function loadVersioning(program: Program): Promise<LoadedVersioning
   }
 }
 
+/** Names of the versions of the program's versioned services, in declaration order. */
+export function serviceVersions(program: Program, versioning: VersioningApi | undefined): string[] {
+  const names = listServices(program).flatMap((service) => {
+    const mutators = versioning?.getVersioningMutators(program, service.type);
+    return mutators?.kind === "versioned" ? mutators.snapshots.map((s) => s.version.name) : [];
+  });
+  return [...new Set(names)];
+}
+
 /** Services to build; `failed` when a versioned service has no such version (reported), and nothing should be written. */
 export interface ServiceResolution {
   services: ResolvedService[];

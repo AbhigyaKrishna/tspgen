@@ -52,7 +52,7 @@ function refuse(socket: Duplex, status: number, body: unknown): void {
  * prepares the call (auth, parameters; an `HttpError` refuses the upgrade with its status and JSON body), then the
  * socket opens and its handler runs. A handler that throws closes the socket with 1011.
  */
-export function attachWebSockets(server: Server, routes: readonly WebSocketRoute[], options: WebSocketOptions = {}): WebSocketServer {
+export function attachWebSockets(server: Server, routes: readonly WebSocketRoute[], options: WebSocketOptions = {}<%~ it.allVersions ? ", serves: (req: IncomingMessage) => boolean = () => true" : "" %>): WebSocketServer {
   const wss = options.wss ?? new WebSocketServer({ noServer: true });
   const base = (options.basePath ?? "").replace(/\/+$/, "");
   const report = (error: unknown, req: IncomingMessage) => options.onError?.(error, req);
@@ -64,6 +64,9 @@ export function attachWebSockets(server: Server, routes: readonly WebSocketRoute
       if (path !== base && !path.startsWith(base + "/")) return unmatched();
       path = path.slice(base.length) || "/";
     }
+<% if (it.allVersions) { -%>
+    if (!serves(req)) return unmatched();
+<% } -%>
     for (const route of routes) {
       const match = route.pattern.exec(path);
       if (!match) continue;

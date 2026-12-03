@@ -1,6 +1,25 @@
 <% if (it.handler) { %>func NewHandler(service <%= it.service %>, opts ...Option) http.Handler {
 	router := http.NewServeMux()
-	RegisterRoutes(router, service, opts...)
+<% if (it.docs) { %>	RegisterDocs(router)
+<% } %>	RegisterRoutes(router, service, opts...)
 	return router
+}
+<% } %><% if (it.docs) { %>
+// RegisterDocs serves the Swagger UI page and the OpenAPI document, without authentication.
+func RegisterDocs(router *http.ServeMux) {
+	router.HandleFunc(<%~ JSON.stringify("GET " + it.docs.docsRoute) %>, func(w http.ResponseWriter, _ *http.Request) { serveDocs(w) })
+	router.HandleFunc(<%~ JSON.stringify("GET " + it.docs.openapiRoute) %>, serveOpenAPI)
+}
+<% } %><% if (it.segments) { %>
+// pathSegment returns an escaped segment of the request path ("" precedes the first slash), or the rest from there.
+func pathSegment(r *http.Request, index int, rest bool) string {
+	segments := strings.Split(r.URL.EscapedPath(), "/")
+	if index >= len(segments) {
+		return ""
+	}
+	if rest {
+		return strings.Join(segments[index:], "/")
+	}
+	return segments[index]
 }
 <% } %>

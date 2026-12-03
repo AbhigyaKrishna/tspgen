@@ -3,6 +3,7 @@ export { apiVersionOptionSchema, declaresApiVersionParam, type ApiVersionOption 
 export { apiVersionConstants, camel, constantCase, pascal, typeName, type ApiVersionConstant } from "./naming.js";
 export * from "./ir/types.js";
 export { collectDefault, ExactNumericDefault } from "./ir/defaults.js";
+export { isXmlBody, isXmlMediaType, loadXmlLibrary, usesXmlLibrary, type XmlLibrary } from "./ir/xml.js";
 export { pagingStrategy, type PagingStrategy } from "./ir/paging.js";
 export { pathTemplateSegments, type PathOperator, type PathPiece } from "./ir/uri-template.js";
 export { isDefaultStatus, isFixedStatus, statusRank } from "./http.js";

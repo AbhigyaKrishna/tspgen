@@ -17,6 +17,9 @@ export interface GoServerOptions extends GoHTTPOptions {
   "handler-shape"?: "request-object" | "params";
   "max-body-size"?: number;
   "error-body"?: "json" | "problem" | "none";
+  "openapi-path"?: string;
+  "docs-route"?: string;
+  "openapi-route"?: string;
 }
 
 export const goHTTPOptionsSchemaProperties = {
@@ -69,11 +72,29 @@ export const wireFeatures = {
   },
 };
 
+export const packageFiles = {
+  "package-files": {
+    default: false,
+    description: "Generate a README.md next to the module's go.mod.",
+  },
+};
+
+const routeSchema = { type: "string", pattern: "^(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+$" };
+
 export const goServerFeatures = defineFeatures({
   ...wireFeatures,
+  ...packageFiles,
+  mocks: {
+    default: false,
+    description: "Generate MockService, which answers every operation with sample values, and a runnable cmd/mockserver (needs the handler feature).",
+  },
   opentelemetry: {
     default: false,
     description: "Trace and measure NewHandler's requests with OpenTelemetry (otelhttp; spans named by route). Requires Go 1.26 or newer.",
+  },
+  "swagger-ui": {
+    default: false,
+    description: "Serve the OpenAPI document (openapi-path) and a Swagger UI page loading swagger-ui-dist from a CDN. NewHandler adds both routes; other routers call RegisterDocs. Neither route requires credentials.",
   },
   handler: {
     default: true,
@@ -124,6 +145,21 @@ export const goServerOptionsSchema = {
       enum: ["json", "problem", "none"],
       default: "json",
       description: "Fallback error response: JSON {error}, RFC 9457 application/problem+json, or an empty body. Explicit service error bodies are preserved.",
+    },
+    "openapi-path": {
+      type: "string",
+      minLength: 1,
+      description: "OpenAPI document of features.swagger-ui: a file the server reads on each request (relative to its working directory), or an http(s) URL it redirects to.",
+    },
+    "docs-route": {
+      ...routeSchema,
+      default: "/docs",
+      description: "Path of the Swagger UI page (features.swagger-ui).",
+    },
+    "openapi-route": {
+      ...routeSchema,
+      default: "/openapi",
+      description: "Path of the OpenAPI document (features.swagger-ui).",
     },
   },
 };

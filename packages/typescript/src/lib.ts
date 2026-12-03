@@ -19,6 +19,8 @@ export interface TypeScriptEmitterOptions extends LanguageEmitterOptions {
   declaration?: "interface" | "type";
   "date-type"?: "string" | "date";
   "big-numbers"?: "number" | "bigint" | "string";
+  "package-name"?: string;
+  "package-version"?: string;
 }
 
 export const TYPESCRIPT_EMITTER = "@abhigyakrishna/tspgen-typescript";
@@ -55,6 +57,11 @@ export const typescriptFeatures = defineFeatures({
     default: false,
     description:
       'Zod/Effect schemas check @format("uuid") and @format("email") string scalars and url strings (z.uuid()/z.email()/z.url(); Effect: Schema.isUUID(), an email pattern, a URL parse); types stay string.',
+  },
+  "package-files": {
+    default: false,
+    description:
+      "package.json (name and version from package-name / package-version, the libraries the generated code imports, a tsc build), tsconfig.json and a short README.md at the output root.",
   },
   readonly: {
     default: false,
@@ -131,6 +138,16 @@ const optionsSchema = {
         '"bigint" (int64/uint64/integer as bigint, numeric/decimal as exact decimal strings) or "string" (all as exact decimal strings). ' +
         "The wire stays a JSON number (decoded/encoded losslessly by codecs); needs features.zod or features.effect.",
     },
+    "package-name": {
+      type: "string",
+      nullable: true,
+      description: "features.package-files: npm package name (default: the first service's name, kebab-case).",
+    },
+    "package-version": {
+      type: "string",
+      nullable: true,
+      description: "features.package-files: npm package version (default: 0.1.0).",
+    },
     ...movedOptionSchemas(typescriptMovedOptions),
     targets: {
       type: "array",
@@ -183,6 +200,18 @@ export const $lib = createTypeSpecLibrary({
       severity: "warning",
       messages: {
         default: paramMessage`@pattern '${"pattern"}' on '${"where"}' is not a valid JavaScript regular expression; it is not validated.`,
+      },
+    },
+    "invalid-package-name": {
+      severity: "warning",
+      messages: {
+        default: paramMessage`package-name '${"name"}' is not a valid npm package name; using '${"fallback"}'.`,
+      },
+    },
+    "unsupported-xml": {
+      severity: "warning",
+      messages: {
+        default: paramMessage`XML body: ${"where"}: ${"reason"}; sending or reading it throws an error.`,
       },
     },
     "unsupported-bounds": {

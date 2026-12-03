@@ -1,5 +1,5 @@
 import type { ApiIR, OperationIR, PagingFieldIR, PagingIR, PagingParamIR, PartIR, ResponseIR, StatusCodes, TypeRef } from "@abhigyakrishna/tspgen-core";
-import { declarationScopes, decoratorArg, isFixedStatus, mergeScopes, metaScopes, type MetaScopes } from "@abhigyakrishna/tspgen-core";
+import { declarationScopes, decoratorArg, isFixedStatus, isXmlBody, isXmlMediaType, mergeScopes, metaScopes, type MetaScopes } from "@abhigyakrishna/tspgen-core";
 import { camel, typeName } from "../naming.js";
 import { constrain } from "./constraints.js";
 import type { DeclarationBuilder } from "./declarations.js";
@@ -22,6 +22,7 @@ import type {
   TsTypeUse,
 } from "./model.js";
 import { BINARY_BODY, BYTES, FILE, simple, VOID } from "./type-map.js";
+import { bodyContentType, type XmlBuilder } from "./xml.js";
 
 const STRING = simple("string", "z.string()", "Schema.String");
 
@@ -90,6 +91,16 @@ interface Response {
   stream?: TsStream;
   read?: TsRead;
   parts?: TsPart[];
+  xml?: string;
+}
+
+/** Operation names that are not valid class members. */
+const RESERVED_MEMBERS = new Set(["constructor"]);
+
+/** The media types of an operation's success bodies, as an Accept header; undefined without bodies. */
+function acceptOf(op: OperationIR): string | undefined {
+  const types = op.responses.filter((r) => !r.isError).flatMap((r) => r.body?.contentTypes ?? []);
+  return types.length > 0 ? [...new Set(types)].join(", ") : undefined;
 }
 
 /** Builds TS services plus the shared result unions and error classes they reference. */
@@ -97,16 +108,20 @@ export class ApiBuilder {
   readonly results: TsResultDecl[] = [];
   private readonly errorClasses = new Map<string, TsErrorClass>();
   active = false;
+  private readonly shared = new Set<string>();
 
   constructor(
     private readonly types: DeclarationBuilder,
     private readonly options: { errors?: "typed" | "thrown" } = {},
+    private readonly xml?: XmlBuilder,
   ) {}
 
   services(api: ApiIR): TsService[] {
     this.active = api.services.some((s) => s.groups.length > 0);
+    for (const s of api.services) this.markShared(s.groups.flatMap((g) => g.operations));
     return api.services.map((s) => ({
       id: s.id,
+      ...(s.servers.length > 0 ? { servers: s.servers } : {}),
       name: typeName(s.name),
       ...(s.docs ? { docs: s.docs } : {}),
       auth: s.auth,
@@ -122,6 +137,28 @@ export class ApiBuilder {
         };
       }),
     }));
+  }
+
+  /** Operations sharing a verb and path ask for the media types they return, unless they declare Accept themselves. */
+  private markShared(ops: readonly OperationIR[]): void {
+    const routes = new Map<string, OperationIR[]>();
+    for (const op of ops) {
+      const route = `${op.verb} ${op.path.replace(/\{[^}]*\}/g, "{}")}`;
+      routes.set(route, [...(routes.get(route) ?? []), op]);
+    }
+    for (const same of routes.values()) {
+      if (same.length > 1 && new Set(same.map(acceptOf)).size > 1) for (const op of same) this.shared.add(op.id);
+    }
+  }
+
+  private accept(op: OperationIR): { accept?: string } {
+    if (op.params.some((p) => p.location === "header" && p.wireName.toLowerCase() === "accept")) return {};
+    const bodies = op.responses.flatMap((r) => (!r.isError && r.body ? [r.body] : []));
+    const xml = bodies.some((b) => b.contentTypes.some(isXmlMediaType));
+    if (!xml && !this.shared.has(op.id)) return {};
+    // A body offering JSON and XML is read as JSON.
+    const types = [...new Set(bodies.flatMap((b) => (isXmlBody(b.contentTypes) ? b.contentTypes : xml ? [bodyContentType(b.contentTypes)] : b.contentTypes)))];
+    return types.length > 0 ? { accept: types.join(", ") } : {};
   }
 
   errors(): TsErrorClass[] {
@@ -143,6 +180,9 @@ export class ApiBuilder {
       itemType: this.types.typeUse(paging.itemType),
       items: field(paging.items),
       ...(paging.nextLink ? { nextLink: field(paging.nextLink) } : {}),
+      ...(paging.prevLink ? { prevLink: field(paging.prevLink) } : {}),
+      ...(paging.firstLink ? { firstLink: field(paging.firstLink) } : {}),
+      ...(paging.lastLink ? { lastLink: field(paging.lastLink) } : {}),
       ...(paging.continuationToken
         ? { continuationToken: { response: field(paging.continuationToken.response), request: param(paging.continuationToken.request) } }
         : {}),
@@ -183,7 +223,7 @@ export class ApiBuilder {
     const responses: Response[] = op.responses.map((r) => ({
       statusCodes: r.statusCodes,
       isError: r.isError,
-      ...(r.body ? this.responseBody(r.body) : {}),
+      ...(r.body ? this.responseBody(r.body, op.id) : {}),
       ...(r.body?.rawStream && !r.isError ? { stream: rawStreamOf(r.body.rawStream, r.body.contentTypes[0]) } : {}),
       ...(r.body?.stream ? { stream: this.types.stream(r.body.stream, r.body.type) } : {}),
       ...(r.body?.jsonLines && !r.isError ? { stream: { protocol: "jsonl" as const, type: this.types.typeUse(r.body.jsonLines) } } : {}),
@@ -194,7 +234,8 @@ export class ApiBuilder {
         optional: h.optional,
       })),
     }));
-    const name = this.types.resolveName(op.decorators, camel(op.name), op.id);
+    const declaredName = camel(op.name);
+    const name = this.types.resolveName(op.decorators, RESERVED_MEMBERS.has(declaredName) ? `${declaredName}_` : declaredName, op.id);
     const result: TsOperation = {
       id: op.id,
       name,
@@ -208,6 +249,7 @@ export class ApiBuilder {
       result: this.result(name, groupName, responses.filter((r) => !r.isError)),
       errors: this.options.errors === "thrown" ? [] : responses.filter((r) => r.isError).map((r) => this.error(r)),
       ...(op.auth ? { auth: op.auth } : {}),
+      ...this.accept(op),
       ...(op.paging ? { paging: this.paging(op.paging, params) } : {}),
     };
     if (op.body) {
@@ -223,21 +265,26 @@ export class ApiBuilder {
           (pattern) => this.types.invalidPattern(pattern, `${op.id}.${op.body?.name ?? "body"}`),
           () => this.types.unsupportedBounds(`${op.id}.${op.body?.name ?? "body"}`),
         ),
-        contentType: op.body.contentTypes[0] ?? "application/json",
+        contentType: bodyContentType(op.body.contentTypes),
+        ...(op.body.contentTypes.length > 1 ? { contentTypes: op.body.contentTypes } : {}),
         optional: op.body.optional,
         kind: op.body.kind,
       };
       const bodyType = op.body.type;
       if (op.body.parts) {
-        result.body.parts = op.body.parts.map((p) => this.part(p, bodyType));
+        result.body.parts = op.body.parts.map((p) => this.part(p, bodyType, op.id));
       }
       if (op.body.file) result.body.file = { isText: op.body.file.isText, contentTypes: op.body.file.contentTypes };
-      if (op.body.kind === "single" && !op.body.rawStream && !op.body.jsonLines && isBinary(op.body.type, op.body.contentTypes[0])) {
+      if (op.body.kind === "single" && !op.body.rawStream && !op.body.jsonLines && isBinary(op.body.type, bodyContentType(op.body.contentTypes))) {
         result.body.binary = true;
         result.body.type = BINARY_BODY;
       }
       const bodyRef = op.body.type;
-      if (op.body.kind === "single" && !isJsonType(op.body.contentTypes[0]) && (bodyRef.kind === "scalar" || bodyRef.kind === "literal") && !result.body.binary && !op.body.rawStream && !op.body.jsonLines) {
+      if (op.body.kind === "single" && !op.body.rawStream && !op.body.jsonLines && !result.body.binary && bodyRef.kind !== "scalar" && bodyRef.kind !== "literal") {
+        const xml = this.xmlKey(bodyRef, op.body.contentTypes, op.id);
+        if (xml !== undefined) result.body.xml = xml;
+      }
+      if (op.body.kind === "single" && !isJsonType(bodyContentType(op.body.contentTypes)) && (bodyRef.kind === "scalar" || bodyRef.kind === "literal") && !result.body.binary && !op.body.rawStream && !op.body.jsonLines) {
         result.body.text = true;
       }
       if (op.body.rawStream) {
@@ -257,8 +304,8 @@ export class ApiBuilder {
   }
 
   /** A response body's type and how it is read: JSON/text, raw bytes, a file or multipart parts. */
-  private responseBody(body: NonNullable<ResponseIR["body"]>): Pick<Response, "body" | "contentType" | "read" | "parts"> {
-    const contentType = body.contentTypes[0] ?? "application/json";
+  private responseBody(body: NonNullable<ResponseIR["body"]>, where: string): Pick<Response, "body" | "contentType" | "read" | "parts" | "xml"> {
+    const contentType = bodyContentType(body.contentTypes);
     if (body.rawStream) return { body: body.rawStream === "bytes" ? BYTES : STRING, contentType };
     if (body.multipart) {
       const bodyType = body.type;
@@ -266,7 +313,7 @@ export class ApiBuilder {
         body: this.types.typeUse(bodyType),
         contentType,
         read: "multipart",
-        parts: body.multipart.parts.map((p) => this.part(p, bodyType)),
+        parts: body.multipart.parts.map((p) => this.part(p, bodyType, where)),
       };
     }
     if (body.file) return { body: FILE, contentType, read: "file" };
@@ -275,10 +322,21 @@ export class ApiBuilder {
     if (!isJsonType(contentType) && !body.stream && !body.jsonLines && (body.type.kind === "scalar" || body.type.kind === "literal")) {
       return { body: this.types.typeUse(body.type), contentType, read: "text" };
     }
-    return { body: this.types.typeUse(body.type), contentType };
+    const xml = body.stream || body.jsonLines ? undefined : this.xmlKey(body.type, body.contentTypes, where);
+    return { body: this.types.typeUse(body.type), contentType, ...(xml !== undefined ? { xml } : {}) };
   }
 
-  private part(p: PartIR, bodyType: TypeRef): TsPart {
+  /** The XML codec's key of a body sent as XML; undefined for other bodies. */
+  private xmlKey(ref: TypeRef, contentTypes: readonly string[], where: string): string | undefined {
+    if (!this.xml || !isXmlMediaType(bodyContentType(contentTypes))) return undefined;
+    if (!isXmlBody(contentTypes)) this.xml.unsupported(where, "its body offers XML and another media type that is not JSON");
+    return this.xml.root(ref, where);
+  }
+
+  private part(p: PartIR, bodyType: TypeRef, where: string): TsPart {
+    if (p.kind === "text" && p.contentTypes.some(isXmlMediaType) && this.types.isStructured(p.type)) {
+      this.xml?.unsupported(`${where} part '${p.name}'`, "an XML part of a multipart body is not supported");
+    }
     return {
       name: p.name,
       key: bodyType.kind === "named" ? this.types.propertyWireName(bodyType.id, p.property) : p.property,
@@ -311,6 +369,7 @@ export class ApiBuilder {
         status: only.statusCodes,
         ...(only.contentType ? { contentType: only.contentType } : {}),
         ...(only.read ? { read: only.read } : {}),
+        ...(only.xml !== undefined ? { xml: only.xml } : {}),
         ...(only.parts ? { parts: only.parts } : {}),
       };
     }
@@ -321,6 +380,7 @@ export class ApiBuilder {
       ...(r.body ? { body: r.body, contentType: r.contentType } : {}),
       ...(r.stream ? { stream: r.stream, body: streamBody(r.stream), contentType: r.contentType } : {}),
       ...(r.read ? { read: r.read } : {}),
+      ...(r.xml !== undefined ? { xml: r.xml } : {}),
       ...(r.parts ? { parts: r.parts } : {}),
       headers: r.headers,
     }));
@@ -347,6 +407,7 @@ export class ApiBuilder {
     const error: TsError = {
       statusCodes: r.statusCodes,
       ...(r.body ? { body: r.body, contentType: r.contentType } : {}),
+      ...(r.xml !== undefined ? { xml: r.xml } : {}),
       errorClass: HTTP_ERROR,
     };
     if (!r.body) return error;

@@ -1,0 +1,37 @@
+"""Mock services: every operation answers with a sample value of its declared response."""
+
+from __future__ import annotations
+
+<% for (const line of it.imports) { %><%~ line %>
+<% } %><% if (it.groups.length) { %>from .service import <%~ it.groups.map((g) => g.name + "Service").join(", ") %>
+<% } %>
+
+def _value(annotation: _t.Any, sample: str) -> _t.Any:
+    return _rt.validate_json(_p.TypeAdapter(annotation), sample)
+
+
+class MockAuthenticator(_api.Authenticator):
+    """Accepts any credential. For development only."""
+
+    def authenticate(self, scheme: _api.Auth, credential: _t.Any, ctx: _api.RequestContext) -> _t.Any:
+        return "mock"
+<% for (const g of it.groups) { %>
+
+
+class Mock<%= g.name %>Service(<%= g.name %>Service):
+    """Sample answers for <%= g.name %>."""
+<% for (const { op, value, webSocket } of g.operations) { %>
+<% if (webSocket) { %>    async def <%= op.name %>(self, ctx: _api.RequestContext, websocket: _t.Any, **arguments: _t.Any) -> _t.Any:
+        await websocket.accept()
+        await websocket.close()
+<% } else { %>    <%= it.async ? "async " : "" %>def <%= op.name %>(self, ctx: _api.RequestContext, **arguments: _t.Any) -> _t.Any:
+<% if (value === undefined) { %>        raise _api.ApiError(501, {"error": "no sample value"})
+<% } else { %>        return <%~ value %>
+<% } %><% } %><% } %><% if (!g.operations.length) { %>
+    pass
+<% } %><% } %>
+
+
+def mock_services() -> dict[str, _t.Any]:
+    """A mock of every service, by argument name."""
+    return {<%~ it.groups.map((g) => it.h.py.str(g.attr) + ": Mock" + g.name + "Service()").join(", ") %>}

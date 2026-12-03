@@ -76,6 +76,7 @@ export interface DeclarationOptions {
   unionVariants?: "nested" | "top-level";
   enumMemberNaming: EnumMemberNaming;
   packages?: Record<string, string>;
+  versionSegment?: string;
   validation?: boolean;
   features?: ResolvedFeatures<string>;
   scalarStyle?: ScalarStyle;
@@ -233,7 +234,8 @@ export class DeclarationBuilder {
       else this.mapped.set(t.id, fqnTypeUse(fqn));
     }
     const own = this.api.types.filter((t) => !this.mapped.has(t.id) && !this.generic.has(t.id));
-    for (const t of own) this.decls.set(t.id, this.shell(t));
+    const homonyms = this.homonyms(own);
+    for (const t of own) this.decls.set(t.id, this.shell(t, homonyms.get(t.id)));
     // User scalars declared as typealiases / value classes, before any type use refers to them.
     for (const scalar of this.api.customScalars) {
       if (decoratorArg(scalar.decorators, "Kotlin.type")) continue;
@@ -467,10 +469,46 @@ export class DeclarationBuilder {
     return [operation.docs, ...parameters].filter(Boolean).join("\n") || undefined;
   }
 
-  private shell(t: TypeIR): KtDecl {
-    const name = decoratorArg(t.decorators, "Kotlin.name") ?? typeName(t.name);
+  /**
+   * Names of types another namespace declares under the same name and package: prefixed with their namespace, unless
+   * theirs is the outermost.
+   */
+  private homonyms(types: readonly TypeIR[]): Map<string, string> {
+    const groups = new Map<string, TypeIR[]>();
+    for (const t of types) {
+      const key = `${this.declaredPackage(t.decorators) ?? mappedPackage(this.options.packages, t.namespace) ?? this.options.modelsPackage}.${decoratorArg(t.decorators, "Kotlin.name") ?? typeName(t.name)}`;
+      groups.set(key, [...(groups.get(key) ?? []), t]);
+    }
+    const names = new Map<string, string>();
+    for (const group of groups.values()) {
+      const depths = group.map((t) => t.namespace.length);
+      const outermost = Math.min(...depths);
+      const kept = depths.filter((d) => d === outermost).length === 1 ? depths.indexOf(outermost) : -1;
+      if (group.length < 2 || new Set(group.map((t) => t.namespace.join("."))).size < group.length) continue;
+      for (const [i, t] of group.entries()) {
+        if (i !== kept && !decoratorArg(t.decorators, "Kotlin.name")) names.set(t.id, typeName(`${t.namespace.at(-1)}_${t.name}`));
+      }
+    }
+    return names;
+  }
+
+  /** The wire values of an enum, a literal or a union of literals; empty for other types. */
+  private enumValues(ref: TypeRef): string[] {
+    if (ref.kind === "literal") return [ref.numericText ?? JSON.stringify(ref.value)];
+    const type = ref.kind === "named" ? this.types.get(ref.id) : undefined;
+    if (type?.kind === "enum") return type.members.map((m) => m.numericText ?? JSON.stringify(m.value));
+    return type?.kind === "union" && !type.discriminator ? type.variants.flatMap((v) => this.enumValues(v.type)) : [];
+  }
+
+  private declaredPackage(decorators: TypeIR["decorators"]): string | undefined {
+    const pkg = decoratorArg(decorators, "Kotlin.packageName");
+    return pkg && this.options.versionSegment ? `${pkg}.${this.options.versionSegment}` : pkg;
+  }
+
+  private shell(t: TypeIR, homonym?: string): KtDecl {
+    const name = homonym ?? decoratorArg(t.decorators, "Kotlin.name") ?? typeName(t.name);
     const pkg =
-      decoratorArg(t.decorators, "Kotlin.packageName") ??
+      this.declaredPackage(t.decorators) ??
       mappedPackage(this.options.packages, t.namespace) ??
       this.options.modelsPackage;
     const scopes = metaScopes(t.decorators);
@@ -541,7 +579,7 @@ export class DeclarationBuilder {
     if (style === "inline") return undefined;
     const name = decoratorArg(s.decorators, "Kotlin.name") ?? typeName(s.name);
     const pkg =
-      decoratorArg(s.decorators, "Kotlin.packageName") ??
+      this.declaredPackage(s.decorators) ??
       mappedPackage(this.options.packages, s.namespace) ??
       this.options.modelsPackage;
     const scopes = metaScopes(s.decorators);
@@ -659,6 +697,12 @@ export class DeclarationBuilder {
         variant.type = { ...variant.type, text: qualifyText(variant.type.text, collisions),
           ...(variant.type.serialText ? { serialText: qualifyText(variant.type.serialText, collisions) } : {}) };
       }
+      // Enum variants sharing a value: the first one declaring it wins.
+      const values = u.variants.map((v) => this.enumValues(v.type));
+      decl.variants.forEach((variant, i) => {
+        const after = decl.variants.filter((_, j) => j < i && values[j].some((value) => values[i].includes(value))).map((v) => v.name);
+        if (after.length > 0) variant.after = after;
+      });
       if (u.discriminator?.envelope === "object") {
         decl.discriminator = { property: u.discriminator.property, envelopeProperty: u.discriminator.envelopeProperty };
         decl.variants.forEach((variant, index) => {
@@ -806,8 +850,15 @@ export class DeclarationBuilder {
     const decl = this.decls.get(model.id)!;
     if (decl.kind === "sealed-interface") {
       decl.properties = model.properties
-        .filter((p) => p.name !== model.discriminator?.property)
+        .filter((p) => !this.chain(model).some((m) => m.discriminator?.property === p.name))
         .map((p) => this.property(p, false, model.id));
+      if (this.nestedDiscriminators(model)) {
+        decl.cases = this.discriminatorCases(model);
+        for (const base of this.chain(model).slice(0, -1)) {
+          const parent = this.decls.get(base.id);
+          if (parent?.kind === "sealed-interface") decl.implements.push(parent.fqn);
+        }
+      }
       return;
     }
     if (decl.kind !== "data-class") return;
@@ -819,6 +870,12 @@ export class DeclarationBuilder {
     for (const m of chain) for (const p of m.properties) if (!discriminators.has(p.name)) byName.set(p.name, p);
     const props = [...byName.values()];
     decl.properties = props.map((p) => this.property(p, abstractNames.has(p.name), model.id));
+    if (this.nestedDiscriminators(model)) {
+      this.modelProps.set(model.id, new Map(props.map((p) => [p.wireName, p])));
+      decl.properties.unshift(...this.discriminatorProperties(chain, model.id));
+      for (const base of sealedBases) decl.implements.push(this.decls.get(base.id)!.fqn);
+      return;
+    }
     if (decl.properties.some((property) => {
       const type = property.presence ?? property.type;
       return needsGenericCodec(type);
@@ -891,6 +948,37 @@ export class DeclarationBuilder {
       if (value !== undefined) decl.serialName = value;
       decl.discriminator = base.discriminator!.property;
     }
+  }
+
+  /** Whether `model`'s hierarchy has discriminators on several levels, which kotlinx cannot express by itself. */
+  private nestedDiscriminators(model: ModelIR): boolean {
+    const root = this.chain(model)[0];
+    for (const t of this.types.values()) {
+      if (t.kind !== "model" || !t.discriminator) continue;
+      const chain = this.chain(t);
+      if (chain[0] === root && new Set(chain.flatMap((m) => (m.discriminator ? [m.discriminator.property] : []))).size > 1) return true;
+    }
+    return false;
+  }
+
+  private discriminatorCases(model: ModelIR): { value: string; type: string }[] {
+    return [...this.types.values()].flatMap((t) => {
+      if (t.kind !== "model" || t === model || !this.chain(t).includes(model)) return [];
+      const own = t.properties.find((p) => p.name === model.discriminator!.property)?.type;
+      const decl = this.decls.get(t.id);
+      return own?.kind === "literal" && decl ? [{ value: String(own.value), type: decl.name }] : [];
+    });
+  }
+
+  private discriminatorProperties(chain: ModelIR[], owner: string): KtProperty[] {
+    const names = new Set(chain.flatMap((m) => (m.discriminator ? [m.discriminator.property] : [])));
+    return [...names].flatMap((name) => {
+      const source = chain.flatMap((m) => m.properties).findLast((p) => p.name === name && p.type.kind === "literal");
+      if (!source) return [];
+      const prop = this.property(source, false, owner);
+      const value = this.defaultLiteral((source.type as Extract<TypeRef, { kind: "literal" }>).value, source.type, prop.type);
+      return [{ ...prop, default: value, encodeDefault: true }];
+    });
   }
 
   private chain(model: ModelIR): ModelIR[] {

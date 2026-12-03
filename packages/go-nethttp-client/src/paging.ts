@@ -1,11 +1,13 @@
 import { pagingStrategy, type PagingStrategy, type PagingFieldIR, type PagingIR, type PagingParamIR, type TypeRef } from "@abhigyakrishna/tspgen-core";
 import { goName, typeUse, type GoField, type GoHTTPOperation, type GoIR, type GoOperation } from "@abhigyakrishna/tspgen-go";
-import { authLiteral, errorMapping, type ClientMethodContext, type ClientOperation } from "./method.js";
+import { authLiteral, errorMapping, successBranch, type ClientMethodContext, type ClientOperation } from "./method.js";
 
 export interface GoPaging {
   pages: string;
   items: string;
   link?: string;
+  /** Page helpers (features.page-links). */
+  helpers: string[];
   lines: string[];
 }
 
@@ -18,12 +20,20 @@ interface Access {
   pointer: boolean;
 }
 
-/** Reads a body field of `page`, nil-checking every pointer along the way. */
-function access(field: PagingFieldIR, root: TypeRef, ir: GoIR): Access | undefined {
-  if (field.location !== "body") return undefined;
+/** Reads a header or body field of `page`, nil-checking every pointer along the way. */
+function access(field: PagingFieldIR, op: ClientOperation, root: TypeRef, ir: GoIR): Access | undefined {
   const guards: string[] = [];
   let expr = "page";
   let pointer = typeUse(root, ir).pointer;
+  if (!op.simple) {
+    guards.push("page != nil");
+    if (field.location === "header") {
+      const header = op.successes[0]!.headers.find((item) => item.wireName.toLowerCase() === field.header?.toLowerCase());
+      return header && header.codec === "text" ? { guards, expr: `page.${header.field}`, pointer: header.type.startsWith("*") } : undefined;
+    }
+    expr = `page.${op.successes[0]!.body!.field}`;
+  }
+  if (field.location !== "body") return undefined;
   let ref: TypeRef | undefined = root;
   for (const segment of field.path) {
     if (pointer) guards.push(`${expr} != nil`);
@@ -59,9 +69,12 @@ export function pagingMethods(
   if (!paging) return undefined;
   const strategy: Strategy | undefined = pagingStrategy(paging);
   const success = source.successes[0]!;
-  if (!strategy || !op.simple || success.body?.kind !== "json") return undefined;
+  const pageLinks = ctx.pageLinks ? ([["Prev", paging.prevLink], ["First", paging.firstLink], ["Last", paging.lastLink]] as const).filter(([, field]) => field) : [];
+  const inHeaders = [paging.nextLink, paging.continuationToken?.response, ...pageLinks.map(([, field]) => field)].some((field) => field?.location === "header");
+  if (source.successes.length !== 1 || (!op.simple && !inHeaders)) return undefined;
+  if (!strategy || (success.body?.kind !== "json" && success.body?.kind !== "xml")) return undefined;
   const root = success.body.type;
-  const items = access(paging.items, root, ir);
+  const items = access(paging.items, op, root, ir);
   if (!items) return undefined;
   const pageType = op.responseType!;
   const itemType = typeUse(paging.itemType, ir).text;
@@ -72,7 +85,7 @@ export function pagingMethods(
   let input: GoHTTPOperation["params"][number] | undefined;
   if (strategy === "link" || strategy === "token") {
     const field = strategy === "link" ? paging.nextLink! : paging.continuationToken!.response;
-    const found = access(field, root, ir);
+    const found = access(field, op, root, ir);
     if (!found) return undefined;
     if (strategy === "token") {
       input = requestField(op, paging.continuationToken!.request);
@@ -171,7 +184,24 @@ export function pagingMethods(
     ...itemsOf,
   );
   let link: string | undefined;
-  if (strategy === "link") {
+  const helpers: string[] = [];
+  for (const [kind, field] of pageLinks) {
+    const found = access(field!, op, root, ir);
+    if (!found) continue;
+    const name = `${op.name}${kind}Page`;
+    helpers.push(name);
+    lines.push(
+      "",
+      `// ${name} fetches the ${kind === "Prev" ? "previous" : kind.toLowerCase()} page named by page's link; ErrNoPage when it has none.`,
+      `func (c *${client}) ${name}(ctx context.Context, page ${pageType}, request ${op.request.name}) (result ${pageType}, err error) {`,
+      "var link string",
+      ...read("link", found, "fmt.Sprint"),
+      'if link == "" {', "err = ErrNoPage", "return", "}",
+      `return c.${op.name}FromLink(ctx, link, request)`,
+      "}",
+    );
+  }
+  if (strategy === "link" || helpers.length) {
     link = `${op.name}FromLink`;
     const auth = authLiteral(ctx);
     lines.push(
@@ -211,17 +241,18 @@ export function pagingMethods(
       "if err != nil {", "return", "}",
       `payload, err := readResponse(resp, ${ctx.maxResponseSize})`,
       "if err != nil {", "return", "}",
-      `if resp.StatusCode != ${op.status} {`,
+      ...(op.simple ? [] : ["status := resp.StatusCode"]),
+      op.simple ? `if resp.StatusCode != ${op.status} {` : `if !(${op.successes[0]!.condition}) {`,
       "err = &HTTPError{StatusCode: resp.StatusCode, Body: payload, Header: resp.Header}",
       ...errorMapping(op, ctx),
       "return",
       "}",
-      `err = models.DecodeJSON(payload, &result, ${ctx.wire.ignoreUnknown}, ${ctx.wire.validate}, ${ctx.wire.defaults}, ${JSON.stringify(op.responseShape)})`,
+      ...successBranch(op, op.successes[0]!, ctx, false),
       "return",
       "}",
     );
   }
-  return { pages, items: `${op.name}Items`, ...(link ? { link } : {}), lines };
+  return { pages, items: `${op.name}Items`, ...(link ? { link } : {}), helpers, lines };
 }
 
 function sourceParamType(op: GoOperation, wireName: string, location: string): TypeRef {

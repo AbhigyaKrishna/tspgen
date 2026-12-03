@@ -1,5 +1,28 @@
 # Upgrading
 
+## Upgrading to 0.5.2
+
+0.5.2 changes generated output and some wire formats without an option. **Regenerate and deploy clients and servers
+together.**
+
+| Change | Affects | What to do |
+|---|---|---|
+| Header dates without `@encode` are HTTP dates (`Sun, 01 Feb 2026 00:00:00 GMT`), as TypeSpec specifies; they were ISO 8601 | all languages | `@encode("rfc3339")` on the header keeps ISO 8601 |
+| Go header dates with `date-time: time.Time` have type `models.HTTPDate` | Go | update callers, or use `@encode("rfc3339")` |
+| Lists and records in paths follow RFC 6570 (`a,b`), not `a%2Cb` or JSON | Go, Kotlin, Python clients | regenerate |
+| The first `@server` is the default; it was the last | all languages | reorder the declarations, or pass the URL |
+| Clients use the declared `@server` when no URL is given | clients | pass a URL; `features.server-url: false` (Go, Kotlin) |
+| Merge-patch properties set to `None` are sent as `null` | Python | leave the property unset |
+| Operations named like a client member are renamed (`auth_`, `constructor_`) | TypeScript | update callers |
+| Handlers receive the declared content type, without parameters such as `;charset=utf-8` | Express | update handlers comparing it |
+| With zod and `date-type: date`, multipart dates arrive as `Date` | TypeScript | update code reading strings |
+| Discriminated models that nothing extends are data classes | Kotlin | update code using the sealed interface |
+| Same-named interfaces and clashing models are prefixed with their namespace | Go, Kotlin, TypeScript; clashing models also Python | rename uses, or set the name yourself |
+| Unsupported operations are skipped with a warning instead of failing | Go | check the emitter's warnings |
+| Gin routes that would panic at startup are skipped with a warning | Go (Gin) | change the route |
+
+XML bodies need `@typespec/xml` only if the spec uses its decorators.
+
 ## Upgrading to 0.3.2 (Kotlin)
 
 0.3.2 is a breaking release for the Kotlin emitter: the five lossless feature gates now default to `true`.

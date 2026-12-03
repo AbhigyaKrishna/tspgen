@@ -1,0 +1,17 @@
+# <%= it.title %>
+
+Go <%= it.kind %> generated from TypeSpec. Do not edit it: change the spec and generate again.
+
+## Install
+
+```sh
+go get <%= it.module %>
+```
+
+Run `go mod tidy` once after generating, so that `go.sum` lists the dependencies.
+
+## Use
+
+```go
+<%~ it.usage %>
+```

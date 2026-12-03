@@ -1,5 +1,5 @@
 import { pagingStrategy, type PagingStrategy } from "@abhigyakrishna/tspgen-core";
-import type { TsOperation, TsPaging, TsPagingField, TsPagingParam } from "@abhigyakrishna/tspgen-typescript";
+import type { TsHeader, TsOperation, TsPaging, TsPagingField, TsPagingParam } from "@abhigyakrishna/tspgen-typescript";
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const str = (value: string) => JSON.stringify(value);
@@ -66,11 +66,11 @@ export function pagingPlan(op: TsOperation, taken: Set<string>): TsPagingPlan | 
   const strategy: PagingStrategy | undefined = pagingStrategy(paging);
   if (!strategy) return undefined;
   const r = op.result;
-  if (r.kind !== "single" || r.stream || r.read || r.type.text === "void") {
-    return { reason: "returns several success responses, response headers or no JSON body, which the client does not read as one page" };
+  const only = r.kind === "union" && r.decl.variants.length === 1 ? r.decl.variants[0]! : undefined;
+  if (r.kind === "single" ? r.stream || r.read || r.headBoolean || r.type.text === "void" : !only?.body || only.stream || only.read) {
+    return { reason: "returns several success responses or no JSON or XML body, which the client does not read as one page" };
   }
-  const fields = [paging.items, paging.nextLink, paging.continuationToken?.response].filter((f): f is TsPagingField => f !== undefined);
-  if (fields.some((f) => f.location !== "body")) return { reason: "reads a paging value from a response header" };
+  const located = only ? locate(paging, only.headers) : paging;
   const input = strategy === "token" ? paging.continuationToken!.request : strategy === "offset" ? paging.offset : strategy === "pageIndex" ? paging.pageIndex : undefined;
   if (input?.location === "body" && (!op.body || op.body.kind !== "single" || op.body.binary || op.body.text || op.body.jsonLines || op.body.rawStream)) {
     return { reason: "sends its paging input in a non-JSON body" };
@@ -81,20 +81,40 @@ export function pagingPlan(op: TsOperation, taken: Set<string>): TsPagingPlan | 
       return { reason: `declares its @${strategy} outside the parameters or with a type other than number` };
     }
   }
-  const name = (suffix: string) => {
-    const base = `${op.name}${suffix}`;
-    let candidate = base;
-    for (let i = 2; taken.has(candidate); i++) candidate = `${base}${i}`;
-    taken.add(candidate);
-    return candidate;
-  };
+  const name = (suffix: string) => memberNamed(`${op.name}${suffix}`, taken);
   return {
     strategy,
-    paging,
+    paging: located,
     ...(input ? { input } : {}),
     pages: name("Pages"),
     items: name("Items"),
     ...(strategy === "link" ? { link: name("FromLink") } : {}),
+  };
+}
+
+/** A member name not in `taken`, which it is added to. */
+export function memberNamed(base: string, taken: Set<string>): string {
+  let candidate = base;
+  for (let i = 2; taken.has(candidate); i++) candidate = `${base}${i}`;
+  taken.add(candidate);
+  return candidate;
+}
+
+/** The paging values of a result with response headers: in its `body` or `headers`. */
+function locate(paging: TsPaging, headers: readonly TsHeader[]): TsPaging {
+  const field = (f: TsPagingField): TsPagingField => {
+    if (f.location === "body") return { ...f, path: [{ key: "body", nullable: false }, ...f.path] };
+    const header = headers.find((h) => h.wireName.toLowerCase() === f.header?.toLowerCase());
+    return { ...f, path: [{ key: "headers", nullable: false }, { key: header?.name ?? f.header ?? "", nullable: header?.optional ?? true }] };
+  };
+  return {
+    ...paging,
+    items: field(paging.items),
+    ...(paging.nextLink ? { nextLink: field(paging.nextLink) } : {}),
+    ...(paging.prevLink ? { prevLink: field(paging.prevLink) } : {}),
+    ...(paging.firstLink ? { firstLink: field(paging.firstLink) } : {}),
+    ...(paging.lastLink ? { lastLink: field(paging.lastLink) } : {}),
+    ...(paging.continuationToken ? { continuationToken: { ...paging.continuationToken, response: field(paging.continuationToken.response) } } : {}),
   };
 }
 

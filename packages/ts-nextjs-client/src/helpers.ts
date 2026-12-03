@@ -2,6 +2,7 @@ import { isDefaultStatus, isFixedStatus, statusRank, type StatusCodes } from "@a
 import { propertyKey, type TsGroup, type TsHeader, type TsOperation, type TsParam, type TsPart, type TsRead, type TsResultVariant, type TsStream, type TsTypeUse } from "@abhigyakrishna/tspgen-typescript";
 import { memberType } from "./auth.js";
 import { names } from "./names.js";
+import { conditionsFor, patchOf, type ClientParam } from "./prepare.js";
 
 export interface Field {
   key: string;
@@ -30,7 +31,7 @@ function isQuery(op: TsOperation): boolean {
 
 /** No body or a JSON one; uploads (even a file body declared `application/json`), raw binary and JSON Lines bodies are not. */
 function isJson(op: TsOperation): boolean {
-  return !op.body || (!isUpload(op) && !op.body.binary && !op.body.jsonLines && !op.body.rawStream && op.body.contentType.toLowerCase().includes("json"));
+  return !op.body || (!isUpload(op) && !op.body.binary && !op.body.jsonLines && !op.body.rawStream && (op.body.xml !== undefined || op.body.contentType.toLowerCase().includes("json")));
 }
 
 /** The chunks of a raw custom stream (bytes, or text in the response/declared charset). */
@@ -105,13 +106,25 @@ function isUpload(op: TsOperation): boolean {
  * part name; contentType for file parts that declare one (the first, bar `*\/*`) and for JSON parts declaring a JSON
  * media type other than application/json (the first).
  */
-function partsExpr(parts: readonly TsPart[]): string {
+function partsExpr(parts: readonly TsPart[], convert?: "encode" | "decode"): string {
   const items = parts.map((p) => {
     const contentType = partContentType(p);
     const key = p.key !== p.name ? `key: ${str(p.key)}, ` : "";
-    return `{ name: ${str(p.name)}, ${key}kind: ${str(p.kind)}, multi: ${p.multi}${contentType ? `, contentType: ${str(contentType)}` : ""} }`;
+    return `{ name: ${str(p.name)}, ${key}kind: ${str(p.kind)}, multi: ${p.multi}${contentType ? `, contentType: ${str(contentType)}` : ""}${convertPart(p, convert)} }`;
   });
   return `[${items.join(", ")}]`;
+}
+
+/** Whether the schema of a part converts its value: JSON parts with codecs, text parts with dates. */
+export function partConverts(p: TsPart, convert: "encode" | "decode"): boolean {
+  if (p.kind === "json") return p.type.codec === true;
+  return p.kind === "text" && (convert === "encode" ? p.type.dateWire !== undefined : p.type.date === true);
+}
+
+function convertPart(p: TsPart, convert: "encode" | "decode" | undefined): string {
+  if (!convert || !partConverts(p, convert)) return "";
+  if (convert === "encode") return `, encode: (value) => z.encode(${p.type.schema}, value as ${p.type.text})`;
+  return `, decode: (value) => ${p.type.schema}.parse(${p.kind === "text" && p.type.dateWire === "unixTimestamp" ? "Number(value)" : "value"})`;
 }
 
 function partContentType(part: TsPart): string | undefined {
@@ -122,7 +135,7 @@ function partContentType(part: TsPart): string | undefined {
 }
 
 /** The reader of a raw (bytes, file, multipart) body; undefined for JSON/text bodies. */
-function readExpr(read: TsRead | undefined, parts: readonly TsPart[] | undefined, type?: TsTypeUse): string | undefined {
+function readExpr(read: TsRead | undefined, parts: readonly TsPart[] | undefined, type?: TsTypeUse, zod = false): string | undefined {
   switch (read) {
     case "text": {
       const kind = type?.date
@@ -136,7 +149,7 @@ function readExpr(read: TsRead | undefined, parts: readonly TsPart[] | undefined
     case "file":
       return "readFile(res)";
     case "multipart":
-      return `readMultipart(res, ${partsExpr(parts ?? [])})`;
+      return `readMultipart(res, ${partsExpr(parts ?? [], zod ? "decode" : undefined)})`;
     default:
       return undefined;
   }
@@ -144,6 +157,12 @@ function readExpr(read: TsRead | undefined, parts: readonly TsPart[] | undefined
 
 /** A parameter value as sent: delimited arrays joined, dates in their declared wire form. */
 function paramValue(p: TsParam, ref: string): string {
+  const { fill, ...filled } = p as ClientParam;
+  if (fill) {
+    const now = "new globalThis.Date()";
+    const time = p.type.date ? now : p.type.text === "number" ? `Math.floor(${now}.getTime() / 1000)` : /iso\.datetime/.test(p.type.schema) ? `${now}.toISOString()` : `${now}.toUTCString()`;
+    return paramValue({ ...filled, optional: false }, `(${ref} ?? ${fill === "id" ? "repeatabilityRequestId()" : time})`);
+  }
   const date = (v: string) =>
     p.type.dateWire === "rfc7231" ? `${v}.toUTCString()` : p.type.dateWire === "unixTimestamp" ? `Math.floor(${v}.getTime() / 1000)` : v;
   if (p.json) return p.optional || p.type.text.endsWith(" | null") ? `${ref} == null ? ${ref} : JSON.stringify(${ref})` : `JSON.stringify(${ref})`;
@@ -156,7 +175,8 @@ function paramValue(p: TsParam, ref: string): string {
   return ref;
 }
 
-function parseExpr(type: TsTypeUse, zod: boolean): string {
+function parseExpr(type: TsTypeUse, zod: boolean, xml?: string): string {
+  if (xml !== undefined) return `parseXml<${type.text}>(this.config, res, ${str(xml)}${zod ? `, ${type.schema}${type.codec ? ", true" : ""}` : ""})`;
   return zod ? `parse(this.config, res, ${type.schema}${type.codec ? ", true" : ""})` : `parse<${type.text}>(this.config, res)`;
 }
 
@@ -197,7 +217,7 @@ function statusCondition(codes: StatusCodes): string {
 function variantExpr(v: TsResultVariant, zod: boolean): string {
   const parts = [`status: ${v.status ?? "res.status"}`];
   if (v.stream) parts.push(`body: ${streamExpr(v.stream, zod)}`);
-  else if (v.body) parts.push(`body: await ${readExpr(v.read, v.parts, v.body) ?? parseExpr(v.body, zod)}`);
+  else if (v.body) parts.push(`body: await ${readExpr(v.read, v.parts, v.body, zod) ?? parseExpr(v.body, zod, v.xml)}`);
   // Optional headers are spread only when present so the object fits `name?: T` under exactOptionalPropertyTypes.
   const header = (h: TsHeader) => (h.optional ? `...optionalEntry(${str(h.name)}, ${headerExpr(h)})` : `${key(h.name)}: ${headerExpr(h)}`);
   if (v.headers.length > 0) parts.push(`headers: { ${v.headers.map(header).join(", ")} }`);
@@ -316,7 +336,7 @@ export const nextjsHelpers = {
   },
 
   /** Extra `RequestSpec` properties (query, headers, cookies, body, auth descriptor) as `key: value,` lines. */
-  specLines(op: TsOperation, auth?: string, apiVersion?: string, encode = false): string[] {
+  specLines(op: TsOperation, auth?: string, apiVersion?: string, encode = false, zod = encode): string[] {
     const lines: string[] = [];
     const query = op.params.filter((p) => p.location === "query");
     if (query.length > 0) {
@@ -328,7 +348,7 @@ export const nextjsHelpers = {
     }
     const body = op.body;
     if (body?.kind === "multipart") {
-      lines.push(`body: params.${body.name},`, `multipart: ${partsExpr(body.parts ?? [])},`);
+      lines.push(`body: params.${body.name},`, `multipart: ${partsExpr(body.parts ?? [], encode ? "encode" : undefined)},`);
     } else if (body?.kind === "file") {
       const [declared] = body.file?.contentTypes ?? [];
       lines.push(`body: params.${body.name},`, "file: true,", ...(declared ? [`contentType: ${str(declared)},`] : []));
@@ -337,14 +357,22 @@ export const nextjsHelpers = {
     } else if (body?.rawStream) {
       lines.push(`body: params.${body.name},`, `rawStream: ${str(body.rawStream)},`, `contentType: ${str(body.contentType)},`);
     } else if (body?.jsonLines) {
-      lines.push(`body: params.${body.name},`, "jsonLines: true,", `contentType: ${str(body.contentType)},`);
+      lines.push(`body: params.${body.name},`, "jsonLines: true,", ...(encode && body.jsonLines.codec ? [`encodeItem: (item) => z.encode(${body.jsonLines.schema}, item as ${body.jsonLines.text}),`] : []), `contentType: ${str(body.contentType)},`);
+    } else if (body?.xml !== undefined) {
+      const ref = `params.${body.name}`;
+      const xml = `encodeXml(${str(body.xml)}, ${zod && body.type.codec ? `z.encode(${body.type.schema}, ${ref})` : ref})`;
+      lines.push(`body: ${body.optional ? `${ref} === undefined ? undefined : ${xml}` : xml},`, `contentType: ${str(body.contentType)},`);
     } else if (body) {
-      // big-numbers: a codec body is encoded first, so exact numbers (and strings holding them) go out as JSON numbers.
+      // A codec body is encoded first, so exact numbers and dates go out in their declared form.
       const ref = `params.${body.name}`;
       const encoded = `z.encode(${body.type.schema}, ${ref})`;
-      const value = encode && body.type.codec ? (body.optional ? `${ref} === undefined ? undefined : ${encoded}` : encoded) : ref;
+      const patch = patchOf(op);
+      const patched = `patchBody(${patch?.schema}, ${ref})`;
+      const value = encode && patch?.codec ? (body.optional ? `${ref} === undefined ? undefined : ${patched}` : patched) : encode && body.type.codec ? (body.optional ? `${ref} === undefined ? undefined : ${encoded}` : encoded) : ref;
       lines.push(`body: ${value},`, `contentType: ${str(body.contentType)},`);
     }
+    const conditions = conditionsFor(op);
+    if (conditions.length > 0) lines.push(`conditions: ${JSON.stringify(conditions)},`);
     if (auth) lines.push(`auth: ${auth},`);
     if (apiVersion !== undefined) lines.push(`apiVersion: ${str(apiVersion)},`);
     const raw = op.result.kind === "single" && (op.result.stream?.protocol === "bytes" || op.result.stream?.protocol === "text");
@@ -355,12 +383,13 @@ export const nextjsHelpers = {
       // Every media type a variant returns, streams first.
       const types = [...new Set(op.result.decl.variants.flatMap((v) => (v.contentType ? [v.contentType] : [])).sort((a, b) => Number(!/event-stream|jsonl|ndjson/.test(a)) - Number(!/event-stream|jsonl|ndjson/.test(b))))];
       lines.push(`accept: ${str(types.join(", "))},`);
-    }
+    } else if (op.accept !== undefined) lines.push(`accept: ${str(op.accept)},`);
     return lines;
   },
 
   successLines(op: TsOperation, zod: boolean): string[] {
     const r = op.result;
+    if (r.kind === "single" && r.headBoolean) return ["if (res.ok) return true;", "if (res.status === 404) return false;"];
     if (r.kind === "single" && (r.stream?.protocol === "bytes" || r.stream?.protocol === "text")) {
       return [`if (res.ok) return yield* ${rawStreamExpr(r.stream)};`];
     }
@@ -373,8 +402,8 @@ export const nextjsHelpers = {
       return [`if (res.ok) return yield* streamEvents(this.config, res, ${eventsExpr(op)}${schema});`];
     }
     if (r.kind === "single") {
-      const read = readExpr(r.read, r.parts, r.type);
-      return [r.type.text === "void" ? "if (res.ok) return;" : `if (res.ok) return ${read ?? parseExpr(r.type, zod)};`];
+      const read = readExpr(r.read, r.parts, r.type, zod);
+      return [r.type.text === "void" ? "if (res.ok) return;" : `if (res.ok) return ${read ?? parseExpr(r.type, zod, r.xml)};`];
     }
     // Variants sharing a status are told apart by their media type (the last one is the fallback).
     return r.decl.variants.map((v, i, all) => {
@@ -407,9 +436,10 @@ export const nextjsHelpers = {
       .map((e) => {
         const key = errorKey(e.statusCodes);
         if (!e.body) return `${key}: (status, body) => new HttpError(status, body)`;
-        if (!e.body.codec) return `${key}: (status, body) => new ${e.errorClass.text}(status, body as ${e.body.text})`;
+        const body = e.xml === undefined ? "body" : `xmlErrorBody(${str(e.xml)}, body)`;
+        if (!e.body.codec) return `${key}: (status, body) => new ${e.errorClass.text}(status, ${body} as ${e.body.text})`;
         // An unexpected (non-matching) error body must not throw; fall back to the typed error with the raw body.
-        return `${key}: (status, body) => { const r = ${e.body.schema}.safeParse(body); return new ${e.errorClass.text}(status, r.success ? r.data : (body as ${e.body.text})); }`;
+        return `${key}: (status, body) => { const r = ${e.body.schema}.safeParse(${body}); return new ${e.errorClass.text}(status, r.success ? r.data : (body as ${e.body.text})); }`;
       });
   },
 };

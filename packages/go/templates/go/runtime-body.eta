@@ -6,3 +6,4 @@
 <%~ include("go/runtime/parameters", it) %>
 <%~ include("go/runtime/wire", it) %>
 <%~ include("go/runtime/values", it) %>
+<% if (it.xml) { %><%~ include("go/runtime/xml", it) %><% } %>

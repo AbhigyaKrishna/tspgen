@@ -5,6 +5,40 @@ All packages (`@abhigyakrishna/tspgen-core`, `-kotlin`, `-kotlin-ktor-server`, `
 `-python`, `-python-httpx-client`, `-python-fastapi-server`, `-python-django-server`)
 are released together with the same version.
 
+## 0.5.2 — 2026-12-03
+
+Some wire formats and generated names change: see [Upgrading to 0.5.2](docs/upgrading.md#upgrading-to-052).
+
+### Changed (output or wire format)
+
+- Header dates without `@encode` are HTTP dates (RFC 7231), as TypeSpec specifies; they were ISO 8601. Regenerate clients and
+  servers together. Go's `date-time: time.Time` header fields become `models.HTTPDate`.
+- Several `@server` declarations are listed in declaration order: the first is the default (it was the last).
+- Go skips unsupported operations with a warning instead of failing the target.
+- Python merge-patch bodies send properties set to `None` as `null`.
+- TypeScript client operations clashing with client members are renamed (`constructor_`, `auth_`).
+- Lists and records in paths follow RFC 6570 in the Go, Kotlin and Python clients (`a,b`, not `a%2Cb` or JSON).
+- Same-named models in different namespaces are qualified where generation used to fail.
+- A discriminated Kotlin model that nothing extends is a data class, not an empty sealed interface.
+- Express handlers receive the declared content type without parameters; with zod and `date-type: date`, TypeScript multipart
+  dates are `Date` objects; Gin routes that would panic at startup are skipped with a warning.
+- Same-named interfaces in different namespaces take their namespace as a prefix (Go, Kotlin, TypeScript).
+
+### Added
+
+- XML bodies in every client and server (`@typespec/xml`), operations sharing a verb and path, `@server` variables, continuation
+  tokens in response headers, `bytes` parameters in Go and Python, `@summary` and examples in generated docs, `version: all`.
+- Opt-in features: `retry`, `page-links`, `head-as-boolean`, `package-files`, `mocks`, `swagger-ui`, `request-helpers`.
+- Kotlin request helpers also cover streams, WebSockets and paged operations.
+- `version: all` adds the version to Go, Kotlin and Python package names; clashing version names are an error.
+- Label, matrix and mixed path segments on the Go, Python and Kotlin servers.
+- `e2e/conformance`: generates and compiles (imports, for Python) Microsoft's conformance specs with every emitter.
+
+### Fixed
+
+- TypeScript and Kotlin no longer send other formats labelled as XML; members of extensible unions work as discriminators;
+  `never` properties are left out; operations named `constructor` compile.
+
 ## 0.5.1 — 2026-12-03
 
 ### Added

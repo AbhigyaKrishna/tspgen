@@ -147,7 +147,8 @@ class MappingE2ETest {
 
         // typespec-http lower-cases and hyphenates the default header name for a camelCase property.
         val raw = client.get("/accounts/7/since?seenAfter=2026-02-01T00:00:00Z")
-        assertEquals("2026-02-01T00:00:00Z", raw.headers["seen-at"])
+        // Header dates without @encode are HTTP dates.
+        assertEquals("Sun, 01 Feb 2026 00:00:00 GMT", raw.headers["seen-at"])
     }
 }
 

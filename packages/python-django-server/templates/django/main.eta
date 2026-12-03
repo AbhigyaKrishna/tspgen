@@ -1,0 +1,28 @@
+"""Serves the mock services: ``python -m <%= it.packageName %>`` (Django settings for development only)."""
+
+from __future__ import annotations
+
+import os
+import secrets
+from wsgiref.simple_server import make_server
+
+import django
+from django.conf import settings
+
+if not settings.configured:
+    settings.configure(
+        ROOT_URLCONF=__name__, ALLOWED_HOSTS=["localhost", "127.0.0.1", "[::1]"], DEBUG=False, SECRET_KEY=secrets.token_hex(32), MIDDLEWARE=[]
+    )
+    django.setup()
+
+from django.core.wsgi import get_wsgi_application  # noqa: E402
+
+from .mocks import MockAuthenticator, mock_services  # noqa: E402
+from .urls import urlpatterns as _urlpatterns  # noqa: E402
+
+urlpatterns = _urlpatterns(**mock_services(), authenticator=MockAuthenticator())
+application = get_wsgi_application()
+
+if __name__ == "__main__":
+    with make_server(os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8000")), application) as server:
+        server.serve_forever()

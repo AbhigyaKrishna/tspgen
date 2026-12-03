@@ -18,6 +18,7 @@ import {
   type KtResultVariant,
   type KtTypeUse,
 } from "@abhigyakrishna/tspgen-kotlin";
+import { mergePatchLines, type FilledParam, type HelpedOperation, type MergePatchBody } from "./request-helpers.js";
 import { emitLines, isSse, preludeLines, rawReader, responseFlow, scopedStream, streamConsumer, streamOf } from "./sse.js";
 
 const BRACKET_QUERY_NAME = /^[^\[\]]+(?:\[[^\[\]]*\])+$/;
@@ -73,6 +74,10 @@ function httpExpr(op?: KtOperation, group?: KtGroup): string {
  * its JSON form needs one (see `serializerExpr`), else `response.body()` (content negotiation).
  */
 function bodyRead(type: KtTypeUse, bounded = false, httpRef = "http"): string {
+  if (type.xml) {
+    const explicit = serializerExpr(type);
+    return `decodeXml(${type.xml.expr}, ${explicit ? `${explicit}, ` : ""}${bounded ? "response.apiBodyBytes()" : "response.body<ByteArray>()"}, response.xmlCharset())`;
+  }
   if (type.multipart) return multipartRead(type, httpRef);
   if (type.file) {
     const filename = "response.headers[io.ktor.http.HttpHeaders.ContentDisposition]?.let { io.ktor.http.ContentDisposition.parse(it).parameter(io.ktor.http.ContentDisposition.Parameters.FileName) }";
@@ -105,7 +110,7 @@ function multipartRead(type: KtTypeUse, httpRef = "http"): string {
 /** A single JSON request body whose JSON form needs an explicit serializer (see `serializerExpr`). */
 function jsonBody(body: KtBody): boolean {
   return (
-    body.kind !== "multipart" && body.kind !== "file" && isJsonContentType(body.contentType) && serializerExpr(body.type) !== undefined
+    body.kind !== "multipart" && body.kind !== "file" && !body.type.xml && isJsonContentType(body.contentType) && serializerExpr(body.type) !== undefined
   );
 }
 
@@ -121,7 +126,7 @@ function serializedTypes(op: KtOperation): KtTypeUse[] {
         : [op.body.type];
   const errors = op.errors.flatMap((e) => (e.body ? [e.body] : []));
   return [...request, ...success, ...errors].flatMap((type) => type.multipart ? type.multipart.parts.map((part) => part.type) : [type])
-    .filter((t) => serializerExpr(t) !== undefined);
+    .filter((t) => !t.xml && serializerExpr(t) !== undefined);
 }
 
 /** Whether an operation writes or reads a body through an explicit serializer (it then needs the API client's Json). */
@@ -139,9 +144,46 @@ export function serializerCallImports(op: KtOperation): string[] {
   ];
   return [
     ...types.flatMap(serializerImports),
-    ...(read.some((t) => serializerExpr(t)) ? ["io.ktor.client.statement.bodyAsText"] : []),
+    ...(read.some((t) => !t.xml && serializerExpr(t)) ? ["io.ktor.client.statement.bodyAsText"] : []),
     ...(op.body && jsonBody(op.body) ? ["io.ktor.http.content.TextContent"] : []),
   ];
+}
+
+/** Response bodies read as XML. */
+export function readsXml(op: KtOperation): boolean {
+  return op.responses.some((r) => r.body?.xml);
+}
+
+export function xmlImports(op: KtOperation): string[] {
+  const read = op.responses.flatMap((r) => (r.body?.xml ? [r.body] : []));
+  const sent = op.body?.type.xml ? [op.body.type] : [];
+  const pkg = (type: KtTypeUse) => type.xml!.imports[0].slice(0, type.xml!.imports[0].lastIndexOf("."));
+  return [
+    ...[...read, ...sent].flatMap((t) => [...t.xml!.imports, ...serializerImports(t)]),
+    ...read.map((t) => `${pkg(t)}.decodeXml`),
+    ...sent.flatMap((t) => [`${pkg(t)}.encodeXml`, "io.ktor.http.content.TextContent"]),
+    ...(excludesJson(op) ? ["io.ktor.client.plugins.contentnegotiation.exclude"] : []),
+    ...(acceptsXml(op) ? ["io.ktor.client.request.header"] : []),
+  ];
+}
+
+function acceptParam(op: KtOperation): KtParam | undefined {
+  return op.params.find((p) => p.location === "header" && p.wireName.toLowerCase() === "accept");
+}
+
+function successXml(op: KtOperation): string | undefined {
+  const bodies = op.responses.filter((r) => !r.isError && r.body);
+  return bodies.length > 0 && bodies.every((r) => r.body!.xml) ? bodies[0].contentType : undefined;
+}
+
+/** An XML response without an Accept parameter: the request asks for XML. */
+function acceptsXml(op: KtOperation): boolean {
+  return !acceptParam(op) && successXml(op) !== undefined;
+}
+
+/** The request's Accept header says everything: content negotiation must not add application/json to it. */
+function excludesJson(op: KtOperation): boolean {
+  return acceptsXml(op) || acceptParam(op) !== undefined;
 }
 
 export function multipartResponseImports(op: KtOperation): string[] {
@@ -234,6 +276,11 @@ function bodyLines(body: KtBody, httpRef = "http"): string[] {
         `setBody(${body.name}.bytes)`,
       ];
     default: {
+      if (body.type.xml) {
+        const type = { ...body.type, text: body.type.text.replace(/\?$/, ""), nullable: false };
+        const explicit = serializerExpr(type);
+        return [`setBody(TextContent(encodeXml(${body.type.xml.expr}, ${explicit ? `${explicit}, ` : ""}${body.name}), ContentType.parse(${str(body.contentType)})))`];
+      }
       const serializer = jsonBody(body) ? serializerExpr(body.type) : undefined;
       if (serializer) {
         // The serializer's JSON as the body: content negotiation would write the value with its type's own serializer.
@@ -246,16 +293,73 @@ function bodyLines(body: KtBody, httpRef = "http"): string[] {
   }
 }
 
+function plainName(name: string): string {
+  return name.replaceAll("`", "");
+}
+
+/** RFC 6570 separator of exploded values. */
+function explodeSeparator(operator: string): string {
+  return operator === "." || operator === ";" || operator === "/" ? operator : ",";
+}
+
+/** A list or map path parameter's strings (`"a"`, `"k=v"`), joined by the returned separator; undefined for other types. */
+function pathItems(expr: string, p: KtParam, operator: string): { source: string; item: string; separator: string } | undefined {
+  if (p.type.encodedParam) return undefined;
+  const separator = p.explode ? explodeSeparator(operator) : ",";
+  const element = listElement(p.type);
+  if (element) {
+    const value = encode("it", element);
+    return { source: expr, item: p.explode && operator === ";" ? `${str(`${p.wireName}=`)} + ${value}` : value, separator };
+  }
+  if (!p.type.value) return undefined;
+  return { source: `${expr}.entries`, item: `it.key + ${p.explode ? '"="' : '","'} + ${encode("it.value", p.type.value)}`, separator };
+}
+
+/** A path parameter as the text of its expression, without the operator's prefix. */
+function pathText(expr: string, p: KtParam, operator: string): string {
+  const items = pathItems(expr, p, operator);
+  return items ? `${items.source}.joinToString(${str(items.separator)})${items.item === "it" ? "" : ` { ${items.item} }`}` : encode(expr, p.type);
+}
+
 /** Exposed to templates as `it.h.ktorClient`. */
 export const ktorClientHelpers = {
   method(verb: keyof typeof METHODS): string {
     return METHODS[verb];
   },
 
+  /** Statements giving left-out parameters their value (features.request-helpers). */
+  fillLines(op: KtOperation): string[] {
+    return op.params.flatMap((p) => ((p as FilledParam).fill
+      ? [`@Suppress("NAME_SHADOWING") val ${p.name} = ${p.name} ?: ${(p as FilledParam).fill}`] : []));
+  },
+
+  /** A parameter as declared by a client method. */
+  paramDecl(p: KtParam, defaults = true): string {
+    if ((p as FilledParam).fill) return `${p.name}: ${p.type.text}?${defaults ? " = null" : ""}`;
+    return `${p.name}: ${p.type.text}${defaults && p.optional ? " = null" : ""}`;
+  },
+
+  /** The overload taking `RequestConditions`: its parameters, checks and call. */
+  conditional(op: HelpedOperation): { signature: string; checks: string[]; call: string } {
+    const { name, params, undeclared } = op.conditions!;
+    const own = new Set(params.map((c) => c.param));
+    const rest = { ...op, params: op.params.filter((p) => !own.has(p.name)) };
+    const names = [...rest.params.map((p) => p.name), ...(op.body ? [op.body.name] : []), ...((op.body as MergePatchBody | undefined)?.mergePatch ? [(op.body as MergePatchBody).mergePatch!] : [])];
+    return {
+      signature: [`${name}: RequestConditions`, ktorClientHelpers.signature(rest)].filter(Boolean).join(", "),
+      checks: undeclared.map((field) => `require(${name}.${field} == null) { ${str(`${plainName(op.name)} does not take ${field}`)} }`),
+      call: [
+        ...params.map((c) => `${c.param} = ${c.required ? c.value(`requireNotNull(${name}.${c.field}) { ${str(`${plainName(op.name)} needs ${c.field}`)} }`) : c.value("it") === "it" ? `${name}.${c.field}` : `${name}.${c.field}?.let { ${c.value("it")} }`}`),
+        ...names.map((n) => `${n} = ${n}`),
+      ].join(", "),
+    };
+  },
+
   signature(op: KtOperation): string {
     return [
-      ...op.params.map((p) => `${p.name}: ${p.type.text}${p.optional ? " = null" : ""}`),
+      ...op.params.map((p) => ktorClientHelpers.paramDecl(p)),
       ...(op.body ? [`${op.body.name}: ${op.body.type.text}${op.body.optional ? " = null" : ""}`] : []),
+      ...((op.body as MergePatchBody | undefined)?.mergePatch ? [`${(op.body as MergePatchBody).mergePatch}: Set<String> = emptySet()`] : []),
     ].join(", ");
   },
 
@@ -272,10 +376,14 @@ export const ktorClientHelpers = {
         const only = pieces[0]!;
         if (pieces.length === 1 && only.kind === "param") {
           const p = param(only.name);
-          if (p && only.operator === "/") return p.optional ? `if (${p.name} != null) add(${encode(p.name, p.type)})` : `add(${encode(p.name, p.type)})`;
+          if (p && only.operator === "/") {
+            const items = p.explode ? pathItems(p.name, p, "/") : undefined;
+            const add = items ? `addAll(${items.source}.map { ${items.item} })` : `add(${pathText(p.name, p, "/")})`;
+            return p.optional ? `if (${p.name} != null) ${add}` : add;
+          }
           if (p && only.operator === "+") return p.optional ? `${p.name}?.let { addAll(${encode("it", p.type)}.split("/")) }` : `addAll(${encode(p.name, p.type)}.split("/"))`;
           if (p && only.operator === "" && p.optional) {
-            const value = encode("it", p.type);
+            const value = pathText("it", p, "");
             return value === "it" ? `add(${p.name} ?: "")` : `add(${p.name}?.let { ${value} } ?: "")`;
           }
         }
@@ -283,8 +391,8 @@ export const ktorClientHelpers = {
           if (piece.kind === "literal") return str(piece.text);
           const p = param(piece.name);
           if (!p) return str(`{${piece.name}}`);
-          const prefix = piece.continued ? "," : piece.operator === "." ? "." : piece.operator === ";" ? `;${piece.name}=` : piece.operator === "#" ? "#" : "";
-          const value = (expr: string) => (prefix ? `${str(prefix)} + ${encode(expr, p.type)}` : encode(expr, p.type));
+          const prefix = piece.continued ? "," : piece.operator === "." ? "." : piece.operator === ";" ? (p.explode && pathItems("it", p, ";") ? ";" : `;${piece.name}=`) : piece.operator === "#" ? "#" : "";
+          const value = (expr: string) => (prefix ? `${str(prefix)} + ${pathText(expr, p, piece.operator)}` : pathText(expr, p, piece.operator));
           return p.optional ? `(${p.name}?.let { ${value("it")} } ?: "")` : value(p.name);
         });
         return `add(${parts.join(" + ")})`;
@@ -297,7 +405,7 @@ export const ktorClientHelpers = {
       .map((segment) => {
         const name = /^\{(.+)\}$/.exec(segment)?.[1];
         const param = name ? op.params.find((p) => p.location === "path" && p.wireName === name) : undefined;
-        return param ? encode(param.name, param.type) : str(segment);
+        return param ? pathText(param.name, param, "") : str(segment);
       })
       .join(", ");
   },
@@ -335,11 +443,14 @@ export const ktorClientHelpers = {
           ? `${p.name}?.let { values -> ${fn}(${wire}, ${valueExpr("values", p.type)}) }`
           : `${p.name}?.let { ${fn}(${wire}, ${encode("it", p.type)}) }`;
       });
+    if (excludesJson(op)) lines.unshift("exclude(ContentType.Application.Json)");
+    if (acceptsXml(op)) lines.unshift(`header("Accept", ${str(successXml(op)!)})`);
     if (version?.in === "header" && sendsApiVersion(op, version)) lines.unshift(`${version.expr}?.let { header(${str(version.name)}, it) }`);
     const body = op.body;
     if (body) {
-      const inner = bodyLines(body, httpRef);
-      lines.push(...(body.optional ? [`if (${body.name} != null) {`, ...inner.map((l) => `    ${l}`), "}"] : inner));
+      const patch = (body as MergePatchBody).mergePatch;
+      const inner = patch ? mergePatchLines(body, httpRef) : bodyLines(body, httpRef);
+      lines.push(...(body.optional ? [`if (${body.name} != null${patch ? ` || ${patch}.isNotEmpty()` : ""}) {`, ...inner.map((l) => `    ${l}`), "}"] : inner));
     }
     return lines;
   },

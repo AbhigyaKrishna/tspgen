@@ -14,9 +14,10 @@ import annotated_types as _at
 import pydantic as _p
 
 from . import _runtime as _rt
-from . import api as _api
+<% if (it.uses.xml) { %>from . import _xml
+<% } %>from . import api as _api
 from . import models as _m
-<% const body = (b) => { %>_api.Body(<%= it.h.py.str(b.kind) %>, <%= it.h.py.str(b.contentType) %>, lambda: <%~ b.annotation %><% if (b.form) { %>, parts=(<% for (const part of b.form.parts) { %>_api.Part(<%= it.h.py.str(part.field) %>, <%= it.h.py.str(part.wire) %>, <%= it.h.py.str(part.kind) %>, lambda: <%~ part.qualified %>, multi=<%= part.multi ? "True" : "False" %>, optional=<%= part.optional ? "True" : "False" %><% if (part.contentType) { %>, content_type=<%= it.h.py.str(part.contentType) %><% } %>), <% } %>)<% } %><% if (b.events) { %>, events=_api.Events((<% for (const e of b.events) { %>(<%= it.h.py.str(e.name) %>, <%= it.h.py.str(e.kind) %>, lambda: <%~ e.annotation %>, <%= e.terminal ? "True" : "False" %>), <% } %>))<% } %>)<% } %>
+<% const body = (b) => { %>_api.Body(<%= it.h.py.str(b.kind) %>, <%= it.h.py.str(b.contentType) %>, lambda: <%~ b.annotation %><% if (b.form) { %>, parts=(<% for (const part of b.form.parts) { %>_api.Part(<%= it.h.py.str(part.field) %>, <%= it.h.py.str(part.wire) %>, <%= it.h.py.str(part.kind) %>, lambda: <%~ part.qualified %>, multi=<%= part.multi ? "True" : "False" %>, optional=<%= part.optional ? "True" : "False" %><% if (part.contentType) { %>, content_type=<%= it.h.py.str(part.contentType) %><% } %>), <% } %>)<% } %><% if (b.events) { %>, events=_api.Events((<% for (const e of b.events) { %>(<%= it.h.py.str(e.name) %>, <%= it.h.py.str(e.kind) %>, lambda: <%~ e.annotation %>, <%= e.terminal ? "True" : "False" %>), <% } %>))<% } %><% if (b.xml) { %>, xml=_xml.Root(<%~ b.xml.root %>, <%~ b.xml.shape %>)<% } %>)<% } %>
 <% for (const s of it.services) { %>
 
 <%= s.authTable %>: dict[str, _api.Auth] = {
@@ -55,14 +56,16 @@ from . import models as _m
     default_status=<%= op.defaultStatus %>,
     reply=<%= op.reply ? "True" : "False" %>,
 <% if (op.auth) { %>    auth=(<%~ op.auth.map((o) => "(" + o.map((a) => it.h.py.str(a) + ",").join(" ") + ")").join(", ") %>,),
-<% } %><% if (op.paging) { const pg = op.paging; const tup = (p) => "(" + p.map((x) => it.h.py.str(x) + ",").join(" ") + ")"; %>    paging=_api.Paging(
+<% } %><% if (op.paging) { const pg = op.paging; const tup = (p) => p.header ? it.h.py.str(p.header) : "(" + p.map((x) => it.h.py.str(x) + ",").join(" ") + ")"; %>    paging=_api.Paging(
         items=<%~ tup(pg.items) %>,
 <% if (pg.nextLink) { %>        next_link=<%~ tup(pg.nextLink) %>,
-<% } %><% if (pg.token) { %>        token=(<%~ tup(pg.token.response) %>, <%= it.h.py.str(pg.token.param) %>),
+<% } %><% for (const kind of ["prev", "first", "last"]) { if (pg[kind + "Link"]) { %>        <%= kind %>_link=<%~ tup(pg[kind + "Link"]) %>,
+<% } } %><% if (pg.token) { %>        token=(<%~ tup(pg.token.response) %>, <%= it.h.py.str(pg.token.param) %>),
 <% } %><% if (pg.offset) { %>        offset=<%= it.h.py.str(pg.offset) %>,
 <% } %><% if (pg.pageIndex) { %>        page_index=<%= it.h.py.str(pg.pageIndex) %>,
 <% } %><% if (pg.pageSize) { %>        page_size=<%= it.h.py.str(pg.pageSize) %>,
 <% } %>    ),
+<% } %><% if (op.accept) { %>    accept=<%~ it.h.py.str(op.accept) %>,
 <% } %><% if (op.webSocket) { %>    websocket=True,
 <% } %>)
 <% } } %><% } %>

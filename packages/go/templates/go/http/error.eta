@@ -15,7 +15,10 @@ func (e *<%= error.name %>) HTTPBody() any {
 	return <%= error.bodyType ? "e.Body" : "nil" %>
 }
 
-func (e *<%= error.name %>) Error() string {
+<% if (error.xmlRoot && !error.client) { %>
+func (e *<%= error.name %>) httpXMLRoot() string { return <%= JSON.stringify(error.xmlRoot) %> }
+
+<% } %>func (e *<%= error.name %>) Error() string {
 	return fmt.Sprintf("HTTP %d", e.HTTPStatus())
 }
 <% if (error.client) { %>

@@ -15,6 +15,8 @@ export interface ContextParam {
 /** An operation as the server sees it: replaced parameters removed, context parameters appended. */
 export interface ServerOperation extends KtOperation {
   webSocket?: boolean;
+  /** Other operations share this route: the media types selecting this one (see dispatch.ts). */
+  dispatch?: { accept?: string[]; contentType?: string[] };
   context: ContextParam[];
   /** How a multipart or file body is received; absent for JSON bodies. */
   upload?: ServerUpload;

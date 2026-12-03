@@ -9,6 +9,10 @@
     /** Sent as the <%= safeApiVersionName %> <%= it.apiVersion.in === "header" ? "header" : "query parameter" %> of every request; null sends none. */
     private val apiVersion: String? = <%~ it.h.str(it.apiVersion.value) %>,
 <% } -%>
+<% if (it.retry) { -%>
+    /** Sending failed requests again (see RetryPolicy); null: never. */
+    private val retry: RetryPolicy? = RetryPolicy(),
+<% } -%>
 <% if (it.sseReconnect) { -%>
     /** Re-opening dropped server-sent event streams (see SseReconnect); null: a stream ends with its connection. */
     private val sseReconnect: SseReconnect? = null,
@@ -27,6 +31,9 @@
 <%~ include("ktor-client/scoped-stream", { ...it, op }) -%>
 <% } else if (stream && c.isSse(op)) { -%>
     fun <%= op.name %>(<%= c.signature(op) %>): <%= op.result.type.text %> = flow {
+<% for (const line of c.fillLines(op)) { -%>
+        <%~ line %>
+<% } -%>
 <% for (const check of [...op.params.flatMap(p => p.checks ?? []), ...(op.body?.checks ?? [])]) { -%>
         <%~ check %>
 <% } -%>
@@ -95,8 +102,14 @@
             }<%= auth ? " }" : "" %>
         }
     }
+<% if (op.conditions) { -%>
+<%~ include("ktor-client/conditional", { h: it.h, op, name: op.name, fn: "fun", returns: op.result.type.text }) -%>
+<% } -%>
 <% } else if (stream) { -%>
     fun <%= op.name %>(<%= c.signature(op) %>): <%= op.result.type.text %> = flow {
+<% for (const line of c.fillLines(op)) { -%>
+        <%~ line %>
+<% } -%>
 <% for (const check of [...op.params.flatMap(p => p.checks ?? []), ...(op.body?.checks ?? [])]) { -%>
         <%~ check %>
 <% } -%>
@@ -162,8 +175,14 @@
 <% } -%>
         }<%= auth ? " }" : "" %>
     }
+<% if (op.conditions) { -%>
+<%~ include("ktor-client/conditional", { h: it.h, op, name: op.name, fn: "fun", returns: op.result.type.text }) -%>
+<% } -%>
 <% } else { -%>
     suspend fun <%= op.name %>(<%= c.signature(op) %>)<%= op.result.type.text === "Unit" ? "" : ": " + op.result.type.text %> {
+<% for (const line of c.fillLines(op)) { -%>
+        <%~ line %>
+<% } -%>
 <% for (const check of [...op.params.flatMap(p => p.checks ?? []), ...(op.body?.checks ?? [])]) { -%>
         <%~ check %>
 <% } -%>
@@ -191,8 +210,11 @@
             <%= auth.variable %>.checkRetry(response)
 <% } -%>
 <%~ it.h.indent(include("ktor-client/response", { op, group: g, h: it.h, bounded: it.bounded, returnLabel: "@executeApiRequest" }), "    ") %>
-        })<%= auth ? " }" : "" %>
+        }<%= it.retry && !op.body?.jsonLines && !op.body?.rawStream ? ", this@" + g.name + "Client.retry" : "" %>)<%= auth ? " }" : "" %>
     }
+<% if (op.conditions) { -%>
+<%~ include("ktor-client/conditional", { h: it.h, op, name: op.name, returns: op.result.type.text }) -%>
+<% } -%>
 <% if (it.streaming && op.result.kind === "single" && op.result.type.text === "ByteArray") { -%>
 
 <%~ include("ktor-client/raw-stream", { ...it, op }) %>

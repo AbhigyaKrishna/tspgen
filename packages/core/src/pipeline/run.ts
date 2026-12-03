@@ -2,6 +2,7 @@ import { NoTarget, resolvePath, type Program } from "@typespec/compiler";
 import { fileURLToPath } from "node:url";
 import { mergeFeatures, type ResolvedFeatures } from "../features.js";
 import { loadSseLibraries, usesSseLibraries } from "../ir/sse.js";
+import { loadXmlLibrary, usesXmlLibrary } from "../ir/xml.js";
 import { loadVersioning, resolveServices } from "../ir/versioning.js";
 import { errorMessage, reportDiagnostic } from "../lib.js";
 import { isSafeRelative, normalizeDir, writeOutputs, type OutputFile } from "../output/manifest.js";
@@ -71,7 +72,8 @@ export async function runPipeline<L>(input: PipelineOptions<L>): Promise<void> {
   if (resolution.failed) return;
   // Without the SSE libraries, event streams are untyped (the operations report sse-libraries-missing).
   const sse = usesSseLibraries(program) ? await loadSseLibraries() : undefined;
-  const api = buildFeaturedApiIR(program, features, language.name, language.ir ?? {}, resolution.services, sse, emitterOptions);
+  const xml = language.ir?.xml && usesXmlLibrary(program) ? await loadXmlLibrary() : undefined;
+  const api = buildFeaturedApiIR(program, features, language.name, language.ir ?? {}, resolution.services, sse, emitterOptions, xml);
   if (program.diagnostics.some((diagnostic) => diagnostic.severity === "error")) return;
   let ir = language.transform(api, { program, options: emitterOptions, features });
   for (const plugin of plugins) {

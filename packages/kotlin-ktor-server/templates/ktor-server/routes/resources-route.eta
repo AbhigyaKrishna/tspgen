@@ -5,9 +5,9 @@
         call.<%= u.apiVersion.fn %>()
 <% } -%>
 <% for (const p of op.params) { -%>
-        val <%= p.name %> = <%~ p.location === "path" || p.location === "query" ? "resource." + p.name : s.paramExpr(p) %>
+        val <%= p.name %> = <%~ p.location === "path" || p.location === "query" ? "resource." + p.name : s.paramExpr(p, op) %>
 <% } -%>
-<% const checks = op.params.flatMap(p => p.checks ?? []); if (checks.length) { -%>
+<% const checks = s.paramChecks(op); if (checks.length) { -%>
         validRequest {
 <% for (const check of checks) { -%>
             <%~ check %>

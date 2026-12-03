@@ -3,21 +3,26 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { GO_EMITTER, goFeatures } from "./lib.js";
 import { transformToGo, type GoIR } from "./transform.js";
+import { versionedModule, versionedPackage } from "./naming.js";
 import { resolveGoOptions } from "./options.js";
 
 export const goLanguage: LanguageModule<GoIR> = {
   name: "go",
   emitter: GO_EMITTER,
   features: goFeatures,
-  ir: { tuples: true, wireEncodings: true, stringEncodings: true, fileResponses: true, multipartResponses: true, jsonLines: true, streamingResponses: true, rawStreams: true, payloadVisibility: true },
+  ir: { tuples: true, wireEncodings: true, stringEncodings: true, fileResponses: true, multipartResponses: true, jsonLines: true, streamingResponses: true, rawStreams: true, payloadVisibility: true, xml: true, uniqueGroups: true },
   templates: resolve(import.meta.dirname, "../templates"),
-  transform: (api, ctx) => transformToGo(
-    ctx.program,
-    api,
-    String(ctx.options.package ?? "models"),
-    String(ctx.options.module ?? ""),
-    resolveGoOptions(ctx.options, ctx.features),
-  ),
+  transform: (api, ctx) => {
+    const name = String(ctx.options.package ?? "models");
+    const version = ctx.options["all-versions"] as string | undefined;
+    return transformToGo(
+      ctx.program,
+      api,
+      versionedPackage(name, version),
+      versionedModule(String(ctx.options.module ?? ""), name, version),
+      resolveGoOptions(ctx.options, ctx.features),
+    );
+  },
   format: (path, content) => {
     const normalized = content.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim() + "\n";
     return path.endsWith(".go") ? gofmt(path, pruneImports(normalized)) : normalized;

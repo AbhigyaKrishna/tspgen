@@ -64,6 +64,9 @@ export interface BodyParsers {
   json: RequestHandler;
   text: RequestHandler;
   raw: RequestHandler;
+<% if (it.xml) { -%>
+  xml: RequestHandler;
+<% } -%>
 }
 
 <% if (it.exact) { -%>
@@ -92,8 +95,11 @@ export function bodyParsers(options: RouterOptions): BodyParsers {
   const limit = options.bodyLimit ?? "1mb";
   return {
     json: <%= it.exact ? "exactJson(limit)" : 'json({ type: ["application/json", "application/*+json"], limit })' %>,
-    text: text({ type: "text/*", limit }),
+    text: text({ type: <%~ it.textTypes.length > 0 ? "[" + ["text/*", ...it.textTypes].map((t) => JSON.stringify(t)).join(", ") + "]" : '"text/*"' %>, limit }),
     raw: raw({ type: () => true, limit }),
+<% if (it.xml) { -%>
+    xml: text({ type: ["application/xml", "text/xml", "application/*+xml"], limit, defaultCharset: "utf-8" }),
+<% } -%>
   };
 }
 
@@ -220,6 +226,26 @@ export function requireApiVersion(req: RequestLike, check: ApiVersionCheck | und
 }
 
 <% } -%>
+<% if (it.allVersions) { -%>
+/** Whether a request names another version than the served one: another router may serve it. */
+export function otherVersion(req: RequestLike, check: ApiVersionCheck | undefined): boolean {
+  if (check === undefined) return false;
+  const actual = check.in === "header" ? headerParam(req, check.name) : queryParam(req, check.name);
+  return actual !== undefined && actual !== check.version;
+}
+
+<% } -%>
+<% if (it.contentTypes) { -%>
+/** The declared media type a request's Content-Type stands for, whatever its parameters (charset); else the header itself. */
+export function contentTypeParam(req: RequestLike, declared: readonly string[]): string | undefined {
+  const value = headerParam(req, "content-type");
+  const media = (text: string) => text.split(";")[0]!.trim().toLowerCase();
+  // Without a body, there is no type to check.
+  if (value === undefined) return req.headers["content-length"] === undefined && req.headers["transfer-encoding"] === undefined ? declared[0] : undefined;
+  return declared.find((type) => type === value) ?? declared.find((type) => media(type) === media(value)) ?? value;
+}
+
+<% } -%>
 /** Items of a comma-separated header value. */
 export function headerList(req: RequestLike, name: string): string[] | undefined {
   const value = headerParam(req, name);
@@ -255,6 +281,19 @@ export function requestBody(req: Request, where: string, required: boolean): unk
   return body;
 }
 
+<% if (it.xml) { -%>
+/** An XML request body, read by `decode`; XML it refuses is a 400. */
+export function xmlBody(req: Request, decode: (text: string) => unknown, where: string, required: boolean): unknown {
+  const body = requestBody(req, where, required);
+  if (typeof body !== "string") return body === undefined ? undefined : fail(where, "must be XML");
+  try {
+    return decode(body);
+  } catch (error) {
+    return fail(where, "is not valid: " + (error as Error).message);
+  }
+}
+
+<% } -%>
 /** A raw (binary or file) request body as a Uint8Array, or a Blob carrying the request's content type. */
 export function rawBody(req: Request, file: boolean): Uint8Array | Blob | undefined {
   const body: unknown = req.body;
@@ -274,6 +313,10 @@ export interface PartSpec {
   decode?: ParamKind;
   /** Media type a file or JSON part is written with. */
   contentType?: string;
+<% if (it.partEncode) { -%>
+  /** The value as written (dates in their declared form). */
+  encode?: (value: unknown) => unknown;
+<% } -%>
 <% if (it.schemaLib === "zod") { -%>
   /** zod schema of one value, checked (and decoded) when reading. */
   schema?: z.ZodType;
@@ -571,6 +614,66 @@ export function encodeWith(schema: Schema.Codec<unknown, unknown>, value: unknow
 }
 <% } -%>
 
+<% if (it.shared) { -%>
+
+// ── Shared routes ──────────────────────────────────────────────────────────────
+
+/** One of several operations with the same verb and path: the media types it returns and reads. */
+export interface RouteAlternative {
+  accepts?: readonly string[];
+  consumes?: readonly string[];
+  /** The request body may be left out. */
+  bodyOptional?: boolean;
+}
+
+/** How much `accept` wants a media type (0: not at all): the weight of the most specific range matching it. */
+function quality(accept: string, type: string): number {
+  const [main, sub] = type.toLowerCase().split(";")[0]!.trim().split("/");
+  let best = 0;
+  let specificity = -1;
+  for (const range of accept.toLowerCase().split(",")) {
+    const [name, ...params] = range.split(";").map((p) => p.trim());
+    const [rangeMain, rangeSub] = name!.split("/");
+    const level = rangeMain === "*" && rangeSub === "*" ? 0 : rangeMain === main && rangeSub === "*" ? 1 : rangeMain === main && rangeSub === sub ? 2 : -1;
+    if (level <= specificity) continue;
+    const weight = Number(params.find((p) => p.startsWith("q="))?.slice(2) ?? 1);
+    specificity = level;
+    best = Number.isFinite(weight) ? Math.min(1, Math.max(0, weight)) : 0;
+  }
+  return best;
+}
+
+function reads(alternative: RouteAlternative, contentType: string | undefined): boolean {
+  if (!alternative.consumes) return contentType === undefined;
+  if (contentType === undefined) return alternative.bodyOptional === true;
+  return alternative.consumes.some((type) => quality(type, contentType) > 0);
+}
+
+/** Which alternative serves a request, by its Content-Type (415 when none reads it), then its Accept (406 when none fits). */
+function choose(req: Request, alternatives: readonly RouteAlternative[]): number {
+  const all = alternatives.map((alternative, index) => ({ alternative, index }));
+  const contentType = hasBody(req) ? req.headers["content-type"] : undefined;
+  const bodies = new Set(alternatives.map((a) => JSON.stringify(a.consumes))).size > 1 || alternatives[0]?.consumes !== undefined;
+  const readable = bodies ? all.filter((x) => reads(x.alternative, contentType)) : all;
+  if (readable.length === 0) throw new HttpError(415, { message: "Unsupported Media Type" }, "Unsupported Media Type");
+  const accept = req.headers.accept ?? "*/*";
+  let chosen: { index: number; weight: number } | undefined;
+  for (const { alternative, index } of readable) {
+    const weight = alternative.accepts ? Math.max(...alternative.accepts.map((type) => quality(accept, type))) : 0;
+    if (weight > (chosen?.weight ?? 0)) chosen = { index, weight };
+  }
+  // Without a match, an operation that returns no body still fits any Accept.
+  const index = chosen?.index ?? readable.find((x) => !x.alternative.accepts)?.index;
+  if (index === undefined) throw new HttpError(406, { message: "Not Acceptable" }, "Not Acceptable");
+  return index;
+}
+
+/** Lets a request through when it is for this alternative, else on to the next route. */
+export function when(alternatives: readonly RouteAlternative[], index: number): RequestHandler {
+  return (req, _res, next) => next(choose(req, alternatives) === index ? undefined : "route");
+}
+<% } -%>
+
 // ── Auth ───────────────────────────────────────────────────────────────────────
 
 /**
@@ -702,7 +805,7 @@ export function undeclaredStatus(res: Response, status: unknown, operation: stri
 }
 
 /** How a response body is written. */
-export type BodyKind = "json" | "text" | "bytes" | "file" | "jsonl" | "byteStream" | "textStream" | "sse" | "multipart";
+export type BodyKind = "json" |<%= it.xml ? ' "xml" |' : "" %> "text" | "bytes" | "file" | "jsonl" | "byteStream" | "textStream" | "sse" | "multipart";
 
 function isIterable(value: unknown): boolean {
   return typeof value === "object" && value !== null && (Symbol.asyncIterator in value || Symbol.iterator in value || value instanceof ReadableStream);
@@ -831,7 +934,10 @@ function multipart(parts: readonly PartSpec[], value: Record<string, unknown>, b
     for (const part of parts) {
       const raw = value[part.key ?? part.name];
       if (raw === undefined) continue;
-      for (const item of part.multi && Array.isArray(raw) ? raw : [raw]) {
+      for (const <%= it.partEncode ? "entry" : "item" %> of part.multi && Array.isArray(raw) ? raw : [raw]) {
+<% if (it.partEncode) { -%>
+        const item: unknown = part.encode ? part.encode(entry) : entry;
+<% } -%>
         let data: Buffer;
         let type: string;
         let filename: string | undefined;
@@ -882,6 +988,11 @@ export async function send(res: Response, status: number, kind: BodyKind, body: 
     case "json":
       res.type(contentType ?? "application/json").send(<%= it.exact ? "stringifyJson" : "JSON.stringify" %>(body));
       return;
+<% if (it.xml) { -%>
+    case "xml":
+      res.type(contentType ?? "application/xml").send(body as string);
+      return;
+<% } -%>
     case "text":
       res.type(contentType ?? "text/plain").send(body instanceof Date ? body.toISOString() : String(body));
       return;
@@ -1004,6 +1115,15 @@ function failSpan(res: Response, error: unknown): void {
 /** An error class whose body is encoded by a schema (date codecs) before it is written. */
 export type ErrorEncoder = readonly [errorClass: abstract new (...args: never[]) => HttpError, encode: (body: unknown) => unknown];
 
+<% if (it.xml) { -%>
+const xmlResponses = new WeakMap<Response, { encoders: readonly ErrorEncoder[]; contentType: string }>();
+
+/** Writes errors of these classes as XML on this response. */
+export function xmlErrors(res: Response, encoders: readonly ErrorEncoder[], contentType: string): void {
+  xmlResponses.set(res, { encoders, contentType });
+}
+
+<% } -%>
 /** Express error middleware: `HttpError`s become their status and JSON body, parse failures a 4xx `{ message }`. */
 export function errorHandler(options: RouterOptions, encoders: readonly ErrorEncoder[] = []): ErrorRequestHandler {
   return async (error: unknown, req: Request, res: Response, next: NextFunction) => {
@@ -1023,6 +1143,14 @@ export function errorHandler(options: RouterOptions, encoders: readonly ErrorEnc
       }
       const encoder = encoders.find(([cls]) => error instanceof cls);
       try {
+<% if (it.xml) { -%>
+        const xml = xmlResponses.get(res);
+        const xmlEncoder = xml?.encoders.find(([cls]) => error instanceof cls);
+        if (xml && xmlEncoder) {
+          res.type(xml.contentType).send(xmlEncoder[1](error.body) as string);
+          return;
+        }
+<% } -%>
 <% if (it.exact) { -%>
         res.type("application/json").send(stringifyJson(encoder ? encoder[1](error.body) : error.body));
 <% } else { -%>

@@ -13,28 +13,30 @@ import {
   type TsHeader,
   type TsParam,
   type TsStream,
+  type TsTypeUse,
 } from "@abhigyakrishna/tspgen-typescript";
 import { reportDiagnostic } from "./lib.js";
 import { NoTarget } from "@typespec/compiler";
 import { apiVersionOf } from "./api-version.js";
 import { planEffectFile } from "./effect.js";
 import { clientAuth, memberType, type AuthMember, type ClientAuth } from "./auth.js";
-import { checkExactJson, exactJson, exactJsonImports } from "./exact-json.js";
+import { conversions, convertedImports } from "./conversions.js";
+import { conditionsFor, patchOf, requestHelpers } from "./prepare.js";
+import { checkExactJson, encodesBodies, exactJson, exactJsonImports } from "./exact-json.js";
 import { nextExtras } from "./extras.js";
 import { HOOKS_INTERNALS, planFlatReactQuery, QUERIES_INTERNALS, reactQueryNames, varsKeyClash } from "./flat-react-query.js";
 import { nextjsHelpers, queryObjectType } from "./helpers.js";
-import { markWebSockets } from "./websocket.js";
+import { FLAT_MEMBERS } from "./prepare.js";
+import { clientServers, type ClientServers } from "./servers.js";
 import { flatShape, infiniteOptions, itemsExpr, pagesLines, pagingPlan, type TsPagingPlan } from "./paging.js";
 import { OTEL_IMPORTS } from "./otel.js";
-import type { PagingView } from "./plan.js";
+import { pageLinkViews, queryKeyPrefix, type PagingView } from "./plan.js";
 import { reportDiagnostic as reportCoreDiagnostic } from "@abhigyakrishna/tspgen-core";
 import type { NextClientOptions } from "./options.js";
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 /** Error-model fields not copied onto the error class (set from the response or owned by Error). */
 const RESERVED_FIELDS = new Set(["status", "message", "name", "stack", "cause", "body", "problem"]);
-/** Members of the generated client class; an operation with one of these names would shadow it. */
-const CLIENT_MEMBERS = new Set(["constructor", "send", "request", "baseUrl", "doFetch", "headers", "defaultApiVersion"]);
 /**
  * Globals referenced by templates/ts-nextjs/flat-client.eta (Response, Promise, Record, RequestInit,
  * URLSearchParams, Error, JSON, String, Array, Object, globalThis, encodeURIComponent, fetch, AbortSignal,
@@ -115,6 +117,8 @@ export interface FlatMethod {
   read?: string;
   /** A WebSocket operation: arguments of `this.socket(…)`. */
   webSocket?: string;
+  /** `head-as-boolean`: a 404 answer is false. */
+  headBoolean?: boolean;
   /** Several success responses / response headers: `if (…) return …;` lines over `response`. */
   variants?: string[];
   /** `@param` JSDoc lines (parameter docs and deprecation). */
@@ -139,15 +143,16 @@ export interface FlatErrorClass {
   decode?: string;
 }
 
-function unsupported(op: TsOperation, auth: boolean): string | undefined {
+function unsupported(op: TsOperation): string | undefined {
   const results = op.result.kind === "union"
-    ? op.result.decl.variants.map((v) => ({ contentType: v.body ? v.contentType : undefined, ok: v.stream !== undefined || v.read !== undefined }))
-    : [{ contentType: op.result.contentType, ok: op.result.stream !== undefined || op.result.read !== undefined }];
+    ? op.result.decl.variants.map((v) => ({ contentType: v.body ? v.contentType : undefined, ok: v.stream !== undefined || v.read !== undefined || v.xml !== undefined }))
+    : [{ contentType: op.result.contentType, ok: op.result.stream !== undefined || op.result.read !== undefined || op.result.xml !== undefined }];
   if (results.some((r) => r.contentType && !r.contentType.toLowerCase().includes("json") && !r.ok)) return "a non-JSON response";
-  if (CLIENT_MEMBERS.has(op.name) || (auth && op.name === "auth")) return "its name clashes with a client member";
-  if (op.body?.kind === "single" && !op.body.binary && !op.body.jsonLines && !op.body.rawStream && !op.body.text && !op.body.contentType.toLowerCase().includes("json")) return "a non-JSON body";
+  if (op.body?.kind === "single" && !op.body.binary && !op.body.jsonLines && !op.body.rawStream && !op.body.text && op.body.xml === undefined && !op.body.contentType.toLowerCase().includes("json")) return "a non-JSON body";
   return undefined;
 }
+
+const PAGING_LOCALS = ["page", "next", "link", "seen", "cursor", "position", "count", "size", "from", "target", "response"];
 
 /**
  * Local names of a method's path parameters and body. A reserved word (`class`, `default`, …; also `arguments` and
@@ -155,12 +160,20 @@ function unsupported(op: TsOperation, auth: boolean): string | undefined {
  * dates) — a parameter named `z` are renamed `<name>Value` (`<name>Value2`, … avoiding the method's other names).
  * Parameters are positional, so callers are unaffected; `<Op>Vars` keeps the public names.
  */
-function localNames(op: TsOperation, usesZ: boolean): { path: TsParam[]; body: string | undefined } {
+function localNames(op: TsOperation, usesZ: boolean, paged: boolean): { path: TsParam[]; body: string | undefined } {
   const path = op.params.filter((p) => p.location === "path");
   const names = [...path.map((p) => p.name), ...(op.body ? [op.body.name] : [])];
   const renamed = [...names];
+  // Names the method bodies declare themselves.
+  const r = op.result;
+  const locals = new Set([
+    ...(r.kind === "union" || r.read !== undefined || r.xml !== undefined || r.stream ? ["response"] : []),
+    ...(r.kind === "single" && r.headBoolean ? ["error"] : []),
+    ...(r.kind === "single" && r.stream ? ["events"] : []),
+    ...(paged ? PAGING_LOCALS : []),
+  ]);
   names.forEach((n, i) => {
-    if (!RESERVED_WORDS.has(n) && n !== "arguments" && n !== "eval" && !(usesZ && n === "z")) return;
+    if (!RESERVED_WORDS.has(n) && n !== "arguments" && n !== "eval" && !(usesZ && n === "z") && !locals.has(n)) return;
     let replacement = `${n}Value`;
     for (let k = 2; renamed.includes(replacement) || names.includes(replacement); k++) replacement = `${n}Value${k}`;
     renamed[i] = replacement;
@@ -179,11 +192,14 @@ function method(
   next: Record<string, unknown> | undefined,
   paging?: TsPagingPlan,
   exact = false,
+  encode = false,
   otel = false,
   zod = false,
   hoistQuery?: (opName: string, schema: string) => string,
+  errorName = "Error",
+  pageLinks?: Set<string>,
 ): FlatMethod {
-  const { path, body: bodyName } = localNames(op, usesZ);
+  const { path, body: bodyName } = localNames(op, usesZ, paging !== undefined);
   // features.opentelemetry: request() takes the route template naming the operation's span, after the path.
   const route = otel ? [JSON.stringify(op.path)] : [];
   const query = op.params.filter((p) => p.location === "query");
@@ -191,7 +207,7 @@ function method(
   const params = path.map((p) => `${p.name}: ${p.type.text}${p.optional ? " | undefined" : ""}`);
   const queryRequired = query.some((p) => !p.optional);
   if (op.body) {
-    const optionalTail = op.body.optional && !queryRequired;
+    const optionalTail = op.body.optional && !op.params.some((p) => p.location !== "path" && !p.optional);
     params.push(
       optionalTail ? `${bodyName}?: ${op.body.type.text}` : `${bodyName}: ${op.body.type.text}${op.body.optional ? " | undefined" : ""}`,
     );
@@ -262,11 +278,13 @@ function method(
     : undefined;
   const accept = stream?.protocol === "jsonl" ? (declared ?? "application/jsonl")
     : stream?.protocol === "bytes" || stream?.protocol === "text" ? (declared ?? "*/*") : "text/event-stream";
-  const initArg = stream || unionAccept
-    ? `{ ${defaults}...${initName}, accept: ${JSON.stringify(unionAccept ?? accept)} }`
+  const conditions = conditionsFor(op);
+  const initSource = conditions.length > 0 ? `withConditions(${initName}, ${JSON.stringify(conditions)})` : initName;
+  const initArg = stream || unionAccept || op.accept !== undefined
+    ? `{ ${defaults}...${initSource}, accept: ${JSON.stringify(unionAccept ?? (stream ? accept : op.accept))} }`
     : defaults
-      ? `{ ${defaults}...${initName} }`
-      : initName;
+      ? `{ ${defaults}...${initSource} }`
+      : initSource;
   // @param lines: positional parameters keep their docs; parameter objects list their documented members.
   const describe = (p: { docs?: string; deprecated?: string }) => [p.docs, p.deprecated ? `(deprecated: ${p.deprecated})` : ""].filter(Boolean).join(" ");
   const paramDocs = [
@@ -277,12 +295,12 @@ function method(
   ];
   const withExtra = extra.length > 0 ? `withParams(${initArg}, ${paramsObject(headerObject)}, ${paramsObject(cookieObject)})` : initArg;
   // An event stream's request, sent again with Last-Event-ID when it reconnects (reconnectEvents).
-  const sseInit = `{ ${defaults}...${initName}, accept: "text/event-stream", lastEventId }`;
+  const sseInit = `{ ${defaults}...${initSource}, accept: "text/event-stream", lastEventId }`;
   const sseArgs = [
     JSON.stringify(op.verb.toUpperCase()),
     urlExpr,
     ...route,
-    bodyName ? bodyArg(op, bodyName, exact && zod) : "undefined",
+    bodyName ? bodyArg(op, bodyName, exact, encode, zod) : "undefined",
     extra.length > 0 ? `withParams(${sseInit}, ${paramsObject(headerObject)}, ${paramsObject(cookieObject)})` : sseInit,
     ...(auth ? [auth] : []),
   ];
@@ -290,7 +308,7 @@ function method(
     JSON.stringify(op.verb.toUpperCase()),
     urlExpr,
     ...route,
-    bodyName ? bodyArg(op, bodyName, exact && zod) : "undefined",
+    bodyName ? bodyArg(op, bodyName, exact, encode, zod) : "undefined",
     withExtra,
     ...(auth ? [auth] : []),
   ];
@@ -309,22 +327,9 @@ function method(
       ...(op.deprecated ? { deprecated: op.deprecated } : {}),
     };
   }
-  if (op.result.kind === "union") {
-    return {
-      name: op.name,
-      params: params.join(", "),
-      returnType: op.result.type.text,
-      void: false,
-      args: args.join(", "),
-      checks,
-      ...(paramDocs.length > 0 ? { paramDocs } : {}),
-      variants: variantLines(op, zod),
-      ...(op.docs ? { docs: op.docs } : {}),
-      ...(op.deprecated ? { deprecated: op.deprecated } : {}),
-    };
-  }
-  const read = op.result.kind === "single" ? nextjsHelpers.readExpr(op.result.read, op.result.parts, op.result.type)?.replace("(res", "(response") : undefined;
-  const decode = zod && !stream && !read && op.result.type.codec ? op.result.type.schema : undefined;
+  const single = op.result.kind === "single" ? op.result : undefined;
+  const read = single?.xml !== undefined ? xmlRead(single.xml, single.type, zod) : single ? nextjsHelpers.readExpr(single.read, single.parts, single.type, zod)?.replace("(res", "(response") : undefined;
+  const decode = single && zod && !stream && !read && op.result.type.codec ? op.result.type.schema : undefined;
   let pagingView: PagingView | undefined;
   if (paging) {
     const slots = {
@@ -361,10 +366,26 @@ function method(
       ),
       itemsLine: `for await (const page of this.${paging.pages}(${forward})) yield* ${itemsExpr(paging, "page")};`,
       pageSize: shape.pageSize !== undefined,
+      ...(pageLinks ? { links: pageLinkViews(paging, op.name, pageLinks, (link) => `this.${paging.link}(${[link, forward].join(", ")})`) } : {}),
       ...(paging.link
-        ? { link: { name: paging.link, lines: [decode ? `return ${decode}.parse(await this.send(${sendArgs}));` : `return this.send(${sendArgs});`] } }
+        ? { link: { name: paging.link, lines: single && !read ? [decode ? `return ${decode}.parse(await this.send(${sendArgs}));` : `return this.send(${sendArgs});`] : [`const response = await this.request(${sendArgs});`, ...(read ? [`return ${read};`] : [...variantLines(op, zod), `throw new ${errorName}(response.status, undefined);`])] } }
         : {}),
       plan: paging,
+    };
+  }
+  if (op.result.kind === "union") {
+    return {
+      name: op.name,
+      params: params.join(", "),
+      returnType: op.result.type.text,
+      void: false,
+      args: args.join(", "),
+      checks,
+      ...(paramDocs.length > 0 ? { paramDocs } : {}),
+      variants: variantLines(op, zod),
+      ...(pagingView ? { paging: pagingView } : {}),
+      ...(op.docs ? { docs: op.docs } : {}),
+      ...(op.deprecated ? { deprecated: op.deprecated } : {}),
     };
   }
   return {
@@ -372,6 +393,7 @@ function method(
     params: params.join(", "),
     returnType: op.result.type.text,
     void: op.result.type.text === "void",
+    ...(single?.headBoolean ? { headBoolean: true } : {}),
     args: args.join(", "),
     checks,
     ...(paramDocs.length > 0 ? { paramDocs } : {}),
@@ -393,6 +415,12 @@ function method(
     ...(op.deprecated ? { deprecated: op.deprecated } : {}),
     ...(pagingView ? { paging: pagingView } : {}),
   };
+}
+
+/** Reads an XML `response`. */
+function xmlRead(xml: string, type: TsTypeUse, zod: boolean): string {
+  const value = `decodeXml(${JSON.stringify(xml)}, await response.text())`;
+  return zod && type.codec ? `${type.schema}.parse(${value})` : `${value} as ${type.text}`;
 }
 
 /** `if (<status>) return { status, body?, headers? };` lines of a result union, over the flat client's `response`. */
@@ -417,8 +445,8 @@ function variantLines(op: TsOperation, zod: boolean): string[] {
         parts.push(`body: ${rawStream} as ${v.body!.text}`);
       }
     } else if (v.body) {
-      const read = nextjsHelpers.readExpr(v.read, v.parts, v.body);
-      parts.push(`body: ${read ? `await ${over(read)}` : zod && v.body.codec ? `${v.body.schema}.parse(await readJson(response))` : `(await readJson(response)) as ${v.body.text}`}`);
+      const read = nextjsHelpers.readExpr(v.read, v.parts, v.body, zod);
+      parts.push(`body: ${v.xml !== undefined ? xmlRead(v.xml, v.body, zod) : read ? `await ${over(read)}` : zod && v.body.codec ? `${v.body.schema}.parse(await readJson(response))` : `(await readJson(response)) as ${v.body.text}`}`);
     }
     const header = (h: TsHeader) =>
       h.optional ? `...optionalEntry(${JSON.stringify(h.name)}, ${over(nextjsHelpers.headerExpr(h))})` : `${nextjsHelpers.key(h.name)}: ${over(nextjsHelpers.headerExpr(h))}`;
@@ -448,18 +476,25 @@ function pickName(candidates: readonly string[], fallback: string, taken: Readon
 }
 
 /** The body argument of send()/request(): uploads are wrapped in RawBody so they are not JSON-encoded. */
-function bodyArg(op: TsOperation, name: string, exact = false): string {
+function bodyArg(op: TsOperation, name: string, exact: boolean, encode: boolean, zod: boolean): string {
   const body = op.body!;
   let raw: string;
-  // big-numbers: a codec JSON body is encoded first, so exact numbers (and strings holding them) go out as JSON numbers.
+  // A codec JSON body is encoded first, so exact numbers and dates go out in their declared form.
   const json = body.kind === "single" && !body.binary && !body.jsonLines && !body.text && !body.rawStream;
-  if (exact && json && body.type.codec) {
-    const encoded = `z.encode(${body.type.schema}, ${name})`;
+  const encoded = `z.encode(${body.type.schema}, ${name})`;
+  if (body.xml !== undefined || hasOwnJsonType(op)) {
+    const patch = patchOf(op);
+    const value = patch?.codec && encode && zod ? `patchBody(${patch.schema}, ${name})` : zod && body.type.codec && (encode || body.xml !== undefined) ? encoded : name;
+    const text = body.xml !== undefined ? `encodeXml(${JSON.stringify(body.xml)}, ${value})` : `${exact ? "stringifyJson" : "JSON.stringify"}(${value})`;
+    const wrapped = `new RawBody(${text}, ${JSON.stringify(body.contentType)})`;
+    return body.optional ? `${name} === undefined ? undefined : ${wrapped}` : wrapped;
+  }
+  if (encode && zod && json && body.type.codec) {
     return body.optional ? `${name} === undefined ? undefined : ${encoded}` : encoded;
   }
-  if (body.kind === "multipart") raw = `new RawBody(toFormData(${name}, ${nextjsHelpers.partsExpr(body.parts ?? [])}))`;
+  if (body.kind === "multipart") raw = `new RawBody(toFormData(${name}, ${nextjsHelpers.partsExpr(body.parts ?? [], encode && zod ? "encode" : undefined)}))`;
   else if (body.binary) raw = `new RawBody(${name} as BodyInit, (${name} instanceof globalThis.Blob && ${name}.type) || ${JSON.stringify(body.contentType)})`;
-  else if (body.jsonLines) raw = `new RawBody(jsonLinesBody(${name}), ${JSON.stringify(body.contentType)})`;
+  else if (body.jsonLines) raw = `new RawBody(jsonLinesBody(${name}${encode && zod && body.jsonLines.codec ? `, (item) => z.encode(${body.jsonLines.schema}, item as ${body.jsonLines.text})` : ""}), ${JSON.stringify(body.contentType)})`;
   else if (body.text) raw = `new RawBody(String(${name}), ${JSON.stringify(body.contentType)})`;
   else if (body.rawStream) raw = `new RawBody(rawStreamBody(${name}, ${JSON.stringify(body.rawStream)}, ${JSON.stringify(body.contentType)}), ${JSON.stringify(body.contentType)})`;
   else if (body.kind === "file") raw = `new RawBody(${name}, ${name}.type || ${JSON.stringify(body.file?.contentTypes[0] ?? "application/octet-stream")})`;
@@ -467,9 +502,16 @@ function bodyArg(op: TsOperation, name: string, exact = false): string {
   return body.optional ? `${name} === undefined ? undefined : ${raw}` : raw;
 }
 
+/** A JSON body of another media type than `application/json` (`application/merge-patch+json`). */
+function hasOwnJsonType(op: TsOperation): boolean {
+  const body = op.body;
+  if (!body || !nextjsHelpers.isJson(op) || body.xml !== undefined) return false;
+  return body.contentType.toLowerCase().split(";")[0]!.trim() !== "application/json";
+}
+
 /** A body sent as is through RawBody: multipart, file, raw binary or JSON Lines. */
 function isUpload(op: TsOperation): boolean {
-  return op.body?.kind === "multipart" || op.body?.kind === "file" || op.body?.binary === true || op.body?.jsonLines !== undefined || op.body?.rawStream !== undefined || op.body?.text === true;
+  return op.body?.kind === "multipart" || op.body?.kind === "file" || op.body?.binary === true || op.body?.jsonLines !== undefined || op.body?.rawStream !== undefined || op.body?.text === true || op.body?.xml !== undefined || hasOwnJsonType(op);
 }
 
 /** Module-local readers client.ts declares for raw results and JSON Lines (see readers.eta). */
@@ -530,7 +572,6 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
   const hooks = reactQuery && options.features.hooks;
   const services = ir.services.filter((s) => s.groups.length > 0);
   if (services.length === 0) return [];
-  markWebSockets(ctx.program, services.flatMap((s) => s.groups.flatMap((g) => g.operations)));
   // Per-operation @meta (next, staleTime), read once so an invalid value warns once.
   const extras = nextExtras(ctx, services.flatMap((s) => s.groups));
   const validate = options.features.validate && ir.zod;
@@ -540,7 +581,9 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
   const effectClient = options.features.effect === true;
   const exact = exactJson(ir, effectClient);
   checkExactJson(ctx, ir, effectClient);
-  const usesZ = validate || dates || (exact && ir.zod);
+  const encode = encodesBodies(ir, effectClient);
+  const usesZ = validate || dates || encode;
+  const helpers = requestHelpers(services.flatMap((s) => s.groups.flatMap((g) => g.operations)), options);
   const otel = options.features.opentelemetry;
 
   let model: TsInterface | undefined;
@@ -571,6 +614,17 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
   const rawStreamResponses = [...new Set(opStreams.flatMap((s) => (s.protocol === "bytes" || s.protocol === "text" ? [s.protocol] : [])))];
   const rawStreamRequests = allOps.some((op) => op.body?.rawStream !== undefined);
   const reads = [...new Set(allOps.flatMap((op) => (op.result.kind === "single" ? (op.result.read ? [op.result.read] : []) : op.result.decl.variants.flatMap((v) => (v.read && !v.stream ? [v.read] : [])))))];
+  const servers = new Map<string, ClientServers>();
+  for (const s of services) {
+    const found = clientServers(s, "server-urls");
+    if (found) servers.set(s.id, found);
+  }
+  const serverNames = [...servers.values()].flatMap((s) => s.urls.flatMap((u) => [u.name, ...(u.variables.length > 0 ? [u.type] : [])]));
+  const responseXml = allOps.flatMap((op) => (op.result.kind === "single" ? [op.result.xml] : op.result.decl.variants.map((v) => v.xml)));
+  const errorXml = [...new Set(allOps.flatMap((op) => op.errors.flatMap((e) => (e.xml !== undefined ? [e.xml] : []))))];
+  const requestXml = allOps.some((op) => op.body?.xml !== undefined);
+  const xmlNames = [...(requestXml ? ["encodeXml"] : []), ...(errorXml.length > 0 || responseXml.some((x) => x !== undefined) ? ["decodeXml"] : [])];
+  if (!options.features.paging) reportUnsupportedFeature(ctx.program, ctx.features, "page-links", "`features.paging` off");
   const usesUnions = allOps.some((op) => op.result.kind === "union" && !op.webSocket);
   const usesParams = allOps.some((op) => op.params.some((p) => p.location === "header" || p.location === "cookie"));
   const exported = new Set([
@@ -583,6 +637,8 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
     ...(services.some((s) => s.groups.some((g) => g.operations.some((op) => op.webSocket))) ? ["WebSocketOptions", "WebSocketFactory"] : []),
     ...clientNames,
     ...authNames,
+    ...serverNames,
+    ...(options.features.retry ? ["RetryOptions"] : []),
     ...rqNames.filter((n) => n.exported).map((n) => n.name),
   ]);
   // With validate, client.ts imports zod's `z`, which a generated type named z would clash with. The React Query
@@ -598,8 +654,13 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
     ...(allOps.some((op) => op.result.kind === "union") ? ["readJson", "requireHeader", "optionalHeader", "optionalEntry"] : []),
     ...(allOps.some((op) => op.params.some((p) => p.location === "header" || p.location === "cookie")) ? ["withParams", "paramText"] : []),
     ...(usesZ ? ["z"] : []),
+    ...xmlNames,
+    ...(options.features.retry ? ["RETRY_STATUS", "IDEMPOTENT", "retryAfter", "retryDelay", "withRetry"] : []),
     ...(options.features.paging && allOps.some((op) => op.paging) ? ["AsyncGenerator", "Set", "String", "resolvePageLink", "requestUrl", "isSameOrigin", "URL"] : []),
     ...(dates ? ["toText"] : []),
+    ...(helpers.conditions ? ["RequestConditions", "withConditions"] : []),
+    ...(helpers.repeatability ? ["repeatabilityRequestId"] : []),
+    ...(helpers.patch ? ["MergePatch", "isPlain", "withoutNulls", "withNulls", "mergePatchSchema", "patchBody"] : []),
     ...(exact ? ["parseJson", "stringifyJson"] : []),
     ...(otel ? [...OTEL_IMPORTS.map((i) => i.name), "tracedFetch", "URL"] : []),
     ...(auths.size > 0 ? AUTH_LOCALS : []),
@@ -628,7 +689,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
   for (const service of services) {
     const auth = auths.get(service.id);
     const seen = new Map<string, string>();
-    const pagingTaken = new Set([...CLIENT_MEMBERS, ...service.groups.flatMap((g) => g.operations.map((op) => op.name))]);
+    const pagingTaken = new Set([...FLAT_MEMBERS, ...service.groups.flatMap((g) => g.operations.map((op) => op.name))]);
     const groups = [];
     for (const group of service.groups) {
       const methods: FlatMethod[] = [];
@@ -636,7 +697,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
         const first = seen.get(op.name);
         if (first) return fail("duplicate-operation-name", { first, second: op.id, name: op.name });
         seen.set(op.name, op.id);
-        const reason = unsupported(op, auth !== undefined);
+        const reason = unsupported(op);
         if (reason) return fail("flat-client-unsupported", { operation: op.id, reason });
         const skipped = reactQuery && !nextjsHelpers.isStream(op) ? varsKeyClash(op) : undefined;
         if (skipped) {
@@ -654,12 +715,13 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
         if (planned && "reason" in planned) {
           reportCoreDiagnostic(ctx.program, { code: "unsupported-paging", format: { operation: op.id, reason: `${planned.reason} (Next.js flat client)` }, target: NoTarget });
         }
-        const m = method(op, validate, usesZ, auth?.descriptor(op), extras[op.id]?.next, planned && !("reason" in planned) ? planned : undefined, exact, otel, ir.zod, hoistQuery);
+        const m = method(op, validate, usesZ, auth?.descriptor(op), extras[op.id]?.next, planned && !("reason" in planned) ? planned : undefined, exact, encode, otel, ir.zod, hoistQuery, errorName, options.features["page-links"] ? pagingTaken : undefined);
         if (m.paging) {
           pagingViews[op.id] = m.paging;
           imports.push(...op.paging!.itemType.imports);
         }
-        if (exact && ir.zod && op.body?.type.codec) imports.push(Z, ...op.body.type.schemaImports);
+        if ((encode || op.body?.xml !== undefined) && ir.zod && (op.body?.type.codec || patchOf(op)?.codec)) imports.push(Z, ...op.body!.type.schemaImports);
+        if (ir.zod) imports.push(...convertedImports(op, encode, Z));
         if (m.checks.length > 0) {
           imports.push(
             Z,
@@ -667,7 +729,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
             ...(op.body?.type.schemaImports ?? []),
           );
         }
-        if (m.decode || m.stream?.decode) imports.push(Z, ...op.result.type.schemaImports);
+        if (m.decode || m.stream?.decode || (ir.zod && op.result.kind === "single" && op.result.xml !== undefined && op.result.type.codec)) imports.push(Z, ...op.result.type.schemaImports);
         if (ir.zod && op.result.kind === "union") {
           for (const v of op.result.decl.variants) {
             if (v.stream && v.stream.type.codec && v.stream.protocol !== "bytes" && v.stream.protocol !== "text") {
@@ -688,6 +750,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
       groups,
       usesSend,
       ...(apiVersionOf(ir, options, service) !== undefined ? { apiVersion: JSON.stringify(apiVersionOf(ir, options, service)) } : {}),
+      ...(servers.has(service.id) ? { server: servers.get(service.id)! } : {}),
       ...(auth ? { auth: { name: `${service.name}Auth`, service: service.name, members: flatMembers(auth.members) } } : {}),
     });
   }
@@ -723,8 +786,12 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
       path: "client.ts",
       template: "ts/file",
       data: {
-        imports: renderImports("client", [...imports, ...exactJsonImports(ir, effectClient), ...(otel ? OTEL_IMPORTS : [])], ext, prefix),
+        imports: renderImports("client", [...imports, ...(helpers.patch && ir.zod ? [Z] : []), ...exactJsonImports(ir, effectClient), ...(otel ? OTEL_IMPORTS : []), ...[...servers.values()].flatMap((s) => s.imports), ...xmlNames.map((name): TsImport => ({ name, from: ir.xml!.file, typeOnly: false, root: "models" }))], ext, prefix),
         exact,
+        helpers,
+        zod: ir.zod,
+        ...conversions(allOps, encode, ir.zod),
+        errorXml,
         body: "ts-nextjs/flat-client",
         clients,
         querySchemas,
@@ -742,7 +809,7 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
         /** Result unions with optional response headers. */
         usesOptionalHeaders: allOps.some((op) => op.result.kind === "union" && op.result.decl.variants.some((v) => v.headers.some((h) => h.optional))),
         usesRequiredHeaders: allOps.some((op) => op.result.kind === "union" && op.result.decl.variants.some((v) => v.headers.some((h) => !h.optional))),
-        usesAccept: usesStreams || jsonLinesResponses || rawStreamResponses.length > 0,
+        usesAccept: usesStreams || jsonLinesResponses || rawStreamResponses.length > 0 || allOps.some((op) => op.accept !== undefined),
         jsonLinesResponses,
         jsonLinesRequests,
         rawStreamResponses,
@@ -763,12 +830,15 @@ export function planFlatFiles(ir: TsIR & { modelsPrefix?: string }, options: Nex
       data: {
         imports: [],
         body: "ts/barrel",
-        exports: [...(ir.declarations.length > 0 ? typeFiles : []), "client", ...(options.features.effect ? ["effect"] : []), ...(reactQuery ? ["queries"] : [])]
+        exports: [...(ir.declarations.length > 0 ? typeFiles : []), "client", ...(servers.size > 0 ? ["server-urls"] : []), ...(options.features.effect ? ["effect"] : []), ...(reactQuery ? ["queries"] : [])]
           .map((f) => relativeSpecifier("index", f, ext))
           .sort(),
       },
     },
+    ...(servers.size > 0
+      ? [{ path: "server-urls.ts", template: "ts/file", data: { imports: [], body: "ts-nextjs/servers", servers: [...servers.values()] } }]
+      : []),
     ...(options.features.effect ? [planEffectFile(ir, options, ctx, pagingViews)] : []),
-    ...(reactQuery ? planFlatReactQuery(ir, services, extras, { hooks, keyPrefix: options["query-key-prefix"] }, pagingViews, exact && ir.bigNumbers === "bigint") : []),
+    ...(reactQuery ? planFlatReactQuery(ir, services, extras, { hooks, keyPrefix: queryKeyPrefix(options, ctx) }, pagingViews, exact && ir.bigNumbers === "bigint") : []),
   ];
 }

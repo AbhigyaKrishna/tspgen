@@ -28,6 +28,21 @@ export function validModule(path: string): boolean {
     path.split("/").every((part) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(part) && part !== "." && part !== "..");
 }
 
+/** `version: all`: the package name of one version (`modelsv1`, `client_2024_01_01`). */
+export function versionedPackage(name: string, version: string | undefined): string {
+  if (version === undefined) return name;
+  const suffix = version.replace(/[^A-Za-z0-9_]/g, "_");
+  return `${name}${/^[0-9]/.test(suffix) ? "_" : ""}${suffix}`;
+}
+
+/**
+ * `version: all`: the module of one version, ending in its package name. A bare version (`/v1`) is no valid module
+ * path suffix: Go reserves `/vN` for module major versions.
+ */
+export function versionedModule(module: string, packageName: string, version: string | undefined): string {
+  return version === undefined || !module ? module : `${module}/${versionedPackage(packageName, version)}`;
+}
+
 /** A local placeholder version that respects semantic import version suffixes. */
 export function localModuleVersion(path: string): string {
   const suffix = path.match(/\/v([0-9]+)$/);

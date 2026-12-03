@@ -56,6 +56,7 @@ import { docInfo } from "./docs.js";
 import { collectDefault } from "./defaults.js";
 import { isEventsUnion, type SseLibraries } from "./sse.js";
 import type { ConstraintsIR, CustomScalarIR, EnumIR, EventIR, ModelIR, PartIR, PropertyIR, TypeIR, TypeRef, UnionIR } from "./types.js";
+import { xmlInfo, xmlProperty, type XmlLibrary } from "./xml.js";
 import type { ResolvedService } from "./versioning.js";
 
 const UNKNOWN: TypeRef = { kind: "unknown" };
@@ -92,6 +93,9 @@ interface CollectorOptions {
   payloadVisibility?: boolean;
   wireEncodings?: boolean;
   stringEncodings?: boolean;
+  uniqueGroups?: boolean;
+  xml?: boolean;
+  xmlLibrary?: XmlLibrary;
 }
 
 /** Converts TypeSpec types into TypeRefs, collecting named/anonymous declarations as TypeIR. */
@@ -141,6 +145,13 @@ export class TypeCollector {
     versionEnum?: unknown;
   };
 
+  /** Set by `buildServices` when an operation has an XML body and the language represents XML. */
+  private describeXml = false;
+
+  enableXml(): void {
+    this.describeXml = this.options.xml === true;
+  }
+
   constructor(
     private readonly program: Program,
     private readonly options: CollectorOptions = {
@@ -186,6 +197,14 @@ export class TypeCollector {
   get jsonLines(): boolean { return this.options.jsonLines === true; }
   get streamingResponses(): boolean { return this.options.streamingResponses === true; }
   get rawStreams(): boolean { return this.options.rawStreams === true; }
+  get uniqueGroups(): boolean { return this.options.uniqueGroups === true; }
+  get wireEncodings(): boolean { return this.options.wireEncodings === true; }
+  /** Whether a property, or a scalar along its type's base chain, has an `@encode`. */
+  declaresEncoding(prop: ModelProperty): boolean {
+    if (getEncode(this.program, prop)) return true;
+    const scalar = constrainedScalar(prop.type);
+    return scalar !== undefined && scalarChain(scalar).some((s) => getEncode(this.program, s) !== undefined);
+  }
   get tuples(): boolean { return this.options.tuples === true; }
 
   multipartRef(operation: string, hint: string, parts: PartIR[]): TypeRef {
@@ -319,6 +338,8 @@ export class TypeCollector {
         return { kind: "named", id: this.collectEnum(type) };
       case "EnumMember":
         return { kind: "literal", value: type.value ?? type.name };
+      case "UnionVariant":
+        return this.ref(type.type, hint);
       case "Union":
         return this.unionRef(type, hint);
       case "String":
@@ -763,9 +784,12 @@ export class TypeCollector {
     };
     if (isTemplateDeclaration(model)) ir.typeParameters = model.node!.templateParameters.map((p) => p.id.sv);
     if (hasParts(this.program, model)) ir.multipart = true;
+    if (this.describeXml) ir.xml = xmlInfo(this.program, this.options.xmlLibrary, model);
     this.types.set(id, ir);
     for (const prop of model.properties.values()) {
       const stateProp = state?.properties.get(prop.name) ?? prop;
+      // A `never` property does not exist.
+      if (prop.type.kind === "Intrinsic" && prop.type.name === "never") continue;
       if (this.options.payloadVisibility ? !this.metadata.isPayloadProperty(stateProp, this.visibility) : isMetadata(this.program, stateProp)) continue;
       ir.properties.push(this.property(prop, name, stateProp));
     }
@@ -821,6 +845,7 @@ export class TypeCollector {
       ...docInfo(this.program, state),
       decorators: collectDecorators(prop),
     };
+    if (this.describeXml) ir.xml = xmlProperty(this.program, this.options.xmlLibrary, state);
     const constraints = this.mentionsTemplateParameter(prop.type)
       ? this.collectConstraints([state])
       : this.constraints(state);
@@ -1099,6 +1124,8 @@ function literalValues(type: Type): (string | number | boolean)[] {
       return [type.value];
     case "EnumMember":
       return [type.value ?? type.name];
+    case "UnionVariant":
+      return literalValues(type.type);
     case "Union":
       return [...type.variants.values()].flatMap((v) => literalValues(v.type));
     default:

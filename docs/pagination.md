@@ -1,7 +1,7 @@
 # Pagination
 
-TypeSpec 1.x paging operations (`@list`) get helpers that walk every page for you, in the Kotlin Ktor client and the
-Next.js client (grouped and flat styles, the Effect client and TanStack Query). Servers need nothing new: a `@list`
+TypeSpec 1.x paging operations (`@list`) get helpers that walk every page for you, in every generated
+client (Kotlin Ktor, Next.js, Go and Python httpx). Servers need nothing new: a `@list`
 operation is served like any other operation.
 
 ```tsp
@@ -24,7 +24,7 @@ this order:
 | Declared | Next page |
 | --- | --- |
 | `@nextLink` in the response | a `GET` of the link, resolved against the base URL (as a directory: `https://api/v1` + `pets?p=2` → `https://api/v1/pets?p=2`), with the call's header/cookie parameters and credentials |
-| `@continuationToken` in the response and a request parameter (query, header, path or a top-level JSON body property) | the same call with the token, until a page has none (absent, null or empty) |
+| `@continuationToken` in the response body or a response header, and a request parameter (query, header, path or a top-level JSON body property) | the same call with the token, until a page has none (absent, null or empty) |
 | `@offset` parameter | the same call with the offset advanced by the page's item count |
 | `@pageIndex` parameter | the same call with the index advanced by one |
 
@@ -63,9 +63,15 @@ Toggle with the target's `features.paging` (default on).
 which resolves relative links against `BaseURL` and resends the request's headers and credentials. Go helpers are always
 generated (there is no `features.paging` gate).
 
+## Previous, first and last pages
+
+With the client target's `features.page-links` (default off), operations whose response has `@prevLink`, `@firstLink` or
+`@lastLink` get a method for each declared link: `<op>PrevPage`, `<op>FirstPage` and `<op>LastPage` (Python:
+`<operation>_prev_page`, `_first_page` and `_last_page`).
+
 ## Limitations
 
-- A paging value read from a response header (e.g. a continuation token header) or an operation with several success
+- A paging link read from a response header, or an operation with several success
   responses is not paged: tspgen reports `unsupported-paging` and generates the plain method only.
 - Offsets and page indexes must be `int32`/`int64` parameters (Kotlin `Int`/`Long`, TypeScript `number`).
 - Request continuation tokens nested deeper than a top-level body property are reported as `unsupported-paging`.

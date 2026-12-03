@@ -2,6 +2,7 @@ import { apiVersionConstants, type FileSpec, type Target } from "@abhigyakrishna
 import { sourceFileName } from "./naming.js";
 import { goOperations, type GoDecl, type GoIR } from "./transform.js";
 import { modelDeclaration, modelImports } from "./models/declarations.js";
+import { readmeFile } from "./http/files.js";
 import { goSourceFile } from "./source.js";
 import { libraryRequirements } from "./libraries.js";
 
@@ -30,6 +31,9 @@ export const goModelsTarget: Target<GoIR> = {
       throw new Error("Cannot generate Go models; see the reported diagnostics.");
     }
     const files: FileSpec[] = [];
+    if (ctx.features.values["package-files"] === true) {
+      files.push(readmeFile("models", ir.module, "models", ir.module, `import models "${ir.module}"`));
+    }
     if (ctx.features.values["go-mod"] !== false) {
       files.push({
         path: "models/go.mod",
@@ -40,7 +44,7 @@ export const goModelsTarget: Target<GoIR> = {
     files.push({ path: "models/runtime.go", template: "go/runtime", data: {
       package: ir.packageName, stringScalars: ir.stringScalars, presence: ir.options.optionalPresence,
       shopspring: ir.libraries.includes("github.com/shopspring/decimal"),
-      wireTypes: ir.wireTypes,
+      wireTypes: ir.wireTypes, xml: ir.xml, bytesText: ir.bytesText,
     } });
     const versions = ctx.features.values["api-version"] !== false ? apiVersionConstants(ir.api) : [];
     if (ir.options.layout === "single-file") {

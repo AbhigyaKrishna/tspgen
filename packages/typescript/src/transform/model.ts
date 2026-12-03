@@ -5,6 +5,7 @@ import type {
   AuthRequirementIR,
   HttpVerb,
   MetaScopes,
+  ServerIR,
   StatusCodes,
 } from "@abhigyakrishna/tspgen-core";
 import type { TsImport } from "../imports.js";
@@ -42,6 +43,51 @@ export interface TsTypeUse {
   big?: "bigint" | "text";
   /** `features.format-checks`: the schemas check a string format (uuid, email, url), so a parameter counts as constrained. */
   checked?: true;
+}
+
+/** An element or attribute name of the generated XML codec. */
+export interface TsXmlName {
+  name: string;
+  ns?: { namespace: string; prefix: string };
+}
+
+/** How the XML codec reads and writes one value. */
+export type TsXmlValue =
+  | "string"
+  | "number"
+  | "boolean"
+  | { type: string }
+  | { list: TsXmlValue; item: TsXmlName }
+  | { map: TsXmlValue }
+  | { unsupported: string };
+
+export interface TsXmlField extends TsXmlName {
+  /** JSON key of the property. */
+  key: string;
+  value: TsXmlValue;
+  attribute?: true;
+  /** The text content of the parent element. */
+  text?: true;
+  /** An array whose items (of type `value`) are directly in the parent element. */
+  unwrapped?: true;
+  required?: true;
+  nullable?: true;
+}
+
+/** A model's fields (`rest`: the value type of its additional properties), or variants told apart by a field's value. */
+export interface TsXmlType {
+  fields?: TsXmlField[];
+  rest?: TsXmlValue;
+  by?: TsXmlField;
+  variants?: Record<string, TsXmlValue>;
+}
+
+/** The generated XML codec (`encodeXml`, `decodeXml`): its output-relative file and the body types it knows. */
+export interface TsXml {
+  file: string;
+  types: Record<string, TsXmlType>;
+  /** By the key bodies name (`TsBody.xml` etc.). */
+  roots: Record<string, TsXmlName & { value: TsXmlValue }>;
 }
 
 interface TsDeclBase {
@@ -152,6 +198,10 @@ export interface TsBody {
   jsonLines?: TsTypeUse;
   /** A scalar body with a non-JSON (text) media type: sent as its text. */
   text?: true;
+  /** An XML body: the XML codec's key of its type. */
+  xml?: string;
+  /** Every declared media type, when there is more than one. */
+  contentTypes?: string[];
   /** A raw custom request stream (`features.raw-streams`): chunks of bytes or text, sent as they come. */
   rawStream?: "bytes" | "text";
 }
@@ -183,6 +233,8 @@ export interface TsResultVariant {
   read?: TsRead;
   /** A streamed body (server-sent events, JSON Lines): `body` is an `AsyncIterable` read lazily from the response. */
   stream?: TsStream;
+  /** An XML body: the XML codec's key of its type. */
+  xml?: string;
   parts?: TsPart[];
   statusCodes: StatusCodes;
   /** Fixed status; absent for ranges/default (the variant's `status` is then `number`). */
@@ -232,7 +284,7 @@ export interface TsEvent {
 export type TsRead = "bytes" | "file" | "multipart" | "text";
 
 export type TsResult =
-  | { kind: "single"; type: TsTypeUse; status: number; contentType?: string; stream?: TsStream; read?: TsRead; parts?: TsPart[] }
+  | { kind: "single"; type: TsTypeUse; status: number; contentType?: string; stream?: TsStream; read?: TsRead; parts?: TsPart[]; xml?: string; headBoolean?: true }
   | { kind: "union"; type: TsTypeUse; decl: TsResultDecl };
 
 export interface TsErrorClass {
@@ -245,6 +297,8 @@ export interface TsError {
   statusCodes: StatusCodes;
   body?: TsTypeUse;
   contentType?: string;
+  /** An XML body: the XML codec's key of its type. */
+  xml?: string;
   /** The error class thrown for this response (`HttpError` when there is no body). */
   errorClass: TsTypeUse;
 }
@@ -267,6 +321,8 @@ export interface TsOperation {
   auth?: AuthRequirementIR;
   /** Set by the Next.js client target for `webSocket` meta: the method opens a WebSocket instead of fetching. */
   webSocket?: true;
+  /** Media types the client asks for: XML responses, and operations sharing a route that return different types. */
+  accept?: string;
   /** A `@list` operation's paging; absent otherwise. */
   paging?: TsPaging;
 }
@@ -291,6 +347,9 @@ export interface TsPaging {
   itemType: TsTypeUse;
   items: TsPagingField;
   nextLink?: TsPagingField;
+  prevLink?: TsPagingField;
+  firstLink?: TsPagingField;
+  lastLink?: TsPagingField;
   continuationToken?: { response: TsPagingField; request: TsPagingParam };
   offset?: TsPagingParam;
   pageIndex?: TsPagingParam;
@@ -312,6 +371,8 @@ export interface TsService {
   /** Every auth scheme the service or its operations use. */
   auth: AuthIR[];
   groups: TsGroup[];
+  /** The service's servers (`@server`); absent without any. */
+  servers?: ServerIR[];
 }
 
 export interface TsIR {
@@ -325,6 +386,8 @@ export interface TsIR {
   effect?: boolean;
   /** The generated `SseMessage` interface, when an operation streams untyped server-sent events. */
   sseMessage?: TsInterface;
+  /** The generated XML codec, when some body is XML. */
+  xml?: TsXml;
   /** "" or ".js" — suffix for relative imports. */
   importExtension: string;
   /** "per-type": models/<Name>.ts; "single-file": every model in types.ts. */

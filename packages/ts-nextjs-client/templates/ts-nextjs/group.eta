@@ -33,7 +33,7 @@ export const <%= name %>Schema: z.ZodType<<%= name %>> = z.object({
 <% if (it.otel && !op.webSocket) { -%>
         route: <%~ JSON.stringify(op.path) %>,
 <% } -%>
-<% for (const line of n.specLines(op, it.auth?.descriptor(op), it.apiVersion, it.exact)) { -%>
+<% for (const line of n.specLines(op, it.auth?.descriptor(op), it.apiVersion, it.exact, it.zod)) { -%>
         <%~ line %>
 <% } -%>
       },
@@ -51,7 +51,7 @@ export const <%= name %>Schema: z.ZodType<<%= name %>> = z.object({
 <% if (it.otel && !op.webSocket) { -%>
         route: <%~ JSON.stringify(op.path) %>,
 <% } -%>
-<% for (const line of n.specLines(op, it.auth?.descriptor(op), it.apiVersion, it.exact)) { -%>
+<% for (const line of n.specLines(op, it.auth?.descriptor(op), it.apiVersion, it.exact, it.zod)) { -%>
         <%~ line %>
 <% } -%>
       },
@@ -74,7 +74,7 @@ export const <%= name %>Schema: z.ZodType<<%= name %>> = z.object({
 <% if (it.otel && !op.webSocket) { -%>
         route: <%~ JSON.stringify(op.path) %>,
 <% } -%>
-<% for (const line of n.specLines(op, it.auth?.descriptor(op), it.apiVersion, it.exact)) { -%>
+<% for (const line of n.specLines(op, it.auth?.descriptor(op), it.apiVersion, it.exact, it.zod)) { -%>
         <%~ line %>
 <% } -%>
       },

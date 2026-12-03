@@ -8,6 +8,8 @@ export interface PyIR {
   packageName: string;
   /** Directory of the models package, relative to the models output dir. */
   packagePath: string;
+  /** The version of this build when every version is generated (`version: "all"`): packages are named after it. */
+  allVersions?: string;
   extra: ExtraPolicy;
   docs: boolean;
   typeVars: PyTypeVar[];
@@ -22,6 +24,46 @@ export interface PyIR {
   forms: PyForm[];
   /** Operations that exist in any service. */
   hasOperations: boolean;
+  /** XML forms of the models XML bodies use. */
+  xmlModels: PyXmlModel[];
+  /** XML namespace URIs and their declared prefixes. */
+  xmlPrefixes: [string, string][];
+  /** Runtime parts only some APIs need: rendered into the shared modules when set. */
+  uses: PyUses;
+}
+
+export interface PyUses {
+  /** Some body is XML. */
+  xml: boolean;
+  /** Some paged operation returns a `Reply` or pages by response headers. */
+  replyPaging: boolean;
+  /** Some paged operation links to its previous, first or last page. */
+  pageLinks: boolean;
+  /** Some operation sends an `Accept` header of its own. */
+  accept: boolean;
+  /** Several operations share a verb and path: servers dispatch them by media type. */
+  shared: boolean;
+  /** Some path parameter is an array or a structured value. */
+  pathExpansion: boolean;
+  /** Some body is a JSON merge patch: properties set to None are sent as null. */
+  mergePatch: boolean;
+}
+
+/** The XML form of a model, as Python expressions (see `_xml.py`). */
+export interface PyXmlModel {
+  key: string;
+  /** `(json name, element or attribute name, mode, shape)` tuples. */
+  props: string[];
+  /** Shape of additional properties. */
+  extra?: string;
+  /** `(json name, element or attribute name, is attribute, {value: model key})`. */
+  discriminator?: string;
+}
+
+/** The XML form of a body, as Python expressions. */
+export interface PyXml {
+  root: string;
+  shape: string;
 }
 
 export interface PyTypeVar {
@@ -73,7 +115,7 @@ export interface PyAlias {
   value: string;
 }
 
-export type PyBodyKind = "json" | "text" | "bytes" | "file" | "multipart" | "sse" | "jsonl" | "raw-bytes" | "raw-text";
+export type PyBodyKind = "json" | "xml" | "text" | "bytes" | "file" | "multipart" | "sse" | "jsonl" | "raw-bytes" | "raw-text";
 
 /** One part of a multipart form. */
 export interface PyPart {
@@ -108,11 +150,17 @@ export interface PyEvent {
   terminal: boolean;
 }
 
+/** Attribute path from the page body, or the name of a response header. */
+export type PyPagingField = string[] | { header: string };
+
 export interface PyPaging {
   /** Python attribute path from the page body to its items. */
   items: string[];
-  nextLink?: string[];
-  token?: { response: string[]; param: string };
+  nextLink?: PyPagingField;
+  prevLink?: PyPagingField;
+  firstLink?: PyPagingField;
+  lastLink?: PyPagingField;
+  token?: { response: PyPagingField; param: string };
   offset?: string;
   pageIndex?: string;
   pageSize?: string;
@@ -149,6 +197,7 @@ export interface PyBody {
   optional: boolean;
   docs?: string;
   form?: PyForm;
+  xml?: PyXml;
 }
 
 export interface PyResponseHeader {
@@ -163,7 +212,7 @@ export interface PyResponse {
   /** Python expression of the status: `200`, `(400, 499)`, or `None` for default. */
   statusExpr: string;
   isError: boolean;
-  body?: { annotation: string; kind: PyBodyKind; contentType: string; form?: PyForm; events?: PyEvent[] };
+  body?: { annotation: string; kind: PyBodyKind; contentType: string; form?: PyForm; events?: PyEvent[]; xml?: PyXml };
   headers: PyResponseHeader[];
   description?: string;
 }
@@ -174,6 +223,8 @@ export interface PyPathPiece {
   text: string;
   /** RFC 6570 operator of a parameter: "" simple, "+" reserved, "#", "/", ".", ";". */
   operator?: string;
+  /** An array or structured value written with an explode modifier (`{/a*}`). */
+  exploded?: "array" | "record";
   /** Not the first variable of its expression (`{a,b}`). */
   continued?: boolean;
   wire?: string;
@@ -207,6 +258,12 @@ export interface PyOperation {
   /** `@meta("python", #{ webSocket: true })`: the operation is a WebSocket handshake. */
   webSocket?: boolean;
   paging?: PyPaging;
+  /** Media types of the request body; undefined without one, null among them when it is optional. */
+  consumes?: (string | null)[];
+  /** Media types of the success responses (the declared `Accept` literals when there are any). */
+  produces: string[];
+  /** `Accept` header clients send: for XML responses, and where another operation shares the verb and path. */
+  accept?: string;
   /** `@useAuth` alternatives (scheme attr names); absent when none applies. */
   auth?: string[][];
 }

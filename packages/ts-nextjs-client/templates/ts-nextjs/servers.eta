@@ -1,0 +1,33 @@
+<% for (const s of it.servers) { -%>
+<% for (const v of s.urls) { -%>
+<% if (v.variables.length > 0) { -%>
+/** Variables of the server URL <%~ v.url.replace(/\*\//g, "* /") %>. */
+export interface <%= v.type %> {
+<% for (const x of v.variables) { -%>
+<%~ it.h.jsdoc(x.docs, "  ") %>  <%~ x.key %><%= x.default === undefined ? "" : "?" %>: <%~ x.type %>;
+<% } -%>
+}
+
+<% } -%>
+/** <%~ v.docs %> */
+export function <%= v.name %>(<%~ v.variables.length === 0 ? "" : `variables: ${v.type}${v.variables.some((x) => x.default === undefined) ? "" : " = {}"}` %>): string {
+  return expandServer(<%~ JSON.stringify(v.url) %>, <%~ JSON.stringify(v.defs) %>, <%= v.variables.length === 0 ? "{}" : "variables" %>);
+}
+
+<% } -%>
+<% } -%>
+interface ServerVariable {
+  name: string;
+  default?: string;
+  values?: readonly string[];
+}
+
+function expandServer(url: string, defs: readonly ServerVariable[], variables: object): string {
+  const expanded = defs.reduce((text, def) => {
+    const value = (variables as Record<string, string | undefined> | undefined)?.[def.name] ?? def.default;
+    if (value === undefined) throw new TypeError(`Server variable '${def.name}' is required`);
+    if (def.values && !def.values.includes(value)) throw new TypeError(`Server variable '${def.name}' must be one of ${def.values.join(", ")}`);
+    return text.replaceAll(`{${def.name}}`, () => value);
+  }, url);
+  return expanded.replace(/\/+$/, "");
+}

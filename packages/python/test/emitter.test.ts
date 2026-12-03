@@ -96,7 +96,7 @@ describe("Python models", () => {
     const [{ outputs }, diagnostics] = await emitter().compileAndDiagnose(`
       @service namespace S;
       model A { a: string; }
-      @route("/a") op read(@query data: bytes): A;
+      @route("/a") op read(@query data: unknown): A;
       @route("/b") op ok(): A;
     `);
     expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-python/unsupported-operation");

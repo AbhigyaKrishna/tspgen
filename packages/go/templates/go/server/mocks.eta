@@ -1,0 +1,9 @@
+// MockService answers every operation with a fixed sample value.
+type MockService struct{}
+
+var _ <%= it.service %> = MockService{}
+<% for (const method of it.methods) { %>
+func (MockService) <%= method.name %>(<%~ method.parameters %>) <%~ method.results %> {
+<% for (const line of method.lines) { %>	<%~ line %>
+<% } %>}
+<% } %>

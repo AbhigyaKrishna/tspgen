@@ -1,6 +1,7 @@
 import type { FileSpec, Target } from "@abhigyakrishna/tspgen-core";
 import { apiDeclImports, organizeImports, qualifyDecl, resolveDeclImports } from "./imports.js";
 import type { KotlinIR, KtDecl, KtTypeUse } from "./transform/model.js";
+import { packageFiles } from "./package-files.js";
 import { SERIALIZED_CLASSES, serializedIn } from "./transform/type-map.js";
 
 /** Property types of a declaration, including those of variants nested in it. */
@@ -138,6 +139,28 @@ function numberSerializersFile(ir: KotlinIR): FileSpec[] {
   }];
 }
 
+/** `XmlSupport.kt` (its own package): XML encoding and decoding on SAX (JDK and Android), when the API has an XML body. */
+function xmlFile(ir: KotlinIR): FileSpec[] {
+  if (!ir.xml) return [];
+  return [{
+    path: `models/${ir.xml.package.replaceAll(".", "/")}/XmlSupport.kt`,
+    template: "kotlin/file",
+    data: {
+      package: ir.xml.package,
+      imports: organizeImports([
+        "java.io.IOException", "javax.xml.parsers.ParserConfigurationException", "javax.xml.parsers.SAXParserFactory",
+        ...["Attributes", "InputSource", "SAXException", "SAXParseException", "ext.DefaultHandler2"].map((name) => `org.xml.sax.${name}`),
+        "kotlinx.serialization.KSerializer", "kotlinx.serialization.SerializationException", "kotlinx.serialization.serializer",
+        ...["Json", "JsonArray", "JsonElement", "JsonNull", "JsonObject", "JsonPrimitive", "jsonArray", "jsonObject"].map((name) => `kotlinx.serialization.json.${name}`),
+        ...(ir.serializersModule ? [ir.serializersModule] : []),
+      ], ir.xml.package),
+      body: "kotlin/model/xml-support",
+      shapes: ir.xml.shapes,
+      ...(ir.serializersModule ? { serializersModule: simpleName(ir.serializersModule) } : {}),
+    },
+  }];
+}
+
 function encodingSerializersFile(ir: KotlinIR): FileSpec[] {
   if (!ir.encodingSerializers?.length) return [];
   return [{
@@ -151,7 +174,7 @@ export const modelsTarget: Target<KotlinIR> = {
   name: "kotlin-models",
   kind: "models",
   language: "kotlin",
-  files: (ir) => {
+  files: (ir, ctx) => {
     const declFiles = ir.declarations.map((decl): FileSpec => {
       const resolved = resolveDeclImports(decl);
       const { qualified } = resolved;
@@ -179,7 +202,7 @@ export const modelsTarget: Target<KotlinIR> = {
         },
       };
     });
-    return [...declFiles, ...httpFileFile(ir), ...sseMessageFile(ir), ...modelCheckFile(ir), ...presenceFile(ir), ...numberSerializersFile(ir), ...encodingSerializersFile(ir), ...modelSerializersFile(ir), ...apiVersionFile(ir), ...apiFiles(ir)];
+    return [...declFiles, ...httpFileFile(ir), ...sseMessageFile(ir), ...modelCheckFile(ir), ...presenceFile(ir), ...numberSerializersFile(ir), ...encodingSerializersFile(ir), ...xmlFile(ir), ...modelSerializersFile(ir), ...apiVersionFile(ir), ...apiFiles(ir), ...packageFiles(ir, ctx)];
   },
 };
 

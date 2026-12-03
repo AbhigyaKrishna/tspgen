@@ -41,7 +41,7 @@ describe("grouped client with Date values (runtime)", () => {
     expect(meeting.at.toISOString()).toBe(AT);
   });
 
-  it("sends Date query, path, header and body values as ISO strings", async () => {
+  it("sends Date query, path, header and body values in their wire form", async () => {
     const { createShopClient } = await loadGrouped();
     const fetch = vi.fn(async (_url: URL, init: RequestInit) =>
       init.method === "POST"
@@ -63,7 +63,7 @@ describe("grouped client with Date values (runtime)", () => {
     const result = await api.meetings.byDay({ day: at, since: at });
     const [dayUrl, dayInit] = fetch.mock.calls[2] as unknown as [URL, RequestInit];
     expect(dayUrl.pathname).toBe(`/meetings/${encodeURIComponent(AT)}`);
-    expect(new Headers(dayInit.headers).get("x-since")).toBe(AT);
+    expect(new Headers(dayInit.headers).get("x-since")).toBe(new Date(AT).toUTCString());
     expect(result.headers.modified).toEqual(new Date("2026-09-26T00:00:00Z"));
   });
 

@@ -1,0 +1,14 @@
+/** Conditions of a request; a null one is not sent. ETags may be given with or without their quotes. */
+<%= it.h.visibility(it) %>class RequestConditions(
+    ifMatch: String? = null,
+    ifNoneMatch: String? = null,
+<% if (it.dates) { -%>
+    val ifModifiedSince: Instant? = null,
+    val ifUnmodifiedSince: Instant? = null,
+<% } -%>
+) {
+    val ifMatch: String? = ifMatch?.let(::quoted)
+    val ifNoneMatch: String? = ifNoneMatch?.let(::quoted)
+
+    private fun quoted(etag: String): String = if (etag == "*" || etag.startsWith("\"") || etag.startsWith("W/\"")) etag else "\"$etag\""
+}

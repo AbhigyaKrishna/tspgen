@@ -1,4 +1,6 @@
-import { isDefaultStatus, isFixedStatus, mergeScopes, metaScopes, type ApiIR, type MetaScopes, type OperationIR, type PagingFieldIR, type PagingParamIR, type TypeRef, type StatusCodes } from "@abhigyakrishna/tspgen-core";
+import { isDefaultStatus, isFixedStatus, isXmlBody, isXmlMediaType, mergeScopes, metaScopes, type ApiIR, type MetaScopes, type OperationIR, type PagingFieldIR, type PagingParamIR, type TypeRef, type StatusCodes } from "@abhigyakrishna/tspgen-core";
+import { NoTarget, type Program } from "@typespec/compiler";
+import { reportDiagnostic } from "../lib.js";
 import { camel, identifier, typeName } from "../naming.js";
 import type { DeclarationBuilder } from "./declarations.js";
 import { decoratorArg } from "./decorators.js";
@@ -20,6 +22,7 @@ import type {
   KtTypeUse,
 } from "./model.js";
 import { isJsonContentType, nullable } from "./type-map.js";
+import type { XmlBuilder } from "./xml.js";
 
 const UNIT: KtTypeUse = { text: "Unit", imports: [], nullable: false };
 const FLOW = "kotlinx.coroutines.flow.Flow";
@@ -56,6 +59,7 @@ function typeOf(decl: { name: string; fqn: string }): KtTypeUse {
 
 /** Identity of an error body: the declaration FQN when it is a named declaration, else its text. */
 function errorKey(body: KtTypeUse): string {
+  if (body.xml) return `${errorKey({ ...body, xml: undefined })}#xml`;
   const [fqn] = body.imports;
   return body.imports.length === 1 && fqn.endsWith(`.${body.text}`) ? fqn : body.text;
 }
@@ -70,6 +74,29 @@ function bodyTypeName(body: KtTypeUse): string {
   if (body.value) return `MapOf${bodyTypeName(body.value)}`;
   if (body.generic) return `${typeName(body.generic.base.text)}Of${body.generic.args.map(bodyTypeName).join("And")}`;
   return typeName(body.text.replace(/\?$/, ""));
+}
+
+/** The content type a body is sent with: a structured body also offering other types than XML is not sent as XML. */
+function primaryContentType(ref: TypeRef, contentTypes: readonly string[]): string {
+  const [first = "application/json"] = contentTypes;
+  return isRaw(ref) || !isXmlMediaType(first) ? first : (contentTypes.find((type) => !isXmlMediaType(type)) ?? first);
+}
+
+/** Strings and bytes are sent as they are: an XML body of such a type is the document's text. */
+function isRaw(ref: TypeRef): boolean {
+  return ref.kind === "nullable" ? isRaw(ref.of) : ref.kind === "scalar" && (ref.name === "string" || ref.name === "bytes");
+}
+
+/** Header dates are HTTP dates (RFC 7231) unless @encode says otherwise. */
+export function headerRef(ref: TypeRef): TypeRef {
+  if (ref.kind === "nullable") return { ...ref, of: headerRef(ref.of) };
+  return ref.kind === "scalar" && !ref.custom && !ref.wireEncoding && (ref.name === "utcDateTime" || ref.name === "offsetDateTime")
+    ? { ...ref, wireEncoding: { name: "rfc7231", type: "string" } }
+    : ref;
+}
+
+function stringLiterals(ref: TypeRef): string[] | undefined {
+  return ref.kind === "literal" && typeof ref.value === "string" ? [ref.value] : undefined;
 }
 
 export interface ApiOptions {
@@ -88,6 +115,7 @@ export class ApiBuilder {
     private readonly types: DeclarationBuilder,
     private readonly apiPackage: string,
     private readonly options: ApiOptions = {},
+    private readonly xml?: { builder: XmlBuilder; program: Program },
   ) {
     this.apiException = {
       kind: "api-exception",
@@ -124,9 +152,11 @@ export class ApiBuilder {
           ...(g.docs ? { docs: g.docs } : {}),
           annotations: this.types.annotations(g, g.id, groupScopes),
           meta: groupScopes,
-          operations: g.operations.map((op) => this.operation({ ...op, deprecated: op.deprecated ?? g.deprecated }, name, groupScopes)),
+          operations: g.operations
+            .filter((op) => this.supportsXml(op))
+            .map((op) => this.operation({ ...op, deprecated: op.deprecated ?? g.deprecated }, name, groupScopes)),
         };
-      }),
+      }).filter((g, i) => g.operations.length > 0 || s.groups[i].operations.length === 0),
     }));
   }
 
@@ -140,18 +170,36 @@ export class ApiBuilder {
     return [this.apiException, ...exceptions, ...this.results];
   }
 
+  /** Reports the first XML body of `op` that has no XML form; such an operation is skipped. */
+  private supportsXml(op: OperationIR): boolean {
+    const bodies = [...(op.body && op.body.kind === "single" ? [op.body] : []), ...op.responses.flatMap((r) => (r.body ? [r.body] : []))];
+    for (const body of bodies) {
+      const found = this.xmlBody(body.type, body.contentTypes);
+      if (!found || !("reason" in found)) continue;
+      reportDiagnostic(this.xml!.program, { code: "unsupported-xml", format: { operation: op.id, reason: found.reason }, target: NoTarget });
+      return false;
+    }
+    return true;
+  }
+
+  private xmlBody(ref: TypeRef, contentTypes: readonly string[]) {
+    return this.xml && isXmlBody(contentTypes) && !isRaw(ref) && ref.kind !== "file" ? this.xml.builder.body(ref) : undefined;
+  }
+
   private operation(op: OperationIR, groupName: string, groupScopes: MetaScopes): KtOperation {
     const scopes = mergeScopes(groupScopes, metaScopes(op.decorators));
     const params: KtParam[] = op.params.map((p) => {
-      const base = this.types.typeUse(p.type);
+      const base = this.types.typeUse(p.location === "header" ? headerRef(p.type) : p.type);
       const type = p.optional ? nullable(base) : base;
       const name = identifier(camel(p.name));
+      const literals = stringLiterals(p.type);
       const checks = this.types.parameterChecks(p, type, name);
       return {
         name,
         wireName: p.wireName,
         location: p.location,
         type,
+        ...(literals ? { literals } : {}),
         ...(checks.length ? { checks } : {}),
         optional: p.optional,
         explode: p.explode,
@@ -163,7 +211,7 @@ export class ApiBuilder {
       isError: r.isError,
       ...(r.description ? { description: r.description } : {}),
       headers: r.headers.map((h) => {
-        const type = this.types.typeUse(h.type);
+        const type = this.types.typeUse(headerRef(h.type));
         return {
           name: identifier(camel(h.name)),
           wireName: h.wireName,
@@ -197,12 +245,14 @@ export class ApiBuilder {
       const preferred = identifier(camel(op.body.name ?? "body"));
       const item = op.body.jsonLines ? this.types.typeUse(op.body.jsonLines) : undefined;
       const streamItem = op.body.rawStream ? this.rawStreamType(op.body.rawStream) : item;
-      const type = streamItem ? this.flowType(streamItem) : this.wireBodyType(op.body.type, op.body.contentTypes[0] ?? "application/json");
+      const contentType = primaryContentType(op.body.type, op.body.contentTypes);
+      const type = streamItem ? this.flowType(streamItem) : this.wireBodyType(op.body.type, contentType, op.body.contentTypes);
       const body = op.body;
       result.body = {
         name: taken.has(preferred) ? "requestBody" : preferred,
         type: body.optional ? nullable(type) : type,
-        contentType: body.contentTypes[0] ?? "application/json",
+        contentType,
+        contentTypes: body.contentTypes,
         optional: body.optional,
         kind: body.kind,
         ...(body.tupleMultipart ? { tupleMultipart: true } : {}),
@@ -268,6 +318,9 @@ export class ApiBuilder {
       itemType: this.types.typeUse(paging.itemType),
       items: field(paging.items),
       ...(paging.nextLink ? { nextLink: field(paging.nextLink) } : {}),
+      ...(paging.prevLink ? { prevLink: field(paging.prevLink) } : {}),
+      ...(paging.firstLink ? { firstLink: field(paging.firstLink) } : {}),
+      ...(paging.lastLink ? { lastLink: field(paging.lastLink) } : {}),
       ...(paging.continuationToken
         ? { continuationToken: { response: field(paging.continuationToken.response), request: param(paging.continuationToken.request) } }
         : {}),
@@ -277,8 +330,10 @@ export class ApiBuilder {
     };
   }
 
-  private wireBodyType(ref: TypeRef, contentType: string): KtTypeUse {
-    if (ref.kind === "nullable") return nullable(this.wireBodyType(ref.of, contentType));
+  private wireBodyType(ref: TypeRef, contentType: string, contentTypes: readonly string[]): KtTypeUse {
+    const xml = this.xmlBody(ref, contentTypes);
+    if (xml && !("reason" in xml)) return { ...this.types.typeUse(ref), xml: { ...xml, contentType } };
+    if (ref.kind === "nullable") return nullable(this.wireBodyType(ref.of, contentType, contentTypes));
     if (ref.kind === "scalar" && ref.name === "bytes" && !decoratorArg(ref.custom?.decorators, "Kotlin.type") && !isJsonContentType(contentType)) {
       return { text: "ByteArray", imports: [], nullable: false };
     }
@@ -286,8 +341,12 @@ export class ApiBuilder {
     return isJsonContentType(contentType) && type.text === "String" ? { ...type, explicitJson: true } : type;
   }
 
-  private responseBody(body: NonNullable<OperationIR["responses"][number]["body"]>): Pick<KtResponse, "body" | "contentType" | "stream"> {
-    const contentType = body.contentTypes[0] ?? "application/json";
+  private responseBody(body: NonNullable<OperationIR["responses"][number]["body"]>): Pick<KtResponse, "body" | "contentType" | "contentTypes" | "stream"> {
+    return { ...this.responseType(body), contentTypes: body.contentTypes };
+  }
+
+  private responseType(body: NonNullable<OperationIR["responses"][number]["body"]>): Pick<KtResponse, "body" | "contentType" | "stream"> {
+    const contentType = primaryContentType(body.type, body.contentTypes);
     if (body.rawStream) {
       const type = this.rawStreamType(body.rawStream);
       return { body: type, contentType, stream: { protocol: body.rawStream, type } };
@@ -304,7 +363,7 @@ export class ApiBuilder {
       const type = this.types.typeUse(body.jsonLines);
       return { body: type, contentType, stream: { protocol: "jsonl", type } };
     }
-    if (!body.stream) return { body: this.wireBodyType(body.type, contentType), contentType };
+    if (!body.stream) return { body: this.wireBodyType(body.type, contentType, body.contentTypes), contentType };
     const stream = this.types.stream(body.stream, body.type);
     return { body: stream.type, contentType, stream };
   }

@@ -1,16 +1,20 @@
-import { apiVersionConstants, type ApiIR, type ResolvedFeatures } from "@abhigyakrishna/tspgen-core";
+import { apiVersionConstants, type ApiIR, type ResolvedFeatures, type TypeIR } from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic, type EnumMemberNaming } from "../lib.js";
 import { DeclarationBuilder } from "./declarations.js";
 import type { KotlinIR, KtDecl, KtService, KtTypeUse, ScalarStyle } from "./model.js";
 import { SERIALIZED_CLASSES, serializedIn, type DateTimeMapping, type DecimalMapping, type UuidMapping } from "./type-map.js";
 import { ApiBuilder } from "./operations.js";
+import { XmlBuilder } from "./xml.js";
 
 export * from "./model.js";
-export { mappedPackage } from "./packages.js";
+export { mappedPackage, versionSegment } from "./packages.js";
+import { versionSegment } from "./packages.js";
 
 export interface KotlinTransformOptions {
   package: string;
+  /** `version: all`: the segment every package of this version ends with. */
+  versionSegment?: string;
   enumMemberNaming: EnumMemberNaming;
   /** TypeSpec namespace → Kotlin package (longest prefix wins). */
   packages?: Record<string, string>;
@@ -33,11 +37,14 @@ export function resolveKotlinOptions(
   features?: ResolvedFeatures<string>,
 ): KotlinTransformOptions {
   const naming = options.naming as { "enum-members"?: EnumMemberNaming } | undefined;
+  const segment = typeof options["all-versions"] === "string" ? versionSegment(options["all-versions"]) : undefined;
+  const qualified = (pkg: string) => (segment ? `${pkg}.${segment}` : pkg);
   return {
-    package: typeof options.package === "string" ? options.package : "generated",
+    package: qualified(typeof options.package === "string" ? options.package : "generated"),
+    ...(segment ? { versionSegment: segment } : {}),
     enumMemberNaming: naming?.["enum-members"] ?? "UPPER_SNAKE",
     packages: Object.fromEntries(
-      ((options.packages as { namespace: string; package: string }[] | undefined) ?? []).map((m) => [m.namespace, m.package]),
+      ((options.packages as { namespace: string; package: string }[] | undefined) ?? []).map((m) => [m.namespace, qualified(m.package)]),
     ),
     errors: options.errors === "thrown" ? "thrown" : "typed",
     validation: features?.values.validation !== false,
@@ -51,13 +58,30 @@ export function resolveKotlinOptions(
   };
 }
 
-export function transformToKotlin(program: Program, api: ApiIR, options: KotlinTransformOptions): KotlinIR {
+/** A discriminated model nothing extends has one shape: an ordinary model with its discriminator as a property. */
+function withoutEmptyHierarchies(api: ApiIR): ApiIR {
+  const extended = new Set(api.types.flatMap((t) => (t.kind === "model" && t.baseId ? [t.baseId] : [])));
+  let changed = false;
+  const types = api.types.map((t): TypeIR => {
+    if (t.kind !== "model" || !t.discriminator || extended.has(t.id)) return t;
+    changed = true;
+    const { discriminator, ...model } = t;
+    const { property } = discriminator;
+    if (model.properties.some((p) => p.name === property)) return model;
+    return { ...model, properties: [{ name: property, wireName: property, type: { kind: "scalar", name: "string" }, optional: false, decorators: {} }, ...model.properties] };
+  });
+  return changed ? { ...api, types } : api;
+}
+
+export function transformToKotlin(program: Program, source: ApiIR, options: KotlinTransformOptions): KotlinIR {
+  const api = withoutEmptyHierarchies(source);
   const modelsPackage = `${options.package}.models`;
   const apiPackage = `${options.package}.api`;
   const builder = new DeclarationBuilder(program, api, {
     modelsPackage,
     enumMemberNaming: options.enumMemberNaming,
     packages: options.packages,
+    ...(options.versionSegment ? { versionSegment: options.versionSegment } : {}),
     validation: options.validation,
     dateTime: options.dateTime,
     decimal: options.decimal,
@@ -67,7 +91,8 @@ export function transformToKotlin(program: Program, api: ApiIR, options: KotlinT
     ...(options.features ? { features: options.features } : {}),
   });
   const declarations = builder.build();
-  const apiBuilder = new ApiBuilder(builder, apiPackage, { errors: options.errors, packages: options.packages });
+  const xml = new XmlBuilder(api, modelsPackage, Boolean(options.features?.values["precise-numbers"]));
+  const apiBuilder = new ApiBuilder(builder, apiPackage, { errors: options.errors, packages: options.packages }, { builder: xml, program });
   const services = apiBuilder.services(api, options.package);
   const serializers = usedSerializers(declarations, services);
   if (builder.fileUsed) {
@@ -101,6 +126,7 @@ export function transformToKotlin(program: Program, api: ApiIR, options: KotlinT
   }
   return {
     basePackage: options.package,
+    ...(options.versionSegment ? { versionSegment: options.versionSegment } : {}),
     modelsPackage,
     apiPackage,
     declarations,
@@ -108,6 +134,7 @@ export function transformToKotlin(program: Program, api: ApiIR, options: KotlinT
     services,
     api,
     serializers,
+    ...(xml.used ? { xml: { package: xml.package, shapes: [...xml.shapes.values()] } } : {}),
     ...(builder.encodings.serializers.size ? { encodingSerializers: [...builder.encodings.serializers.values()] } : {}),
     ...(builder.numberSerializers.size ? { numberSerializers: [...builder.numberSerializers] } : {}),
     ...(builder.presenceUsed ? { optionalValue: `${modelsPackage}.OptionalValue` } : {}),

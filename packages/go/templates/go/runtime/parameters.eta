@@ -23,7 +23,15 @@ func DecodeParameter(raw string, target any) error {
 			return decoder.UnmarshalText([]byte(raw))
 		}
 	}
-	if value.Kind() == reflect.String && value.Type() != reflect.TypeOf(json.Number("")) {
+<% if (it.bytesText) { %>	if value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.Uint8 {
+		data, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil {
+			return errors.New("invalid base64")
+		}
+		value.SetBytes(data)
+		return nil
+	}
+<% } %>	if value.Kind() == reflect.String && value.Type() != reflect.TypeOf(json.Number("")) {
 		value.SetString(raw)
 		return nil
 	}
@@ -49,7 +57,10 @@ func EncodeParameter(input any) (string, error) {
 		raw, err := encoder.MarshalText()
 		return string(raw), err
 	}
-	return fmt.Sprint(value.Interface()), nil
+<% if (it.bytesText) { %>	if value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.Uint8 {
+		return base64.StdEncoding.EncodeToString(value.Bytes()), nil
+	}
+<% } %>	return fmt.Sprint(value.Interface()), nil
 }
 
 // EncodeParameterValues encodes a parameter as HTTP text values. A slice's items are separate values when explode

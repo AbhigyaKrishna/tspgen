@@ -26,7 +26,10 @@ describe("Go correctness regressions", () => {
       @${secondVerb} @route("${second}") op two(@path ${secondParam}: string): void;
     `);
     expect(diagnostics.some((diagnostic) => diagnostic.code === "@abhigyakrishna/tspgen-go/unsupported-operation")).toBe(true);
-    expect(Object.keys(outputs)).toHaveLength(0);
+    // The first operation is generated; the conflicting one is skipped with a warning.
+    expect(diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
+    expect(outputs["server/server.go"]).toContain("service.SOne(");
+    expect(outputs["server/server.go"]).not.toContain("STwo");
   });
 
   it("retains exact root routes, more-specific routes, and separate methods", async () => {

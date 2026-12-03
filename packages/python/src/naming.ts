@@ -55,6 +55,11 @@ export function validPackage(name: string): boolean {
   return name.split(".").every((part) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(part) && !PYTHON_KEYWORDS.has(part));
 }
 
+/** A package of one version of an every-version build (`version: "all"`): `app.models` → `app.models_v1`. */
+export function versionedPackage(name: string, version: unknown): string {
+  return typeof version === "string" && version ? `${name}_${snake(version)}` : name;
+}
+
 /** Python string literal (JSON escapes are valid Python escapes). */
 export function pyString(value: string): string {
   return JSON.stringify(value);

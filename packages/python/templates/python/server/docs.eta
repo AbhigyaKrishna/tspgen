@@ -1,0 +1,52 @@
+"""The OpenAPI document and its Swagger UI page."""
+
+from __future__ import annotations
+
+import html
+import json
+import pathlib
+import posixpath
+
+SWAGGER_UI_VERSION = "5.36.0"
+SWAGGER_UI_CSS_HASH = "sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc"
+SWAGGER_UI_JS_HASH = "sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+"
+TITLE = <%~ it.h.py.str(it.title) %>
+OPENAPI: str | None = <%~ it.source ? it.h.py.str(it.source) : "None" %>
+"""File path or URL of the OpenAPI document."""
+DOCS_ROUTE = <%~ it.h.py.str(it.docs) %>
+OPENAPI_ROUTE = <%~ it.h.py.str(it.openapi) %>
+
+
+def is_url(source: str | None) -> bool:
+    return source is not None and source.lower().startswith(("http://", "https://"))
+
+
+def document(source: str) -> tuple[bytes, str] | None:
+    """Content and media type of the document file, or None when it cannot be read."""
+    try:
+        content = pathlib.Path(source).read_bytes()
+    except OSError:
+        return None
+    return content, "application/json" if source.lower().endswith(".json") else "application/yaml"
+
+
+def page(source: str | None, docs_route: str, openapi_route: str) -> str:
+    """The Swagger UI page; it names the document relative to itself, so it works below any prefix."""
+    url = source if source is not None and is_url(source) else posixpath.relpath(openapi_route, posixpath.dirname(docs_route))
+    text = json.dumps(url).replace("<", "\\x3c").replace(">", "\\x3e").replace("&", "\\x26")
+    cdn = f"https://cdn.jsdelivr.net/npm/swagger-ui-dist@{SWAGGER_UI_VERSION}"
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html.escape(TITLE)}</title>
+<link rel="stylesheet" href="{cdn}/swagger-ui.css" integrity="{SWAGGER_UI_CSS_HASH}" crossorigin="anonymous">
+</head>
+<body>
+<div id="swagger-ui"></div>
+<script src="{cdn}/swagger-ui-bundle.js" integrity="{SWAGGER_UI_JS_HASH}" crossorigin="anonymous"></script>
+<script>SwaggerUIBundle({{url: {text}, dom_id: "#swagger-ui"}});</script>
+</body>
+</html>
+"""

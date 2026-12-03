@@ -77,6 +77,21 @@ internal fun <T> decodeParam(raw: String, serializer: kotlinx.serialization.KSer
         else paramJson.parseToJsonElement(raw)
     return paramJson.decodeFromJsonElement(serializer, element)
 }
+<% if (it.pathMaps) { -%>
+
+/** A map path parameter: `k=v` items, else keys and values in turn. */
+internal inline fun <reified T> List<String>.decodePathMap(name: String, explode: Boolean): T =
+    try {
+        val entries = if (explode) map { item -> item.substringBefore('=') to item.substringAfter('=', "") }
+            else chunked(2).map { (key, value) -> key to value }
+        paramJson.decodeFromJsonElement(
+            paramJson.serializersModule.serializer<T>(),
+            kotlinx.serialization.json.JsonObject(entries.associate { (key, value) -> key to JsonPrimitive(value) }),
+        )
+    } catch (e: Exception) {
+        throw ParameterConversionException(name, "value", e)
+    }
+<% } -%>
 <% if (it.fileResponses) { -%>
 
 internal suspend fun ApplicationCall.respondFile(status: HttpStatusCode, file: HttpFile) {
@@ -97,6 +112,84 @@ internal suspend fun ApplicationCall.respondFile(status: HttpStatusCode, file: H
 @OptIn(ExperimentalSerializationApi::class) // explicitNulls
 <% } -%>
 <%= it.h.visibility(it) %><%~ it.serverJson %>
+<% } -%>
+<% if (it.receiveXml) { -%>
+
+/**
+ * Reads an XML request body: another content type fails with [UnsupportedMediaTypeException] (415), a document that is
+ * malformed or does not decode with [BadRequestException] (400).
+ */
+internal suspend inline fun <reified T> ApplicationCall.receiveXml(body: XmlBody): T =
+    receiveXml(body, kotlinx.serialization.serializer<T>())
+
+internal suspend fun <T> ApplicationCall.receiveXml(body: XmlBody, serializer: KSerializer<T>): T {
+    val type = request.contentType()
+    if (!isXmlMediaType(type.toString())) throw UnsupportedMediaTypeException(type)
+    return try {
+        decodeXml(body, serializer, receive<ByteArray>(), type.charset()?.name())
+    } catch (e: IllegalArgumentException) {
+        throw BadRequestException("Failed to convert request body", e)
+    }
+}
+
+/** [receiveXml], or null when the request has no body. */
+internal suspend inline fun <reified T> ApplicationCall.receiveXmlOrNull(body: XmlBody): T? =
+    receiveXmlOrNull(body, kotlinx.serialization.serializer<T>())
+
+internal suspend fun <T> ApplicationCall.receiveXmlOrNull(body: XmlBody, serializer: KSerializer<T>): T? {
+    val sent = request.headers["Content-Type"] != null || (request.headers["Content-Length"]?.toLongOrNull() ?: 0L) > 0
+    return if (sent) receiveXml(body, serializer) else null
+}
+<% } -%>
+<% if (it.respondXml) { -%>
+
+/** Responds with [value] as an XML document. */
+internal suspend inline fun <reified T> ApplicationCall.respondXml(status: HttpStatusCode, contentType: String, body: XmlBody, value: T) =
+    respondXml(status, contentType, body, kotlinx.serialization.serializer<T>(), value)
+
+internal suspend fun <T> ApplicationCall.respondXml(status: HttpStatusCode, contentType: String, body: XmlBody, serializer: KSerializer<T>, value: T) =
+    respondText(encodeXml(body, serializer, value), ContentType.parse(contentType), status)
+<% } -%>
+<% if (it.dispatch.accept) { -%>
+
+/** Routes in [build] answer with one of [types]: they are chosen by the Accept header, or 406 when it allows none. */
+internal fun Route.produces(vararg types: String, build: Route.() -> Unit): Route =
+    createChild(ProducesSelector(types.map(ContentType::parse))).apply(build)
+
+private data class ProducesSelector(private val types: List<ContentType>) : RouteSelector() {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+        val accept = context.call.request.headers.getAll(HttpHeaders.Accept)?.joinToString(",")
+        if (accept.isNullOrBlank()) return RouteSelectorEvaluation.Success(RouteSelectorEvaluation.qualityConstant)
+        val ranges = parseHeaderValue(accept).mapIndexedNotNull { index, value ->
+            runCatching { AcceptRange(ContentType.parse(value.value), value.quality, index) }.getOrNull()
+        }
+        val best = types.maxOf { type ->
+            // The most specific range naming a type decides: "image/png;q=0" rules out png whatever "*/*" says.
+            val range = ranges.filter { type.withoutParameters().match(it.type.withoutParameters()) }.maxByOrNull { it.specificity }
+            if (range == null || range.quality <= 0.0) -1.0 else range.quality - range.index * 1e-6
+        }
+        return if (best <= 0.0) RouteSelectorEvaluation.Failure(RouteSelectorEvaluation.qualityConstant, HttpStatusCode.NotAcceptable)
+        else RouteSelectorEvaluation.Success(best)
+    }
+}
+
+private class AcceptRange(val type: ContentType, val quality: Double, val index: Int) {
+    val specificity: Int get() = if (type.contentType == "*") 0 else if (type.contentSubtype == "*") 1 else 2
+}
+<% } -%>
+<% if (it.dispatch.contentType) { -%>
+
+/** Routes in [build] read one of [types]: they are chosen by the request's Content-Type, or 415 when none reads it. */
+internal fun Route.consumes(vararg types: String, build: Route.() -> Unit): Route =
+    createChild(ConsumesSelector(types.map(ContentType::parse))).apply(build)
+
+private data class ConsumesSelector(private val types: List<ContentType>) : RouteSelector() {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation {
+        val type = context.call.request.headers[HttpHeaders.ContentType]?.let { runCatching { ContentType.parse(it) }.getOrNull() }
+        return if (type != null && types.any { type.withoutParameters().match(it) }) RouteSelectorEvaluation.Success(RouteSelectorEvaluation.qualityConstant)
+        else RouteSelectorEvaluation.Failure(RouteSelectorEvaluation.qualityConstant, HttpStatusCode.UnsupportedMediaType)
+    }
+}
 <% } -%>
 <% if (it.receiveJson) { -%>
 

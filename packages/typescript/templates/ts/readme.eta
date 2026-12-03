@@ -1,0 +1,9 @@
+# <%~ it.name %>
+
+<%~ it.docs ?? `TypeScript ${it.client && it.server ? "client and server" : it.client ? "client" : it.server ? "server" : "models"} of the ${it.title} API.` %>
+
+
+Generated from TypeSpec; do not edit. Build it with `npm install && npm run build`.
+<% if (!it.node) { -%>
+Its imports have no file extensions, so it is for bundlers; set `import-extension: ".js"` for plain Node.
+<% } -%>

@@ -1,0 +1,17 @@
+<% for (const s of it.services) { -%>
+/** Handlers of <%= s.title %> returning sample values. */
+export const <%= s.name %>: <%= s.type %> = {
+<% for (const g of s.groups) { -%>
+  <%= g.property %>: {
+<% for (const op of g.operations) { -%>
+    <%= op.name %>: (<%~ op.params %>) => {
+<% if (op.body) { -%>
+<%~ op.body.split("\n").map((l) => "      " + l).join("\n") %>
+<% } -%>
+    },
+<% } -%>
+  },
+<% } -%>
+};
+
+<% } -%>

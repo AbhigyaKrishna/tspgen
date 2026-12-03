@@ -1,0 +1,2 @@
+<%~ include("kotlin/common/header", it) %>
+rootProject.name = <%~ it.h.str(it.artifact) %>

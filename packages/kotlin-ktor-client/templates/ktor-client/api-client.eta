@@ -1,7 +1,7 @@
 <% const s = it.service; const a = it.auth; -%>
-<%~ it.h.kdoc(s.docs ?? `Entry point for the ${s.name} API.`) %><%~ it.h.annotations(s.annotations) %><%= it.h.visibility(it) %>class <%= it.clientName %>(http: HttpClient, baseUrl: String<% if (a) { %>, auth: <%= a.className %>? = null<% } %><% if (it.apiVersion) { %>, apiVersion: String? = <%~ it.h.str(it.apiVersion.value) %><% } %><% if (it.sseGroups.length) { %>, sseReconnect: SseReconnect? = null<% } %>) {
+<%~ it.h.kdoc(s.docs ?? `Entry point for the ${s.name} API.`) %><%~ it.h.annotations(s.annotations) %><%= it.h.visibility(it) %>class <%= it.clientName %>(http: HttpClient, baseUrl: String<% if (it.serverUrls?.default) { %> = <%~ it.serverUrls.default %><% } %><% if (a) { %>, auth: <%= a.className %>? = null<% } %><% if (it.apiVersion) { %>, apiVersion: String? = <%~ it.h.str(it.apiVersion.value) %><% } %><% if (it.retry) { %>, retry: RetryPolicy? = RetryPolicy()<% } %><% if (it.sseGroups.length) { %>, sseReconnect: SseReconnect? = null<% } %>) {
 <% for (const g of s.groups) { -%>
-    val <%= it.h.ktorClient.propertyName(g) %> = <%= g.name %>Client(http, baseUrl<% if (a) { %>, auth<% } %><% if (it.apiVersion) { %>, apiVersion = apiVersion<% } %><% if (it.sseGroups.includes(g.name)) { %>, sseReconnect = sseReconnect<% } %>)
+    val <%= it.h.ktorClient.propertyName(g) %> = <%= g.name %>Client(http, baseUrl<% if (a) { %>, auth<% } %><% if (it.apiVersion) { %>, apiVersion = apiVersion<% } %><% if (it.retry) { %>, retry = retry<% } %><% if (it.sseGroups.includes(g.name)) { %>, sseReconnect = sseReconnect<% } %>)
 <% } -%>
 }
 <% if (a) { -%>
@@ -16,6 +16,13 @@
     val <%= m.property %>: <%~ m.type %> = null,
 <% } -%>
 )
+<% } -%>
+<% if (it.serverUrls) { -%>
+
+/** Server URLs of the <%= s.name %> API; pass one as the client's `baseUrl`. */
+<%= it.h.visibility(it) %>object <%= s.name %>Servers {
+<%~ it.serverUrls.lines.map((line) => (line ? "    " + line : "")).join("\n") %>
+}
 <% } -%>
 
 /**

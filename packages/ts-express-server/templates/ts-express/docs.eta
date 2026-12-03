@@ -1,0 +1,64 @@
+const SWAGGER_UI = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0";
+
+export interface DocsOptions {
+  /** The OpenAPI document: a file path (relative to the working directory) or an http(s) URL<%= it.document === undefined ? "" : " (default " + it.document.replaceAll("*/", "* /").replace(/\s+/g, " ") + ")" %>. */
+  document<%= it.document === undefined ? "" : "?" %>: string;
+  /** Path of the Swagger UI page (default <%= it.docsPath %>). */
+  docsPath?: string;
+  /** Path of the document (default <%= it.openapiPath %>). */
+  openapiPath?: string;
+  /** Title of the page. */
+  title?: string;
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function page(title: string, url: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<link rel="stylesheet" href="${SWAGGER_UI}/swagger-ui.css" integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc" crossorigin="anonymous">
+</head>
+<body>
+<div id="swagger-ui" data-url="${escapeHtml(url)}"></div>
+<script src="${SWAGGER_UI}/swagger-ui-bundle.js" integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+" crossorigin="anonymous"></script>
+<script>SwaggerUIBundle({ url: document.getElementById("swagger-ui").dataset.url, dom_id: "#swagger-ui" });</script>
+</body>
+</html>
+`;
+}
+
+async function read(document: string): Promise<string> {
+  if (!/^https?:\/\//i.test(document)) return readFile(document, "utf8");
+  const response = await fetch(document, { signal: AbortSignal.timeout(10_000) });
+  if (!response.ok) throw new Error(`status ${response.status}`);
+  return response.text();
+}
+
+/** An Express router serving the OpenAPI document and a Swagger UI page of it; the document is the only file it reads. */
+export function createDocsRouter(options: DocsOptions<%= it.document === undefined ? "" : " = {}" %>): Router {
+  const document = options.document<%~ it.document === undefined ? "" : " ?? " + JSON.stringify(it.document) %>;
+  const openapiPath = options.openapiPath ?? <%~ JSON.stringify(it.openapiPath) %>;
+  const router = Router();
+  router.get(openapiPath, async (_req, res) => {
+    let text: string;
+    try {
+      text = await read(document);
+    } catch {
+      res.status(404).json({ message: "OpenAPI document not available" });
+      return;
+    }
+    // The content type never depends on the document's source, so it cannot be a page of this origin.
+    res.set("x-content-type-options", "nosniff");
+    res.type(text.trimStart().startsWith("{") ? "application/json" : "application/yaml").send(text);
+  });
+  router.get(options.docsPath ?? <%~ JSON.stringify(it.docsPath) %>, (req, res) => {
+    res.type("html").send(page(options.title ?? <%~ JSON.stringify(it.title) %>, req.baseUrl + openapiPath));
+  });
+  return router;
+}

@@ -1,0 +1,9 @@
+<% const op = it.op; const overload = it.h.ktorClient.conditional(op); -%>
+
+    /** [<%= it.name %>] under [<%= op.conditions.name %>]<%= it.note ?? "" %>. */
+    <%~ it.fn ?? "suspend fun" %> <%= it.name %>(<%~ [it.leadDecl, overload.signature, it.tailDecl].filter(Boolean).join(", ") %>)<%~ it.returns && it.returns !== "Unit" ? ": " + it.returns : "" %> {
+<% for (const check of overload.checks) { -%>
+        <%~ check %>
+<% } -%>
+        return <%= it.name %>(<%~ [it.leadArg, overload.call, it.tailArg].filter(Boolean).join(", ") %>)
+    }

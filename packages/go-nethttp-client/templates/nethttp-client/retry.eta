@@ -1,0 +1,92 @@
+
+// RetryPolicy configures retries of failed requests: statuses 408, 429, 500, 502, 503 and 504, and connection errors.
+// Only idempotent methods<% if (it.usesRepeatability) { %> and requests with a Repeatability-Request-ID<% } %> are retried unless AllowUnsafeMethods is set, and never a request whose body cannot be sent
+// again (streams). A Retry-After header replaces the computed delay. Zero fields take their default.
+type RetryPolicy struct {
+	// MaxRetries is the number of retries after the first attempt (0: 3; negative: none).
+	MaxRetries int
+	// InitialDelay is the first delay, doubling up to MaxDelay, each randomly shortened by up to half (0: 500ms).
+	InitialDelay time.Duration
+	// MaxDelay limits a computed delay (0: 10s).
+	MaxDelay time.Duration
+	// MaxRetryAfter is the longest Retry-After waited for; longer ones return the response (0: 1m).
+	MaxRetryAfter      time.Duration
+	AllowUnsafeMethods bool
+}
+
+func positive(value, fallback time.Duration) time.Duration {
+	if value > 0 {
+		return value
+	}
+	return fallback
+}
+
+// retryDelay returns how long to wait before sending req again, and whether to.
+func (c *<%= it.name %>) retryDelay(req *http.Request, resp *http.Response, err error, retries int) (time.Duration, bool) {
+	if c.Retry == nil || req.Context().Err() != nil {
+		return 0, false
+	}
+	policy := *c.Retry
+	if policy.MaxRetries == 0 {
+		policy.MaxRetries = 3
+	}
+	if retries >= policy.MaxRetries {
+		return 0, false
+	}
+	if req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
+		return 0, false
+	}
+	switch req.Method {
+	case http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete, http.MethodOptions, http.MethodTrace:
+	default:
+		if !policy.AllowUnsafeMethods<% if (it.usesRepeatability) { %> && req.Header.Get("Repeatability-Request-ID") == ""<% } %> {
+			return 0, false
+		}
+	}
+	if err != nil {
+		var network net.Error
+		var operation *net.OpError
+		timeout := errors.As(err, &network) && network.Timeout()
+		if !timeout && !errors.As(err, &operation) && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+			return 0, false
+		}
+	} else {
+		switch resp.StatusCode {
+		case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusInternalServerError,
+			http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		default:
+			return 0, false
+		}
+		if delay, ok := retryAfter(resp.Header.Get("Retry-After")); ok {
+			return delay, delay <= positive(policy.MaxRetryAfter, time.Minute)
+		}
+	}
+	delay, limit := positive(policy.InitialDelay, 500*time.Millisecond), positive(policy.MaxDelay, 10*time.Second)
+	for i := 0; i < retries && delay < limit; i++ {
+		delay *= 2
+	}
+	delay = min(delay, limit)
+	return delay - time.Duration(rand.Int64N(int64(delay/2)+1)), true
+}
+
+// retryAfter parses a Retry-After value: seconds or an HTTP date.
+func retryAfter(value string) (time.Duration, bool) {
+	if seconds, err := strconv.ParseInt(strings.TrimSpace(value), 10, 32); err == nil && seconds >= 0 {
+		return time.Duration(seconds) * time.Second, true
+	}
+	if date, err := http.ParseTime(value); err == nil {
+		return max(time.Until(date), 0), true
+	}
+	return 0, false
+}
+
+func waitRetry(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}

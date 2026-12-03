@@ -46,13 +46,13 @@ describe("ktor client type mapping", () => {
     const wrappedCode = wrapped.outputs[`${DIR}/SClient.kt`];
     expect(wrappedCode).toContain("import java.time.Instant\n");
     expect(wrappedCode).toContain(
-      `Seen(Instant.parse((response.headers["at"] ?: throw ApiException(response.status.value, "missing header at"))))`,
+      `decodeParam((response.headers["at"] ?: throw ApiException(response.status.value, "missing header at")), com_acme_models_Seen_java_time_Instant_rfc7231_stringSerializer)`,
     );
     const aliased = await client({}, { "scalar-style": "typealias" }).compile(spec);
     const aliasedCode = aliased.outputs[`${DIR}/SClient.kt`];
     expect(aliasedCode).toContain("import java.time.Instant\n");
     expect(aliasedCode).toContain(
-      `Instant.parse((response.headers["at"] ?: throw ApiException(response.status.value, "missing header at")))`,
+      `decodeParam((response.headers["at"] ?: throw ApiException(response.status.value, "missing header at")), java_time_Instant_rfc7231_stringSerializer)`,
     );
   });
 

@@ -44,6 +44,18 @@ copy or independently redefine them.
 `spec/package.json` declares the compiler libraries and emitters needed to compile
 the central sources. Each language suite depends on that workspace package.
 
+## Microsoft's conformance specs
+
+`conformance/` generates every spec of the pinned `@typespec/http-specs` with all four emitters and their targets, then
+compiles the Go, Kotlin and TypeScript output and imports the Python output. An error, or a warning not listed in
+`conformance/allowed.json`, fails the run; so does a listed warning that no longer appears. It does not call Microsoft's
+mock server.
+
+```sh
+pnpm --filter tspgen-e2e-conformance test
+node e2e/conformance/run.mjs --generate-only   # skip compiling
+```
+
 ## Run
 
 From the repository root:

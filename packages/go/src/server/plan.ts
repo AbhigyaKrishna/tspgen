@@ -1,6 +1,9 @@
 import type { FileSpec, TargetContext } from "@abhigyakrishna/tspgen-core";
-import { checkHTTPConfiguration, operationUnits, type OperationUnit } from "../http.js";
-import { httpModuleFile } from "../http/files.js";
+import { checkHTTPConfiguration, httpTargetOptions, operationUnits, type OperationUnit } from "../http.js";
+import { httpModuleFile, readmeFile } from "../http/files.js";
+import { serverDocs } from "./docs.js";
+import { dispatchLines } from "./handler.js";
+import { mockMethods } from "./mocks.js";
 import { wireOptions, type GoServerOptions, type GoWireOptions } from "../options.js";
 import { goSourceFile, type GoSourceSection } from "../source.js";
 import { goOperations, type GoIR } from "../transform.js";
@@ -39,6 +42,7 @@ function serverConfiguration(ir: GoIR, ctx: TargetContext, options: GoServerOpti
     features: {
       usesWebSockets,
       opentelemetry,
+      xml: ir.xml,
       apiVersion: operations.some((op) => operationApiVersion(op, ir, options["api-version"])),
       auth: { schemes },
       usesFiles: kinds.has("file") || kinds.has("multipart"),
@@ -51,7 +55,7 @@ function serverConfiguration(ir: GoIR, ctx: TargetContext, options: GoServerOpti
 }
 
 function reserveServerIdentifiers(
-  plans: GoServerOperation[], units: OperationUnit[], service: string, schemes: GoAuthScheme[], transport: GoServerTransport,
+  plans: GoServerOperation[], units: OperationUnit[], service: string, schemes: GoAuthScheme[], transport: GoServerTransport, mocks: boolean, docs: boolean,
 ): void {
   const reserved = new Set([...RUNTIME_NAMES, ...transport.reservedNames]);
   const reserve = (name: string) => {
@@ -59,6 +63,8 @@ function reserveServerIdentifiers(
     reserved.add(name);
   };
   reserve(service);
+  if (mocks) reserve("MockService");
+  if (docs) reserve("RegisterDocs");
   for (const scheme of schemes) reserve(`With${scheme.field}`);
   for (const plan of plans.filter((item) => item.primary)) {
     reserve(plan.request.name);
@@ -83,6 +89,10 @@ interface ServerFileContext {
 
 interface ServerOperationUnit {
   operations: GoServerOperation[];
+  /** Registered routes; a shared route is registered once, with the first of its operations. */
+  routes: GoServerOperation[];
+  /** Type of Register's service argument, when shared routes call other groups' methods. */
+  registerService?: string;
   service: string;
   register: string;
 }
@@ -101,11 +111,21 @@ function operationSection(unit: ServerOperationUnit, context: ServerFileContext)
   };
 }
 
+/** Registrations in order: shared routes merge into one dispatching route. */
+function registrations(plans: GoServerOperation[], transport: GoServerTransport): { route: GoServerOperation; members: GoServerOperation[] }[] {
+  const byRoute = new Map<string, GoServerOperation[]>();
+  for (const plan of plans) byRoute.set(plan.route, [...(byRoute.get(plan.route) ?? []), plan]);
+  return [...byRoute.values()].map((members) => ({
+    route: members.length === 1 ? members[0]! : { ...members[0]!, handler: dispatchLines(members, transport).join("\n") },
+    members,
+  }));
+}
+
 function serverOperationImports(plans: GoServerOperation[], context: ServerFileContext): string[] {
   const { ir, transport, opentelemetry } = context;
   const errors = plans.flatMap((op) => op.errors);
   return [
-    "bytes", "context", "errors", "fmt", "io", "mime/multipart", "net/http", "strings", "github.com/coder/websocket",
+    "bytes", "context", "errors", "fmt", "io", "mime/multipart", "net/http", "net/url", "strings", "github.com/coder/websocket",
     ...(opentelemetry ? [OTELHTTP_IMPORT] : []),
     ...transport.imports,
     ir.module,
@@ -134,14 +154,21 @@ function runtimeSections(
 function groupedOperationFiles(
   units: OperationUnit[], plans: GoServerOperation[], service: string, context: ServerFileContext,
 ): FileSpec[] {
+  const registered = registrations(plans, context.transport);
+  const unitService = (plan: GoServerOperation) => `${units.find((unit) => unit.operations.some((op) => op.id === plan.id))!.name}${service}`;
   return units.map((unit) => {
     const ids = new Set(unit.operations.map((op) => op.id));
     const operations = plans.filter((plan) => ids.has(plan.id));
-    const contract = { operations, service: `${unit.name}${service}`, register: `Register${unit.name}Routes` };
+    const own = registered.filter((item) => ids.has(item.route.id));
+    const services = [...new Set([`${unit.name}${service}`, ...own.flatMap((item) => item.members.map(unitService))])];
+    const contract: ServerOperationUnit = {
+      operations, routes: own.map((item) => item.route), service: `${unit.name}${service}`, register: `Register${unit.name}Routes`,
+      ...(services.length > 1 ? { registerService: `interface {\n${services.join("\n")}\n}` } : {}),
+    };
     return goSourceFile(
       `server/${unit.file}_operations.go`,
       [operationSection(contract, context)],
-      serverOperationImports(operations, context),
+      serverOperationImports([...operations, ...own.flatMap((item) => item.members)], context),
       context.ir,
       context.packageName,
     );
@@ -150,15 +177,17 @@ function groupedOperationFiles(
 
 /** Files of a Go server target: the shared server kit rendered for the target's router (`transport`). */
 export function planServerFiles(ir: GoIR, ctx: TargetContext, transport: GoServerTransport): FileSpec[] {
-  const options = ctx.options as unknown as GoServerOptions;
-  const operations = goOperations(ctx.program, ir);
-  const routes = serverRoutes(operations, ctx, transport);
+  const options = httpTargetOptions<GoServerOptions>(ctx, "server");
+  const routes = serverRoutes(goOperations(ctx.program, ir), ctx, transport);
+  const routed = new Set(routes.map((route) => route.op));
+  const operations = goOperations(ctx.program, ir).filter((op) => routed.has(op));
   const { packageName, version, service, wire, schemes, features, usesWebSockets, opentelemetry } = serverConfiguration(ir, ctx, options, transport, operations);
   const fileContext: ServerFileContext = { ir, packageName, transport, wire, opentelemetry };
   const isGrouped = !!options.grouping && options.grouping !== "single-file";
   const units = isGrouped ? operationUnits(operations, ir, options.grouping) : [];
   const plans = routes.map((route) => serverOperationPlan(route, ir, ctx, options, transport, wire, schemes));
-  reserveServerIdentifiers(plans, units, service, schemes, transport);
+  const mocks = ctx.features.values.mocks === true;
+  reserveServerIdentifiers(plans, units, service, schemes, transport, mocks, ctx.features.values["swagger-ui"] === true);
   const files: FileSpec[] = [];
   if (ctx.features.values["go-mod"]) {
     const requires = [
@@ -168,19 +197,45 @@ export function planServerFiles(ir: GoIR, ctx: TargetContext, transport: GoServe
     files.push(httpModuleFile("server", ir, ctx, options, version, transport.moduleTemplate, requires));
   }
   const imports = [
-    "bufio", "bytes", "context", "encoding/json", "errors", "fmt", "io", "mime", "mime/multipart", "net/http", "net/textproto", "reflect",
-    "strconv", "strings", "github.com/coder/websocket", OTELHTTP_IMPORT, ir.module, ...transport.imports,
+    "bufio", "bytes", "context", "encoding/json", "errors", "fmt", "io", "mime", "mime/multipart", "net/http", "net/textproto", "net/url", "os", "path/filepath", "reflect", "regexp",
+    "strconv", "strings", "sync", "github.com/coder/websocket", OTELHTTP_IMPORT, ir.module, ...transport.imports,
   ];
-  const sections = runtimeSections(ctx, options, service, wire, transport, features);
+  const docs = ctx.features.values["swagger-ui"] === true ? serverDocs(options, ir, routes, transport) : undefined;
+  const sections = runtimeSections(ctx, options, service, wire, transport, { ...features, sharedRoutes: routes.some((route) => route.sharedMedia), segments: routes.some((route) => route.matchers.size), docs });
   if (isGrouped) {
     const groups = units.map((unit) => ({ service: `${unit.name}${service}`, register: `Register${unit.name}Routes` }));
     sections.push({ template: "go/server/groups", data: { service, transport, groups } });
     files.push(...groupedOperationFiles(units, plans, service, fileContext));
   } else {
-    sections.push(operationSection({ operations: plans, service, register: "RegisterRoutes" }, fileContext));
+    sections.push(operationSection({ operations: plans, routes: registrations(plans, transport).map((item) => item.route), service, register: "RegisterRoutes" }, fileContext));
     imports.push(...serverOperationImports(plans, fileContext));
   }
   files.push(goSourceFile("server/server.go", sections, imports, ir, packageName));
+  const handler = ctx.features.values.handler === true;
+  if (mocks) {
+    const section = { template: "go/server/mocks", data: { service, methods: mockMethods(plans, operations, ir, ctx) } };
+    files.push(goSourceFile("server/mocks.go", [section], [...imports, ...serverOperationImports(plans, fileContext)], ir, packageName));
+    if (handler) {
+      const imports = ["context", "flag", "log", "net/http"].map((path) => ({ path, alias: "" }));
+      files.push({
+        path: "server/cmd/mockserver/main.go",
+        template: "go/file",
+        data: {
+          package: "main",
+          imports: [...imports, { path: options.module, alias: "server" }],
+          sections: [{ template: "go/server/mock-main", data: { schemes } }],
+        },
+      });
+    }
+  }
+  if (ctx.features.values["package-files"] === true) {
+    const usage = [
+      `import server "${options.module}"`,
+      "",
+      handler ? `log.Fatal(http.ListenAndServe(":8080", server.NewHandler(service)))` : "server.RegisterRoutes(router, service)",
+    ];
+    files.push(readmeFile("server", options.module, "server", options.module, usage.join("\n")));
+  }
   if (ctx.program.hasError()) throw new Error("Cannot generate Go server; see the reported diagnostics.");
   return files;
 }

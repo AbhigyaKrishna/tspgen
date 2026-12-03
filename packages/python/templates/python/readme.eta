@@ -1,0 +1,11 @@
+# <%~ it.title %>
+
+Generated from the TypeSpec definition; do not edit by hand.
+
+```sh
+pip install <%~ it.name %>
+```
+
+- `<%~ it.models %>`: models and shared HTTP runtime.
+<% for (const t of it.targets) { %>- `<%~ t.package %>`: <%~ t.kind === "client" ? "httpx client (sync and async)" : t.kind === "fastapi" ? "FastAPI server" : "Django server" %>.
+<% } %>

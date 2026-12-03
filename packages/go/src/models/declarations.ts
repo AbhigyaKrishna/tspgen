@@ -2,6 +2,7 @@ import type { GoDecl, GoField, GoIR } from "../transform.js";
 import type { GoSourceSection } from "../source.js";
 import { nullShape, propertyCheck, propertyCheckCall } from "../validation.js";
 import { delimitedType, stringEncoded } from "../transform/type-map.js";
+import { xmlTag } from "../transform/xml.js";
 import { additionalValidatorTag, validatorTag } from "./validator.js";
 
 function defaultJSON(field: GoField, ir: GoIR): string {
@@ -26,6 +27,7 @@ function fieldTag(field: GoField, decl: Extract<GoDecl, { kind: "struct" }>, ir:
     `json:${JSON.stringify(jsonName)}`,
     `tsp:${JSON.stringify(`${presence},${nullShape(field.ref, ir.api)}`)}`,
   ];
+  if (field.xml) pairs.push(`tspxml:${JSON.stringify(xmlTag(field.xml, field.ref))}`);
   if (field.optional && field.ref.kind === "typeParam" && ir.options.optionalFields === "pointers") {
     pairs.push('tspoptionalpointer:"true"');
   }

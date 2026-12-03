@@ -14,10 +14,12 @@ import {
   type KtService,
 } from "@abhigyakrishna/tspgen-kotlin";
 import { withContext, type ServerOperation } from "./context.js";
-import { withRoute, type RoutedOperation } from "./paths.js";
-import { bodySerializerImports, ktorServerHelpers, needsDslRoute, receivesJson, resourceSerializedClasses, respondsJson } from "./helpers.js";
+import { withRoute, type RoutedOperation, type TailcardParam } from "./paths.js";
+import { bodySerializerImports, ktorServerHelpers, needsDslRoute, receivesJson, receivesXml, resourceSerializedClasses, respondsJson, xmlTypes } from "./helpers.js";
 import type { KtorServerOptions } from "./options.js";
 import { commonPrefix, routeTree, type RouteFunction } from "./routes.js";
+import { MockBuilder, mockServerFile } from "./mocks.js";
+import { withDispatch } from "./dispatch.js";
 import { builtinStyles, resolveStyle, type RoutingStyle } from "./styles.js";
 import { buildUnits, type ServerUnit } from "./units.js";
 import { frameFunction, sseFunctions, sseImports, sseMode, ssePlan, withSseResume } from "./sse.js";
@@ -101,7 +103,7 @@ function errorSerializers(ops: ServerOperation[]): Map<string, { serializer: str
   const found = new Map<string, { serializer: string; imports: string[] }>();
   for (const op of ops) {
     for (const error of op.errors) {
-      const serializer = error.body && error.exception.text !== "ApiException" ? serializerExpr(error.body) : undefined;
+      const serializer = error.body && !error.body.xml && error.exception.text !== "ApiException" ? serializerExpr(error.body) : undefined;
       if (serializer) found.set(error.exception.text, { serializer, imports: serializerImports(error.body!) });
     }
   }
@@ -200,6 +202,7 @@ function typeImports(ops: ServerOperation[], file: "service" | "routes" = "servi
       : (op.body?.type.imports ?? [])),
     // Routes hand a stream to ServerSupport's writer without naming its types.
     ...(file === "routes" && op.sse && op.result.kind === "single" ? [] : op.result.type.imports),
+    ...(file === "routes" ? op.responses.flatMap((r) => (r.isError ? [] : r.headers.flatMap((h) => (h.type.encodedParam ? codecImports(h.type) : [])))) : []),
     ...op.context.flatMap((c) => c.type.imports),
   ]);
 }
@@ -448,6 +451,7 @@ export function planServerFiles(
   overridden: (template: string) => boolean = () => false,
   /** Resolved runtime features and options (see runtime.ts). */
   runtime: ServerRuntime,
+  preciseNumbers = true,
 ): FileSpec[] {
   if (ir.services.length === 0) return [];
   if (!checkAuthProviders(program, ir, options)) return [];
@@ -461,7 +465,7 @@ export function planServerFiles(
   // A generated type named Flow: kotlinx's Flow is written qualified in the streaming upload path.
   const flowClash = ir.declarations.some((d) => d.name === "Flow");
   const apiVersions = new Map(ir.services.map((service) => [service.id, apiVersionPlan(ir, options, service)]));
-  const serviceUnits = ir.services.map((service) =>
+  const serviceUnits = ir.services.map((service) => withDispatch(program,
     buildUnits(service, options.grouping, options["service-suffix"]).map((unit) => ({
       ...unit,
       ...apiVersionUnit(apiVersions.get(service.id), unit, options),
@@ -475,7 +479,7 @@ export function planServerFiles(
         ),
       ),
     })),
-  );
+  ));
   const used = new Set(serviceUnits.flat().flatMap((u) => u.operations.flatMap((op) => op.upload?.support ?? [])));
   const needs = SUPPORT_NEEDS.filter((n) => used.has(n));
   const allOps = serviceUnits.flat().flatMap((u) => u.operations);
@@ -487,6 +491,11 @@ export function planServerFiles(
   const jsonLines = allOps.some((operation) => operation.body?.jsonLines || operation.responses.some((response) => response.stream?.protocol === "jsonl"));
   const rawStreams = allOps.some((operation) => operation.body?.rawStream || operation.responses.some((response) => response.stream?.protocol === "bytes" || response.stream?.protocol === "text"));
   const requestChecks = allOps.some((operation) => operation.params.some((parameter) => parameter.checks?.length) || !operation.upload && operation.body?.checks?.length);
+  const pathMaps = allOps.some((op) => op.params.some((p) => (p as TailcardParam).expansion && p.type.value));
+  const receiveXml = allOps.some(receivesXml);
+  const respondXml = allOps.some((op) => xmlTypes(op).some((t) => t !== op.body?.type));
+  const xml = receiveXml || respondXml;
+  const dispatch = { accept: allOps.some((op) => op.dispatch?.accept), contentType: allOps.some((op) => op.dispatch?.contentType) };
   const sse = ssePlan(allOps);
   // Bodies whose JSON form needs an explicit serializer (`@encode(string)` values): ServerSupport's JSON helpers.
   const receiveJson = allOps.some(receivesJson);
@@ -499,6 +508,11 @@ export function planServerFiles(
     ...(jsonLines ? ["receiveJsonLines", "respondJsonLines"] : []),
     ...(rawStreams ? ["receiveRawBytes", "receiveRawText", "respondRawBytes", "respondRawText"] : []),
     ...(requestChecks ? ["validRequest"] : []),
+    ...(pathMaps ? ["decodePathMap"] : []),
+    ...(receiveXml ? ["receiveXml", "receiveXmlOrNull"] : []),
+    ...(respondXml ? ["respondXml"] : []),
+    ...(dispatch.accept ? ["produces"] : []),
+    ...(dispatch.contentType ? ["consumes"] : []),
     ...(receiveJson ? ["receiveJson"] : []),
     ...(respondJson ? ["respondJson"] : []),
     ...needs.flatMap((n) => UPLOAD_SUPPORT[n].functions),
@@ -534,16 +548,31 @@ export function planServerFiles(
           ...ERROR_IMPORTS,
           ...(ir.modelCheckException ? [ir.modelCheckException] : []),
           `${ir.apiPackage}.ApiException`,
+          ...(xml ? ["io.ktor.http.ContentType", "io.ktor.http.HttpStatusCode", "kotlinx.serialization.KSerializer", "XmlBody"].map((name) => (name === "XmlBody" ? `${ir.xml!.package}.XmlBody` : name)) : []),
+          ...(receiveXml ? [
+            "io.ktor.http.charset", "io.ktor.server.plugins.BadRequestException", "io.ktor.server.plugins.UnsupportedMediaTypeException",
+            "io.ktor.server.request.contentType", "io.ktor.server.request.receive", `${ir.xml!.package}.decodeXml`, `${ir.xml!.package}.isXmlMediaType`,
+          ] : []),
+          ...(respondXml ? ["io.ktor.server.response.respondText", `${ir.xml!.package}.encodeXml`] : []),
+          ...(dispatch.accept || dispatch.contentType ? [
+            "io.ktor.http.ContentType", "io.ktor.http.HttpHeaders", "io.ktor.http.HttpStatusCode", "io.ktor.server.routing.Route",
+            "io.ktor.server.routing.RouteSelector", "io.ktor.server.routing.RouteSelectorEvaluation", "io.ktor.server.routing.RoutingResolveContext",
+          ] : []),
+          ...(dispatch.accept ? ["io.ktor.http.parseHeaderValue"] : []),
           ...(receiveJson ? RECEIVE_JSON_IMPORTS : []),
           ...(respondJson ? RESPOND_JSON_IMPORTS : []),
         ],
         supportPkg,
       ),
+      pathMaps,
       body: "ktor-server/support",
       webSocketValidation,
       uploads: { ...Object.fromEntries(needs.map((n) => [n, true])), tuples: allOps.some((operation) => operation.body?.tupleMultipart) },
       flowType: flowClash ? "kotlinx.coroutines.flow.Flow" : "Flow",
       receiveJson,
+      receiveXml,
+      respondXml,
+      dispatch,
       fileResponses,
       multipartResponses,
       jsonLines,
@@ -584,6 +613,7 @@ export function planServerFiles(
       },
     });
   }
+  const mocks = options.features.mocks && runtime.module ? new MockBuilder(program, ir, preciseNumbers, supportPkg) : undefined;
   for (const [index, service] of ir.services.entries()) {
     const units = serviceUnits[index];
     const extras = serverExtras(program, units, options);
@@ -593,7 +623,7 @@ export function planServerFiles(
       combinationImports.push(...extra.imports);
     }
     const apiVersion = apiVersions.get(service.id);
-    if (apiVersion) files.push(apiVersionFile(service, apiVersion, supportPkg, dirOf(supportPkg)));
+    if (apiVersion) files.push(apiVersionFile(service, apiVersion, supportPkg, dirOf(supportPkg), ir.versionSegment));
     checkDslOnly(options, units, extras);
     checkAuthRendering(program, options, style, units, extras, overridden);
     const functions = new Map(units.map((unit) => [unit, routeFunctions(unit, options, extras)]));
@@ -608,7 +638,36 @@ export function planServerFiles(
         routesFile(ir, unit, pkg, dirOf(pkg), options, style, extras, support, functions.get(unit)!),
       );
     }
-    if (runtime.module) files.push(moduleFile(ir, service, units, functions, supportPkg, dirOf(supportPkg), style, runtime, apiVersion));
+    if (runtime.module) files.push(moduleFile(ir, service, units, functions, supportPkg, dirOf(supportPkg), style, runtime, apiVersion, options.features["swagger-ui"]));
+    if (options.features["swagger-ui"]) {
+      files.push({
+        path: `${dirOf(supportPkg)}/${service.name}Docs.kt`,
+        template: "kotlin/file",
+        data: {
+          package: supportPkg,
+          imports: organizeImports([
+            "io.ktor.http.ContentType", "io.ktor.http.HttpStatusCode", "io.ktor.server.request.path", "io.ktor.util.escapeHTML",
+            ...["respond", "respondBytes", "respondRedirect", "respondText"].map((name) => `io.ktor.server.response.${name}`),
+            "io.ktor.server.routing.Route", "io.ktor.server.routing.get", "java.io.File", "java.io.IOException", "kotlinx.coroutines.Dispatchers", "kotlinx.coroutines.withContext",
+          ], supportPkg),
+          body: "ktor-server/docs",
+          service,
+          docsFn: `${camel(service.name)}Docs`,
+          openApi: options["openapi-path"],
+          docsPath: options["docs-path"] ?? "/docs",
+          openApiRoute: options["openapi-route"] ?? "/openapi",
+        },
+      });
+    }
+    if (mocks && units.length > 0) {
+      for (const unit of units) {
+        const pkg = unit.package ?? supportPkg;
+        files.push(mocks.service(unit, pkg, dirOf(pkg), options, typeImports(unit.operations), (id) => unit.operations.find((op) => op.id === id)?.annotations ?? []));
+      }
+      const all = Object.values(extras);
+      const providers = [...new Set(all.flatMap((e) => (e.combination ? e.combination.alternatives.flat() : e.authProviders)))];
+      files.push(mockServerFile(service, units, supportPkg, dirOf(supportPkg), providers, all.flatMap((e) => e.imports)));
+    }
     if (runtime.errors) files.push(errorsFile(ir, service, units, supportPkg, dirOf(supportPkg), runtime));
   }
   if (combinations.length) files.push({
@@ -683,7 +742,7 @@ function apiVersionUnit(version: ServerApiVersion | undefined, unit: ServerUnit,
 }
 
 /** `<Service>ApiVersion.kt`: the validation attribute, the served version and the per-call check. */
-function apiVersionFile(service: KtService, version: ServerApiVersion, pkg: string, dir: string): FileSpec {
+function apiVersionFile(service: KtService, version: ServerApiVersion, pkg: string, dir: string, versionSegment?: string): FileSpec {
   return {
     path: `${dir}/${service.name}ApiVersion.kt`,
     template: "kotlin/file",
@@ -696,6 +755,7 @@ function apiVersionFile(service: KtService, version: ServerApiVersion, pkg: stri
       body: "ktor-server/api-version",
       service: service.name,
       version,
+      ...(versionSegment ? { versionSegment } : {}),
     },
   };
 }
@@ -780,6 +840,7 @@ function moduleFile(
   style: RoutingStyle,
   runtime: ServerRuntime,
   apiVersion?: ServerApiVersion,
+  docs = false,
 ): FileSpec {
   // The SSE plugin when an operation streams through it.
   const sse = units.some((u) => u.operations.some((op) => op.sse === "plugin")) ? ["io.ktor.server.sse.SSE"] : [];
@@ -812,6 +873,7 @@ function moduleFile(
       /** Route function names per unit, in unit order. */
       mounts: units.map((u) => functions.get(u)!.map((f) => f.name)),
       installs,
+      docsFn: docs ? `${base}Docs` : undefined,
       statusPages: runtime.statusPages,
       openTelemetry: runtime.openTelemetry,
       apiVersion,
@@ -835,13 +897,14 @@ function errorsFile(ir: KotlinIR, service: KtService, units: ServerUnit[], pkg: 
   const problem = runtime.errorBody === "problem";
   const serializers = errorSerializers(units.flatMap((u) => u.operations));
   const encodedErrors = units.flatMap((unit) => unit.operations.flatMap((operation) => operation.errors))
-    .filter((error) => error.body?.file || error.body?.multipart);
+    .filter((error) => error.body?.file || error.body?.multipart || error.body?.xml);
   const responses = Object.fromEntries(encodedErrors.map((error) => [error.exception.text,
     ktorServerHelpers.respond("HttpStatusCode.fromValue(cause.status)", error.body!, "cause.error")]));
   const plainErrors = [...exceptions.values()].filter((name) => !serializers.has(name) && !responses[name]);
   const imports = [
     `${ir.apiPackage}.ApiException`,
     ...[...serializers.values()].flatMap((s) => s.imports),
+    ...encodedErrors.flatMap((error) => [...(error.body?.xml?.imports ?? []), ...(error.body?.xml ? serializerImports(error.body) : [])]),
     ...encodedErrors.flatMap((error) => error.body?.multipart?.parts.flatMap((part) => [...codecImports(part.type), ...serializerImports(part.type)]) ?? []),
     ...(encodedErrors.some((error) => error.body?.multipart) ? [
       "kotlinx.serialization.builtins.serializer", "kotlinx.serialization.builtins.nullable",

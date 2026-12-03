@@ -17,6 +17,7 @@ const spec = `
     @get @route("/seg{/id}/x") segment(@path id?: string): void;
     @get @route("/files/{+path}") reserved(@path path: string): void;
     @get @route("/m{;color}") matrix(@path color?: string): void;
+    @get @route("/pair/{x}{y}") adjacent(@path x: string, @path y: string): void;
     @get @route("/both/{a}{/b}") both(@path a: string, @path b?: int32): void;
     @get @route("/plain/{a}") plain(@path a: string): void;
   }
@@ -80,8 +81,8 @@ describe("Go URI-template paths", () => {
       module: "example.com/paths/models", targets: [{ [target]: { module: "example.com/paths/server" } }],
     }).compileAndDiagnose(spec);
     const messages = diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-operation").map((d) => d.message);
-    expect(messages.some((m) => m.includes("Items.matrix") && m.includes("{;color}"))).toBe(true);
-    for (const op of ["simple", "segment", "reserved", "both", "plain"]) {
+    expect(messages.some((m) => m.includes("Items.adjacent") && m.includes("adjacent"))).toBe(true);
+    for (const op of ["simple", "segment", "reserved", "matrix", "both", "plain"]) {
       expect(messages.some((m) => m.includes(`Items.${op}`))).toBe(false);
     }
   });
@@ -94,7 +95,7 @@ describe("Go URI-template paths", () => {
         { [client]: { module: "example.com/paths/client" } },
         { [target]: { module: "example.com/paths/server" } },
       ],
-    }).compile(spec.replace(/.*matrix.*\n/, ""));
+    }).compile(spec.replace(/.*(matrix|adjacent).*\n/g, ""));
     const serverTest = `package server_test
 
 import (

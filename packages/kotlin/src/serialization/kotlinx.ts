@@ -24,7 +24,9 @@ export function kotlinxImports(decl: KtDecl): string[] {
       return [
         "kotlinx.serialization.ExperimentalSerializationApi",
         "kotlinx.serialization.Serializable",
-        "kotlinx.serialization.json.JsonClassDiscriminator",
+        ...(decl.cases
+          ? ["kotlinx.serialization.DeserializationStrategy", "kotlinx.serialization.SerializationException", ...["JsonContentPolymorphicSerializer", "JsonElement", "JsonObject", "JsonPrimitive"].map((name) => `kotlinx.serialization.json.${name}`)]
+          : ["kotlinx.serialization.json.JsonClassDiscriminator"]),
         ...decl.variants.flatMap(kotlinxImports),
       ];
     case "enum":

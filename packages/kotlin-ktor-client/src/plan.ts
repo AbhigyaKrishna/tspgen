@@ -1,12 +1,14 @@
 import { metaStrings, reportDiagnostic, type FileSpec } from "@abhigyakrishna/tspgen-core";
 import { NoTarget } from "@typespec/compiler";
 import type { Program } from "@typespec/compiler";
-import { camel, codecImports, organizeImports, serializerExpr, serializerImports, type KotlinIR, type KtGroup, type KtService } from "@abhigyakrishna/tspgen-kotlin";
+import { camel, codecImports, organizeImports, serializerExpr, serializerImports, type KotlinIR, type KtGroup, type KtOperation, type KtService } from "@abhigyakrishna/tspgen-kotlin";
 import { serviceAuth, type ServiceAuth } from "./auth.js";
 import type { KtorClientOptions } from "./options.js";
 import { clientJsonExpr, DEFAULT_CLIENT_RUNTIME, type ClientRuntime } from "./runtime.js";
-import { hasBracketQuery, multipartResponseImports, sendsApiVersion, serializerCallImports, usesSerializers, type ApiVersionSend } from "./helpers.js";
+import { hasBracketQuery, readsXml, xmlImports, multipartResponseImports, sendsApiVersion, serializerCallImports, usesSerializers, type ApiVersionSend } from "./helpers.js";
 import { eventFunctions, isSse, responseStreams, streamsOf, supportImports, usesJson } from "./sse.js";
+import { serverUrls } from "./server-url.js";
+import { conditionDateImports, mergePatchImports, withRequestHelpers, type HelpedOperation, type MergePatchBody } from "./request-helpers.js";
 import { webSocketOperation } from "./websocket.js";
 import { pagingPlan, type KtorPagingPlan } from "./paging.js";
 
@@ -57,6 +59,9 @@ function groupImports(ir: KotlinIR, group: KtGroup, runtime: ClientRuntime, webS
   const bounded = (runtime.maxResponseSize ?? 0) > 0 || (runtime.maxErrorSize ?? 0) > 0;
   return [
     ...ops.flatMap(multipartResponseImports),
+    ...ops.flatMap(xmlImports),
+    ...ops.flatMap(mergePatchImports),
+    ...(ops.some((op) => xmlImports(op).length > 0) ? ["io.ktor.http.ContentType"] : []),
     ...ops.flatMap(operation => responseStreams(operation).flatMap(stream => stream.type.imports)),
     ...(ops.some((op) => op.responses.some((response) => response.body?.multipart)) ? ir.serializers.map((fqn) => `${ir.modelsPackage}.${fqn.slice(fqn.lastIndexOf(".") + 1)}Serializer`) : []),
     ...(bounded ? ops.flatMap((op) => op.responses.flatMap((response) => response.body?.imports ?? [])) : []),
@@ -106,13 +111,24 @@ function groupImports(ir: KotlinIR, group: KtGroup, runtime: ClientRuntime, webS
   ];
 }
 
+/** features.head-as-boolean: a HEAD operation without response headers returns whether the resource exists. */
+function headAsBoolean(op: KtOperation): KtOperation & { headBoolean?: true } {
+  if (op.verb !== "head" || op.result.kind !== "single" || op.result.type.text !== "Unit" || webSocketOperation(op)) return op;
+  return { ...op, headBoolean: true, result: { ...op.result, type: { text: "Boolean", imports: [], nullable: false } } };
+}
+
 export function planClientFiles(
   ir: KotlinIR,
   options: KtorClientOptions,
   program: Program,
   runtime: ClientRuntime = DEFAULT_CLIENT_RUNTIME,
 ): FileSpec[] {
-  const services = ir.services.filter((s) => s.groups.length > 0);
+  const helped = (op: KtOperation) => {
+    const result = runtime.headAsBoolean ? headAsBoolean(op) : op;
+    return runtime.requestHelpers ? withRequestHelpers(result, (reason) => reportDiagnostic(program, { code: "unsupported-feature", format: { key: "request-helpers", reason }, target: NoTarget })) : result;
+  };
+  const services = ir.services.filter((s) => s.groups.length > 0)
+    .map((s) => (runtime.headAsBoolean || runtime.requestHelpers ? { ...s, groups: s.groups.map((g) => ({ ...g, operations: g.operations.map(helped) })) } : s));
   if (services.length === 0) return [];
   const pkg = options.package ?? `${ir.basePackage}.client`;
   const dir = `client/${pkg.replaceAll(".", "/")}`;
@@ -133,7 +149,9 @@ export function planClientFiles(
   const serializers = allOps.some(usesSerializers);
   const jsonPartSerializers = multipartBodies.some((b) => (b.parts ?? []).some((p) => p.kind === "json" && serializerExpr(p.type)));
   // Multipart JSON parts, JSON events and explicitly serialized bodies read the defaults' Json from the client (apiJson).
-  const apiJson = bounded || multipart || multipartResponses || jsonLines || streams.events.some(usesJson) || serializers;
+  const mergePatch = allOps.some((op) => (op.body as MergePatchBody | undefined)?.mergePatch);
+  const conditions = [...new Set(allOps.flatMap((op) => (op as HelpedOperation).conditions?.params.map((c) => c.field) ?? []))];
+  const apiJson = mergePatch || bounded || multipart || multipartResponses || jsonLines || streams.events.some(usesJson) || serializers;
   const auths = new Map<string, ServiceAuth | undefined>(services.map((s) => [s.id, runtime.auth ? serviceAuth(program, s) : undefined]));
   const used = [...auths.values()].filter((a): a is ServiceAuth => a !== undefined);
   // Paging helpers by operation id, planned once per group below (their names avoid the group's methods).
@@ -143,14 +161,20 @@ export function planClientFiles(
       const taken = new Set(group.operations.flatMap((op) => [op.name.replaceAll("`", ""), `${op.name.replaceAll("`", "")}Stream`]));
       for (const op of group.operations) {
         if (webSockets.has(op.id)) continue;
-        const plan = pagingPlan(op, taken);
+        const plan = pagingPlan(op, taken, runtime.pageLinks);
         if (plan && "reason" in plan) {
           reportDiagnostic(program, { code: "unsupported-paging", format: { operation: op.id, reason: `${plan.reason} (Kotlin Ktor client)` }, target: NoTarget });
-        } else if (plan) paging.set(op.id, plan);
+        } else if (plan) {
+          paging.set(op.id, plan);
+          if (plan.strategy && (op as HelpedOperation).conditions && !plan.conditions) {
+            const reason = `the paging methods of '${op.id}': a required condition header cannot apply to the first page only, so every page sends it`;
+            reportDiagnostic(program, { code: "unsupported-feature", format: { key: "request-helpers", reason }, target: NoTarget });
+          }
+        }
       }
     }
   }
-  const pageLinks = [...paging.values()].some((p) => p.strategy === "link");
+  const pageLinks = [...paging.values()].some((p) => p.nextPage);
   const basic = used.some((a) => a.basic);
   const custom = used.some((a) => a.custom);
   const files: FileSpec[] = [
@@ -213,8 +237,10 @@ export function planClientFiles(
             ...(used.length > 0
               ? ["io.ktor.client.request.HttpRequestBuilder", "io.ktor.client.request.cookie", "io.ktor.http.HttpHeaders"]
               : []),
+            ...(allOps.some(readsXml) ? ["io.ktor.http.charset"] : []),
             ...(jsonPartSerializers ? ["kotlinx.serialization.KSerializer"] : []),
             ...(pageLinks ? ["io.ktor.http.URLBuilder"] : []),
+            ...(mergePatch ? ["io.ktor.http.content.TextContent", "kotlinx.serialization.json.JsonElement", "kotlinx.serialization.json.JsonNull", "kotlinx.serialization.json.JsonObject"] : []),
             ...(ir.serializersModule ? [ir.serializersModule] : []),
           ],
           pkg,
@@ -230,7 +256,11 @@ export function planClientFiles(
         maxResponseSize: runtime.maxResponseSize ?? 0,
         maxErrorSize: runtime.maxErrorSize ?? 0,
         jsonPartSerializers,
+        xml: allOps.some(readsXml),
         pageLinks,
+        mergePatch,
+        ...(ir.versionSegment ? { versionSegment: ir.versionSegment } : {}),
+        retry: runtime.retry,
         fileParts,
         apiJson,
         ...(ir.serializersModule ? { serializersModule: ir.serializersModule.slice(ir.serializersModule.lastIndexOf(".") + 1) } : {}),
@@ -248,6 +278,15 @@ export function planClientFiles(
       },
     },
   ];
+  if (conditions.length > 0) {
+    const date = conditionDateImports(allOps);
+    files.push({
+      path: `${dir}/RequestConditions.kt`,
+      template: "kotlin/file",
+      data: { package: pkg, imports: organizeImports(date ?? [], pkg), body: "ktor-client/request-conditions", dates: date !== undefined },
+    });
+    if (!date) for (const op of allOps as HelpedOperation[]) if (op.conditions) op.conditions.undeclared = op.conditions.undeclared.filter((f) => !f.endsWith("Since"));
+  }
   // Groups with a single server-sent event stream take the API client's `sseReconnect`.
   const sseGroup = (group: (typeof services)[number]["groups"][number]) => group.operations.some((op) => isSse(op) && !webSockets.has(op.id) && op.result.kind === "single");
   for (const service of services) {
@@ -293,7 +332,7 @@ export function planClientFiles(
           imports: organizeImports([
             ...groupImports(ir, group, runtime, webSockets, apiVersionOf(ir, options, service, group)),
             ...group.operations.flatMap((op) => paging.get(op.id)?.imports ?? []),
-            ...(group.operations.some((op) => paging.get(op.id)?.strategy === "link") ? ["io.ktor.http.HttpMethod", "io.ktor.client.call.body", `${ir.apiPackage}.ApiException`, "io.ktor.http.isSuccess"] : []),
+            ...(group.operations.some((op) => paging.get(op.id)?.nextPage) ? ["io.ktor.http.HttpMethod", "io.ktor.client.call.body", `${ir.apiPackage}.ApiException`, "io.ktor.http.isSuccess"] : []),
           ], pkg),
           body: "ktor-client/client",
           group,
@@ -304,6 +343,7 @@ export function planClientFiles(
           auth: auth?.className,
           apiVersion: apiVersionOf(ir, options, service, group),
           sseReconnect: sseGroup(group),
+          retry: runtime.retry,
         },
       });
     }
@@ -328,6 +368,8 @@ export function planClientFiles(
         openTelemetry: runtime.openTelemetry === true,
         webSockets: service.groups.some((group) => group.operations.some((op) => webSockets.has(op.id))),
         json: clientJsonExpr(ir, runtime),
+        retry: runtime.retry,
+        serverUrls: runtime.serverUrl === false ? undefined : serverUrls(service),
         jsonName: `${service.name}Json`,
         apiJson,
         auth,

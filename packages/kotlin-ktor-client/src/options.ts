@@ -22,6 +22,28 @@ export const ktorClientFeatures = defineFeatures({
     default: true,
     description: "Generate a <Service>Auth credential-provider parameter from @useAuth.",
   },
+  retry: {
+    default: false,
+    description:
+      "Generate RetryPolicy and a retry constructor parameter: idempotent requests failing with 408, 429, 500, 502, 503, 504 or a connection error are sent again with exponential backoff, jitter and Retry-After.",
+  },
+  "server-url": {
+    default: true,
+    description: "Generate <Service>Servers (URLs of the declared @server, with typed variables) and default the client's baseUrl to the first one when it needs no argument.",
+  },
+  "page-links": {
+    default: false,
+    description: "Add <op>PrevPage, <op>FirstPage and <op>LastPage to @list operations whose response has those links.",
+  },
+  "head-as-boolean": {
+    default: false,
+    description: "HEAD operations without response headers return a Boolean: true for 2xx, false for 404; other statuses throw.",
+  },
+  "request-helpers": {
+    default: false,
+    description:
+      "Request helpers: an overload taking RequestConditions for operations with conditional headers (If-Match, …), Repeatability-Request-ID and -First-Sent filled in when left out, and a parameter naming the properties an application/merge-patch+json body sets to null.",
+  },
   opentelemetry: {
     default: false,
     description:

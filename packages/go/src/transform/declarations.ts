@@ -11,6 +11,7 @@ import { atLeastGo, MINIMUM_GO_VERSION, supportedGoVersion } from "../version.js
 import type { GoDecl, GoEnum, GoField, GoIR, GoStruct, GoUnionTag } from "./model.js";
 import { apiTypeUsage, goType, goTypeName, isEnumUnion, pointer, typeIndex } from "./type-map.js";
 import { unsupported } from "./diagnostics.js";
+import { usesBytesText, xmlModels } from "./xml.js";
 import { discriminatorTags, isDiscriminated, unionDeclaration } from "./unions.js";
 
 const MODEL_RUNTIME_NAMES = [
@@ -26,6 +27,44 @@ const OPTIONAL_PRESENCE_GO_VERSION = "1.24";
 
 type ReserveName = ((name: string, owner: string) => void) & { owner?: (name: string) => string | undefined };
 type EnumSource = Extract<TypeIR, { kind: "enum" | "union" }>;
+
+/** Whether the models package declares a type. */
+function isDeclared(source: TypeIR): boolean {
+  // @events unions only type SSE streams, which Go targets reject as operations.
+  if (source.kind === "union" && source.events) return false;
+  // Multipart body models become per-operation form structs in the HTTP packages.
+  if (source.kind === "model" && source.multipart) return false;
+  // A std `Record<T>` base only contributes its map: derived structs flatten it into `AdditionalProperties`.
+  return !(source.kind === "model" && source.namespace.join(".") === "TypeSpec" && source.id.startsWith("Record<"));
+}
+
+/**
+ * Types of different namespaces that share a Go name (after `type-names`) get the shortest namespace prefix telling
+ * them apart (`PetsItem`, `ToysItem`). Other names stay; names no prefix can tell apart are reported as duplicates.
+ */
+function qualifyTypeNames(api: ApiIR, options: GoOptions): GoOptions {
+  const declared = [...api.types.filter(isDeclared), ...(options.scalarStyle === "alias" ? api.customScalars : [])];
+  const groups = new Map<string, typeof declared>();
+  for (const type of declared) {
+    const name = goTypeName(type, options);
+    groups.set(name, [...(groups.get(name) ?? []), type]);
+  }
+  const taken = new Set(groups.keys());
+  const typeNames = { ...options.typeNames };
+  for (const [name, group] of [...groups].sort(([first], [second]) => first < second ? -1 : 1)) {
+    const movable = group.filter((type) => !Object.hasOwn(options.typeNames, type.id) && type.namespace.length > 0);
+    if (group.length < 2 || !movable.length) continue;
+    const depth = Math.max(...movable.map((type) => type.namespace.length));
+    for (let length = 1; length <= depth; length++) {
+      const names = movable.map((type) => `${goName(type.namespace.slice(-length).join(" "), options.naming)}${name}`);
+      if (new Set(names).size < names.length || names.some((item) => taken.has(item))) continue;
+      movable.forEach((type, index) => { typeNames[type.id] = names[index]!; });
+      for (const item of names) taken.add(item);
+      break;
+    }
+  }
+  return { ...options, typeNames };
+}
 
 function declarationNames(program: Program): ReserveName {
   const owners = new Map(MODEL_RUNTIME_NAMES.map((name) => [name, "generated models runtime"]));
@@ -62,7 +101,7 @@ function additionalField(model: ModelIR, api: ApiIR, program: Program, options: 
   return { type: goType(ref, api, "", program, `${model.id} additional properties`, options), ref };
 }
 
-function modelField(property: PropertyIR, api: ApiIR, program: Program, owner: string, options: GoOptions): GoField {
+function modelField(property: PropertyIR, api: ApiIR, program: Program, owner: string, options: GoOptions, xml: boolean): GoField {
   const id = `${owner}.${property.name}`;
   if (!validJSONTagName(property.wireName)) {
     unsupported(program, id, `encoding/json cannot use ${JSON.stringify(property.wireName)} as a struct tag name`);
@@ -70,7 +109,7 @@ function modelField(property: PropertyIR, api: ApiIR, program: Program, owner: s
   if (property.optional && property.type.kind === "nullable" && options.optionalPresence) {
     const inner = goType(property.type.of, api, "", program, id, options);
     return {
-      ...modelFieldInfo(property, options),
+      ...modelFieldInfo(property, options, xml),
       type: { text: `Optional[${inner.text}]`, pointer: false, imports: inner.imports ?? [] },
       presence: true,
     };
@@ -78,7 +117,7 @@ function modelField(property: PropertyIR, api: ApiIR, program: Program, owner: s
   const resolvedType = goType(property.type, api, "", program, id, options);
   const preservesAbsence = property.optional && options.optionalFields === "pointers";
   return {
-    ...modelFieldInfo(property, options),
+    ...modelFieldInfo(property, options, xml),
     type: preservesAbsence ? pointer(resolvedType) : resolvedType,
   };
 }
@@ -89,8 +128,9 @@ function withDocs(info: DocInfo): { docs?: string } {
   return docs ? { docs } : {};
 }
 
-function modelFieldInfo(property: PropertyIR, options: GoOptions): Omit<GoField, "type"> {
+function modelFieldInfo(property: PropertyIR, options: GoOptions, xml: boolean): Omit<GoField, "type"> {
   return {
+    ...(xml && property.xml ? { xml: property.xml } : {}),
     name: goName(property.name, options.naming),
     wireName: property.wireName,
     optional: property.optional,
@@ -103,7 +143,7 @@ function modelFieldInfo(property: PropertyIR, options: GoOptions): Omit<GoField,
 
 function modelFields(
   model: ModelIR, api: ApiIR, program: Program, options: GoOptions, validation: boolean, tags: GoUnionTag[],
-  additional: boolean,
+  additional: boolean, xml: boolean,
 ): GoField[] {
   const properties = new Map<string, PropertyIR>();
   for (const ancestor of modelAncestors(model, typeIndex(api))) {
@@ -112,7 +152,7 @@ function modelFields(
   // Discriminators are written by the tagged codec, not stored.
   const fields = [...properties.values()]
     .filter((property) => !tags.some((tag) => tag.name === property.name || tag.property === property.wireName))
-    .map((property) => modelField(property, api, program, model.id, options));
+    .map((property) => modelField(property, api, program, model.id, options, xml));
   const owners = new Map<string, string>();
   if (validation) owners.set("Validate", `${model.id} validation method`);
   if (tags.length || additional) for (const method of ["MarshalJSON", "UnmarshalJSON"]) owners.set(method, `${model.id} JSON codec`);
@@ -130,7 +170,7 @@ function modelFields(
 }
 
 function modelDeclaration(
-  model: ModelIR, api: ApiIR, program: Program, options: GoOptions, reserve: ReserveName, tags: GoUnionTag[],
+  model: ModelIR, api: ApiIR, program: Program, options: GoOptions, reserve: ReserveName, tags: GoUnionTag[], xml: boolean,
 ): GoStruct {
   const name = goTypeName(model, options);
   const meta = resolveMeta(declarationScopes(model.decorators, model.namespaceDecorators), "go");
@@ -140,7 +180,7 @@ function modelDeclaration(
   // Tuple items have no defaults, so tuples get no `New<Name>` constructor (it could clash with union constructors).
   const defaults = !tuple && (options.features?.at("defaults", meta, "model") ?? options.defaults);
   const additional = additionalField(model, api, program, options);
-  const fields = modelFields(model, api, program, options, validation, tags, additional !== undefined);
+  const fields = modelFields(model, api, program, options, validation, tags, additional !== undefined, xml);
   // Tuple items have no property decorators: a constrained custom scalar item carries its own constraints.
   if (tuple) {
     for (const field of fields) {
@@ -246,8 +286,9 @@ export function transformToGo(
   api: ApiIR,
   packageName: string,
   module: string,
-  options: GoOptions = resolveGoOptions({}),
+  configured: GoOptions = resolveGoOptions({}),
 ): GoIR {
+  const options = qualifyTypeNames(api, configured);
   validateModelsConfiguration(program, packageName, module, options);
   const reserve = declarationNames(program);
   const usage = apiTypeUsage(api, options);
@@ -260,19 +301,16 @@ export function transformToGo(
     for (const version of apiVersionConstants(api)) reserve(version.name, "generated API version constant");
   }
   const declarations: GoDecl[] = [];
+  const xml = xmlModels(api);
+  if (xml.size) for (const name of ["EncodeXML", "DecodeXML"]) reserve(name, "generated models runtime");
   const tags = discriminatorTags(api, program);
   for (const source of api.types) {
-    // @events unions only type SSE streams, which Go targets reject as operations.
-    if (source.kind === "union" && source.events) continue;
-    // Multipart body models become per-operation form structs in the HTTP packages.
-    if (source.kind === "model" && source.multipart) continue;
-    // A std `Record<T>` base only contributes its map: derived structs flatten it into `AdditionalProperties`.
-    if (source.kind === "model" && source.namespace.join(".") === "TypeSpec" && source.id.startsWith("Record<")) continue;
+    if (!isDeclared(source)) continue;
     reserve(goTypeName(source, options), source.id);
     if (source.kind === "model" && isDiscriminated(source)) {
       declarations.push(unionDeclaration(source, api, program, options, reserve));
     } else if (source.kind === "model") {
-      declarations.push(modelDeclaration(source, api, program, options, reserve, tags.get(source.id) ?? []));
+      declarations.push(modelDeclaration(source, api, program, options, reserve, tags.get(source.id) ?? [], xml.has(source.id)));
     } else if (source.kind === "enum" || isEnumUnion(source)) {
       declarations.push(enumDeclaration(source, program, options, reserve));
     } else {
@@ -288,5 +326,5 @@ export function transformToGo(
     else reserve(constructor, `${decl.id} constructor`);
   }
   declarations.push(...scalarAliases(api, program, options, reserve));
-  return { api, packageName, module, declarations, options, stringScalars: scalars, libraries: usage.libraryImports, wireTypes: wires };
+  return { api, packageName, module, declarations, options, stringScalars: scalars, libraries: usage.libraryImports, wireTypes: wires, xml: xml.size > 0, bytesText: usesBytesText(api) };
 }

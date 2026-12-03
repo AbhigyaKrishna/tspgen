@@ -40,7 +40,8 @@
     "@typespec/http": "^1.16.0",
     "@typespec/sse": "^0.86.0",
     "@typespec/streams": "^0.86.0",
-    "@typespec/versioning": ">=0.86.0 <1.0.0"
+    "@typespec/versioning": ">=0.86.0 <1.0.0",
+    "@typespec/xml": ">=0.86.0 <1.0.0"
   },
   "peerDependenciesMeta": {
     "@typespec/events": {
@@ -54,6 +55,9 @@
     },
     "@typespec/versioning": {
       "optional": true
+    },
+    "@typespec/xml": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -62,6 +66,7 @@
     "@typespec/http": "1.16.0",
     "@typespec/sse": "0.86.0",
     "@typespec/streams": "0.86.0",
-    "@typespec/versioning": "0.86.0"
+    "@typespec/versioning": "0.86.0",
+    "@typespec/xml": "0.86.0"
   }
 }

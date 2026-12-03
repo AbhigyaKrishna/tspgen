@@ -1,0 +1,114 @@
+"""Request helpers: conditional requests<%= it.repeatability ? ", repeatability headers" : "" %><%= it.mergePatch ? ", merge patches" : "" %>."""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime
+import email.utils
+import re
+import typing as _t
+import uuid
+
+<% if (it.mergePatch) { %>import pydantic as _p
+
+<% } %>from <%= it.modelsPackage %> import api as _api
+
+_CONDITIONS = {
+    "if-match": "if_match",
+    "if-none-match": "if_none_match",
+    "if-modified-since": "if_modified_since",
+    "if-unmodified-since": "if_unmodified_since",
+}
+
+
+@dataclasses.dataclass(frozen=True)
+class RequestConditions:
+    """When a request applies: ETags (one or several, quoted or not, or ``"*"``) and modification dates."""
+
+    if_match: str | _t.Sequence[str] | None = None
+    if_none_match: str | _t.Sequence[str] | None = None
+    if_modified_since: datetime.datetime | None = None
+    if_unmodified_since: datetime.datetime | None = None
+
+    @classmethod
+    def unchanged(cls, response: _api.Reply[_t.Any]) -> RequestConditions:
+        """Only if the resource is still as in ``response`` (its strong ETag, else its Last-Modified date)."""
+        etag, date = _validators(response)
+        if etag is not None and not etag.startswith("W/"):
+            return cls(if_match=etag)
+        if date is None:
+            raise ValueError("the response has no strong ETag and no Last-Modified date")
+        return cls(if_unmodified_since=date)
+
+    @classmethod
+    def changed(cls, response: _api.Reply[_t.Any]) -> RequestConditions:
+        """Only if the resource is no longer as in ``response`` (its ETag, else its Last-Modified date)."""
+        etag, date = _validators(response)
+        if etag is not None:
+            return cls(if_none_match=etag)
+        if date is None:
+            raise ValueError("the response has no ETag and no Last-Modified date")
+        return cls(if_modified_since=date)
+
+
+def _validators(response: _api.Reply[_t.Any]) -> tuple[str | None, datetime.datetime | None]:
+    headers = {key.lower(): str(value) for key, value in response.headers.items()}
+    date = headers.get("last-modified")
+    return headers.get("etag"), None if date is None else email.utils.parsedate_to_datetime(date)
+
+
+def _etag(value: str) -> str:
+    if value == "*" or re.fullmatch(r'(W/)?"[^"\x00-\x20\x7f]*"', value):
+        return value
+    if re.search(r'["\x00-\x20\x7f]', value):
+        raise ValueError(f"{value!r} is not an ETag")
+    return f'"{value}"'
+
+
+def _value(param: _api.Param, value: _t.Any) -> _t.Any:
+    """A condition as the parameter's declared type."""
+    if not isinstance(value, datetime.datetime):
+        return param.parse([", ".join(_etag(v) for v in ([value] if isinstance(value, str) else value))])
+    moment = (value if value.tzinfo else value.replace(tzinfo=datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+    try:
+        return param.parse([email.utils.format_datetime(moment, usegmt=True)])
+    except ValueError:
+        return param.parse([moment.isoformat()])
+
+
+def prepare(spec: _api.OperationSpec, args: _t.Mapping[str, _t.Any], conditions: RequestConditions | None = None) -> dict[str, _t.Any]:
+    """Arguments with the headers the caller left out; made once per call, so retries send the same values."""
+    args = dict(args)
+    given = {} if conditions is None else {key: value for key, name in _CONDITIONS.items() if (value := getattr(conditions, name)) is not None}
+    for param in spec.params:
+        if param.location != "header":
+            continue
+        key = param.wire.lower()
+        condition = given.pop(key, None)
+        if args.get(param.name) is None:
+            if condition is not None:
+                args[param.name] = _value(param, condition)
+            elif key == "repeatability-request-id":
+                args[param.name] = param.parse([str(uuid.uuid4())])
+            elif key == "repeatability-first-sent":
+                args[param.name] = _value(param, datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0))
+            elif not param.optional and key in _CONDITIONS:
+                raise TypeError(f"missing argument {param.name!r}")
+    if given:
+        raise ValueError(f"{spec.name} has no header {', '.join(given)}")
+    return args
+<% if (it.mergePatch) { %>
+
+_M = _t.TypeVar("_M", bound=_p.BaseModel)
+
+
+def with_null(patch: _M, *fields: str) -> _M:
+    """A copy of a JSON merge patch that sends ``null`` for these fields (the server removes them)."""
+    declared = type(patch).model_fields
+    for name in fields:
+        if name not in declared:
+            raise ValueError(f"{type(patch).__name__} has no field {name!r}")
+        if declared[name].is_required():
+            raise ValueError(f"{name!r} is required and cannot be removed")
+    return patch.model_copy(update=dict.fromkeys(fields))
+<% } %>

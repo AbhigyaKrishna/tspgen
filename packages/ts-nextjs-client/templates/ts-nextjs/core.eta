@@ -76,6 +76,10 @@ export interface ClientConfig {
   /** Validate response bodies with the generated zod schemas when available (default true). */
 <% } -%>
   validate?: boolean;
+<% if (it.features.retry) { -%>
+  /** Retry policy; nothing is retried when unset. */
+  retry?: RetryOptions;
+<% } -%>
 <% if (it.apiVersion) { -%>
   /**
    * Value of the <%= it.apiVersion.name %> <%= it.apiVersion.in === "header" ? "header" : "query parameter" %> of versioned services: the version the client was generated for unless set;
@@ -99,6 +103,10 @@ export interface NextFetchOptions {
   tags?: string[];
 }
 
+<% if (it.features.retry) { -%>
+<%~ include("ts-nextjs/retry-options", {}).trimEnd() %>
+
+<% } -%>
 /** Client-wide fetch options (init in ClientConfig): every RequestInit field but method, body, headers, signal and window. */
 export interface RequestDefaults extends Omit<RequestInit, "method" | "body" | "headers" | "signal" | "window"> {
   next?: NextFetchOptions;
@@ -108,7 +116,20 @@ export interface RequestDefaults extends Omit<RequestInit, "method" | "body" | "
 export interface RequestOptions extends RequestDefaults {
   signal?: AbortSignal;
   headers?: HeadersInit;
+<% if (it.features.retry) { -%>
+  /** Retry policy of this call (default: the client's). */
+  retry?: RetryOptions | false;
+<% } -%>
+<% if (it.helpers.conditions) { -%>
+  /** If-Match, If-None-Match, If-Modified-Since, If-Unmodified-Since of operations declaring them. */
+  conditions?: RequestConditions;
+<% } -%>
 }
+
+<% if (it.helpers.conditions || it.helpers.repeatability || it.helpers.patch) { -%>
+<%~ include("ts-nextjs/request-helpers", { helpers: it.helpers, zod: it.zod }).trimEnd() %>
+
+<% } -%>
 
 type Scalar = string | number | boolean<%= it.exact ? " | bigint" : "" %><%= it.dates ? " | Date" : "" %> | null | undefined;
 
@@ -123,6 +144,10 @@ export interface PartSpec {
   multi: boolean;
   /** Declared content type: given to untyped blobs of a file part; a JSON part's (application/json when absent). */
   contentType?: string;
+<% if (it.partEncode) { -%>
+  /** The value as sent (dates in their declared form). */
+  encode?: (value: unknown) => unknown;
+<% } -%>
 }
 <% } -%>
 
@@ -143,12 +168,16 @@ export interface RequestSpec {
   cookies?: Record<string, ParamValue>;
   body?: unknown;
   contentType?: string;
+<% if (it.helpers.conditions) { -%>
+  /** Conditional headers (lower case) the operation declares. */
+  conditions?: readonly string[];
+<% } -%>
 <% if (it.apiVersion) { -%>
   /** The API version the service was generated for (sent as <%= it.apiVersion.name %> unless the client's `apiVersion` says otherwise). */
   apiVersion?: string;
 <% } -%>
-<% if (it.streams || it.jsonLinesResponses || it.rawStreamResponses?.length) { -%>
-  /** Accept header, unless the call's headers set one (streamed responses). */
+<% if (it.streams || it.jsonLinesResponses || it.rawStreamResponses?.length || it.accepts) { -%>
+  /** Accept header, unless the call's headers set one<% if (!it.accepts) { %> (streamed responses)<% } %>. */
   accept?: string;
 <% } -%>
 <% if (it.sseOps) { -%>
@@ -162,6 +191,10 @@ export interface RequestSpec {
 <% if (it.jsonLinesRequests) { -%>
   /** JSON Lines body: `body` is an (async) iterable whose items are streamed one JSON value per line. */
   jsonLines?: boolean;
+<% if (it.itemEncode) { -%>
+  /** An item of a JSON Lines body as sent. */
+  encodeItem?: (item: unknown) => unknown;
+<% } -%>
 <% } -%>
 <% if (it.rawStreamRequests) { -%>
   /** Raw stream body: `body` yields byte or text chunks, sent as they come (text in the content type's charset). */
@@ -204,13 +237,16 @@ function encode(value: ParamValue): string | undefined {
  * with their name (the part name for a plain Blob) and, when untyped, the part's declared content type; multi
  * parts append every item; absent parts are skipped.
  */
-export function toFormData(value: object, parts: readonly PartSpec[]): FormData {
+export function toFormData(<%= it.partEncode ? "source" : "value" %>: object, parts: readonly PartSpec[]): FormData {
   const form = new FormData();
-  const record = value as Record<string, unknown>;
+  const record = <%= it.partEncode ? "source" : "value" %> as Record<string, unknown>;
   for (const part of parts) {
     const raw = record[part.key ?? part.name];
     if (raw === undefined || raw === null) continue;
-    for (const item of part.multi && Array.isArray(raw) ? raw : [raw]) {
+    for (const <%= it.partEncode ? "value" : "item" %> of part.multi && Array.isArray(raw) ? raw : [raw]) {
+<% if (it.partEncode) { -%>
+      const item: unknown = part.encode ? part.encode(value) : value;
+<% } -%>
       if (part.kind === "file") {
         const blob = item as Blob;
         const name = typeof File !== "undefined" && blob instanceof File ? blob.name : part.name;
@@ -268,9 +304,16 @@ function safeInit(options: RequestOptions): RequestOptions {
   delete rest["body"];
   delete rest["headers"];
   delete rest["window"];
+<% if (it.features.retry) { -%>
+  delete rest["retry"];
+<% } -%>
   return rest as RequestOptions;
 }
 
+<% if (it.features.retry) { -%>
+<%~ include("ts-nextjs/retry", {}).trimEnd() %>
+
+<% } -%>
 /** The URL (query parameters, query credentials) and headers (client, credentials, call, parameters, cookies) of a request. */
 async function target(config: ClientConfig, spec: RequestSpec, callHeaders: HeadersInit | undefined): Promise<{ url: URL; headers: Headers<%= it.auth ? "; schemes: string[]" : "" %><%= it.links ? "; sameOrigin: boolean" : "" %> }> {
   const url = <% if (it.links) { %>spec.link ? resolveLink(config.baseUrl, spec.path) : <% } %>resolveUrl(config.baseUrl, spec.path);
@@ -338,17 +381,20 @@ async function target(config: ClientConfig, spec: RequestSpec, callHeaders: Head
 
 <% if (it.auth) { -%>
 export function request(config: ClientConfig, spec: RequestSpec, options: RequestOptions = {}): Promise<Response> {
-  return send(config, spec, options, false);
+  return send(config, spec, <%= it.helpers.conditions ? "withConditions(options, spec.conditions)" : "options" %>, false);
 }
 
 /** Sends a request; on a 401 to one needing credentials, asks `onUnauthorized` and sends it once more (`retried`). */
 async function send(config: ClientConfig, spec: RequestSpec, options: RequestOptions, retried: boolean): Promise<Response> {
   const { url, headers, schemes<%= it.links ? ", sameOrigin" : "" %> } = await target(config, spec, options.headers);
 <% } else { -%>
-export async function request(config: ClientConfig, spec: RequestSpec, options: RequestOptions = {}): Promise<Response> {
+export async function request(config: ClientConfig, spec: RequestSpec, <%= it.helpers.conditions ? "callOptions" : "options" %>: RequestOptions = {}): Promise<Response> {
+<% if (it.helpers.conditions) { -%>
+  const options = withConditions(callOptions, spec.conditions);
+<% } -%>
   const { url, headers } = await target(config, spec, options.headers);
 <% } -%>
-<% if (it.streams || it.jsonLinesResponses || it.rawStreamResponses?.length) { -%>
+<% if (it.streams || it.jsonLinesResponses || it.rawStreamResponses?.length || it.accepts) { -%>
   if (spec.accept !== undefined && !headers.has("accept")) headers.set("accept", spec.accept);
 <% } -%>
 <% if (it.sseOps) { -%>
@@ -378,7 +424,7 @@ export async function request(config: ClientConfig, spec: RequestSpec, options: 
 <% if (it.jsonLinesRequests) { -%>
   } else if (spec.jsonLines) {
     headers.set("content-type", spec.contentType ?? "application/jsonl");
-    body = jsonLinesBody(spec.body as AsyncIterable<unknown> | Iterable<unknown>);
+    body = jsonLinesBody(spec.body as AsyncIterable<unknown> | Iterable<unknown><%= it.itemEncode ? ", spec.encodeItem" : "" %>);
     streamed = true;
 <% } -%>
 <% } -%>
@@ -411,20 +457,22 @@ export async function request(config: ClientConfig, spec: RequestSpec, options: 
   // A streamed request body needs half-duplex fetch (Node, Chromium over HTTP/2).
   if (streamed) (init as RequestInit & { duplex?: "half" }).duplex = "half";
 <% } -%>
+<% const once = it.otel ? "tracedFetch(config.fetch ?? fetch, url, init, headers, spec.route)" : "(config.fetch ?? fetch)(url, init)"; -%>
+<% const fetchCall = it.features.retry ? `withRetry(() => ${once}, spec.method, ${streaming ? "streamed || " : ""}init.body instanceof ReadableStream, init.signal, options.retry ?? config.retry)` : once; -%>
 <% if (it.auth) { -%>
-  const response = await <%~ it.otel ? "tracedFetch(config.fetch ?? fetch, url, init, headers, spec.route)" : "(config.fetch ?? fetch)(url, init)" %>;
+  const response = await <%~ fetchCall %>;
   // A streamed body cannot be sent twice.
   if (response.status !== 401 || retried || !spec.auth<% if (it.links) { %> || !sameOrigin<% } %> || !config.onUnauthorized<%= streaming ? " || streamed" : "" %>) return response;
   if ((await config.onUnauthorized({ response, method: spec.method, url: url.href, schemes })) === false) return response;
   await response.body?.cancel().catch(() => undefined);
   return send(config, spec, options, true);
 <% } else { -%>
-  return <%~ it.otel ? "tracedFetch(config.fetch ?? fetch, url, init, headers, spec.route)" : "(config.fetch ?? fetch)(url, init)" %>;
+  return <%~ fetchCall %>;
 <% } -%>
 }
 <% if (streaming) { -%>
 
-<%~ include("ts-nextjs/readers", { exact: it.exact, exported: false, reads: [], jsonLinesRequests: it.jsonLinesRequests, rawStreamRequests: it.rawStreamRequests, jsonLinesResponses: false, rawStreamResponses: [], sharedCharset: (it.rawStreamResponses ?? []).includes("text") }).trimEnd() %>
+<%~ include("ts-nextjs/readers", { exact: it.exact, itemEncode: it.itemEncode, partDecode: it.partDecode, exported: false, reads: [], jsonLinesRequests: it.jsonLinesRequests, rawStreamRequests: it.rawStreamRequests, jsonLinesResponses: false, rawStreamResponses: [], sharedCharset: (it.rawStreamResponses ?? []).includes("text") }).trimEnd() %>
 <% } -%>
 
 <% if (it.webSockets) { -%>
@@ -458,7 +506,25 @@ export async function parse<T>(config: ClientConfig, res: Response, schema?: Sch
 }
 <% } -%>
 
-<%~ include("ts-nextjs/readers", { exact: it.exact, exported: true, reads: it.reads ?? [], jsonLinesRequests: false, jsonLinesResponses: it.jsonLinesResponses, rawStreamResponses: it.rawStreamResponses ?? [], rawStreamRequests: false }) %>/** Whether the response is an RFC 9457 `application/problem+json` body. */
+<%~ include("ts-nextjs/readers", { exact: it.exact, itemEncode: it.itemEncode, partDecode: it.partDecode, exported: true, reads: it.reads ?? [], jsonLinesRequests: false, jsonLinesResponses: it.jsonLinesResponses, rawStreamResponses: it.rawStreamResponses ?? [], rawStreamRequests: false }) %><% if (it.xml) { -%>
+/** Reads an XML response body (`codec`: the schema decodes values, so it runs even with `validate: false`). */
+export async function parseXml<T>(config: ClientConfig, res: Response, xml: XmlBody, schema?: Schema<T>, codec = false): Promise<T> {
+  const body = decodeXml(xml, await res.text());
+  return schema && (codec || config.validate !== false) ? schema.parse(body) : (body as T);
+}
+
+/** An XML error body as its type; a body that is not that XML stays text. */
+export function xmlErrorBody(xml: XmlBody, body: unknown): unknown {
+  if (typeof body !== "string") return body;
+  try {
+    return decodeXml(xml, body);
+  } catch {
+    return body;
+  }
+}
+
+<% } -%>
+/** Whether the response is an RFC 9457 `application/problem+json` body. */
 function isProblem(res: Response): boolean {
   return (res.headers.get("content-type") ?? "").trim().toLowerCase().startsWith("application/problem+json");
 }

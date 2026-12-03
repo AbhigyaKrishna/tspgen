@@ -2,6 +2,7 @@ import type { LanguageModule } from "@abhigyakrishna/tspgen-core";
 import { resolve } from "node:path";
 import { pythonHelpers, pythonServerHelpers } from "./helpers.js";
 import { PYTHON_EMITTER, pythonFeatures, type ExtraPolicy, type PyLibraries } from "./lib.js";
+import { versionedPackage } from "./naming.js";
 import { transformToPython, type PyIR } from "./transform/index.js";
 
 /** Trailing whitespace dropped, at most two blank lines in a row, one final newline. */
@@ -25,12 +26,14 @@ export const pythonLanguage: LanguageModule<PyIR> = {
     streamingResponses: true,
     rawStreams: true,
     payloadVisibility: true,
+    xml: true,
   },
   templates: resolve(import.meta.dirname, "../templates"),
   helpers: { py: pythonHelpers, pyServer: pythonServerHelpers },
   transform: (api, ctx) =>
     transformToPython(ctx.program, api, {
-      package: String(ctx.options.package ?? "models"),
+      package: versionedPackage(String(ctx.options.package ?? "models"), ctx.options["all-versions"]),
+      ...(typeof ctx.options["all-versions"] === "string" ? { allVersions: ctx.options["all-versions"] } : {}),
       extra: (["allow", "forbid"].includes(String(ctx.options.extra)) ? ctx.options.extra : "ignore") as ExtraPolicy,
       features: ctx.features,
       libraries: {

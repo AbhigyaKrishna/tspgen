@@ -1,5 +1,5 @@
 import { defineFeatures } from "@abhigyakrishna/tspgen-core";
-import { goHTTPOptionsSchemaProperties, wireFeatures, type GoHTTPOptions } from "@abhigyakrishna/tspgen-go";
+import { goHTTPOptionsSchemaProperties, packageFiles, wireFeatures, type GoHTTPOptions } from "@abhigyakrishna/tspgen-go";
 
 export interface GoClientOptions extends GoHTTPOptions {
   "client-name"?: string;
@@ -9,6 +9,27 @@ export interface GoClientOptions extends GoHTTPOptions {
 
 export const goClientFeatures = defineFeatures({
   ...wireFeatures,
+  ...packageFiles,
+  retry: {
+    default: false,
+    description: "Generate RetryPolicy and Client.Retry (set by the constructor): retries 408, 429, 500, 502, 503, 504 and connection errors of idempotent requests with exponential backoff, jitter and Retry-After.",
+  },
+  "server-url": {
+    default: true,
+    description: "Generate DefaultBaseURL and ServerVariables from a declared @server; the constructor uses the default when its base URL is empty.",
+  },
+  "request-helpers": {
+    default: false,
+    description: "Generate WithIfMatch, WithIfNoneMatch, WithIfModifiedSince and WithIfUnmodifiedSince for declared conditional headers, fill in declared Repeatability-Request-ID and Repeatability-First-Sent headers (which also lets retries resend such requests), and add NullProperties to application/merge-patch+json requests.",
+  },
+  "page-links": {
+    default: false,
+    description: "Generate <Operation>PrevPage, FirstPage and LastPage for @list operations whose response has those links.",
+  },
+  "head-as-boolean": {
+    default: false,
+    description: "HEAD operations without response headers return a bool: true for 2xx, false for 404; other statuses are errors.",
+  },
   opentelemetry: {
     default: false,
     description: "Trace and measure requests with OpenTelemetry (go.opentelemetry.io/contrib otelhttp) when no HTTPClient is supplied. Requires Go 1.26 or newer.",

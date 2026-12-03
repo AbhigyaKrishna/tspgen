@@ -1,0 +1,9 @@
+// Command mockserver serves MockService; it accepts any credentials.
+func main() {
+	address := flag.String("addr", "127.0.0.1:8080", "address to listen on")
+	flag.Parse()
+	handler := server.NewHandler(server.MockService{}<% for (const scheme of it.schemes) { const extra = { bearer: ", _ string", apiKey: ", _ string", basic: ", _, _ string", custom: "" }[scheme.kind]; %>,
+		server.With<%= scheme.field %>(func(_ *http.Request<%~ extra %>) (context.Context, error) { return nil, nil })<% } %>)
+	log.Printf("mock server listening on http://%s", *address)
+	log.Fatal(http.ListenAndServe(*address, handler))
+}

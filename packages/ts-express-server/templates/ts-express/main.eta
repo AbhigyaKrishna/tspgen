@@ -1,0 +1,16 @@
+// A server answering with the sample values of mocks.ts; replace them with your own handlers.
+const app = express();
+<% for (const s of it.services) { if (!s.router) continue; -%>
+app.use(<%= s.router %>(<%= s.mocks %><%~ s.auth ? ", " + s.auth : "" %>));
+<% } -%>
+<% if (it.docs) { -%>
+app.use(createDocsRouter());
+<% } -%>
+
+const port = Number(process.env["PORT"] ?? 3000);
+const server = app.listen(port, () => console.log(`Listening on http://localhost:${port}`));
+<% for (const s of it.services) { if (!s.attach) continue; -%>
+<%= s.attach %>(server, <%= s.mocks %><%~ s.auth ? ", " + s.auth : "" %>);
+<% } -%>
+
+export { app, server };

@@ -1,4 +1,4 @@
-import type { TailcardParam } from "./paths.js";
+import type { PathExpansion, RoutedOperation, TailcardParam } from "./paths.js";
 import {
   camel,
   codecImports,
@@ -60,9 +60,24 @@ export function encode(expr: string, type: KtTypeUse): string {
   return paramEncode(expr, type);
 }
 
+/** Whether a request body is read as XML. */
+export function receivesXml(op: KtOperation): boolean {
+  return op.body?.type.xml !== undefined;
+}
+
+/** XML bodies of an operation: request, success and typed error bodies. */
+export function xmlTypes(op: KtOperation): KtTypeUse[] {
+  return [...(op.body ? [op.body.type] : []), ...responseBodies(op), ...op.errors.flatMap((e) => (e.body ? [e.body] : []))].filter((t) => t.xml);
+}
+
+/** A raw bytes response of a declared type other than Ktor's default for byte arrays. */
+export function rawBytesType(type: KtTypeUse, contentType: string | undefined): string | undefined {
+  return type.text === "ByteArray" && contentType && /^[\w.+-]+\/[\w.+-]+(\s*;.*)?$/.test(contentType) && contentType !== "application/octet-stream" ? contentType : undefined;
+}
+
 /** A JSON request body read with `receiveJson` and an explicit serializer (see `serializerExpr`). */
 function jsonBody(body: KtBody): boolean {
-  return isJsonContentType(body.contentType) && serializerExpr(body.type) !== undefined;
+  return !body.type.xml && isJsonContentType(body.contentType) && serializerExpr(body.type) !== undefined;
 }
 
 /** The request body is read with `receiveJson` and an explicit serializer (see `serializerExpr`). */
@@ -79,13 +94,13 @@ function responseBodies(op: KtOperation): KtTypeUse[] {
 
 /** Some success body is written with `respondJson` and an explicit serializer. */
 export function respondsJson(op: KtOperation): boolean {
-  return responseBodies(op).some((t) => serializerExpr(t) !== undefined);
+  return responseBodies(op).some((t) => !t.xml && serializerExpr(t) !== undefined);
 }
 
 /** Imports of the explicit serializers an operation's routes use for its request and response bodies. */
 export function bodySerializerImports(op: KtOperation): string[] {
-  return [...(receivesJson(op) ? serializerImports(op.body!.type) : []), ...responseBodies(op).flatMap((type) => [
-    ...serializerImports(type), ...(type.multipart?.parts.flatMap((part) => [...codecImports(part.type), ...serializerImports(part.type)]) ?? []),
+  return [...(receivesJson(op) || receivesXml(op) ? [...serializerImports(op.body!.type), ...(op.body!.type.xml?.imports ?? [])] : []), ...responseBodies(op).flatMap((type) => [
+    ...serializerImports(type), ...(type.xml?.imports ?? []), ...(type.multipart?.parts.flatMap((part) => [...codecImports(part.type), ...serializerImports(part.type)]) ?? []),
   ])];
 }
 
@@ -148,6 +163,8 @@ export function resourceSerializedClasses(op: KtOperation): string[] {
 export function needsDslRoute(op: KtOperation): boolean {
   return Boolean(
     (op as Partial<ServerOperation>).webSocket ||
+    (op as Partial<ServerOperation>).dispatch ||
+    (op as RoutedOperation).dslRoute ||
     op.params.some((parameter) =>
       requiresWireCodec(parameter.type) ||
       (parameter.location === "query" && !parameter.explode && listElement(parameter.type) !== undefined),
@@ -160,6 +177,34 @@ function requiresWireCodec(type: KtTypeUse): boolean {
     type.underlying && requiresWireCodec(type.underlying) || type.element && requiresWireCodec(type.element));
 }
 
+/** The value of a literal Accept or Content-Type header the route itself has checked already. */
+function fixedHeader(op: ServerOperation, p: KtParam): string | undefined {
+  if (p.location !== "header" || p.optional || p.literals?.length !== 1) return undefined;
+  const name = p.wireName.toLowerCase();
+  const checked = (name === "accept" && op.dispatch?.accept) || (name === "content-type" && (op.dispatch?.contentType || receivesXml(op)));
+  return checked ? p.literals[0] : undefined;
+}
+
+/** A list or map path parameter read back from its RFC 6570 expansion. */
+function expandedPath(p: KtParam, { operator, explode }: PathExpansion, item: KtTypeUse | undefined): string {
+  const wire = str(p.wireName);
+  const tail = (p as TailcardParam).tailcard;
+  const separator = explode && (operator === "." || operator === ";") ? operator : ",";
+  const raw = tail
+    ? `call.parameters.getAll(${wire})?.takeIf { it.isNotEmpty() }`
+    : `call.parameters[${wire}]?.takeIf { it.isNotEmpty() }?.split(${str(separator)})`;
+  const steps: string[] = [];
+  if (item) {
+    if (explode && operator === ";") steps.push(`map { it.removePrefix(${str(`${p.wireName}=`)}) }`);
+    const convertItem = convert("it", wire, item, false);
+    if (convertItem !== "it") steps.push(`map { ${convertItem} }`);
+  } else {
+    steps.push(`decodePathMap<${p.type.text.replace(/\?$/, "")}>(${wire}, ${explode})`);
+  }
+  const value = [raw, ...steps].join("?.");
+  return p.optional ? value : `(${value}).required(${wire})`;
+}
+
 /** Exposed to templates as `it.h.ktorServer`. */
 export const ktorServerHelpers = {
   needsDslRoute,
@@ -168,11 +213,33 @@ export const ktorServerHelpers = {
     return name ? `HttpStatusCode.${name}` : `HttpStatusCode.fromValue(${code})`;
   },
 
+  /** Checks of the request parameters, without those of headers the route has checked already. */
+  paramChecks(op: ServerOperation): string[] {
+    return op.params.flatMap((p) => (fixedHeader(op, p) === undefined ? (p.checks ?? []) : []));
+  },
+
+  /** Wrapper calls selecting a route among those sharing its path and method, outermost first. */
+  selectors(op: ServerOperation): string[] {
+    const { accept, contentType } = op.dispatch ?? {};
+    return [
+      ...(contentType ? [`consumes(${contentType.map(str).join(", ")})`] : []),
+      ...(accept ? [`produces(${accept.map(str).join(", ")})`] : []),
+    ];
+  },
+
+  httpMethod(verb: string): string {
+    return `HttpMethod.${verb.charAt(0).toUpperCase()}${verb.slice(1)}`;
+  },
+
   /** Kotlin expression reading and converting a request parameter inside a route handler. */
-  paramExpr(p: KtParam): string {
+  paramExpr(p: KtParam, op?: ServerOperation): string {
+    const fixed = op && fixedHeader(op, p);
+    if (fixed !== undefined) return str(fixed);
     const wire = str(p.wireName);
     const source = `call.${SOURCES[p.location]}(${wire})`;
     const item = p.type.encodedParam ? undefined : listElement(p.type);
+    const expansion = p.location === "path" ? (p as TailcardParam).expansion : undefined;
+    if (expansion) return expandedPath(p, expansion, item);
     if (item) {
       const mapped = converter(item) ? `.map { ${convert("it", wire, item, false)} }` : "";
       if (p.location === "query" && p.explode) {
@@ -202,6 +269,11 @@ export const ktorServerHelpers = {
   },
 
   bodyExpr(body: KtBody): string {
+    if (body.type.xml) {
+      const type = body.type.text.replace(/\?$/, "");
+      const serializer = serializerExpr({ ...body.type, text: type, nullable: false });
+      return `call.receiveXml${body.optional ? "OrNull" : ""}${serializer ? `(${body.type.xml.expr}, ${serializer})` : `<${type}>(${body.type.xml.expr})`}`;
+    }
     if (body.rawStream) return `call.${body.rawStream === "bytes" ? "receiveRawBytes" : "receiveRawText"}(${str(body.contentType)})`;
     if (body.jsonLines) return `call.receiveJsonLines(${jsonSerializer(body.jsonLines)})`;
     if (jsonBody(body)) return `call.receiveJson(${serializerExpr(body.type)})`;
@@ -217,7 +289,13 @@ export const ktorServerHelpers = {
    * The statement responding with `value` of `type`: through its explicit serializer (`respondJson`) when its JSON
    * form needs one (see `serializerExpr`), else Ktor's content negotiation.
    */
-  respond(status: string, type: KtTypeUse, value: string): string {
+  respond(status: string, type: KtTypeUse, value: string, contentType?: string): string {
+    if (type.xml) {
+      const explicit = serializerExpr(type);
+      return `call.respondXml(${status}, ${str(type.xml.contentType)}, ${type.xml.expr}, ${explicit ? `${explicit}, ` : ""}${value})`;
+    }
+    const bytes = rawBytesType(type, contentType);
+    if (bytes) return `call.respondBytes(${value}, ContentType.parse(${str(bytes)}), ${status})`;
     if (type.multipart) return multipartResponse(status, type, value);
     if (type.file) return `call.respondFile(${status}, ${value})`;
     const serializer = serializerExpr(type);

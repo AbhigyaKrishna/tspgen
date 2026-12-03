@@ -8,6 +8,9 @@ let consumer = "consume";
 while (taken.has(consumer)) consumer += "Socket";
 -%>
     suspend fun <%= op.name %>(<%= signature %><%= signature ? ", " : "" %><%= consumer %>: suspend (io.ktor.client.plugins.websocket.DefaultClientWebSocketSession) -> Unit) {
+<% for (const line of c.fillLines(op)) { -%>
+        <%~ line %>
+<% } -%>
 <% for (const check of op.params.flatMap(p => p.checks ?? [])) { -%>
         <%~ check %>
 <% } -%>
@@ -31,3 +34,6 @@ while (taken.has(consumer)) consumer += "Socket";
 <% } -%>
         }, <%= consumer %>)
     }
+<% if (op.conditions) { -%>
+<%~ include("ktor-client/conditional", { h: it.h, op, name: op.name, note: ", sent with the handshake", tailDecl: consumer + ": suspend (io.ktor.client.plugins.websocket.DefaultClientWebSocketSession) -> Unit", tailArg: consumer }) -%>
+<% } -%>

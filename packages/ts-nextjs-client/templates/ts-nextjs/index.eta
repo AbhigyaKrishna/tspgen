@@ -2,7 +2,7 @@
 <% for (const spec of it.exports) { -%>
 export * from "<%= spec %>";
 <% } -%>
-<% for (const s of it.services) { const auth = it.auth[s.id]; const config = auth ? `ClientConfig<${n.names.auth(s)}>` : "ClientConfig"; -%>
+<% for (const s of it.services) { const auth = it.auth[s.id]; const base = auth ? `ClientConfig<${n.names.auth(s)}>` : "ClientConfig"; const server = it.servers[s.id]; const config = server ? n.names.clientConfig(s) : base; -%>
 <% if (auth) { -%>
 
 /** Credential providers of the <%= s.name %> API, by auth scheme id (`auth` in the client config). */
@@ -14,20 +14,29 @@ export interface <%= n.names.auth(s) %> {
 }
 <% } -%>
 
+<% if (server) { -%>
+
+/** Configuration of {@link <%= n.names.apiClient(s) %>}: its base URL defaults to the service's @server URL. */
+export type <%= config %> = Omit<<%~ base %>, "baseUrl"> & <%~ server.members %>;
+<% } -%>
+
 <% if (s.docs) { %><%~ it.h.jsdoc(s.docs) %><% } else { %>/** Entry point for the <%= s.name %> API. */
 <% } %>export class <%= n.names.apiClient(s) %> {
 <% for (const g of s.groups) { -%>
   readonly <%= n.names.groupProperty(g) %>: <%= n.names.groupClass(g) %>;
 <% } -%>
 
-  constructor(config: <%~ config %>) {
+  constructor(config: <%~ config %><%= server && !server.required ? " = {}" : "" %>) {
+<% if (server) { -%>
+    const resolved = { ...config, baseUrl: <%~ server.expr("config") %> };
+<% } -%>
 <% for (const g of s.groups) { -%>
-    this.<%= n.names.groupProperty(g) %> = new <%= n.names.groupClass(g) %>(config);
+    this.<%= n.names.groupProperty(g) %> = new <%= n.names.groupClass(g) %>(<%= server ? "resolved" : "config" %>);
 <% } -%>
   }
 }
 
-export function <%= n.names.factory(s) %>(config: <%~ config %>): <%= n.names.apiClient(s) %> {
+export function <%= n.names.factory(s) %>(config: <%~ config %><%= server && !server.required ? " = {}" : "" %>): <%= n.names.apiClient(s) %> {
   return new <%= n.names.apiClient(s) %>(config);
 }
 <% } -%>

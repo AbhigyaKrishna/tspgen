@@ -58,15 +58,16 @@ describe("Go Gin server", () => {
     expect(execFileSync("gofmt", { input: outputs["server/server.go"], encoding: "utf8" })).toBe(outputs["server/server.go"]);
   });
 
-  it("rejects routes that Gin cannot represent", async () => {
+  it("skips routes that Gin cannot represent", async () => {
     const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", options).compileAndDiagnose(`
       @service namespace S;
       model Result { ok: boolean; }
-      @get @route("/files/{name}.json") op read(@path name: string): Result;
+      @get @route("/files:list/{name}") op read(@path name: string): Result;
     `);
     expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-go/unsupported-operation");
     expect(diagnostics.map((d) => d.message)).toEqual(expect.arrayContaining([expect.stringContaining("whole segment")]));
-    expect(outputs["server/server.go"]).toBeUndefined();
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(outputs["server/server.go"]).not.toContain("SRead");
   });
 
   it.each([

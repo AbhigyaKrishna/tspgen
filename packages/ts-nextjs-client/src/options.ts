@@ -30,9 +30,32 @@ export const nextClientFeatures = defineFeatures({
     description:
       "Flat style: check request bodies, query objects and constrained path parameters with zod before fetch; needs features.zod on the TypeScript emitter.",
   },
+  "qualified-names": {
+    default: false,
+    description: "Flat style: operations of one service sharing a name are prefixed with their interface's name (widgetsGet) instead of being an error.",
+  },
   "error-getters": {
     default: true,
     description: "Flat style: isUnauthorized/isForbidden/isNotFound/isConflict getters on the error class.",
+  },
+  "page-links": {
+    default: false,
+    description:
+      "<op>PrevPage / <op>FirstPage / <op>LastPage methods fetching the page a page's @prevLink / @firstLink / @lastLink points to, for @list operations following next links (needs paging).",
+  },
+  retry: {
+    default: false,
+    description:
+      "retry option (client config and per call): retries 408/429/500/502/503/504 answers and connection errors with exponential backoff and jitter, honouring Retry-After; idempotent methods only unless unsafeMethods, never streamed bodies. Off until the option is set.",
+  },
+  "head-as-boolean": {
+    default: false,
+    description: "HEAD operations return a boolean: true for 2xx, false for 404; other statuses throw. Response headers are not returned.",
+  },
+  "request-helpers": {
+    default: false,
+    description:
+      "conditions call option (If-Match / If-None-Match / If-Modified-Since / If-Unmodified-Since from ETags and dates) for operations declaring those headers; Repeatability-Request-ID / Repeatability-First-Sent filled in when left out, the same in every retry; application/merge-patch+json bodies take null for any property (removes it).",
   },
   opentelemetry: {
     default: false,

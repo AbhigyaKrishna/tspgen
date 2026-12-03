@@ -16,7 +16,7 @@
 <% if (it.authCombinations?.length) { -%>
     application.plugin(Authentication).configure { installAuthCombinations(setOf(<%~ it.authCombinations.map((n) => it.h.str(n)).join(", ") %>)) }
 <% } -%>
-<% for (const op of u.operations) { const [auth] = it.extras[op.id].auth; const route = include("ktor-server/routes/resources-route", { op, unit: u, options: it.options, h: it.h }); -%>
+<% for (const op of u.operations) { const [auth] = it.extras[op.id].auth; for (const path of op.routePaths ?? [op.path]) { const route = include("ktor-server/routes/resources-route", { op, path, unit: u, options: it.options, h: it.h }); -%>
 <% if (auth) { -%>
     <%~ auth %> {
 <%~ it.h.indent(route, "    ") %>
@@ -24,5 +24,5 @@
 <% } else { -%>
 <%~ route %>
 <% } -%>
-<% } -%>
+<% } } -%>
 }

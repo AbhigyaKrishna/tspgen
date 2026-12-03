@@ -1,0 +1,29 @@
+# <%= it.artifact %>
+
+Generated Kotlin code<%= it.services.length ? " for the " + it.services.join(", ") + " API" + (it.services.length > 1 ? "s" : "") : "" %>. Do not edit it; regenerate it from the TypeSpec source.
+
+## Install
+
+```kotlin
+dependencies {
+    implementation("<%= it.group %>:<%= it.artifact %>:<%= it.version %>")
+}
+```
+
+Publish with `gradle publishToMavenLocal`, or add a repository to the `publishing` block and run `gradle publish`.
+<% if (it.client) { -%>
+
+## Client
+
+Add a Ktor client engine, for example `io.ktor:ktor-client-cio`.
+
+<% for (const s of it.services) { -%>
+- `<%= s %>ApiClient`: call `<%= s.charAt(0).toLowerCase() + s.slice(1) %>Defaults()` in the `HttpClient` configuration
+<% } -%>
+<% } -%>
+<% if (it.server) { -%>
+
+## Server
+
+Add a Ktor server engine, for example `io.ktor:ktor-server-cio`, and implement the generated service interfaces.
+<% } -%>

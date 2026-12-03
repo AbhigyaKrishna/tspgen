@@ -1,5 +1,8 @@
 <% const r = it.op.result; const c = it.h.ktorClient; const httpRef = c.httpExpr(it.op, it.group); -%>
-<% if (r.kind === "single") { -%>
+<% if (it.op.headBoolean) { -%>
+        if (response.status.isSuccess()) return<%= it.returnLabel ?? "" %> true
+        if (response.status.value == 404) return<%= it.returnLabel ?? "" %> false
+<% } else if (r.kind === "single") { -%>
         if (response.status.isSuccess()) {
             return<%= it.returnLabel ?? "" %><%~ r.type.text === "Unit" ? "" : " " + c.bodyRead(r.type, it.bounded, httpRef) %>
         }

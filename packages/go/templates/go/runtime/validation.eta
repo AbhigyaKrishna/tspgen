@@ -3,6 +3,7 @@ import (
 	"encoding"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"

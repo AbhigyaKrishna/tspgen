@@ -1,4 +1,5 @@
-<% const p = it.paging; const op = it.op; const c = it.h.ktorClient; const auth = it.extras[op.id].auth; const FLOW = "kotlinx.coroutines.flow.Flow"; -%>
+<% const p = it.paging; const op = it.op; const c = it.h.ktorClient; const auth = it.extras[op.id].auth; const FLOW = "kotlinx.coroutines.flow.Flow"; const cast = p.cast ? " as " + p.pageType : ""; -%>
+<% if (p.strategy) { -%>
 
     /**
 <% if (p.strategy === "link") { -%>
@@ -11,24 +12,33 @@
      * Every page of [<%= op.name %>], advancing the <%= p.strategy === "offset" ? "offset by each page's item count" : "page index by one" %> until a page
      * is empty<%= p.pageSize ? " or shorter than the page size" : "" %>.
 <% } -%>
+<% if (p.firstPageOnly.length > 0) { -%>
+     * Conditions (<%= p.firstPageOnly.join(", ") %>) are sent with the first page only: an ETag or date identifies one page.
+<% } -%>
      */
     fun <%= p.pages %>(<%= c.signature(op) %>): <%= FLOW %><<%~ p.pageType %>> = flow {
 <% if (p.strategy === "link") { -%>
-        var currentPage = <%= op.name %>(<%~ p.args() %>)
+        var currentPage = <%= op.name %>(<%~ p.args() %>)<%= cast %>
         emit(currentPage)
         val seenLinks = HashSet<String>()
         while (true) {
             val nextLink = <%~ p.next.expr("currentPage") %><%= p.next.nullable ? "?" : "" %>.toString()<%= p.next.nullable ? " ?: break" : "" %>
             if (nextLink.isEmpty()) break
             check(seenLinks.add(nextLink)) { "<%= op.name.replaceAll("`", "") %> returned the next link $nextLink twice" }
-            currentPage = <%= p.nextPage %>(nextLink<%= p.linkParams.map((n) => `, ${n}`).join("") %>)
+            currentPage = <%= p.nextPage %>(nextLink<%= p.linkParams.map((n) => `, ${p.firstPageOnly.includes(n) ? "null" : n}`).join("") %>)
             emit(currentPage)
         }
 <% } else if (p.strategy === "token") { -%>
         var pageCursor = <%~ p.initial %>
+<% if (p.firstPageOnly.length > 0) { -%>
+        var firstPage = true
+<% } -%>
         val seenTokens = HashSet<String>()
         while (true) {
-            val currentPage = <%= op.name %>(<%~ p.args("pageCursor") %>)
+            val currentPage = <%= op.name %>(<%~ p.args("pageCursor") %>)<%= cast %>
+<% if (p.firstPageOnly.length > 0) { -%>
+            firstPage = false
+<% } -%>
             emit(currentPage)
             val nextToken = <%~ p.next.expr("currentPage") %><%= p.next.nullable ? " ?: break" : "" %>
             if (nextToken.toString().isEmpty()) break
@@ -37,8 +47,14 @@
         }
 <% } else { -%>
         var pagePosition = <%~ p.initial %>
+<% if (p.firstPageOnly.length > 0) { -%>
+        var firstPage = true
+<% } -%>
         while (true) {
-            val currentPage = <%= op.name %>(<%~ p.args("pagePosition") %>)
+            val currentPage = <%= op.name %>(<%~ p.args("pagePosition") %>)<%= cast %>
+<% if (p.firstPageOnly.length > 0) { -%>
+            firstPage = false
+<% } -%>
             emit(currentPage)
             val pageCount = <%~ p.itemsOf("currentPage") %>.size
             if (pageCount == 0) break
@@ -54,9 +70,27 @@
     fun <%= p.items %>(<%= c.signature(op) %>): <%= FLOW %><<%~ p.itemType %>> = flow {
         <%= p.pages %>(<%~ p.args() %>).collect { itemsPage -> <%~ p.itemsOf("itemsPage") %>.forEach { emit(it) } }
     }
-<% if (p.strategy === "link") { const headers = op.params.filter((x) => p.linkParams.includes(x.name)); const nextLines = c.requestLines({ ...op, body: undefined }, it.apiVersion, it.group); const hasForward = nextLines.length > 0 || Boolean(auth); -%>
+<% if (p.conditions) { for (const [name, type] of [[p.pages, p.pageType], [p.items, p.itemType]]) { -%>
+<%~ include("ktor-client/conditional", { h: it.h, op, name, fn: "fun", returns: FLOW + "<" + type + ">", note: ", which apply to the first page only: an ETag or date identifies one page" }) -%>
+<% } } -%>
+<% } -%>
+<% const linkHeaders = op.params.filter((x) => p.linkParams.includes(x.name)); for (const l of p.links) { -%>
 
-    private suspend fun <%= p.nextPage %>(link: String<%= headers.map((x) => `, ${x.name}: ${x.type.text}`).join("") %>): <%~ p.pageType %> {
+    /** The <%= l.label %> page linked from [page]; null when it has no such link. */
+    suspend fun <%= l.name %>(page: <%~ p.pageType %><%= linkHeaders.map((x) => `, ${c.paramDecl(x)}`).join("") %>): <%~ p.pageType %>? {
+        val pageLink = <%~ l.expr("page") %><%= l.nullable ? "?" : "" %>.toString()<%= l.nullable ? ".orEmpty()" : "" %>
+        return if (pageLink.isEmpty()) null else <%= p.nextPage %>(pageLink<%= p.linkParams.map((n) => `, ${n}`).join("") %>)
+    }
+<% if (op.conditions) { -%>
+<%~ include("ktor-client/conditional", { h: it.h, op: { ...op, name: l.name, params: linkHeaders, body: undefined }, name: l.name, returns: p.pageType + "?", leadDecl: "page: " + p.pageType, leadArg: "page", note: " of the page the link points to" }) -%>
+<% } -%>
+<% } -%>
+<% if (p.nextPage) { const headers = op.params.filter((x) => p.linkParams.includes(x.name)); const nextLines = c.requestLines({ ...op, body: undefined }, it.apiVersion, it.group); const hasForward = nextLines.length > 0 || Boolean(auth); -%>
+
+    private suspend fun <%= p.nextPage %>(link: String<%= headers.map((x) => `, ${c.paramDecl(x, false)}`).join("") %>): <%~ p.pageType %> {
+<% for (const line of c.fillLines(op)) { -%>
+        <%~ line %>
+<% } -%>
 <% if (auth) { -%>
         val <%= auth.variable %> = AuthCall(<%~ auth.alternatives %>, <%~ auth.customAuth %>, <%~ auth.onUnauthorized %>)
 <% } -%>
@@ -64,7 +98,7 @@
 <% if (hasForward) { -%>
         val sameOrigin = isSameOrigin(this@<%= it.group.name %>Client.baseUrl, targetUrl)
 <% } -%>
-        return <%= auth ? auth.variable + ".retrying { " : "" %>executeApiRequest(this@<%= it.group.name %>Client.http, targetUrl, HttpMethod.Get, emptyList(), {
+        return <%= p.cast ? "(" : "" %><%= auth ? auth.variable + ".retrying { " : "" %>executeApiRequest<%~ p.cast ? "<" + p.cast + ">" : "" %>(this@<%= it.group.name %>Client.http, targetUrl, HttpMethod.Get, emptyList(), {
 <% if (hasForward) { -%>
             if (sameOrigin) {
 <% for (const line of nextLines) { -%>
@@ -80,6 +114,6 @@
             if (sameOrigin) <%= auth.variable %>.checkRetry(response)
 <% } -%>
 <%~ it.h.indent(include("ktor-client/response", { op, group: it.group, h: it.h, bounded: it.bounded, returnLabel: "@executeApiRequest" }), "    ") %>
-        })<%= auth ? " }" : "" %>
+        }<%= it.retry ? `, this@${it.group.name}Client.retry` : "" %>)<%= auth ? " }" : "" %><%= p.cast ? ")" + cast : "" %>
     }
 <% } -%>

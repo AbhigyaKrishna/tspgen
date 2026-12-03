@@ -1,10 +1,21 @@
 <% const d = it.decl; %>
 <%~ it.h.kdoc(d.docs) %><%~ it.h.annotations(d.annotations) %>@OptIn(ExperimentalSerializationApi::class)
-@Serializable
+<% if (d.cases) { %>@Serializable(with = <%= d.name %>.Serializer::class)
+<% } else { %>@Serializable
 @JsonClassDiscriminator(<%~ it.h.str(d.discriminator) %>)
-<%= it.h.visibility(it) %>sealed interface <%= d.name %><%= d.implements.length ? " : " + d.implements.map((f) => it.h.ref(f, it.qualified)).join(", ") : "" %><% if (d.properties.length || d.variants.length) { %> {
+<% } %><%= it.h.visibility(it) %>sealed interface <%= d.name %><%= d.implements.length ? " : " + d.implements.map((f) => it.h.ref(f, it.qualified)).join(", ") : "" %><% if (d.properties.length || d.variants.length || d.cases) { %> {
 <% for (const p of d.properties) { %><%~ it.h.kdoc(p.docs, "    ") %><%~ it.h.annotations(p.annotations.filter(annotation => !annotation.startsWith("@Serializable") && !annotation.startsWith("@EncodeDefault")), "    ") %>    val <%= p.name %>: <%= p.type.text %>
 <% } %><% d.variants.forEach((v, i) => { %><% if (i > 0 || d.properties.length) { %>
 
 <% } %><%~ it.h.indent(include("kotlin/model/data-class", { ...it, decl: v, nested: true }).trim(), "    ") %>
-<% }) %>}<% } %>
+<% }) %><% if (d.cases) { %><% if (d.properties.length || d.variants.length) { %>
+
+<% } %>    /** Reads the subtype the discriminator names; each class writes its own discriminators. */
+    object Serializer : JsonContentPolymorphicSerializer<<%= d.name %>>(<%= d.name %>::class) {
+        override fun selectDeserializer(element: JsonElement): DeserializationStrategy<<%= d.name %>> =
+            when (val value = (element as? JsonObject)?.get(<%~ it.h.str(d.discriminator) %>)?.let { (it as? JsonPrimitive)?.content }) {
+<% for (const c of d.cases) { %>                <%~ it.h.str(c.value) %> -> <%= c.type %>.serializer()
+<% } %>                else -> throw SerializationException("Unknown <%= d.discriminator %> of <%= d.name %>: $value")
+            }
+    }
+<% } %>}<% } %>

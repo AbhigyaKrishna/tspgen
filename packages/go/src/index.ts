@@ -14,5 +14,5 @@ export * from "./http.js";
 export { planServerFiles, type GoServerTransport, type GoServerRoute } from "./server.js";
 export { goSourceFile, type GoSourceSection } from "./source.js";
 export { httpOperationPlan, referencesModels, statusCondition, defaultContentType, type GoHTTPOperation, type GoForm, type GoEventType, type GoRole } from "./http/operations.js";
-export { httpModuleFile } from "./http/files.js";
+export { httpModuleFile, readmeFile } from "./http/files.js";
 export * from "./libraries.js";

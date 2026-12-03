@@ -50,6 +50,8 @@ export type IrCapabilities = Pick<
   | "rawStreams"
   | "exactLiterals"
   | "payloadVisibility"
+  | "xml"
+  | "uniqueGroups"
 >;
 
 /** A language: maps ApiIR to its own IR and provides base templates/helpers. */

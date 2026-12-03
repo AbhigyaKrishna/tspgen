@@ -47,7 +47,17 @@ func writeHTTPJSON(w http.ResponseWriter, status int, body any) error {
 	return err
 }
 
-func isNil(value any) bool {
+<% if (it.xml) { %>
+func writeHTTPXML(w http.ResponseWriter, status int, contentType string, body any, root string) error {
+	payload, err := models.EncodeXML(body, root)
+	if err != nil {
+		rejectHTTP(w, http.StatusInternalServerError, http.StatusText(http.StatusInternalServerError))
+		return err
+	}
+	return writeHTTPBytes(w, status, contentType, payload)
+}
+
+<% } %>func isNil(value any) bool {
 	reflected := reflect.ValueOf(value)
 	return value == nil || (reflected.Kind() == reflect.Pointer && reflected.IsNil())
 }
@@ -63,7 +73,12 @@ func serviceHTTPError(w http.ResponseWriter, err error) {
 		if status >= 400 && status <= 599 {
 			// Errors without a body get the configured fallback body rather than JSON null.
 			if body := statusErr.HTTPBody(); !isNil(body) {
-				writeHTTPJSON(w, status, body)
+<% if (it.xml) { %>				var xmlErr interface{ httpXMLRoot() string }
+				if errors.As(err, &xmlErr) {
+					_ = writeHTTPXML(w, status, "application/xml", body, xmlErr.httpXMLRoot())
+					return
+				}
+<% } %>				writeHTTPJSON(w, status, body)
 			} else {
 				rejectHTTP(w, status, http.StatusText(status))
 			}
@@ -122,7 +137,142 @@ func readHTTPJSON(w http.ResponseWriter, r *http.Request, target any, optional, 
 	return true
 }
 
-// Option configures RegisterRoutes and NewHandler.
+<% if (it.segments) { %>// segmentPatterns caches the compiled patterns of generated routes.
+var segmentPatterns sync.Map
+
+// matchSegment matches an escaped path segment with a route's pattern; nil when it does not match.
+func matchSegment(segment, pattern string) []string {
+	cached, ok := segmentPatterns.Load(pattern)
+	if !ok {
+		cached, _ = segmentPatterns.LoadOrStore(pattern, regexp.MustCompile(pattern))
+	}
+	return cached.(*regexp.Regexp).FindStringSubmatch(segment)
+}
+
+// pathItems splits the expansion of a list: matrix repetitions (;name=a;name=b), exploded labels (a.b) or segments (a/b), or commas.
+func pathItems(raw, separator, matrix string) ([]string, error) {
+	parts := []string{raw}
+	if matrix != "" {
+		parts = strings.Split(strings.TrimPrefix(raw, ";"), ";")
+		for i := range parts {
+			parts[i] = strings.TrimPrefix(strings.TrimPrefix(parts[i], matrix), "=")
+		}
+	} else if separator != "," {
+		parts = strings.Split(raw, separator)
+	}
+	var items []string
+	for _, part := range parts {
+		if part == "" {
+			continue
+		}
+		if len(parts) == 1 || matrix != "" {
+			// Some clients escape the commas between items.
+			if !strings.Contains(part, ",") {
+				part = strings.ReplaceAll(strings.ReplaceAll(part, "%2C", ","), "%2c", ",")
+			}
+			for _, item := range strings.Split(part, ",") {
+				items = append(items, item)
+			}
+			continue
+		}
+		items = append(items, part)
+	}
+	for i := range items {
+		item, err := url.PathUnescape(items[i])
+		if err != nil {
+			return nil, err
+		}
+		items[i] = item
+	}
+	return items, nil
+}
+
+// decodePathRecord decodes the expansion of a record: name=value pairs, or alternating names and values.
+func decodePathRecord(raw, separator, matrix string, explode bool, target any) error {
+	text := raw
+	if matrix != "" {
+		text = strings.TrimPrefix(text, ";"+matrix+"=")
+	}
+	if decoded, err := url.PathUnescape(text); err == nil && strings.HasPrefix(decoded, "{") {
+		return json.Unmarshal([]byte(decoded), target)
+	}
+	if matrix != "" && text == raw {
+		separator, explode = ";", true
+		text = strings.TrimPrefix(raw, ";")
+	} else if matrix != "" && explode {
+		separator, text = ";", strings.TrimPrefix(raw, ";")
+	}
+	items := strings.Split(text, separator)
+	var pairs []string
+	for _, item := range items {
+		if !explode {
+			pairs = append(pairs, item)
+			continue
+		}
+		name, value, _ := strings.Cut(item, "=")
+		pairs = append(pairs, name, value)
+	}
+	if len(pairs)%2 != 0 {
+		return errors.New("a record needs a value for each name")
+	}
+	value := reflect.ValueOf(target).Elem()
+	for value.Kind() == reflect.Pointer {
+		if value.IsNil() {
+			value.Set(reflect.New(value.Type().Elem()))
+		}
+		value = value.Elem()
+	}
+	value.Set(reflect.MakeMapWithSize(value.Type(), len(pairs)/2))
+	for i := 0; i < len(pairs); i += 2 {
+		name, err := url.PathUnescape(pairs[i])
+		if err != nil {
+			return err
+		}
+		item, err := url.PathUnescape(pairs[i+1])
+		if err != nil {
+			return err
+		}
+		element := reflect.New(value.Type().Elem())
+		if err := models.DecodeParameter(item, element.Interface()); err != nil {
+			return err
+		}
+		value.SetMapIndex(reflect.ValueOf(name), element.Elem())
+	}
+	return nil
+}
+
+<% } %><% if (it.docs) { %>// docsPage is the Swagger UI page of the OpenAPI document.
+const docsPage = <%~ it.docs.page %>
+
+func serveDocs(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = io.WriteString(w, docsPage)
+}
+
+<% if (it.docs.url) { %>// serveOpenAPI redirects to the OpenAPI document.
+func serveOpenAPI(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, <%~ it.docs.path %>, http.StatusFound)
+}
+<% } else { %>// serveOpenAPI writes the OpenAPI document, the only file it ever reads.
+func serveOpenAPI(w http.ResponseWriter, _ *http.Request) {
+	const path = <%~ it.docs.path %>
+
+	document, err := os.ReadFile(path)
+	if err != nil {
+		rejectHTTP(w, http.StatusNotFound, "OpenAPI document not found")
+		return
+	}
+	contentType := "application/yaml"
+	if filepath.Ext(path) == ".json" || bytes.HasPrefix(bytes.TrimSpace(document), []byte("{")) {
+		contentType = "application/json"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(document)
+}
+<% } %>
+<% } %>// Option configures RegisterRoutes and NewHandler.
 type Option func(*serverOptions)
 
 type serverOptions struct {
@@ -322,7 +472,105 @@ func unauthorized(w http.ResponseWriter, err error, challenges []string) {
 	rejectHTTP(w, http.StatusUnauthorized, http.StatusText(http.StatusUnauthorized))
 }
 <% } %>
-func acceptsMedia(contentType string, accepts []string) bool {
+<% if (it.sharedRoutes) { %>
+// routeMedia describes one operation of a shared route: the media types it reads and writes.
+type routeMedia struct {
+	consumes []string
+	optional bool
+	produces []string
+}
+
+// selectRoute picks the operation of a shared route by Content-Type, then by Accept; it answers 415 or 406 and
+// returns -1 when none matches.
+func selectRoute(w http.ResponseWriter, r *http.Request, routes []routeMedia) int {
+	var candidates []int
+	contentType := r.Header.Get("Content-Type")
+	for i, route := range routes {
+		if contentType != "" && len(route.consumes) > 0 && acceptsMedia(contentType, route.consumes) {
+			candidates = append(candidates, i)
+		}
+	}
+	if len(candidates) == 0 {
+		for i, route := range routes {
+			if len(route.consumes) == 0 || (contentType == "" && route.optional) {
+				candidates = append(candidates, i)
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		rejectHTTP(w, http.StatusUnsupportedMediaType, "unsupported content type")
+		return -1
+	}
+	accept := strings.Join(r.Header.Values("Accept"), ",")
+	if len(candidates) == 1 || strings.TrimSpace(accept) == "" {
+		return candidates[0]
+	}
+	best, bestQuality, bestSpecificity := -1, 0.0, -1
+	for _, i := range candidates {
+		quality, specificity := acceptQuality(accept, routes[i].produces)
+		if quality > bestQuality || (quality > 0 && quality == bestQuality && specificity > bestSpecificity) {
+			best, bestQuality, bestSpecificity = i, quality, specificity
+		}
+	}
+	if best < 0 {
+		rejectHTTP(w, http.StatusNotAcceptable, "no acceptable media type")
+	}
+	return best
+}
+
+// acceptQuality is the highest quality an Accept header gives any of the media types, each judged by its most
+// specific range. An operation without a response body is always acceptable.
+func acceptQuality(accept string, produces []string) (float64, int) {
+	if len(produces) == 0 {
+		return 1, 0
+	}
+	best, bestSpecificity := 0.0, -1
+	for _, media := range produces {
+		media, _, _ = strings.Cut(media, ";")
+		media = strings.ToLower(strings.TrimSpace(media))
+		quality, specificity := 0.0, -1
+		for _, item := range strings.Split(accept, ",") {
+			parts := strings.Split(item, ";")
+			mediaRange := strings.ToLower(strings.TrimSpace(parts[0]))
+			rank := -1
+			switch {
+			case mediaRange == media:
+				rank = 2
+			case mediaRange == "*/*":
+				rank = 0
+			case strings.HasSuffix(mediaRange, "/*") && strings.HasPrefix(media, strings.TrimSuffix(mediaRange, "*")):
+				rank = 1
+			case strings.HasSuffix(media, "/*") && strings.HasPrefix(mediaRange, strings.TrimSuffix(media, "*")):
+				rank = 2
+			case media == "*/*":
+				rank = 0
+			}
+			if rank < 0 || rank < specificity {
+				continue
+			}
+			weight := 1.0
+			for _, parameter := range parts[1:] {
+				name, value, _ := strings.Cut(strings.TrimSpace(parameter), "=")
+				if strings.EqualFold(strings.TrimSpace(name), "q") {
+					parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+					if err != nil || !(parsed >= 0 && parsed <= 1) {
+						parsed = 0
+					}
+					weight = parsed
+				}
+			}
+			if rank > specificity || weight > quality {
+				quality, specificity = weight, rank
+			}
+		}
+		if quality > best || (quality == best && specificity > bestSpecificity) {
+			best, bestSpecificity = quality, specificity
+		}
+	}
+	return best, bestSpecificity
+}
+
+<% } %>func acceptsMedia(contentType string, accepts []string) bool {
 	if len(accepts) == 0 {
 		return true
 	}

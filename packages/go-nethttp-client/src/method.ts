@@ -12,6 +12,11 @@ export interface ClientMethodContext {
   apiVersion?: { in: "header" | "query"; name: string; constant: string };
   /** Auth options as scheme ids; undefined for operations without auth. */
   auth?: string[][];
+  headAsBoolean: boolean;
+  pageLinks: boolean;
+  /** features.request-helpers: statements filling headers before a request is validated and built. */
+  prepare: string[];
+  mergePatch: boolean;
 }
 
 const q = (value: string) => JSON.stringify(value);
@@ -28,6 +33,18 @@ function encodeValues(param: Param, value: string): string[] {
 function guarded(param: Param, body: string[]): string[] {
   const value = `request.${param.field}`;
   return [param.optional ? `if ${value} != nil {` : "{", ...body, "}"];
+}
+
+/** Statements setting `expanded` to a list's or record's RFC 6570 expansion, operator prefix included. */
+function expandLines(param: Param, prefix: string, operator: string, reserved: boolean): string[] {
+  const separator = !param.explode ? "," : operator === ";" ? (param.expansion === "list" ? `;${param.wireName}=` : ";") : operator || ",";
+  const start = param.explode && operator === ";" && param.expansion === "record" ? q(";") : prefix;
+  return [
+    `expanded, err := expandPath(request.${param.field}, ${start}, ${q(separator)}, ${param.explode}, ${reserved})`,
+    "if err != nil {",
+    `return nil, fmt.Errorf("invalid path parameter %s: %w", ${q(param.wireName)}, err)`,
+    "}",
+  ];
 }
 
 function pathLines(op: GoHTTPOperation): string[] {
@@ -55,6 +72,10 @@ function pathLines(op: GoHTTPOperation): string[] {
           ]
         : [];
       const prefixExpr = step.group !== undefined ? "sep" : q(step.prefix);
+      if (param.expansion) {
+        lines.push(...guarded({ ...param, optional: step.optional }, [...prefixLines, ...expandLines(param, prefixExpr, step.operator ?? "", step.reserved), "path += expanded"]));
+        continue;
+      }
       const escape = step.reserved
         ? [
             ...prefixLines,
@@ -77,6 +98,10 @@ function pathLines(op: GoHTTPOperation): string[] {
   }
   lines.push(`path := ${q(op.path)}`);
   for (const param of op.params.filter((item) => item.location === "path")) {
+    if (param.expansion) {
+      lines.push("{", ...expandLines(param, q(""), "", false), `path = strings.ReplaceAll(path, ${q(`{${param.wireName}}`)}, expanded)`, "}");
+      continue;
+    }
     lines.push(
       "{",
       ...encodeValues({ ...param, explode: false }, `request.${param.field}`),
@@ -111,10 +136,16 @@ function bodyLines(op: GoHTTPOperation, ctx: ClientMethodContext): string[] {
   const body = op.body;
   if (!body) return [];
   const ct = q(body.contentType);
-  const open = body.optional || ["file", "multipart", "jsonl", "raw-bytes", "raw-text"].includes(body.kind) ? ["if request.Body != nil {"] : ["{"];
+  const nulls = ctx.mergePatch ? ["if payload, err = mergePatchNulls(payload, request.NullProperties); err != nil {", "return nil, err", "}"] : [];
+  const open = ctx.mergePatch && body.optional ? ["if request.Body != nil || len(request.NullProperties) > 0 {"] : body.optional || ["file", "multipart", "jsonl", "raw-bytes", "raw-text"].includes(body.kind) ? ["if request.Body != nil {"] : ["{"];
   switch (body.kind) {
     case "json": return [...open,
       `payload, err := models.EncodeJSON(request.Body, ${ctx.wire.encodeDefaults}, ${ctx.wire.explicitNulls})`,
+      "if err != nil {", "return nil, err", "}",
+      ...nulls,
+      "body = bytes.NewReader(payload)", `contentType = ${ct}`, "}"];
+    case "xml": return [...open,
+      `payload, err := models.EncodeXML(request.Body, ${q(body.xmlRoot!)})`,
       "if err != nil {", "return nil, err", "}",
       "body = bytes.NewReader(payload)", `contentType = ${ct}`, "}"];
     case "text": return [...open,
@@ -187,6 +218,7 @@ export function requestBuilder(op: GoHTTPOperation, ctx: ClientMethodContext): s
     ...(op.body ? ['if contentType != "" {', 'req.Header.Set("Content-Type", contentType)', "}"] : []),
     ...(op.body?.kind === "file" ? ['if filename != "" {', 'req.Header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))', "}"] : []),
     ...parameterLines(op, "header"),
+    ...(op.accept.length ? ['if req.Header.Get("Accept") == "" {', `req.Header.Set("Accept", ${q(op.accept.join(", "))})`, "}"] : []),
     ...parameterLines(op, "cookie"),
     ...(version?.in === "header" ? [`if version := c.apiVersion(${version.constant}); version != "" {`, `req.Header.Set(${q(version.name)}, version)`, "}"] : []),
     "return req, nil",
@@ -204,6 +236,7 @@ function decodeInto(body: NonNullable<Success["body"]>, target: string, ctx: Cli
   const w = ctx.wire;
   switch (body.kind) {
     case "json": return [`err = models.DecodeJSON(payload, &${target}, ${w.ignoreUnknown}, ${w.validate}, ${w.defaults}, ${q(body.shape)})`];
+    case "xml": return [`err = models.DecodeXML(payload, &${target}, ${w.ignoreUnknown}, ${w.validate}, ${w.defaults}, ${q(body.xmlRoot!)})`];
     case "text": return [`err = models.DecodeParameter(string(payload), &${target})`];
     case "bytes": return [`${target} = payload`];
     case "file": return [`${target} = responseFile(resp.Header, payload)`];
@@ -262,7 +295,7 @@ function headerLines(success: Success, ctx: ClientMethodContext, closeBody = fal
   });
 }
 
-function successBranch(op: GoHTTPOperation, success: Success, ctx: ClientMethodContext, stream: boolean): string[] {
+export function successBranch(op: GoHTTPOperation, success: Success, ctx: ClientMethodContext, stream: boolean): string[] {
   const lines: string[] = [];
   let target = "result";
   if (!op.simple) {
@@ -280,8 +313,10 @@ export function errorMapping(op: ClientOperation, ctx: ClientMethodContext): str
   for (const error of sorted) {
     lines.push(`if ${error.condition} {`, `typed := &${error.name}{StatusCode: rawError.StatusCode, Cause: rawError}`);
     if (error.bodyType) {
+      const decode = error.xmlRoot ? `DecodeXML(rawError.Body, &typed.Body, ${ctx.wire.ignoreUnknown}, ${ctx.wire.validate}, ${ctx.wire.defaults}, ${q(error.xmlRoot)})`
+        : `DecodeJSON(rawError.Body, &typed.Body, ${ctx.wire.ignoreUnknown}, ${ctx.wire.validate}, ${ctx.wire.defaults}, ${q(error.shape ?? "_")})`;
       lines.push(
-        `if decodeErr := models.DecodeJSON(rawError.Body, &typed.Body, ${ctx.wire.ignoreUnknown}, ${ctx.wire.validate}, ${ctx.wire.defaults}, ${q(error.shape ?? "_")}); decodeErr != nil {`,
+        `if decodeErr := models.${decode}; decodeErr != nil {`,
         'err = fmt.Errorf("decode error response: %w", decodeErr)',
         "return",
         "}",
@@ -301,7 +336,7 @@ function validationLines(op: GoHTTPOperation, ctx: ClientMethodContext): string[
   for (const param of op.params) lines.push(`if err = ${param.check}; err != nil {`, "return", "}");
   if (op.body?.check) {
     lines.push(`if err = ${op.body.check}; err != nil {`, "return", "}");
-    if (op.body.kind === "json") lines.push("if err = models.ValidateValue(request.Body); err != nil {", "return", "}");
+    if (op.body.kind === "json" || op.body.kind === "xml") lines.push("if err = models.ValidateValue(request.Body); err != nil {", "return", "}");
   }
   return lines;
 }
@@ -313,6 +348,7 @@ function webSocketMethod(op: ClientOperation, ctx: ClientMethodContext): string[
     ...(op.docs.length ? ["//"] : []),
     `// ${op.name} opens a WebSocket connection; the caller owns it and must close it.`,
     `func (c *${ctx.client}) ${op.name}(ctx context.Context, request ${op.request.name}) (conn *websocket.Conn, err error) {`,
+    ...ctx.prepare,
     ...validationLines(op, ctx),
     `req, err := c.new${op.name}Request(ctx, request)`,
     "if err != nil {", "return", "}",
@@ -324,13 +360,43 @@ function webSocketMethod(op: ClientOperation, ctx: ClientMethodContext): string[
   ];
 }
 
+/** Whether a HEAD operation returns a bool (features.head-as-boolean). */
+export function booleanHead(op: GoHTTPOperation, ctx: ClientMethodContext): boolean {
+  return ctx.headAsBoolean && op.verb === "HEAD" && op.successes.every((success) => !success.body && !success.headers.length);
+}
+
+function booleanHeadMethod(op: ClientOperation, ctx: ClientMethodContext): string[] {
+  return [
+    ...op.docs.map((line) => `// ${line}`),
+    ...(op.docs.length ? ["//"] : []),
+    `// ${op.name} reports whether the resource exists: true for a 2xx status, false for 404.`,
+    `func (c *${ctx.client}) ${op.name}(ctx context.Context, request ${op.request.name}) (exists bool, err error) {`,
+    ...ctx.prepare,
+    ...validationLines(op, ctx),
+    `req, err := c.new${op.name}Request(ctx, request)`,
+    "if err != nil {", "return", "}",
+    `resp, err := c.send(req, ${authLiteral(ctx)})`,
+    "if err != nil {", "return", "}",
+    `payload, err := readResponse(resp, ${ctx.maxResponseSize})`,
+    "if err != nil {", "return", "}",
+    "switch {",
+    "case resp.StatusCode >= 200 && resp.StatusCode <= 299:", "exists = true",
+    "case resp.StatusCode == http.StatusNotFound:",
+    "default:", "err = &HTTPError{StatusCode: resp.StatusCode, Body: payload, Header: resp.Header}", "}",
+    "return",
+    "}",
+  ];
+}
+
 /** The typed endpoint method. */
 export function clientMethod(op: ClientOperation, ctx: ClientMethodContext): string[] {
   if (op.webSocket) return webSocketMethod(op, ctx);
+  if (booleanHead(op, ctx)) return booleanHeadMethod(op, ctx);
   const results = op.responseType ? `result ${op.responseType}, err error` : "err error";
   const lines = [
     ...op.docs.map((line) => `// ${line}`),
     `func (c *${ctx.client}) ${op.name}(ctx context.Context, request ${op.request.name}) (${results}) {`,
+    ...ctx.prepare,
     ...validationLines(op, ctx),
     `req, err := c.new${op.name}Request(ctx, request)`,
     "if err != nil {", "return", "}",

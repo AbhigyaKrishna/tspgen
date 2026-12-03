@@ -33,6 +33,16 @@ export const ktorServerFeatures = defineFeatures({
     description:
       "Server-sent event operations take a trailing lastEventId: String? parameter (the Last-Event-ID request header), and a single typed event stream returns Flow<SseEnvelope<Events>>, whose id and retry are sent as id: and retry:.",
   },
+  mocks: {
+    default: false,
+    description:
+      "Generate Mock<Service> classes answering every operation with sample values and a runnable <Service>MockServer.kt (io.ktor:ktor-server-cio; needs features.module).",
+  },
+  "swagger-ui": {
+    default: false,
+    description:
+      "Generate <Service>Docs.kt, routes serving the OpenAPI document of openapi-path and a Swagger UI page (loaded from a CDN); the module mounts them.",
+  },
   opentelemetry: {
     default: false,
     description:
@@ -69,6 +79,9 @@ export interface KtorServerOptions {
   "sse-headers": Record<string, string>;
   /** Versioned services: answer 400 to requests whose header/query value is not the served version (absent: no check). */
   "api-version"?: ApiVersionOption;
+  "openapi-path"?: string;
+  "docs-path": string;
+  "openapi-route": string;
   /** On/off gates; every key is filled from its default. */
   features: KtorServerFeatures;
 }
@@ -134,6 +147,13 @@ export const ktorServerOptionsSchema = {
         "Default responder of <svc>Errors() for errors without a declared body (unmapped ApiException, 400, 413, 415): problem (RFC 9457 application/problem+json) or none (status only).",
     },
     "api-version": apiVersionOptionSchema,
+    "openapi-path": {
+      type: "string",
+      minLength: 1,
+      description: "features.swagger-ui: the OpenAPI document, a file path read on each request or an http(s) URL the docs page loads.",
+    },
+    "docs-path": { type: "string", pattern: "^(/[A-Za-z0-9._~-]+)+$", default: "/docs", description: "features.swagger-ui: path of the Swagger UI page." },
+    "openapi-route": { type: "string", pattern: "^(/[A-Za-z0-9._~-]+)+$", default: "/openapi", description: "features.swagger-ui: path of the OpenAPI document." },
     "sse-headers": {
       type: "object",
       propertyNames: { pattern: "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" },

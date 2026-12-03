@@ -1,5 +1,5 @@
 import type { ExtensionRegistry } from "@abhigyakrishna/tspgen-core";
-import { ktorServerHelpers, needsDslRoute, receivesJson } from "./helpers.js";
+import { ktorServerHelpers, needsDslRoute, rawBytesType, receivesJson, receivesXml } from "./helpers.js";
 import type { KtorServerOptions } from "./options.js";
 import type { ServerUnit } from "./units.js";
 
@@ -21,17 +21,24 @@ function routeImports(unit: ServerUnit): string[] {
     "io.ktor.http.HttpStatusCode",
     "io.ktor.server.response.respond",
     "io.ktor.server.routing.Route",
-    ...(ops.some((o) => o.body && !o.upload && !receivesJson(o) && !o.body.optional) ? ["io.ktor.server.request.receive"] : []),
-    ...(ops.some((o) => o.body && !o.upload && !receivesJson(o) && o.body.optional) ? ["io.ktor.server.request.receiveNullable"] : []),
+    ...(ops.some((o) => o.body && !o.upload && !receivesJson(o) && !receivesXml(o) && !o.body.optional) ? ["io.ktor.server.request.receive"] : []),
+    ...(ops.some((o) => o.body && !o.upload && !receivesJson(o) && !receivesXml(o) && o.body.optional) ? ["io.ktor.server.request.receiveNullable"] : []),
     ...ops.flatMap((o) => o.upload?.routeImports ?? []),
+    ...(ops.some(respondsBytes) ? ["io.ktor.http.ContentType", "io.ktor.server.response.respondBytes"] : []),
     ...(ops.some((o) => o.result.kind === "sealed" && o.result.decl.variants.some((v) => v.headers.length > 0))
       ? ["io.ktor.server.response.header"]
       : []),
   ];
 }
 
+/** Some success body is written as bytes of its declared content type. */
+function respondsBytes(op: ServerUnit["operations"][number]): boolean {
+  const bodies = op.result.kind === "single" ? (op.result.stream ? [] : [op.result]) : op.result.decl.variants.flatMap((v) => (v.body && !v.stream ? [{ type: v.body, contentType: v.contentType }] : []));
+  return bodies.some((b) => rawBytesType(b.type, b.contentType) !== undefined);
+}
+
 function verbs(unit: ServerUnit, pkg: string): string[] {
-  return [...new Set(unit.operations.map((operation) => operation.webSocket ? "io.ktor.server.websocket.webSocket"
+  return [...new Set(unit.operations.flatMap((operation) => operation.dispatch ? ["io.ktor.server.routing.route", "io.ktor.http.HttpMethod"] : operation.webSocket ? "io.ktor.server.websocket.webSocket"
     : `${needsDslRoute(operation) ? "io.ktor.server.routing" : pkg}.${operation.verb}`))];
 }
 

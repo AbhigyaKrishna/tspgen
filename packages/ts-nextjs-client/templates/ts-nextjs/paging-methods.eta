@@ -21,6 +21,14 @@
   async *<%= p.items %>(<%~ p.signature %>): AsyncGenerator<<%~ p.itemType %>, void, undefined> {
     <%~ p.itemsLine %>
   }
+<% for (const l of p.links ?? []) { -%>
+
+  /** The <%= l.kind %> page of {@link <%= p.op %>} that `from` links to; undefined when it has no such link. */
+  async <%= l.name %>(from: <%~ p.pageType %>, <%~ p.signature %>): Promise<<%~ p.pageType %> | undefined> {
+    const target = <%~ l.next %>;
+    return target === undefined || target === null || String(target) === "" ? undefined : <%~ l.call %>;
+  }
+<% } -%>
 <% if (p.link) { -%>
 
   /** The page of {@link <%= p.op %>} a next link points to: absolute, or relative to the base URL. */

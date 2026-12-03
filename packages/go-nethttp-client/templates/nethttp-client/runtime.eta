@@ -12,6 +12,8 @@ type <%= it.name %> struct {
 	OnUnauthorized func(ctx context.Context, resp *http.Response) (retry bool, err error)
 <% } %><% if (it.usesSSE) { %>	// SSEReconnect reopens dropped server-sent event streams with Last-Event-ID; nil disables reconnection.
 	SSEReconnect *SSEReconnect
+<% } %><% if (it.retry) { %>	// Retry resends failed requests; nil disables retries.
+	Retry *RetryPolicy
 <% } %>}
 
 type HTTPError struct {
@@ -25,8 +27,66 @@ func (e *HTTPError) Error() string {
 }
 <% if (it.hasConstructor) { %>
 func New<%= it.name %>(baseURL string) *<%= it.name %> {
-	return &<%= it.name %>{BaseURL: baseURL}
+<% if (it.servers[0]?.fallback !== undefined) { %>	if baseURL == "" {
+		baseURL = DefaultBaseURL
+	}
+<% } %>	return &<%= it.name %>{BaseURL: baseURL<% if (it.retry) { %>, Retry: &RetryPolicy{}<% } %>}
 }
+<% } %><%~ it.servers.length ? include("nethttp-client/server-url", it) : "" %><%~ it.retry ? include("nethttp-client/retry", it) : "" %>
+<% if (it.usesRepeatability) { %>
+// newRepeatabilityID returns a random UUID.
+func newRepeatabilityID() string {
+	high, low := rand.Uint64()&^0xf000|0x4000, rand.Uint64()&^(3<<62)|1<<63
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", high>>32, high>>16&0xffff, high&0xffff, low>>48, low&(1<<48-1))
+}
+<% } %><% if (it.usesMergePatch) { %>
+// mergePatchNulls sets the properties at JSON Pointers of a merge patch to null, adding missing parent objects.
+func mergePatchNulls(payload []byte, pointers []string) ([]byte, error) {
+	if len(pointers) == 0 {
+		return payload, nil
+	}
+	var patch map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &patch); err != nil {
+		return nil, errors.New("null properties need an object body")
+	}
+	for _, pointer := range pointers {
+		keys := strings.Split(pointer, "/")
+		if len(keys) < 2 || keys[0] != "" {
+			return nil, fmt.Errorf("invalid JSON Pointer %q", pointer)
+		}
+		var err error
+		if patch, err = setNull(patch, keys[1:]); err != nil {
+			return nil, fmt.Errorf("JSON Pointer %q: %w", pointer, err)
+		}
+	}
+	return json.Marshal(patch)
+}
+
+func setNull(object map[string]json.RawMessage, keys []string) (map[string]json.RawMessage, error) {
+	if object == nil {
+		object = map[string]json.RawMessage{}
+	}
+	key := strings.NewReplacer("~1", "/", "~0", "~").Replace(keys[0])
+	if len(keys) == 1 {
+		object[key] = json.RawMessage("null")
+		return object, nil
+	}
+	var child map[string]json.RawMessage
+	if raw, ok := object[key]; ok {
+		if err := json.Unmarshal(raw, &child); err != nil {
+			return nil, fmt.Errorf("%s is not an object", key)
+		}
+	}
+	child, err := setNull(child, keys[1:])
+	if err != nil {
+		return nil, err
+	}
+	object[key], err = json.Marshal(child)
+	return object, err
+}
+<% } %><% if (it.usesPageHelpers) { %>
+// ErrNoPage is returned by page helpers when the page has no such link.
+var ErrNoPage = errors.New("the page has no such link")
 <% } %>
 <% if (it.auth.usesToken) { %>
 // TokenSource supplies a bearer token or API key for each request.
@@ -71,7 +131,9 @@ func (c *<%= it.name %>) apiVersion(fallback string) string {
 <% } %>
 // send applies the credentials of the first auth option (scheme ids, all required) whose credentials are configured.
 func (c *<%= it.name %>) send(req *http.Request, auth [][]string) (*http.Response, error) {
-	for attempt := 0; ; attempt++ {
+<% if (it.retry) { %>	retries := 0
+<% if (it.auth.schemes.length || it.auth.custom) { %>	refreshed := false
+<% } %><% } %>	for attempt := 0; ; attempt++ {
 		attemptReq := req.Clone(req.Context())
 		if attempt > 0 && req.GetBody != nil {
 			body, err := req.GetBody()
@@ -84,18 +146,30 @@ func (c *<%= it.name %>) send(req *http.Request, auth [][]string) (*http.Respons
 			return nil, err
 		}
 <% } %>		resp, err := c.httpClient().Do(attemptReq)
-		if err != nil {
+<% if (it.retry) { %>		if delay, ok := c.retryDelay(req, resp, err, retries); ok {
+			retries++
+			if resp != nil {
+				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+				resp.Body.Close()
+			}
+			if err := waitRetry(req.Context(), delay); err != nil {
+				return nil, err
+			}
+			continue
+		}
+<% } %>		if err != nil {
 			return nil, err
 		}
 <% if (it.auth.schemes.length || it.auth.custom) { %>		replayable := req.Body == nil || req.Body == http.NoBody || req.GetBody != nil
-		if attempt == 0 && resp.StatusCode == http.StatusUnauthorized && len(auth) > 0 && c.OnUnauthorized != nil && replayable {
+		if <% if (it.retry) { %>!refreshed<% } else { %>attempt == 0<% } %> && resp.StatusCode == http.StatusUnauthorized && len(auth) > 0 && c.OnUnauthorized != nil && replayable {
 			retry, err := c.OnUnauthorized(req.Context(), resp)
 			if err != nil {
 				resp.Body.Close()
 				return nil, err
 			}
 			if retry {
-				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+<% if (it.retry) { %>				refreshed = true
+<% } %>				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 				resp.Body.Close()
 				continue
 			}
@@ -210,7 +284,55 @@ func mediaMatches(contentType string, declared []string) bool {
 	return false
 }
 
-func encodeParameter(input any, json bool, explode bool, delimiter string) ([]string, error) {
+<% if (it.usesPathExpansion) { %>// expandPath expands a list or flat record into a URI template path (RFC 6570); empty ones expand to nothing.
+func expandPath(input any, prefix, separator string, explode, reserved bool) (string, error) {
+	value := reflect.ValueOf(input)
+	for value.Kind() == reflect.Pointer {
+		value = value.Elem()
+	}
+	escape := func(text string) string {
+		if !reserved {
+			return strings.ReplaceAll(url.PathEscape(text), "=", "%3D")
+		}
+		segments := strings.Split(text, "/")
+		for i := range segments {
+			segments[i] = url.PathEscape(segments[i])
+		}
+		return strings.Join(segments, "/")
+	}
+	var items []string
+	if value.Kind() == reflect.Map {
+		for _, key := range value.MapKeys() {
+			text, err := models.EncodeParameter(value.MapIndex(key).Interface())
+			if err != nil {
+				return "", err
+			}
+			pair := "="
+			if !explode {
+				pair = ","
+			}
+			items = append(items, escape(key.String())+pair+escape(text))
+		}
+		sort.Strings(items)
+	} else if value.IsValid() {
+		for i := 0; i < value.Len(); i++ {
+			text, err := models.EncodeParameter(value.Index(i).Interface())
+			if err != nil {
+				return "", err
+			}
+			if text == "." || text == ".." {
+				return "", fmt.Errorf("%q", text)
+			}
+			items = append(items, escape(text))
+		}
+	}
+	if len(items) == 0 {
+		return "", nil
+	}
+	return prefix + strings.Join(items, separator), nil
+}
+
+<% } %>func encodeParameter(input any, json bool, explode bool, delimiter string) ([]string, error) {
 	if json {
 		payload, err := models.EncodeJSON(input, <%= it.wire.encodeDefaults %>, <%= it.wire.explicitNulls %>)
 		if err != nil {

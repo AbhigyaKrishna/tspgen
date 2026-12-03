@@ -61,7 +61,7 @@ npm install -D @abhigyakrishna/tspgen-python @abhigyakrishna/tspgen-python-httpx
 | [Options reference](docs/options.md) | Every emitter and target option, with kinds and defaults |
 | [Uploads](docs/uploads.md) | Multipart and file bodies |
 | [Authentication](docs/authentication.md) | `@useAuth` |
-| [Versioning](docs/versioning.md) | `@versioned` services |
+| [Versioning](docs/versioning.md) | `@versioned` services, one version or all of them |
 | [Server-sent events](docs/server-sent-events.md) | `text/event-stream` responses and `@events` unions |
 | [Pagination](docs/pagination.md) | `@list` operations: page and item iterators, infinite queries |
 | [Type mapping](docs/type-mapping.md) | TypeSpec → Kotlin / TypeScript / Go / Python types |
@@ -69,14 +69,14 @@ npm install -D @abhigyakrishna/tspgen-python @abhigyakrishna/tspgen-python-httpx
 | [Language-specific metadata](docs/language-metadata.md) | `@meta` |
 | [Customizing output](docs/customizing-output.md) | Templates, plugins, naming |
 | [Adding a language or library](docs/extending.md) | Writing targets and language emitters |
-| [Upgrading](docs/upgrading.md) | Breaking changes from 0.1.x |
+| [Upgrading](docs/upgrading.md) | Breaking changes by version |
 
 ## Development
 
 ```bash
 pnpm install
 pnpm test        # build all packages, run unit + emitter tests (vitest)
-pnpm e2e         # Go, Kotlin and Python client/server suites; TypeScript client suite
+pnpm e2e         # client/server suites for every language, then Microsoft's conformance specs
 ```
 
 The e2e build needs JDK 17+, Go 1.27+ (with a C compiler for the Go race detector) and [uv](https://docs.astral.sh/uv/)

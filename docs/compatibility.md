@@ -1,6 +1,6 @@
 # Implementation compatibility matrix
 
-This matrix describes **tspgen 0.5.1**, audited against implementation and tests on 2026-12-03.
+This matrix describes **tspgen 0.5.2**, audited against implementation and tests on 2026-12-03.
 It covers the shipped Kotlin, TypeScript, Go and Python emitters, rather than the capabilities of the
 TypeSpec compiler or other emitters. The repository pins
 `@typespec/compiler` and `@typespec/http` **1.16.0**, and versioning/events/streams/SSE
@@ -166,17 +166,27 @@ the net/http client, net/http server and Gin server. Python covers the httpx cli
 | WebSockets | Opt-in: Ktor client/server `webSocket` metadata and scoped sessions; frame protocols are application-owned | Opt-in: `@meta("typescript:ts-nextjs-client", #{ webSocket: true })` methods open a `WebSocket` (URL, query, credentials, handshake headers via a configurable factory; browsers cannot send headers) | Opt-in: same | Opt-in: `@meta("typescript:ts-express-server", #{ webSocket: true })` (or the client key) serves `ws` handlers through `attach<Service>WebSockets` | Opt-in: `@meta("go", #{ webSocket: true })` methods dial or accept a `github.com/coder/websocket` connection after parameters and auth; `WithWebSocketOptions` configures the server handshake | Opt-in: `@meta("python", #{ webSocket: true })` client methods open a `websockets` connection (sync or async) after parameters and auth; FastAPI serves them (`fastapi.WebSocket`); Django reports `unsupported-server-route` (needs Channels) |
 | Automatic pagination (`@list`) | Yes: client `<op>Pages` / `<op>Items` Flows (next link, continuation token, offset, page index; body-located values); `features.paging` | Yes: `<op>Pages` / `<op>Items` async iterators, `<op>FromLink`, Effect Streams, `useInfinite…` hooks; `features.paging` | Yes: same | Not needed: paging operations are served as ordinary operations | Yes: client `<Op>Pages` / `<Op>Items` iterators and `<Op>FromLink` (next link, continuation token, offset, page index) | Yes: client `<op>_pages` / `<op>_items` iterators (sync and async; next link, continuation token, offset, page index) |
 | API version on the wire (`api-version` option) | Yes: client sends the version (header or query, `apiVersion` constructor override); server validates it (400; `validateApiVersion = false`) | Yes: sent by grouped, flat and Effect clients (`apiVersion` config override) | Yes: same | Yes: validated (400; `validateApiVersion: false`) | Yes: client sends the version (`APIVersion` override); servers validate it (400; `WithoutAPIVersionValidation`) | Yes: client sends the version (`api_version` override, `None` to omit); servers validate it (`validate_api_version=False` to skip) |
+| XML bodies (`application/xml`, `text/xml`, `+xml`) | Yes: SAX, available on the JVM and Android (tested on the JVM only) | Yes: generated parser | Yes: same | Yes | Yes: `encoding/xml` | Yes: `xml.etree` |
+| Operations sharing a verb and path | Yes: routed by `Content-Type` (415), then `Accept` (406) | Yes | Yes | Yes: routed by `Content-Type` (415), then `Accept` (406) | Yes: same | Yes: same |
+| Automatic retries | Opt-in: client `features.retry` | Opt-in: same | Opt-in: same | Not applicable | Opt-in: same | Opt-in: same |
+| `@server` URL and variables | Yes: client default and generated URL builder; explicit URL wins | Yes: same | Yes: same | Not applicable | Yes: same | Yes: client default and keyword arguments |
+| Previous / first / last page helpers | Opt-in: client `features.page-links` | Opt-in: same | Opt-in: same | Not applicable | Opt-in: same | Opt-in: same |
+| HEAD operations as a boolean | Opt-in: client `features.head-as-boolean` | Opt-in: same | Opt-in: same | Not applicable | Opt-in: same | Opt-in: same |
+| Package files | Opt-in: `features.package-files` (Gradle) | Opt-in: `package.json` | Opt-in: same | Opt-in: same | Opt-in: README (`go.mod` is always written) | Opt-in: `pyproject.toml` |
+| Mock service and runnable server | Opt-in: server `features.mocks` | Not applicable | Not applicable | Opt-in: same | Opt-in: same | Opt-in: same |
+| Swagger UI page | Opt-in: server `features.swagger-ui` with `openapi-path` | Not applicable | Not applicable | Opt-in: same | Opt-in: same | Opt-in: same |
+| Conditional, Repeatability and merge-patch helpers | Opt-in: client `features.request-helpers` | Opt-in: same | Opt-in: same | Not applicable | Opt-in: same | Opt-in: same |
 | Long-running-operation polling | No generated helper | No generated helper | No generated helper | No generated helper | No generated helper | No generated helper |
 
 Qualifications:
 
-- Go's operation planning (`goOperations`) rejects, with `unsupported-operation`, nullable, `unknown`, byte
+- Go's operation planning (`goOperations`) rejects, with `unsupported-operation`, nullable, `unknown`
   and file parameters, success responses sharing a status without distinct body media types, streamed
   responses next to other success responses, and streamed error responses. Server paths require
   whole-segment placeholders (or a trailing `{+path}`) and unambiguous router patterns. Go streams are
   iterators (`func(yield func(T, error) bool)`) on the server and `Stream[T]` values on the client; WebSockets
   use `github.com/coder/websocket` and raise the module's Go version to at least 1.23.
-- Python operation planning rejects, with `unsupported-operation` (a warning; the operation is skipped), `bytes`, file
+- Python operation planning rejects, with `unsupported-operation` (a warning; the operation is skipped), file
   and `unknown` parameters and streamed error responses. Python services are async on FastAPI (sync callables work too)
   and sync on Django; FastAPI passes streamed request bodies as async iterators, Django as iterators. A service raising
   `ApiError` before the first element of a streamed result still gets an error response (streams are primed). FastAPI
@@ -209,9 +219,13 @@ Qualifications:
 - TS React Query hooks and Server Actions skip upload and streaming operations.
   Server Actions exist only in the grouped style. Effect client methods/Streams are
   opt-in on the client target separately from model Effect schemas; see [TypeScript](typescript.md).
-- Pagination helpers follow `@list` operations whose links and tokens are in the response body; values read
-  from response headers, or operations with several success responses, warn `unsupported-paging` and keep
-  only the plain method. See [pagination](pagination.md). Long-running-operation polling is not generated.
+- Pagination helpers follow `@list` operations; links are read from the response body and continuation tokens from the
+  body or a response header. Shapes a client cannot follow warn `unsupported-paging` and keep only the plain method.
+  See [pagination](pagination.md). Long-running-operation polling is not generated.
+- XML parsers reject DTDs and entity declarations. A body offering both JSON and XML uses JSON. XML shapes a language
+  cannot represent are reported (`unsupported-xml` or `unsupported-operation`).
+- Header dates without `@encode` are HTTP dates (RFC 7231). Go reports unsupported operations as warnings and skips them.
+- Generated mocks accept every credential; use them for development only.
 
 Implementation: [shared HTTP IR](../packages/core/src/ir/services.ts),
 [Ktor client planning](../packages/kotlin-ktor-client/src/plan.ts),
@@ -258,7 +272,7 @@ Tests: [Ktor client](../packages/kotlin-ktor-client/test/client.test.ts),
 
 | Feature | Kotlin | TypeScript | Go | Python |
 |---|---|---|---|---|
-| `@versioned`, version selection and dependency mutation | Yes: one version per emit | Yes: one version per emit | Yes: shared version resolution | Yes: shared version resolution |
+| `@versioned`, version selection and dependency mutation | Yes: one version per emit, or every version with `version: all` | Yes: one version per emit, or every version with `version: all` | Yes: shared version resolution | Yes: shared version resolution |
 | Generated API version constant | Yes: `features.api-version` | Yes: `features.api-version` | Yes: `features.api-version` | Yes: `features.api-version` |
 | `@doc` / deprecation metadata | Yes: KDoc and `@Deprecated` on declarations, properties, enum/union wrapper members, clients and services; parameter metadata becomes `@param` KDoc; shared sealed-variant metadata is documented on the union | Yes: JSDoc and `@deprecated` on declarations, properties, enum members, parameters, operations, hooks, actions and clients; union variant metadata listed on the union; flat methods get `@param` lines | Yes: doc comments on types, fields, enum members, union variants, request fields, client methods and service methods; `#deprecated` adds a `Deprecated:` paragraph (reported by gopls/staticcheck) | Yes: docstrings on classes, enums, services, client and service methods; field `description` / `deprecated`; `.. deprecated::` notes |
 | `@friendlyName` and configured naming | Yes | Yes | Yes | Yes |

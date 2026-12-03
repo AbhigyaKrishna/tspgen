@@ -1,0 +1,92 @@
+<% if (it.helpers.conditions) { -%>
+/** Conditions of a request, as ETags (`"abc"`, `abc`, `W/"abc"` or `*`) and dates. */
+export interface RequestConditions {
+  ifMatch?: string | readonly string[];
+  ifNoneMatch?: string | readonly string[];
+  ifModifiedSince?: globalThis.Date | string;
+  ifUnmodifiedSince?: globalThis.Date | string;
+}
+
+/** `options` with its conditions as headers, unless those are set already; only headers the operation declares. */
+export function withConditions<O extends RequestOptions>(options: O | undefined, declared: readonly string[] = []): O {
+  const { conditions, ...rest } = (options ?? {}) as O;
+  if (conditions === undefined) return rest as unknown as O;
+  const headers = new globalThis.Headers(options?.headers);
+  const etag = (tag: string) => (tag === "*" || /^(W\/)?".*"$/.test(tag) ? tag : `"${tag}"`);
+  const etags = (value: string | readonly string[]) => (typeof value === "string" ? [value] : value).map(etag).join(", ");
+  const date = (value: globalThis.Date | string) => {
+    const time = new globalThis.Date(value);
+    if (globalThis.Number.isNaN(time.getTime())) throw new TypeError("Invalid date in conditions");
+    return time.toUTCString();
+  };
+  const set = (name: string, value: string | undefined) => {
+    if (value === undefined) return;
+    if (!declared.includes(name)) throw new TypeError(`The operation does not declare ${name}`);
+    if (!headers.has(name)) headers.set(name, value);
+  };
+  set("if-match", conditions.ifMatch === undefined ? undefined : etags(conditions.ifMatch));
+  set("if-none-match", conditions.ifNoneMatch === undefined ? undefined : etags(conditions.ifNoneMatch));
+  set("if-modified-since", conditions.ifModifiedSince === undefined ? undefined : date(conditions.ifModifiedSince));
+  set("if-unmodified-since", conditions.ifUnmodifiedSince === undefined ? undefined : date(conditions.ifUnmodifiedSince));
+  return { ...rest, headers } as unknown as O;
+}
+
+<% } -%>
+<% if (it.helpers.repeatability) { -%>
+/** A random UUID for Repeatability-Request-ID (`randomUUID` only exists on secure pages). */
+export function repeatabilityRequestId(): string {
+  if (typeof globalThis.crypto.randomUUID === "function") return globalThis.crypto.randomUUID();
+  const bytes = globalThis.crypto.getRandomValues(new globalThis.Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = globalThis.Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
+<% } -%>
+<% if (it.helpers.patch) { -%>
+/** A merge patch (RFC 7396) of T: null removes a property, a property left out is not changed. */
+export type MergePatch<T> = T extends globalThis.Date | globalThis.Blob | globalThis.Uint8Array | readonly unknown[]
+  ? T
+  : T extends object
+    ? { [K in keyof T]: MergePatch<T[K]> | null }
+    : T;
+<% if (it.zod) { -%>
+
+function isPlain(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null) return false;
+  const proto: unknown = globalThis.Object.getPrototypeOf(value);
+  return proto === globalThis.Object.prototype || proto === null;
+}
+
+function withoutNulls(value: unknown): unknown {
+  if (!isPlain(value)) return value;
+  return globalThis.Object.fromEntries(globalThis.Object.entries(value).flatMap(([k, v]) => (v === null || v === undefined ? [] : [[k, withoutNulls(v)]])));
+}
+
+function withNulls(encoded: unknown, source: unknown): unknown {
+  if (!isPlain(encoded) || !isPlain(source)) return encoded;
+  const out = { ...encoded };
+  for (const [k, v] of globalThis.Object.entries(source)) {
+    if (v === null) out[k] = null;
+    else if (k in out) out[k] = withNulls(out[k], v);
+  }
+  return out;
+}
+
+/** Checks a merge patch: its values by `schema`, its nulls by nothing. */
+export function mergePatchSchema<T>(schema: z.ZodType<T>): z.ZodType<MergePatch<T>> {
+  return z.custom<MergePatch<T>>().superRefine((value, ctx) => {
+    const result = z.safeEncode(schema, withoutNulls(value) as T);
+    if (result.success) return;
+    for (const issue of result.error.issues) ctx.addIssue({ code: "custom", message: issue.message, path: [...issue.path] });
+  });
+}
+
+/** A merge patch as sent: its values encoded by `schema`, its nulls kept. */
+export function patchBody<T>(schema: z.ZodType<T>, value: MergePatch<T>): unknown {
+  return withNulls(z.encode(schema, withoutNulls(value) as T), value);
+}
+<% } -%>
+
+<% } -%>

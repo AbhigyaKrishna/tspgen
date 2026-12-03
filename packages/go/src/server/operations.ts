@@ -3,9 +3,9 @@ import { httpOperationPlan } from "../http/operations.js";
 import { operationApiVersion, type GoAuthScheme } from "../http/auth.js";
 import type { GoServerOptions, GoWireOptions } from "../options.js";
 import type { GoIR } from "../transform.js";
-import type { GoServerRoute } from "./routes.js";
+import { routeMedia, type GoServerRoute } from "./routes.js";
 import type { GoServerTransport } from "./transport.js";
-import { handlerLines } from "./handler.js";
+import { handlerLines, segmentVariable } from "./handler.js";
 
 export function serverOperationPlan(
   route: GoServerRoute,
@@ -17,7 +17,14 @@ export function serverOperationPlan(
   schemes: GoAuthScheme[],
 ) {
   const plan = httpOperationPlan(route.op, ir, ctx, options, "server");
-  const params = plan.params.map((param) => ({ ...param, key: route.keys.get(param.wireName), rest: route.rest.has(param.wireName) }));
+  const matched = new Map([...route.matchers].flatMap(([key, matcher]) => [...matcher.params].map(([name, info]) => [name, { ...info, variable: segmentVariable(key) }] as const)));
+  const params = plan.params.map((param) => ({ ...param, key: route.keys.get(param.wireName), rest: route.rest.has(param.wireName), match: matched.get(param.wireName) }))
+    // On a shared route the dispatch has already checked Accept, which may hold wildcards.
+    .map((param) => {
+      const type = route.sharedMedia && param.location === "header" && param.wireName.toLowerCase() === "accept"
+        ? route.op.params.find((item) => item.location === "header" && item.wireName === param.wireName)?.type : undefined;
+      return type?.kind === "literal" && typeof type.value === "string" ? { ...param, negotiated: type.value } : param;
+    });
   const parameters = [{ name: "ctx", type: "context.Context" }];
   const serviceArguments = ["r.Context()"];
   if (ctx.features.values["call-access"]) {
@@ -45,9 +52,9 @@ export function serverOperationPlan(
     transport, wire, schemes,
     ...(route.op.auth ? { auth: route.op.auth.options } : {}),
     ...(version ? { apiVersion: version } : {}),
-    parameters, arguments: serviceArguments, declaresRequest,
+    parameters, arguments: serviceArguments, declaresRequest, shared: route.shared === true, matchers: route.matchers,
   });
-  return { ...operation, primary: route.primary, handler: handler.join("\n") };
+  return { ...operation, primary: route.primary, route: route.op.verb + " " + route.path, media: routeMedia(route.op), matchers: route.matchers, handler: handler.join("\n") };
 }
 
 export type GoServerOperation = ReturnType<typeof serverOperationPlan>;

@@ -54,17 +54,18 @@ class Model(_p.BaseModel):
     )
 
     @_p.model_serializer(mode="wrap")
-    def _tspgen_serialize(self, handler: _p.SerializerFunctionWrapHandler) -> _t.Any:
+    def _tspgen_serialize(self, handler: _p.SerializerFunctionWrapHandler<%~ it.uses.mergePatch ? ", info: _p.SerializationInfo" : "" %>) -> _t.Any:
         data = handler(self)
         optional = _optional_fields(type(self))
-        if not optional or not isinstance(data, dict):
+<% if (it.uses.mergePatch) { %>        patch = isinstance(info.context, dict) and info.context.get("tspgen_merge_patch")
+<% } %>        if not optional or not isinstance(data, dict):
             return data
         fields = type(self).model_fields
         for name, nullable in optional.items():
             field = fields.get(name)
             if field is None or getattr(self, name, None) is not None:
                 continue
-            if nullable and name in self.model_fields_set:
+            if <%~ it.uses.mergePatch ? "(nullable or patch)" : "nullable" %> and name in self.model_fields_set:
                 continue
             for key in (field.serialization_alias, field.alias, name):
                 if key is not None:
@@ -90,7 +91,10 @@ SafeInt = _bounded(-(2**53 - 1), 2**53 - 1)
 EXACT = {"tspgen_exact_numbers": True}
 """Serialization context of generated clients and servers: decimals keep every digit on the wire (``exact_json``)."""
 
-_EXACT_MARK = "tspgen-exact-number-" + _secrets.token_hex(16) + ":"
+<% if (it.uses.mergePatch) { %>MERGE_PATCH = {**EXACT, "tspgen_merge_patch": True}
+"""Serialization context of JSON merge patches: properties set to ``None`` are sent as ``null`` (delete)."""
+
+<% } %>_EXACT_MARK = "tspgen-exact-number-" + _secrets.token_hex(16) + ":"
 _EXACT_PATTERN = _re.compile(b'"' + _re.escape(_EXACT_MARK.encode("ascii")) + rb'([-+0-9.eE]+)"')
 
 

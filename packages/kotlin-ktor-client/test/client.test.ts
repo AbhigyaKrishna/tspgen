@@ -94,7 +94,7 @@ class PetsClient(
             }`);
   });
 
-  it("writes and parses java.time parameters and headers as ISO-8601", async () => {
+  it("writes and parses java.time parameters as ISO-8601 and header dates as HTTP dates", async () => {
     const { outputs } = await client().compile(`
       @service namespace S;
       @route("/slots") op list(@path day: plainDate, @query at: utcDateTime[], @header("x-length") length?: duration): {
@@ -105,7 +105,7 @@ class PetsClient(
     expect(code).toContain(`day.toString()`);
     expect(code).toContain(`parameters.append("at", at.joinToString(",") { it.toString() })`);
     expect(code).toContain(`length?.let { header("x-length", it.toString()) }`);
-    expect(code).toContain(`Instant.parse((response.headers["x-next"] ?: throw`);
+    expect(code).toContain(`decodeParam((response.headers["x-next"] ?: throw ApiException(response.status.value, "missing header x-next")), java_time_Instant_rfc7231_stringSerializer)`);
   });
 
   it("decodes model response headers as JSON while enum header values remain text", async () => {

@@ -32,6 +32,11 @@ export function httpModuleFile(
   };
 }
 
+/** README.md of a generated module (features.package-files). */
+export function readmeFile(directory: string, title: string, kind: string, module: string, usage: string): FileSpec {
+  return { path: `${directory}/README.md`, template: "go/readme", data: { title, kind, module, usage } };
+}
+
 function mergeRequirements(requires: GoModuleRequirement[]): GoModuleRequirement[] {
   return [...new Map(requires.map((item) => [item.module, item])).values()].sort((a, b) => a.module.localeCompare(b.module));
 }

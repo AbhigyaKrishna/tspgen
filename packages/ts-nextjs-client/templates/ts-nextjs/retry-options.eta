@@ -1,0 +1,11 @@
+/** When and how often failed requests are sent again. */
+export interface RetryOptions {
+  /** Retries after the first attempt (default 3). */
+  maxRetries?: number;
+  /** Delay before the first retry in milliseconds, doubling with each (default 500); a random part is taken off it. */
+  baseDelay?: number;
+  /** Longest delay in milliseconds (default 30000); an answer whose Retry-After asks for more is not retried. */
+  maxDelay?: number;
+  /** Also retry methods that are not idempotent, such as POST and PATCH (default false). */
+  unsafeMethods?: boolean;
+}

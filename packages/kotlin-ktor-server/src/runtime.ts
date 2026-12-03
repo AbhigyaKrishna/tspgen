@@ -43,6 +43,14 @@ export function serverRuntime(options: KtorServerOptions): ServerRuntime {
   };
 }
 
+function docsErrors(options: KtorServerOptions): string[] {
+  if (!options.features["swagger-ui"]) return [];
+  return [
+    ...(options["openapi-path"] ? [] : ["features.swagger-ui needs openapi-path"]),
+    ...((options["docs-path"] ?? "/docs") === (options["openapi-route"] ?? "/openapi") ? ["docs-path and openapi-route must differ"] : []),
+  ];
+}
+
 /**
  * Option checks the JSON schema cannot express. `sse-headers` naming a writer-owned header is an error (the server
  * code is not emitted); `features.status-pages: true` set explicitly with `features.module: false` or
@@ -52,15 +60,17 @@ export function checkRuntime(program: Program, options: KtorServerOptions, featu
   if (!options.features.module) {
     reportUnsupportedFeature(program, features, "status-pages", "features.module: false");
     reportUnsupportedFeature(program, features, "opentelemetry", "features.module: false");
+    reportUnsupportedFeature(program, features, "mocks", "features.module: false");
   }
   else if (!options.features.errors) reportUnsupportedFeature(program, features, "status-pages", "features.errors: false");
   const owned = Object.keys(options["sse-headers"] ?? {}).filter((name) => WRITER_HEADERS.includes(name.toLowerCase()));
-  if (owned.length === 0) return true;
+  const swagger = docsErrors(options);
+  if (owned.length === 0 && swagger.length === 0) return true;
   reportDiagnostic(program, {
     code: "invalid-target-options",
     format: {
       name: TARGET_NAME,
-      errors: owned.map((name) => `sse-headers.${name} is set by the event-stream writer; remove it`).join("; "),
+      errors: [...owned.map((name) => `sse-headers.${name} is set by the event-stream writer; remove it`), ...swagger].join("; "),
     },
     target: NoTarget,
   });

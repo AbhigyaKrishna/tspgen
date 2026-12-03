@@ -7,6 +7,7 @@ import { collectDecorators, enclosingNamespaceDecorators } from "../ir/decorator
 import { checkMetaFeatures, declarationScopes, stripDocs } from "../ir/feature-meta.js";
 import type { SseLibraries } from "../ir/sse.js";
 import type { ApiIR } from "../ir/types.js";
+import type { XmlLibrary } from "../ir/xml.js";
 import type { ResolvedService } from "../ir/versioning.js";
 import { resolveMeta } from "../meta.js";
 import type { TspGenPlugin } from "../plugins/plugin.js";
@@ -43,6 +44,7 @@ export function buildFeaturedApiIR(
   services: ResolvedService[],
   sse?: SseLibraries,
   selection: SelectionOptions = {},
+  xmlLibrary?: XmlLibrary,
 ): ApiIR {
   const api = selectApi(program, buildApiIR(program, {
     ...capabilities,
@@ -56,6 +58,7 @@ export function buildFeaturedApiIR(
       ),
     services,
     ...(sse ? { sse } : {}),
+    ...(xmlLibrary ? { xmlLibrary } : {}),
   }), selection);
   checkMetaFeatures(program, api, features, language);
   stripDocs(api, features, language);

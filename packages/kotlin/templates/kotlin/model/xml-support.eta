@@ -1,0 +1,325 @@
+<% const v = it.h.visibility(it); -%>
+/** An element or attribute name. An empty [namespace] also matches a name read in any namespace. */
+<%= v %>data class XmlName(val local: String, val namespace: String = "", val prefix: String = "")
+
+/** How a value is written as XML. */
+<%= v %>sealed interface XmlShape
+
+/** Text of an element or attribute. TOKEN: surrounding white space is not part of the value. */
+<%= v %>enum class XmlScalar : XmlShape { TEXT, TOKEN, NUMBER, BOOLEAN }
+
+<%= v %>class XmlArray(val item: XmlName, val shape: XmlShape) : XmlShape
+
+<%= v %>class XmlMap(val shape: XmlShape) : XmlShape
+
+/** A model; its properties are read lazily, so models may refer to each other. */
+<%= v %>class XmlModel(properties: () -> List<XmlProperty>) : XmlShape {
+    val properties: List<XmlProperty> by lazy(properties)
+}
+
+/** A model's property, named [key] in the model's serialized form. */
+<%= v %>class XmlProperty(
+    val key: String,
+    val name: XmlName,
+    val shape: XmlShape,
+    val attribute: Boolean = false,
+    val unwrapped: Boolean = false,
+    val optional: Boolean = false,
+    val nullable: Boolean = false,
+)
+
+/** An XML document: its root element and that element's content. */
+<%= v %>class XmlBody(val name: XmlName, val shape: XmlShape)
+
+/** The XML form of the models sent or received as XML. */
+<%= v %>object XmlShapes {
+<% for (const s of it.shapes) { -%>
+    val <%= s.name %>: XmlModel = XmlModel {
+        listOf(
+<% for (const p of s.properties) { -%>
+            <%~ p %>,
+<% } -%>
+        )
+    }
+<% } -%>
+}
+
+/** Deepest element nesting read or written. */
+private const val MAX_XML_DEPTH = 64
+
+private const val XSI = "http://www.w3.org/2001/XMLSchema-instance"
+
+/** The models' serializers, independent of the JSON configuration of the client or server. */
+@PublishedApi
+internal val xmlJson: Json = Json {
+    ignoreUnknownKeys = true
+<% if (it.serializersModule) { -%>
+    serializersModule = <%= it.serializersModule %>
+<% } -%>
+}
+
+/** [value] as an XML document. */
+<%= v %>inline fun <reified T> encodeXml(body: XmlBody, value: T): String = encodeXml(body, xmlJson.serializersModule.serializer<T>(), value)
+
+<%= v %>fun <T> encodeXml(body: XmlBody, serializer: KSerializer<T>, value: T): String =
+    XmlWriter().document(body, xmlJson.encodeToJsonElement(serializer, value))
+
+/**
+ * The value of an XML document; [charset] is that of its content type, if any. A document that is not well-formed, has a
+ * document type or is nested too deeply, and a value that does not decode, fail with a [SerializationException] or
+ * another [IllegalArgumentException].
+ */
+<%= v %>inline fun <reified T> decodeXml(body: XmlBody, bytes: ByteArray, charset: String? = null): T =
+    decodeXml(body, xmlJson.serializersModule.serializer<T>(), bytes, charset)
+
+<%= v %>fun <T> decodeXml(body: XmlBody, serializer: KSerializer<T>, bytes: ByteArray, charset: String? = null): T =
+    xmlJson.decodeFromJsonElement(serializer, XmlReader(bytes, charset).document(body))
+
+/** Whether a media type is XML: `application/xml`, `text/xml` or a `+xml` type. */
+<%= v %>fun isXmlMediaType(type: String): Boolean {
+    val base = type.substringBefore(';').trim().lowercase()
+    return base == "application/xml" || base == "text/xml" || base.endsWith("+xml")
+}
+
+private class XmlWriter {
+    private val out = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+
+    fun document(body: XmlBody, value: JsonElement): String {
+        element(body.name, body.shape, value, emptyMap(), 0)
+        return out.toString()
+    }
+
+    private fun element(name: XmlName, shape: XmlShape, value: JsonElement, scope: Map<String, String>, depth: Int) {
+        if (depth >= MAX_XML_DEPTH) throw SerializationException("XML nested deeper than $MAX_XML_DEPTH elements")
+        val bound = scope.toMutableMap()
+        val tag = qualified(name)
+        out.append('<').append(tag)
+        declare(name.prefix, name.namespace, bound)
+        if (value is JsonNull) {
+            declare("xsi", XSI, bound)
+            out.append(" xsi:nil=\"true\" />")
+            return
+        }
+        val fields = if (shape is XmlModel) fields(shape, value) else emptyList()
+        for ((property, field) in fields) {
+            if (!property.attribute || field is JsonNull) continue
+            if (property.name.namespace != "") declare(property.name.prefix, property.name.namespace, bound)
+            out.append(' ').append(qualified(property.name)).append("=\"")
+            escape(text(field), attribute = true)
+            out.append('"')
+        }
+        val start = out.length
+        out.append('>')
+        when (shape) {
+            is XmlScalar -> escape(text(value), attribute = false)
+            is XmlArray -> for (item in value.jsonArray) element(shape.item, shape.shape, item, bound, depth + 1)
+            is XmlMap -> for ((key, item) in value.jsonObject) element(XmlName(key), shape.shape, item, bound, depth + 1)
+            is XmlModel -> for ((property, field) in fields) {
+                if (property.attribute) continue
+                // An optional property that is not nullable is left out; a null value of a nullable one is an xsi:nil element.
+                if (field is JsonNull && !property.nullable) continue
+                when {
+                    !property.unwrapped -> element(property.name, property.shape, field, bound, depth + 1)
+                    property.shape is XmlArray -> if (field !is JsonNull) {
+                        for (item in field.jsonArray) element(property.name, property.shape.shape, item, bound, depth + 1)
+                    }
+                    field !is JsonNull -> escape(text(field), attribute = false)
+                }
+            }
+        }
+        if (out.length == start + 1) {
+            out.setLength(start)
+            out.append(" />")
+        } else out.append("</").append(tag).append('>')
+    }
+
+    private fun fields(shape: XmlModel, value: JsonElement): List<Pair<XmlProperty, JsonElement>> {
+        val fields = value.jsonObject
+        return shape.properties.mapNotNull { property -> fields[property.key]?.let { property to it } }
+    }
+
+    /** Declares a namespace prefix ("": the default namespace) unless it is already bound to [namespace]. */
+    private fun declare(prefix: String, namespace: String, bound: MutableMap<String, String>) {
+        if (prefix != "" && namespace == "" || bound[prefix].orEmpty() == namespace) return
+        bound[prefix] = namespace
+        out.append(if (prefix == "") " xmlns" else " xmlns:$prefix").append("=\"")
+        escape(namespace, attribute = true)
+        out.append('"')
+    }
+
+    private fun qualified(name: XmlName): String {
+        val text = if (name.prefix != "" && name.namespace != "") "${name.prefix}:${name.local}" else name.local
+        if (!NAME.matches(text)) throw SerializationException("'$text' is not an XML name")
+        return text
+    }
+
+    private fun text(value: JsonElement): String =
+        (value as? JsonPrimitive)?.content ?: throw SerializationException("Expected text, found ${value::class.simpleName}")
+
+    private fun escape(text: String, attribute: Boolean) {
+        var i = 0
+        while (i < text.length) {
+            val code = text.codePointAt(i)
+            i += Character.charCount(code)
+            when {
+                code == '&'.code -> out.append("&amp;")
+                code == '<'.code -> out.append("&lt;")
+                code == '>'.code -> out.append("&gt;")
+                code == '\r'.code -> out.append("&#13;")
+                attribute && code == '"'.code -> out.append("&quot;")
+                attribute && (code == '\n'.code || code == '\t'.code) -> out.append("&#").append(code).append(';')
+                code == '\n'.code || code == '\t'.code || code in 0x20..0xD7FF || code in 0xE000..0xFFFD || code >= 0x10000 -> out.appendCodePoint(code)
+                else -> throw SerializationException("Character ${code.toString(16)} is not allowed in XML")
+            }
+        }
+    }
+
+    private companion object {
+        val NAME = Regex("[\\p{L}_][\\p{L}\\p{M}\\p{N}_.\\-]*(:[\\p{L}_][\\p{L}\\p{M}\\p{N}_.\\-]*)?")
+    }
+}
+
+/** An element as read: its attributes, child elements and the text directly inside it. */
+private class XmlNode(val local: String, val namespace: String, val attributes: Map<Pair<String, String>, String>) {
+    val children = ArrayList<XmlNode>()
+    val text = StringBuilder()
+    val nil: Boolean get() = attributes[XSI to "nil"]?.trim().let { it == "true" || it == "1" }
+
+    fun matches(name: XmlName): Boolean = local == name.local && (name.namespace == "" || namespace == name.namespace)
+}
+
+private class XmlReader(private val bytes: ByteArray, private val charset: String?) {
+    fun document(body: XmlBody): JsonElement {
+        val root = try {
+            parse()
+        } catch (e: SAXException) {
+            throw SerializationException("Malformed XML", e)
+        } catch (e: ParserConfigurationException) {
+            throw SerializationException("XML cannot be parsed safely", e)
+        } catch (e: IOException) {
+            throw SerializationException("Malformed XML", e)
+        }
+        if (!root.matches(body.name)) throw SerializationException("Expected the element '${body.name.local}', found '${root.local}'")
+        return value(body.shape, root)
+    }
+
+    /** No document types, entities or external resources. SAX is in both the JDK and Android. */
+    private fun parse(): XmlNode {
+        val factory = SAXParserFactory.newInstance()
+        factory.isNamespaceAware = true
+        for ((feature, on) in HARDENING) {
+            // Android's parser knows only some of these; startDTD below rejects document types everywhere.
+            try { factory.setFeature(feature, on) } catch (_: SAXException) {} catch (_: ParserConfigurationException) {}
+        }
+        val reader = factory.newSAXParser().xmlReader
+        val builder = NodeBuilder()
+        reader.contentHandler = builder
+        reader.errorHandler = builder
+        reader.entityResolver = builder
+        reader.setProperty("http://xml.org/sax/properties/lexical-handler", builder)
+        reader.parse(InputSource(bytes.inputStream()).also { source -> charset?.let { source.encoding = it } })
+        return builder.root ?: throw SerializationException("Empty XML document")
+    }
+
+    private class NodeBuilder : DefaultHandler2() {
+        var root: XmlNode? = null
+        private val open = ArrayList<XmlNode>()
+
+        override fun startDTD(name: String?, publicId: String?, systemId: String?): Unit = throw SAXException("XML document types are not allowed")
+
+        override fun resolveEntity(publicId: String?, systemId: String?): InputSource = throw SAXException("External XML resources are not allowed")
+
+        override fun resolveEntity(name: String?, publicId: String?, baseURI: String?, systemId: String?): InputSource = throw SAXException("External XML resources are not allowed")
+
+        override fun skippedEntity(name: String?): Unit = throw SAXException("XML entities are not allowed")
+
+        override fun fatalError(e: SAXParseException): Unit = throw e
+
+        override fun startElement(uri: String?, localName: String, qName: String?, attributes: Attributes) {
+            if (open.size >= MAX_XML_DEPTH) throw SAXException("XML nested deeper than $MAX_XML_DEPTH elements")
+            val node = XmlNode(localName, uri.orEmpty(), (0 until attributes.length).associate {
+                (attributes.getURI(it).orEmpty() to attributes.getLocalName(it)) to attributes.getValue(it)
+            })
+            if (root == null) root = node else open.last().children += node
+            open += node
+        }
+
+        override fun endElement(uri: String?, localName: String?, qName: String?) {
+            open.removeAt(open.lastIndex)
+        }
+
+        override fun characters(ch: CharArray, start: Int, length: Int) {
+            open.lastOrNull()?.text?.append(ch, start, length)
+        }
+
+        override fun ignorableWhitespace(ch: CharArray, start: Int, length: Int): Unit = characters(ch, start, length)
+    }
+
+    private fun value(shape: XmlShape, node: XmlNode): JsonElement {
+        if (node.nil) return JsonNull
+        return when (shape) {
+            is XmlScalar -> {
+                if (node.children.isNotEmpty()) throw SerializationException("The element '${node.local}' must hold text only")
+                scalar(shape, node.text.toString(), node.local)
+            }
+            is XmlArray -> JsonArray(node.children.filter { it.matches(shape.item) }.map { value(shape.shape, it) })
+            is XmlMap -> JsonObject(LinkedHashMap<String, JsonElement>().apply {
+                for (child in node.children) {
+                    if (put(child.local, value(shape.shape, child)) != null) throw SerializationException("The element '${child.local}' is repeated")
+                }
+            })
+            is XmlModel -> JsonObject(LinkedHashMap<String, JsonElement>().apply {
+                // A child belongs to the property naming its namespace, else to the one naming none.
+                val exact = shape.properties.filter { !it.attribute && it.name.namespace != "" }
+                for (property in shape.properties) read(property, node, exact)?.let { put(property.key, it) }
+            })
+        }
+    }
+
+    private fun read(property: XmlProperty, node: XmlNode, exact: List<XmlProperty>): JsonElement? {
+        val missing = if (property.nullable && !property.optional) JsonNull else null
+        if (property.attribute) {
+            val text = node.attributes[property.name.namespace to property.name.local] ?: return missing
+            return scalar(property.shape as XmlScalar, text, property.name.local)
+        }
+        if (property.unwrapped && property.shape is XmlScalar) {
+            if (node.children.isNotEmpty()) throw SerializationException("The element '${node.local}' must hold text only")
+            if (node.text.isEmpty() && (property.optional || property.nullable)) return missing
+            return scalar(property.shape, node.text.toString(), node.local)
+        }
+        val found = node.children.filter { child ->
+            child.matches(property.name) && (property.name.namespace != "" || exact.none { it !== property && child.matches(it.name) })
+        }
+        if (property.unwrapped && property.shape is XmlArray) {
+            if (found.isEmpty() && (property.optional || property.nullable)) return missing
+            return JsonArray(found.map { value(property.shape.shape, it) })
+        }
+        if (found.size > 1) throw SerializationException("The element '${property.name.local}' is repeated")
+        return found.singleOrNull()?.let { value(property.shape, it) } ?: missing
+    }
+
+    private fun scalar(shape: XmlScalar, text: String, name: String): JsonElement = when (shape) {
+        XmlScalar.TEXT -> JsonPrimitive(text)
+        XmlScalar.TOKEN -> JsonPrimitive(text.trim())
+        XmlScalar.BOOLEAN -> when (text.trim()) {
+            "true", "1" -> JsonPrimitive(true)
+            "false", "0" -> JsonPrimitive(false)
+            else -> throw SerializationException("'$name' must be true or false")
+        }
+        XmlScalar.NUMBER -> {
+            val number = text.trim().removePrefix("+")
+            if (!NUMBER.matches(number)) throw SerializationException("'$name' must be a number")
+            Json.parseToJsonElement(number)
+        }
+    }
+
+    private companion object {
+        val HARDENING = listOf(
+            "http://javax.xml.XMLConstants/feature/secure-processing" to true,
+            "http://apache.org/xml/features/disallow-doctype-decl" to true,
+            "http://xml.org/sax/features/external-general-entities" to false,
+            "http://xml.org/sax/features/external-parameter-entities" to false,
+        )
+        val NUMBER = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
+    }
+}

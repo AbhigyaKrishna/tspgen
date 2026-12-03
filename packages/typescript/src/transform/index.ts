@@ -11,6 +11,7 @@ import { reportDiagnostic } from "../lib.js";
 import { DeclarationBuilder } from "./declarations.js";
 import type { EnumStyle, TsDecl, TsIR } from "./model.js";
 import { ApiBuilder } from "./operations.js";
+import { XmlBuilder } from "./xml.js";
 
 export * from "./model.js";
 
@@ -91,7 +92,8 @@ export function transformToTs(program: Program, api: ApiIR, options: TsTransform
     ...(options.features ? { features: options.features } : {}),
   });
   const declarations = builder.build();
-  const apiBuilder = new ApiBuilder(builder, { errors: options.errors ?? "typed" });
+  const xmlBuilder = new XmlBuilder(program, api, builder);
+  const apiBuilder = new ApiBuilder(builder, { errors: options.errors ?? "typed" }, xmlBuilder);
   const services = apiBuilder.services(api);
   const sseMessage = builder.sseMessage;
   if (sseMessage) {
@@ -99,8 +101,10 @@ export function transformToTs(program: Program, api: ApiIR, options: TsTransform
     if (clash) reportDiagnostic(program, { code: "sse-message-conflict", format: { id: clash.id }, target: NoTarget });
     else declarations.push(sseMessage);
   }
+  const xml = xmlBuilder.result;
   return {
     declarations,
+    ...(xml ? { xml: { file: layout === "single-file" ? "xml-codec" : "models/xml-codec", ...xml } } : {}),
     ...(sseMessage ? { sseMessage } : {}),
     errorClasses: apiBuilder.errors(),
     results: apiBuilder.results,

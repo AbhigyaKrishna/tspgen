@@ -3,9 +3,10 @@ import { camel, typeName, type TsGroup, type TsOperation, type TsService } from 
 export const names = {
   groupFile: (g: TsGroup) => `client/${camel(g.name)}`,
   groupClass: (g: TsGroup) => `${g.name}Client`,
-  groupProperty: (g: TsGroup) => camel(g.name),
+  groupProperty: (g: TsGroup) => (camel(g.name) === "constructor" ? "constructor_" : camel(g.name)),
   params: (g: TsGroup, op: TsOperation) => `${g.name}${typeName(op.name)}Params`,
   apiClient: (s: TsService) => `${s.name}ApiClient`,
+  clientConfig: (s: TsService) => `${s.name}ClientConfig`,
   auth: (s: TsService) => `${s.name}Auth`,
   factory: (s: TsService) => `create${s.name}Client`,
   keys: (s: TsService) => `${camel(s.name)}Keys`,

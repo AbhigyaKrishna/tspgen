@@ -34,11 +34,14 @@ import { reportDiagnostic as reportExpressDiagnostic } from "./lib.js";
 import { NoTarget, type Program } from "@typespec/compiler";
 import { names } from "./names.js";
 import type { ExpressServerOptions } from "./options.js";
+import { mockFiles } from "./mocks.js";
+import { acceptParam, indistinct, literalHeader, produces, routeKey, shareParams, type Alternative } from "./shared-routes.js";
 import { compareRoutes, expressRoute, type ExpressRoute } from "./paths.js";
 
 export const RUNTIME = "server/runtime";
 export const WEBSOCKET = "server/websocket";
 const INDEX = "server/index";
+const DOCS = "server/docs";
 const TARGET = "the Express server";
 const Z: TsImport = { name: "z", from: "zod", typeOnly: false, external: true };
 const SCHEMA: TsImport = { name: "Schema", from: "effect", typeOnly: false, external: true };
@@ -58,6 +61,8 @@ export interface SchemaDialect {
   passthrough(t: TsTypeUse): string;
   /** Encodes a value with a schema (error bodies). */
   encode(schema: string, ref: string): string;
+  /** Decodes a wire value with a schema. */
+  decode(schema: string, ref: string): string;
 }
 
 const ZOD: SchemaDialect = {
@@ -67,6 +72,7 @@ const ZOD: SchemaDialect = {
   imports: (t) => t.schemaImports,
   optional: (expr) => expr + ".optional()",
   object: (props) => "z.object({\n" + props.map((p) => "  " + p + ",").join("\n") + "\n})",
+  decode: (schema, ref) => schema + ".parse(" + ref + ")",
   passthrough: (t) => "z.custom<" + t.text + ">()",
   encode: (schema, ref) => "z.encode(" + schema + ", " + ref + ")",
 };
@@ -78,6 +84,7 @@ const EFFECT: SchemaDialect = {
   imports: (t) => t.effectImports ?? [],
   optional: (expr) => "Schema.optional(" + expr + ")",
   object: (props) => "Schema.Struct({\n" + props.map((p) => "  " + p + ",").join("\n") + "\n})",
+  decode: (schema, ref) => "Schema.decodeUnknownSync(" + schema + ")(" + ref + ")",
   passthrough: (t) => "Schema.declare((_: unknown): _ is " + t.text + " => true)",
   encode: (schema, ref) => "Schema.encodeUnknownSync(" + schema + ")(" + ref + ")",
 };
@@ -178,7 +185,7 @@ function where(p: TsParam): string {
 }
 
 /** Operations marked `webSocket` (server scope, the `typescript` scope, or the Next.js client's scope). */
-function isWebSocket(program: Program, op: TsOperation): boolean {
+function isWebSocket(program: Program, op: TsOperation, report = true): boolean {
   const value = resolveMeta(op.meta, "typescript", "ts-express-server").webSocket ?? resolveMeta(op.meta, "typescript", "ts-nextjs-client").webSocket;
   if (value === undefined || value === false) return false;
   const success = op.result.kind === "union" ? op.result.decl.variants.some((v) => v.body || v.headers.length > 0) : op.result.type.text !== "void";
@@ -189,7 +196,7 @@ function isWebSocket(program: Program, op: TsOperation): boolean {
           : success ? "it has a success body or success headers"
             : undefined;
   if (reason) {
-    reportDiagnostic(program, { code: "invalid-websocket", format: { operation: op.id, reason }, target: NoTarget });
+    if (report) reportDiagnostic(program, { code: "invalid-websocket", format: { operation: op.id, reason }, target: NoTarget });
     return false;
   }
   return true;
@@ -253,8 +260,14 @@ interface Ctx {
   types: Set<string>;
   /** `api-version` of a versioned service: where the version travels and the served version. */
   apiVersion?: ApiVersionOption & { version: string };
+  /** `version: all`: requests for another version go on to the next router. */
+  allVersions?: boolean;
   /** `features.opentelemetry`: every route runs in a SERVER span (serverSpan, inSpan). */
   otel?: boolean;
+  /** Some multipart response parts are encoded by their schemas. */
+  partEncode?: boolean;
+  /** Media types other than text/* of bodies read as text. */
+  textTypes?: Set<string>;
 }
 
 function hoistSchema(expr: string, c: Ctx): string {
@@ -296,17 +309,25 @@ function statusCondition(codes: StatusCodes, ref: string): string {
 }
 
 /** A multipart descriptor: `[{ name, key?, kind, multi, optional?, decode?, contentType?, schema? }, …]`. */
-function partsExpr(parts: readonly TsPart[], c: Ctx, read: boolean): string {
+function partsExpr(parts: readonly TsPart[], c: Ctx, read: boolean, op?: TsOperation): string {
   return "[" + parts.map((p) => {
     const fields = ["name: " + str(p.name)];
     if (p.key !== p.name) fields.push("key: " + str(p.key));
     fields.push("kind: " + str(p.kind), "multi: " + p.multi);
     if (p.optional) fields.push("optional: true");
-    if (p.kind === "text" && paramKind(p.type) !== "string") fields.push("decode: " + str(paramKind(p.type)));
+    const d = c.ir.dialect;
+    // Dates are decoded by their schema, from the wire value.
+    const date = read && d !== undefined && p.type.date === true;
+    if (date && p.kind === "text") {
+      if (p.type.dateWire === "unixTimestamp") fields.push("decode: \"number\"");
+    } else if (p.kind === "text" && paramKind(p.type) !== "string") fields.push("decode: " + str(paramKind(p.type)));
     const contentType = p.contentTypes.find((t) => t !== "*/*");
     if (contentType && p.kind !== "text") fields.push("contentType: " + str(contentType));
-    const d = c.ir.dialect;
-    if (read && d && p.kind !== "file" && (c.validate || p.type.codec)) {
+    if (!read && op && d && p.type.codec && (p.kind === "json" || (p.kind === "text" && p.type.dateWire !== undefined))) {
+      c.partEncode = true;
+      fields.push("encode: (value) => " + encodeExpr(p.type, "value", op, c));
+    }
+    if (read && d && p.kind !== "file" && !(p.kind === "text" && p.type.big) && (c.validate || p.type.codec)) {
       c.imports.push(d.base, ...d.imports(p.type));
       fields.push("schema: " + d.schema(p.type));
     }
@@ -334,7 +355,17 @@ function encodeExpr(type: TsTypeUse, ref: string, op: TsOperation, c: Ctx): stri
   return "encodeWith(" + schema + ", " + ref + ", " + Boolean(type.codec) + ", validateResponses, " + str(op.id) + ")";
 }
 
-function sendLine(type: TsTypeUse | undefined, status: string, kind: string, ref: string, contentType: string | undefined, op: TsOperation, c: Ctx, extra: { stream?: TsStream; parts?: readonly TsPart[] } = {}): string {
+/** The XML document of a body (encoded by its schema first). */
+function xmlExpr(xml: string, type: TsTypeUse, ref: string, op: TsOperation, c: Ctx): string {
+  c.imports.push(xmlImport(c.ir, "encodeXml"));
+  return "encodeXml(" + str(xml) + ", " + encodeExpr(type, ref, op, c) + ")";
+}
+
+function xmlImport(ir: PlanIR, name: string): TsImport {
+  return { name, from: ir.xml!.file, typeOnly: false, root: "models" };
+}
+
+function sendLine(type: TsTypeUse | undefined, status: string, kind: string, ref: string, contentType: string | undefined, op: TsOperation, c: Ctx, extra: { stream?: TsStream; parts?: readonly TsPart[]; xml?: string } = {}): string {
   c.use.add("send");
   const ct = contentType && !(kind === "json" && contentType === "application/json") && !(kind === "sse" && contentType === "text/event-stream") ? str(contentType) : "undefined";
   const options: string[] = [];
@@ -346,7 +377,8 @@ function sendLine(type: TsTypeUse | undefined, status: string, kind: string, ref
       if (c.ir.dialect) options.push("encode: (item) => " + encodeExpr(extra.stream.type, "item", op, c));
     }
   }
-  if (kind === "multipart") options.push("parts: " + partsExpr(extra.parts ?? [], c, false));
+  if (kind === "multipart") options.push("parts: " + partsExpr(extra.parts ?? [], c, false, op));
+  if (extra.xml !== undefined && type) return "return send(res, " + status + ", \"xml\", " + xmlExpr(extra.xml, type, ref, op, c) + ", " + str(contentType ?? "application/xml") + ");";
   const value = kind === "json" && type ? encodeExpr(type, ref, op, c) : ref;
   const args = ["res", status, str(kind), value];
   if (ct !== "undefined" || options.length > 0) args.push(ct);
@@ -367,7 +399,7 @@ function variantLines(v: TsResultVariant, op: TsOperation, c: Ctx): string[] {
   }
   const kind = bodyKind(v.read, v.stream);
   const ref = kind === "json" ? "result.body as " + v.body.text : "result.body";
-  lines.push(sendLine(v.body, status, kind, ref, v.contentType, op, c, { ...(v.stream ? { stream: v.stream } : {}), ...(v.parts ? { parts: v.parts } : {}) }));
+  lines.push(sendLine(v.body, status, kind, ref, v.contentType, op, c, { ...(v.xml !== undefined ? { xml: v.xml } : {}), ...(v.stream ? { stream: v.stream } : {}), ...(v.parts ? { parts: v.parts } : {}) }));
   return lines;
 }
 
@@ -435,13 +467,30 @@ function decodeExpr(p: TsParam, route: ExpressRoute, use: Set<string>, schemaChe
   return "decodeParam(" + rawExpr(p, false, route, use) + ", " + str(kind) + ", " + str(where(p)) + ", " + !p.optional + ")";
 }
 
+/** The media types a Content-Type parameter takes, unless it takes any string. */
+function declaredTypes(p: TsParam, op: TsOperation): string[] | undefined {
+  const literals = literalHeader(p, "content-type");
+  if (literals) return literals;
+  if (p.location !== "header" || p.wireName.toLowerCase() !== "content-type" || p.type.text === "string") return undefined;
+  return op.body!.contentTypes ?? [op.body!.contentType];
+}
+
 /** Statements decoding (and validating) the parameters into `input`. */
-function paramLines(g: TsGroup, op: TsOperation, route: ExpressRoute, c: Ctx): string[] {
+function paramLines(g: TsGroup, op: TsOperation, route: ExpressRoute, c: Ctx, shared = false): string[] {
   if (op.params.length === 0) return [];
   const d = c.ir.dialect;
   const needsCheck = d !== undefined && (c.validate || op.params.some((p) => p.json && p.type.codec));
   const fields = op.params.map((p) => {
     c.imports.push(...p.type.imports);
+    // The route was chosen by the Accept header, which may hold ranges.
+    const accept = shared ? acceptParam(p) : undefined;
+    // A declared Content-Type also matches with parameters (charset).
+    const contentType = op.body ? declaredTypes(p, op) : undefined;
+    if (contentType) {
+      c.use.add("contentTypeParam").add("decodeParam");
+      return key(p.name) + ": decodeParam(contentTypeParam(req, " + JSON.stringify(contentType) + "), \"string\", " + str(where(p)) + ", " + !p.optional + ")";
+    }
+    if (accept?.length === 1) return key(p.name) + ": " + str(accept[0]!);
     return key(p.name) + ": " + decodeExpr(p, route, c.use, c.validate && d !== undefined);
   });
   if (needsCheck && d) {
@@ -503,8 +552,25 @@ function bodyRead(g: TsGroup, op: TsOperation, c: Ctx): { middleware?: string; e
     const read = "rawBody(req, " + (body.kind === "file") + ")";
     return { middleware: "parsers.raw", expr: "(requestBody(req, " + bodyWhere + ", " + !body.optional + "), " + read + " as " + body.type.text + opt + ")" };
   }
+  if (body.xml !== undefined) {
+    use.add("xmlBody");
+    c.imports.push(xmlImport(ir, "decodeXml"));
+    const read = "xmlBody(req, (text) => decodeXml(" + str(body.xml) + ", text), " + bodyWhere + ", " + !body.optional + ")";
+    const d = ir.dialect;
+    if (d && (c.validate || body.type.codec)) {
+      c.imports.push(d.base, ...d.imports(body.type));
+      use.add("check");
+      const schema = hoistSchema(body.optional ? d.optional(d.schema(body.type)) : d.schema(body.type), c);
+      return { middleware: "parsers.xml", expr: "check(" + schema + ", " + read + ", " + bodyWhere + ")" + (d.lib === "effect" ? " as " + body.type.text + opt : "") };
+    }
+    return { middleware: "parsers.xml", expr: read + " as " + body.type.text + opt };
+  }
   if (body.text || !isJsonContentType(body.contentType)) {
     use.add("requestBody").add("decodeParam");
+    for (const type of body.contentTypes ?? [body.contentType]) {
+      const media = type.split(";")[0]!.trim().toLowerCase();
+      if (!media.startsWith("text/")) (c.textTypes ??= new Set()).add(media);
+    }
     return {
       middleware: "parsers.text",
       expr: "decodeParam(requestBody(req, " + bodyWhere + ", " + !body.optional + ") as string | undefined, " + str(paramKind(body.type)) + ", " + bodyWhere + ", " + !body.optional + ") as " + body.type.text + opt,
@@ -545,8 +611,10 @@ function routeArg(route: ExpressRoute): string {
   return route.path !== undefined ? str(route.path) : "/" + route.regex + "/";
 }
 
-function httpRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: ServerAuth | undefined, c: Ctx): Route {
-  const lines: string[] = [...authLine(op, auth, c, "ctx"), ...versionLine(op, c), ...paramLines(g, op, route, c)];
+function httpRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: ServerAuth | undefined, c: Ctx, when?: string): Route {
+  const lines: string[] = [...authLine(op, auth, c, "ctx"), ...versionLine(op, c), ...paramLines(g, op, route, c, when !== undefined)];
+  const errors = xmlErrors(op, c);
+  if (errors !== undefined) lines.unshift("xmlErrors(res, " + errors + ");");
   const handler = "handlers." + names.groupProperty(g) + "." + op.name;
   let middleware: string | undefined;
   let bodyExpr: string | undefined;
@@ -567,7 +635,7 @@ function httpRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: Serve
     } else {
       lines.push("const result = await " + call + ";");
       const kind = bodyKind(r.read, r.stream);
-      lines.push(sendLine(r.type, String(r.status), kind, "result", r.contentType, op, c, { ...(r.stream ? { stream: r.stream } : {}), ...(r.parts ? { parts: r.parts } : {}) }));
+      lines.push(sendLine(r.type, String(r.status), kind, "result", r.contentType, op, c, { ...(r.xml !== undefined ? { xml: r.xml } : {}), ...(r.stream ? { stream: r.stream } : {}), ...(r.parts ? { parts: r.parts } : {}) }));
     }
   } else {
     c.imports.push(...r.decl.variants.flatMap((v) => [...(v.body?.imports ?? []), ...v.headers.flatMap((h) => h.type.imports)]));
@@ -594,10 +662,29 @@ function httpRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: Serve
   // features.opentelemetry: the span starts before any body parser; the handler runs in its context.
   if (c.otel) c.use.add("serverSpan").add("inSpan");
   const routeHandler = c.otel ? "inSpan(async (req, res) => {" : "async (req, res) => {";
-  const header = "router." + op.verb + "(" + routeArg(route) + ", " + [...(c.otel ? ["serverSpan(" + str(op.path) + ")"] : []), ...(middleware ? [middleware] : []), routeHandler].join(", ");
+  const header = "router." + op.verb + "(" + routeArg(route) + ", " + [...(when !== undefined ? [when] : []), ...(c.otel ? ["serverSpan(" + str(op.path) + ")"] : []), ...(middleware ? [middleware] : []), routeHandler].join(", ");
   // Event streams see the Last-Event-ID a reconnecting client sends.
   const ctxFields = "req, res" + (streamsEvents(op) ? ", lastEventId: req.get(\"last-event-id\")" : "");
   return { route, lines: [header, "  const ctx: HandlerContext = { " + ctxFields + " };", ...lines.map((l) => "  " + l), c.otel ? "}));" : "});"] };
+}
+
+/** The operation's XML error bodies, as ErrorEncoders; undefined without any. */
+function xmlErrors(op: TsOperation, c: Ctx): string | undefined {
+  const errors = op.errors.filter((e) => e.xml !== undefined);
+  if (errors.length === 0) return undefined;
+  c.use.add("xmlErrors");
+  c.imports.push(xmlImport(c.ir, "encodeXml"));
+  const encoders = [...new Map(errors.map((e) => {
+    c.imports.push(...e.errorClass.imports.map((i) => ({ ...i, typeOnly: false })));
+    const d = c.ir.dialect;
+    let ref = "body";
+    if (d && e.body!.codec) {
+      c.imports.push(d.base, ...d.imports(e.body!), ...e.body!.imports);
+      ref = d.encode(hoistSchema(d.schema(e.body!), c), "body as " + e.body!.text);
+    }
+    return [e.errorClass.text, "[" + e.errorClass.text + ", (body) => encodeXml(" + str(e.xml!) + ", " + ref + ")]"] as const;
+  })).values()];
+  return "[" + encoders.join(", ") + "], " + str(errors[0]!.contentType ?? "application/xml");
 }
 
 function socketRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: ServerAuth | undefined, c: Ctx): Route {
@@ -666,17 +753,63 @@ function returnType(op: TsOperation): string {
   return r.type.text;
 }
 
-function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boolean, validateResponses: boolean, apiVersion?: Ctx["apiVersion"], otel = false): { spec: FileSpec; sockets: boolean } | undefined {
+/** A planned service: its file, and what the mock server needs of it. */
+export interface PlannedService {
+  spec: FileSpec;
+  sockets: boolean;
+  groups: ExpressGroup[];
+  socketOps: Set<TsOperation>;
+  routed: boolean;
+  /** Some routes are shared by several operations. */
+  shared: boolean;
+  /** Some multipart response parts are encoded by their schemas. */
+  partEncode: boolean;
+  /** Media types other than text/* of bodies read as text. */
+  textTypes: string[];
+  /** Some operations take a declared Content-Type. */
+  contentTypes: boolean;
+  authIds: string[];
+}
+
+function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boolean, validateResponses: boolean, apiVersion?: Ctx["apiVersion"], otel = false, allVersions = false): PlannedService | undefined {
   const c: Ctx = { ir, validate, use: new Set(), imports: [], hoisted: [], hoistedSchemas: new Map(), types: new Set(), ...(apiVersion ? { apiVersion } : {}), ...(otel ? { otel } : {}) };
+  if (apiVersion && allVersions) c.use.add("otherVersion");
   const auth = serverAuth(program, s);
   const groups: ExpressGroup[] = [];
   const routes: Route[] = [];
   const sockets: Route[] = [];
   const socketOps = new Set<TsOperation>();
+  // Operations sharing a verb and path, in declaration order: told apart by Accept and Content-Type.
+  const byRoute = new Map<string, TsOperation[]>();
+  for (const op of s.groups.flatMap((g) => g.operations)) {
+    if (unsupportedReason(op) || isWebSocket(program, op, false)) continue;
+    const same = byRoute.get(routeKey(op)) ?? [];
+    byRoute.set(routeKey(op), [...same, op]);
+  }
+  const unreachable = new Map<TsOperation, string>();
+  const sharedOf = new Map<string, { ops: TsOperation[]; name: string; route?: ExpressRoute }>();
+  for (const [key, ops] of byRoute) {
+    if (ops.length < 2) continue;
+    const kept: TsOperation[] = [];
+    for (const op of ops) {
+      const clash = indistinct(op, kept);
+      if (clash) unreachable.set(op, "it has the verb and path of '" + clash.id + "', and neither Accept nor Content-Type tells them apart");
+      else kept.push(op);
+    }
+    if (kept.length < 2) continue;
+    const name = "alternatives" + (sharedOf.size + 1);
+    sharedOf.set(key, { ops: kept, name });
+    const alternatives = kept.map((op): Alternative => ({
+      ...(produces(op) ? { accepts: produces(op)! } : {}),
+      ...(op.body ? { consumes: op.body.contentTypes ?? [op.body.contentType], ...(op.body.optional ? { bodyOptional: true } : {}) } : {}),
+    }));
+    c.types.add("RouteAlternative");
+    c.hoisted.push("const " + name + ": RouteAlternative[] = " + JSON.stringify(alternatives) + ";");
+  }
   for (const g of s.groups) {
     const operations: TsOperation[] = [];
     for (const op of g.operations) {
-      const reason = unsupportedReason(op);
+      const reason = unsupportedReason(op) ?? unreachable.get(op);
       if (reason) {
         reportExpressDiagnostic(program, { code: "express-server-unsupported", format: { operation: op.id, reason }, target: NoTarget });
         continue;
@@ -689,7 +822,14 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
         socketOps.add(op);
         sockets.push(socketRoute(g, op, route, auth, c));
       } else {
-        routes.push(httpRoute(g, op, route, auth, c));
+        const shared = sharedOf.get(routeKey(op));
+        if (!shared) {
+          routes.push(httpRoute(g, op, route, auth, c));
+          continue;
+        }
+        c.use.add("when");
+        const joint = shareParams(route, (shared.route ??= route));
+        routes.push(httpRoute(g, op, joint, auth, c, "when(" + shared.name + ", " + shared.ops.indexOf(op) + ")"));
       }
     }
     if (operations.length === 0) continue;
@@ -750,6 +890,14 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
   }));
   return {
     sockets: sockets.length > 0,
+    groups,
+    socketOps,
+    routed: ordered.length > 0,
+    shared: sharedOf.size > 0,
+    partEncode: c.partEncode === true,
+    textTypes: [...(c.textTypes ?? [])],
+    contentTypes: c.use.has("contentTypeParam"),
+    authIds: schemes.map((x) => x.auth.id),
     spec: file(path, ir, imports, "ts-express/service", {
       service: s,
       groups,
@@ -759,6 +907,7 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
       parsers,
       encoders: [...encoders.values()],
       validateResponses,
+      allVersions: apiVersion !== undefined && allVersions,
       apiVersion: routes.length > 0 || sockets.length > 0 ? apiVersion : undefined,
       authMembers,
       // Only custom schemes: every verifier is optional, and so is `auth`.
@@ -775,6 +924,18 @@ function apiVersionOf(ir: TsIR, options: ExpressServerOptions, service: TsServic
   const option = options["api-version"];
   const version = ir.api.services.find((s) => s.id === service.id)?.version?.value;
   return option && version !== undefined ? { ...option, version } : undefined;
+}
+
+/** `swagger-ui`; versions generated together have their own default paths. */
+function docsFile(ir: PlanIR, options: ExpressServerOptions, service: TsService, ctx: TargetContext): FileSpec {
+  const version = ctx.emitterOptions["all-versions"];
+  const suffix = typeof version === "string" ? "/" + version.replace(/[^A-Za-z0-9._~-]+/g, "-") : "";
+  return file(DOCS, ir, [external("Router", "express"), external("readFile", "node:fs/promises")], "ts-express/docs", {
+    document: options["openapi-path"],
+    docsPath: options["docs-path"] ?? "/docs" + suffix,
+    openapiPath: options["openapi-route"] ?? "/openapi" + suffix,
+    title: ir.api.services.find((s) => s.id === service.id)?.title ?? service.name,
+  });
 }
 
 export function planExpressFiles(tsIR: TsIR, options: ExpressServerOptions, ctx: TargetContext): FileSpec[] {
@@ -799,9 +960,10 @@ export function planExpressFiles(tsIR: TsIR, options: ExpressServerOptions, ctx:
   }
   const validateResponses = options.features["validate-responses"] && dialect !== undefined;
   const otel = options.features.opentelemetry;
+  const allVersions = typeof ctx.emitterOptions["all-versions"] === "string";
   const services = ir.services.filter((s) => s.groups.length > 0);
   const planned = services.flatMap((s) => {
-    const result = serviceFile(ctx.program, ir, s, validate, validateResponses, apiVersionOf(ir, options, s), otel);
+    const result = serviceFile(ctx.program, ir, s, validate, validateResponses, apiVersionOf(ir, options, s), otel, allVersions);
     return result ? [{ service: s, ...result }] : [];
   });
   if (planned.length === 0) return [];
@@ -832,7 +994,7 @@ export function planExpressFiles(tsIR: TsIR, options: ExpressServerOptions, ctx:
           : []),
       ],
       "ts-express/runtime",
-      { apiVersion: apiVersioned, exact, otel },
+      { apiVersion: apiVersioned, allVersions: apiVersioned && allVersions, partEncode: planned.some((p) => p.partEncode), textTypes: [...new Set(planned.flatMap((p) => p.textTypes))], contentTypes: planned.some((p) => p.contentTypes), exact, otel, xml: ir.xml !== undefined, shared: planned.some((p) => p.shared) },
     ),
     ...(sockets
       ? [
@@ -850,13 +1012,15 @@ export function planExpressFiles(tsIR: TsIR, options: ExpressServerOptions, ctx:
               ...(exact ? [codecs("stringifyJson")] : []),
             ],
             "ts-express/websocket",
-            { apiVersion: apiVersioned, exact },
+            { apiVersion: apiVersioned, allVersions: apiVersioned && allVersions, exact },
           ),
         ]
       : []),
     ...planned.map((p) => p.spec),
+    ...(options.features.mocks ? mockFiles(ir, dialect, planned, file, options.features["swagger-ui"] && options["openapi-path"] !== undefined) : []),
+    ...(options.features["swagger-ui"] ? [docsFile(ir, options, services[0]!, ctx)] : []),
     file(INDEX, ir, [], "ts-express/index", {
-      exports: [RUNTIME, ...(sockets ? [WEBSOCKET] : []), ...planned.map((p) => names.serviceFile(p.service))].map((f) => relativeSpecifier(INDEX, f, ir.importExtension)),
+      exports: [RUNTIME, ...(sockets ? [WEBSOCKET] : []), ...(options.features["swagger-ui"] ? [DOCS] : []), ...planned.map((p) => names.serviceFile(p.service))].map((f) => relativeSpecifier(INDEX, f, ir.importExtension)),
     }),
   ];
 }
