@@ -88,7 +88,8 @@ Tests: [shared types](../packages/core/test/ir/types.test.ts),
 
 Kotlin's opt-in untagged-union decoder requires exactly one matching variant;
 overlapping shapes fail with `SerializationException`. It is not a replacement for
-the discriminator/envelope wire contract of a tagged union.
+the discriminator/envelope wire contract of a tagged union. Enums in one union that share
+a value are the exception: the first declared one wins.
 
 ## Scalars, serialization and validation
 
@@ -219,7 +220,7 @@ Qualifications:
 - TS React Query hooks and Server Actions skip upload and streaming operations.
   Server Actions exist only in the grouped style. Effect client methods/Streams are
   opt-in on the client target separately from model Effect schemas; see [TypeScript](typescript.md).
-- Pagination helpers follow `@list` operations; links are read from the response body and continuation tokens from the
+- Pagination helpers follow `@list` operations; links and continuation tokens are read from the response
   body or a response header. Shapes a client cannot follow warn `unsupported-paging` and keep only the plain method.
   See [pagination](pagination.md). Long-running-operation polling is not generated.
 - XML parsers reject DTDs and entity declarations. A body offering both JSON and XML uses JSON. XML shapes a language
@@ -272,7 +273,7 @@ Tests: [Ktor client](../packages/kotlin-ktor-client/test/client.test.ts),
 
 | Feature | Kotlin | TypeScript | Go | Python |
 |---|---|---|---|---|
-| `@versioned`, version selection and dependency mutation | Yes: one version per emit, or every version with `version: all` | Yes: one version per emit, or every version with `version: all` | Yes: shared version resolution | Yes: shared version resolution |
+| `@versioned`, version selection and dependency mutation | Yes: one version per emit, or every version with `version: all` | Yes: one version per emit, or every version with `version: all` | Yes: one version per emit, or every version with `version: all` | Yes: one version per emit, or every version with `version: all` |
 | Generated API version constant | Yes: `features.api-version` | Yes: `features.api-version` | Yes: `features.api-version` | Yes: `features.api-version` |
 | `@doc` / deprecation metadata | Yes: KDoc and `@Deprecated` on declarations, properties, enum/union wrapper members, clients and services; parameter metadata becomes `@param` KDoc; shared sealed-variant metadata is documented on the union | Yes: JSDoc and `@deprecated` on declarations, properties, enum members, parameters, operations, hooks, actions and clients; union variant metadata listed on the union; flat methods get `@param` lines | Yes: doc comments on types, fields, enum members, union variants, request fields, client methods and service methods; `#deprecated` adds a `Deprecated:` paragraph (reported by gopls/staticcheck) | Yes: docstrings on classes, enums, services, client and service methods; field `description` / `deprecated`; `.. deprecated::` notes |
 | `@friendlyName` and configured naming | Yes | Yes | Yes | Yes |
@@ -283,7 +284,7 @@ Tests: [Ktor client](../packages/kotlin-ktor-client/test/client.test.ts),
 
 Versioning applies the selected version's additions/removals, renames, optionality
 and type changes before targets run. Set the `api-version` target option to send (clients) or
-validate (servers) the selected version as a header or query parameter; without it nothing is sent. Generate multiple versions in separate emits. Shared types
+validate (servers) the selected version as a header or query parameter; without it nothing is sent. Generate every version with `version: all`. Shared types
 needed at incompatible versions warn `version-conflict`; see [versioning](versioning.md).
 
 Enable Kotlin `features.lifecycle-models` to generate distinct read/create/update payloads

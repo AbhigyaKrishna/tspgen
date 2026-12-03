@@ -5,7 +5,7 @@ All packages (`@abhigyakrishna/tspgen-core`, `-kotlin`, `-kotlin-ktor-server`, `
 `-python`, `-python-httpx-client`, `-python-fastapi-server`, `-python-django-server`)
 are released together with the same version.
 
-## 0.5.2 — 2026-12-03
+## 0.5.2 — 2026-12-04
 
 Some wire formats and generated names change: see [Upgrading to 0.5.2](docs/upgrading.md#upgrading-to-052).
 
@@ -26,8 +26,8 @@ Some wire formats and generated names change: see [Upgrading to 0.5.2](docs/upgr
 
 ### Added
 
-- XML bodies in every client and server (`@typespec/xml`), operations sharing a verb and path, `@server` variables, continuation
-  tokens in response headers, `bytes` parameters in Go and Python, `@summary` and examples in generated docs, `version: all`.
+- XML bodies in every client and server (`@typespec/xml`), operations sharing a verb and path, `@server` variables, paging
+  links and continuation tokens in response headers, `bytes` parameters in Go and Python, `@summary` and examples in generated docs, `version: all`.
 - Opt-in features: `retry`, `page-links`, `head-as-boolean`, `package-files`, `mocks`, `swagger-ui`, `request-helpers`.
 - Kotlin request helpers also cover streams, WebSockets and paged operations.
 - `version: all` adds the version to Go, Kotlin and Python package names; clashing version names are an error.

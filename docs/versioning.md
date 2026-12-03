@@ -68,20 +68,22 @@ of them can be used in one program:
 
 | Language | What tells versions apart |
 |---|---|
-| Kotlin | Package names end with the version: `com.acme.v2.models` |
+| Kotlin | Package names contain the version: `com.acme.v2.models`. It is lower-cased, other characters become `_`, and `v` is added unless it starts with `v` and a digit (`preview` → `vpreview`) |
 | Go | Module and package names end with it: `modelsv2`; a version starting with a digit gets an underscore (`models_2024_01_01`) |
-| Python | Package names end with it: `app.models_v2` |
-| TypeScript | The directory: import `./v1` and `./v2`. React Query keys and package names carry the version |
+| Python | Package names end with it: `app.models_v2`; one starting with a digit gets a `v` (`models_v2024_01`). Put each version's directory on `sys.path` |
+| TypeScript | The directory: import `./v1` and `./v2`. React Query keys, package names and the default docs paths (`/docs/v2`) carry the enum member name |
 
-- Without the Express server's `api-version` option, mount each version under its own path.
+- Mount each version under its own path. Only Express can tell versions apart on one path, with `api-version`: a request for
+  another version goes to the next router and ends as a 404 if none takes it; a missing version is a 400.
 - Version names that differ only in case or punctuation (`1.0` and `1_0`) fail with `version-name-clash` and nothing is
-  written. Python also reports other clashes (`1.0` and `v1.0`) as `duplicate-version`; Kotlin does not.
+  written. `1.0` and `v1.0` clash too in Kotlin, without an error, and in Python, which reports `duplicate-version`; versions
+  before the clash may already be written.
 - A version named `all` is selected like any other. A spec without versions warns `unused-version`.
-- After changing `version` to or from `all`, delete the old output.
+- Changing `version` to or from `all` moves the output; delete files left at the old location.
 
 ## Sending the version on the wire
 
-The `api-version` option of the Kotlin Ktor, TypeScript and Go targets makes the generated code carry the selected
+The `api-version` option of every client and server target makes the generated code carry the selected
 version of a `@versioned` service in a header or query parameter. Without the option nothing is sent or checked, and
 unversioned services are never affected. The value is the version enum member's value (`"2024-06-01"`, or the
 member name when it has no value), the version selected by the `version` option.
@@ -107,6 +109,7 @@ targets:
   string replaces it; `false` sends none. It overrides a header of the same name in the client's static `headers`.
 - Go: `Client.APIVersion` (`*string`): nil sends the generated version, a pointer to another value sends it, a
   pointer to `""` sends none.
+- Python: `api_version=`; `None` sends none.
 - An operation that declares a parameter of the same name (header names compare case-insensitively) is not given a
   second one: the operation's own value is sent (Kotlin: only that parameter; TypeScript: the parameter wins, and the
   version is sent when the optional parameter is unset). WebSocket operations send the version with their handshake.
@@ -124,4 +127,6 @@ targets:
   `validateApiVersion: false` to accept any value.
 - Go (net/http and Gin): every operation checks the value and answers 400 for a missing or different one;
   `server.WithoutAPIVersionValidation()` passed to `NewHandler`/`RegisterRoutes` accepts any value.
-- Authentication runs before the version check, so an unauthenticated request answers 401 first.
+- Python: 400 for a missing or different value; `validate_api_version=False` accepts any.
+- Authentication runs before the version check, so an unauthenticated request answers 401 first. Python checks the version
+  first. Express with `version: all` passes on a different version before authentication.

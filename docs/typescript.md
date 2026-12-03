@@ -7,12 +7,15 @@ options:
   "@abhigyakrishna/tspgen-typescript":
     import-extension: none            # none (Next.js/bundlers) | .js (Node ESM)
     layout: per-type                  # per-type (models/<Name>.ts + barrel) | single-file (types.ts, namespace banners)
+    package-name: "@acme/pets"        # features.package-files: npm name (default: the first service's name in kebab-case)
+    package-version: 1.0.0            # features.package-files: npm version (default 0.1.0)
     errors: typed                     # typed | thrown (no <Body>Error classes; success unions unchanged; api/errors.ts keeps HttpError)
     features:
       effect: true                    # <Name>EffectSchema (Effect 4, default false; independent of zod)
       defaults: true                  # zod/Effect schemas fill missing properties with declared defaults (default false)
       enum-unknown: true              # enums accept unknown values: types widened with (string & {}), schemas pass them (default false)
       lifecycle-models: true          # UserCreate / UserUpdate payloads from HTTP lifecycle visibility (default false)
+      package-files: true             # package.json, tsconfig.json and README.md (default false)
       raw-streams: true               # HttpStream bodies as AsyncIterable<Uint8Array | string> chunks (default false)
       zod: true                       # PetSchema: z.ZodType<Pet> next to each type, constraint decorators as refinements (default false; zod ≥ 4.3)
     targets:
@@ -29,6 +32,11 @@ options:
             validate: true            # flat only: zod checks of body/query/constrained path params before fetch (needs features.zod)
             server-only: true         # grouped: import "server-only" in the Server Actions' server client
             hooks: true               # false: queries.ts only (no React context/provider/hooks)
+            retry: true               # both styles: retry option (default false)
+            page-links: true          # both styles: previous / first / last page methods (default false)
+            head-as-boolean: true     # both styles: HEAD operations return a boolean (default false)
+            request-helpers: true     # both styles: conditions, Repeatability headers, null in merge patches (default false)
+            qualified-names: true     # flat: same-named operations take their interface's name (default false)
             error-getters: true       # flat: isUnauthorized/isForbidden/isNotFound/isConflict on the error class
 ```
 
@@ -38,6 +46,7 @@ instead of `models/`.
 
 ```
 client/core.ts                   ClientConfig, RequestOptions, request/parse/toError runtime
+client/server-urls.ts            with @server only: <service>ServerUrl()
 client/<group>.ts                <Group>Client + <Group><Op>Params (and zod params schemas)
 client/index.ts                  <Service>ApiClient, create<Service>Client, re-exports
 client/react-query/queries.ts    <service>Keys, <service>Queries (server-safe, for prefetch)
@@ -113,8 +122,8 @@ with the existing `date-type: date` option (which requires Zod), `utcDateTime` u
 merge separately: the config's `headers` (static, or a sync or async function called per request), then
 `@useAuth` credentials, then the call's `headers`. In the grouped client, an operation's own `@header` parameters
 are applied last — after the call's `headers` — so they win on a name clash, and its `@cookie` parameters (plus
-any `@useAuth` cookie credentials) are appended as a single `cookie` header, also after the call's `headers`; the
-flat client has no header or cookie parameters. The client then sets `content-type` (and, for event streams,
+any `@useAuth` cookie credentials) are appended as a single `cookie` header, also after the call's `headers`. The
+flat client takes them as `headers` / `cookies` objects. The client then sets `content-type` (and, for event streams,
 `accept` unless a header already did).
 
 ```ts
@@ -122,7 +131,7 @@ const api = createPetStoreClient({ baseUrl: "/api", init: { credentials: "includ
 await api.pets.list({ limit: 10 }, { cache: "no-store", keepalive: true });
 ```
 
-**Middleware.** There are no generated interceptor hooks: pass a wrapping `fetch`, which sees every request and
+**Middleware.** There are no generated interceptor hooks (for retries alone, see [Retry](#retry)): pass a wrapping `fetch`, which sees every request and
 response of both client styles.
 
 ```ts
@@ -172,7 +181,7 @@ throws a plain `HttpError` whose `body` is the problem and whose message is its 
 responses are validated (`validate: false` in `ClientConfig` turns it off) and Server Action input is
 checked first (`{ ok: false, status: 400, error: { issues } }`; not affected by `validate: false`). Direct
 `<Group>Client` calls don't check their params. Property names match the JSON wire names; dates are ISO
-strings (`Date`s decoded by zod codecs with `date-type: date`).
+strings unless encoded otherwise (`Date`s decoded by zod codecs with `date-type: date`; see [Dates](#dates)).
 
 **Constraints in zod.** With `features.zod`, TypeSpec constraint decorators on model properties and operation
 parameters become refinements on the generated schemas: `@minLength`/`@maxLength` → `.min(n)`/`.max(n)` on
@@ -196,6 +205,7 @@ wrapper instead of the grouped client/hooks/actions tree:
 types.ts / models/…   models (per layout)
 client.ts             ClientOptions, <error-class> (default <Service>Error), <Service>Client (one method per operation)
 index.ts              export * from ./types (or ./models/index), ./client (and ./queries unless features.react-query is false)
+server-urls.ts        with @server only: <service>ServerUrl()
 queries.ts            features.react-query only — <Op>Vars, <service>Keys, <service>Queries (server-safe)
 hooks.ts              features.react-query only — "use client": <Service>ClientProvider, use<Service>Client,
                       use<Op>Query / use<Op>Mutation (not re-exported from index.ts; import from ./hooks)
@@ -290,10 +300,10 @@ ignored with an `unsupported-feature` warning. The flat style takes header and c
 query object (`headerParams` / `cookieParams` when taken; `<Op>Vars` gains `headers` / `cookies` keys), returns the
 same result unions as the grouped style for several success responses or response headers, and sends/reads scalar
 text bodies. It
-rejects, per operation, non-JSON bodies other than text, multipart, file, raw binary, JSON Lines and raw stream
-bodies, non-JSON responses other than text scalars, files, raw bytes, multipart and streams, and operation
-names that clash with client members (`flat-client-unsupported`); rejects duplicate operation names
-(`duplicate-operation-name`); rejects an `error-model` that isn't a generated model (`unknown-error-model`);
+rejects, per operation, non-JSON bodies other than text, XML, multipart, file, raw binary, JSON Lines and raw stream
+bodies, and non-JSON responses other than text scalars, XML, files, raw bytes, multipart and streams
+(`flat-client-unsupported`); rejects duplicate operation names (`duplicate-operation-name`, unless
+[`qualified-names`](#names) is on); rejects an `error-model` that isn't a generated model (`unknown-error-model`);
 and rejects a generated type named like the error class, `ClientOptions`, `RequestOptions`, `RequestDefaults`,
 `NextFetchOptions`, `HeadersInput`, `<Service>Client` or, with `@useAuth`,
 `<Service>Auth` (`flat-client-name-clash`, since `index.ts` re-exports both), or like a name `client.ts` uses
@@ -301,8 +311,8 @@ internally — a global such as `Response`, `Promise`, `RequestInit`, `Omit` or 
 `RawBody`, `PartSpec` or `toFormData`, with `@useAuth` `AuthScheme`, `AuthEntries`, `resolveAuth` or `base64`, with
 server-sent event streams `EventSpec`, `RawEvent`, `readEvents`, `decodeEvents`, `decodeData`, `MAX_SSE_SIZE`,
 `AsyncGenerator`, `AsyncIterable`, `ReadableStream`, `TextDecoder` or `Uint8Array`, with `features.validate` zod's `z` (same
-code, its own message) — rename it with `@TS.name`. With `@useAuth`, an operation named `auth` clashes with a client
-member. `Headers`, `Blob`, `File` and `FormData` are read through `globalThis`, so models may use those names.
+code, its own message), or like a name a feature adds (`withRetry`, `RequestConditions`, `MergePatch`, `encodeXml`, …) —
+rename it with `@TS.name`. `Headers`, `Blob`, `File` and `FormData` are read through `globalThis`, so models may use those names.
 `@list` operations get `<op>Pages` / `<op>Items` async iterators in both styles (Effect: Streams; React Query:
 `useInfinite…` hooks); see [pagination](pagination.md).
 
@@ -311,8 +321,8 @@ files, raw bytes and multipart responses (see [uploads](uploads.md)); with those
 `readParts`, `dispositionName`, `readJsonLines` and `jsonLinesBody` are module-local names in `client.ts` too.
 
 **WebSockets.** Mark GET operations without request or success payloads with
-`@meta("typescript:ts-nextjs-client", #{ webSocket: true })` (on the operation, interface or namespace; others warn
-`invalid-websocket` and stay HTTP methods). Their methods take the usual parameters and `WebSocketOptions`
+`@meta("typescript:ts-nextjs-client", #{ webSocket: true })` (on the operation, interface or namespace; others get an
+`invalid-websocket` error and stay HTTP methods). Their methods take the usual parameters and `WebSocketOptions`
 (`protocols`, `headers`, `signal` — aborting closes the socket) and resolve an unopened `WebSocket` for the operation's
 URL as `ws:`/`wss:`, with query parameters and query credentials. Handshake headers (client headers, header/cookie
 parameters, credentials, per-call headers) go to `ClientConfig.webSocket` / `ClientOptions.webSocket`, a
@@ -338,6 +348,147 @@ with `date-type: date`.
 **Paths** follow the operation's RFC 6570 URI template: simple (`{id}`), reserved (`{+path}`, slashes kept), segment
 (`{/id}`), label (`{.ext}`) and matrix (`{;color}`) expressions. An optional path parameter that is `undefined`
 expands to nothing (`/seg{/id}/x` → `/seg/x`); in the flat style it stays positional (`segment(undefined)`).
+A list in a simple `{ids}` expression is sent as one value with its commas escaped (`a%2Cb`); the Express server reads it.
+
+## Dates
+
+Header dates without `@encode` are HTTP dates (`Sun, 06 Nov 1994 08:49:37 GMT`); `@encode("rfc3339")` keeps ISO 8601.
+
+- `date-type: date`: they are `Date`s, converted for you. Dates in JSON bodies, multipart parts and JSON Lines items are also
+  sent in their declared form (`rfc7231`, `unixTimestamp`), and multipart dates are read as `Date`s.
+- `date-type: string`: they are strings and not converted, so pass the HTTP date yourself.
+
+## Names
+
+- Types sharing a name take as many of their namespaces as needed, innermost first: `One.Cat` and `Two.Cat` become `OneCat` and
+  `TwoCat`. Other names, and names set with `@TS.name`, do not change. Names this cannot separate are a
+  `duplicate-type-name` error.
+- Interfaces sharing a name do the same: `OnePetsClient` and `TwoPetsClient`.
+- Client operations named like a member of the client class get an underscore: `constructor_`, and in the flat style
+  also `send_`, `request_`, `auth_`, …
+- Flat `features.qualified-names` (default off): operations sharing a name take their interface's name instead of failing:
+
+```ts
+await api.onePetsGet();   // One.Pets.get; Two.Pets.get is twoPetsGet()
+```
+
+## XML bodies
+
+Bodies with an XML media type (`application/xml`, `text/xml`, `*+xml`) are sent and read as XML by every client and the Express
+server, without an option. `@typespec/xml` decorators and `@encodedName("application/xml", …)` are followed. The types are the
+same as for JSON; `encodeXml`, `decodeXml` and `XmlError` are in `models/xml-codec.ts`
+(`xml-codec.ts` with `layout: single-file`).
+
+```ts
+const pet = await api.pets.importXml({ contentType: "application/xml", pet: { id: 1, name: "Rex", tags: [] } });
+```
+
+- A body offering JSON and XML is sent as JSON.
+- The parser refuses DTDs, unknown entities and more than 128 levels of nesting. Express answers 400 to bad XML.
+- What XML cannot hold warns `unsupported-xml`, and using it throws `XmlError`: tuples, files, `unknown`, unions whose variants
+  look alike, discriminated unions with an envelope, `null` list items or map values, enums mixing numbers and strings,
+  attributes that are not scalars, unwrapped models, and bodies that are not a model.
+
+## Optional client features
+
+Each is off by default and works in both client styles.
+
+### Retry
+
+`features.retry` adds a `retry` option to the client and to each call. Nothing is retried until you set it.
+
+```ts
+const api = createPetStoreClient({ baseUrl: "/api", retry: { maxRetries: 2 } });
+await api.pets.list({ retry: false });                              // not this call
+await api.pets.create({ pet }, { retry: { unsafeMethods: true } });  // also POST
+```
+
+- Retried: 408, 429, 500, 502, 503, 504 and connection errors, up to `maxRetries` (3) times.
+- The delay starts at `baseDelay` (500 ms), doubles up to `maxDelay` (30 s), and is partly random. `Retry-After` replaces it; when
+  that is longer than `maxDelay`, the response is not retried.
+- Only GET, HEAD, OPTIONS, TRACE, PUT and DELETE, unless `unsafeMethods` is set. Streamed bodies and aborted or timed-out calls
+  are never retried.
+
+### Page links
+
+`features.page-links` adds `<op>PrevPage`, `<op>FirstPage` and `<op>LastPage` for the `@prevLink`, `@firstLink` and `@lastLink` of
+operations paged by `@nextLink`. They take a page and return `undefined` when it has no such link.
+
+```ts
+const page = await api.pets.list();
+const previous = await api.pets.listPrevPage(page);
+```
+
+Continuation tokens in response headers need no option: `<op>Pages` and `<op>Items` read them.
+
+### HEAD as boolean
+
+`features.head-as-boolean`: HEAD operations return `true` for 2xx and `false` for 404; other statuses throw. Response headers are
+not returned.
+
+```ts
+const found: boolean = await api.pets.exists({ id: 1 });
+```
+
+### Request helpers
+
+`features.request-helpers`:
+
+```ts
+await api.pets.get({ id: 1 }, { conditions: { ifNoneMatch: "abc" } });   // If-None-Match: "abc"
+await api.pets.create({ pet });                                         // Repeatability headers filled in
+await api.pets.update({ id: 1, contentType: "application/merge-patch+json", patch: { nick: null } });   // removes nick
+```
+
+- `conditions` takes `ifMatch`, `ifNoneMatch` (ETags, one or a list), `ifModifiedSince` and `ifUnmodifiedSince` (a `Date` or
+  string). The call's own `headers` and the operation's parameter win. One the operation does not declare throws a `TypeError`.
+- `Repeatability-Request-ID` (a UUID) and `Repeatability-First-Sent` become optional. Retries of a call send the same values.
+- `application/merge-patch+json` bodies become `MergePatch<T>`: any property, nested ones included, can be `null`.
+
+## Server URLs
+
+With `@server`, `baseUrl` is optional and defaults to the first declared URL. Variables go in `server`; those without a default are
+required. `<service>ServerUrl()`, `<service>ServerUrl2()`, … return the declared URLs.
+
+```ts
+// @server("https://{region}.example.com/{tenant}", "API", { region: "eu" | "us" = "eu", tenant: string })
+const api = createPetStoreClient({ server: { tenant: "acme" } });
+const us = createPetStoreClient({ baseUrl: petStoreServerUrl({ tenant: "acme", region: "us" }) });
+```
+
+A missing variable or a value outside its list throws a `TypeError`. Server Actions do not use `@server`: they still need
+`base-url-env` or `configure<Service>Actions({ baseUrl })`.
+
+## Package files
+
+`features.package-files` writes `package.json` (with the libraries the generated code imports), `tsconfig.json` and `README.md`:
+
+```yaml
+package-name: "@acme/pets"
+package-version: 1.0.0
+features: { package-files: true }
+```
+
+Build with `npm install && npm run build`. For plain Node, also set `import-extension: ".js"`. A bad `package-name` warns
+`invalid-package-name` and the default is used.
+
+## Every version (`version: all`)
+
+Each version gets its own directory, named after its enum member. Type names stay the same, so import each version separately:
+
+```ts
+import * as v1 from "./generated/v1/server";
+import * as v2 from "./generated/v2/server";
+app.use(v1.createPetStoreRouter(handlersV1)).use(v2.createPetStoreRouter(handlersV2));
+```
+
+- React Query keys start with the version (after `query-key-prefix`), package names end with it, and the default docs paths
+  become `/docs/<version>` and `/openapi/<version>`.
+- With the Express `api-version` option, a router or WebSocket handler passes on requests naming another version (404 when no
+  router takes it). A request naming none is a 400. With `validateApiVersion: false` the first router takes everything.
+- Without `api-version`, mount each version under its own path.
+
+See [versioning](versioning.md#every-version-at-once).
 
 ## Exact large numbers (`big-numbers`)
 
@@ -430,6 +581,11 @@ options:
           features:
             validate: true            # zod checks of parameters, JSON bodies, JSON parts and JSON Lines items, 400 on failure (default true)
             validate-responses: false # zod checks of handler results before they are written (default false; options.validateResponses overrides)
+            mocks: false              # server/mocks.ts and server/main.ts (default false)
+            swagger-ui: false         # server/docs.ts (default false)
+          openapi-path: openapi.json  # swagger-ui: the OpenAPI document, a file path or an http(s) URL
+          docs-path: /docs            # swagger-ui: path of the page
+          openapi-route: /openapi     # swagger-ui: path of the document
 ```
 
 It writes `server/runtime.ts`, one `server/<service>.ts` per service, `server/websocket.ts` when an operation is a
@@ -480,12 +636,17 @@ server.listen(3000);
   booleans, dates (ISO, RFC 7231, Unix timestamps) and structured (JSON) values. A missing required parameter or a
   value that does not decode is a 400 `RequestValidationError` (`{ message, issues? }`). With `features.validate` the
   decoded parameters and JSON bodies are also checked by their zod schemas; date codecs always decode.
-- **Request bodies.** JSON (`application/json`, `*+json`), text, binary (`Uint8Array`), file (`Blob`), multipart
+- **Content-Type.** A declared `Content-Type` also matches with parameters (`;charset=utf-8`) or in other letter case; handlers
+  receive the declared value. String bodies are read for every media type the operation declares.
+- **Shared routes.** Operations sharing a verb and path (`@sharedRoute`) are chosen by the request's `Content-Type` (else 415)
+  and `Accept` (else 406). One that neither can tell apart from an earlier one is skipped with an
+  `express-server-unsupported` warning.
+- **Request bodies.** JSON (`application/json`, `*+json`), [XML](#xml-bodies), text, binary (`Uint8Array`), file (`Blob`), multipart
   (`multipart/form-data` and `multipart/mixed`, model or tuple parts: files as `File`/`Blob`, JSON parts parsed and
   validated, text parts decoded as their scalar, unnamed parts matched by position) are buffered on their route only
   (`options.bodyLimit`, default 1 MB). JSON Lines and raw (`HttpStream`, `features.raw-streams`) request bodies are
   `AsyncIterable`s read as the handler iterates (text decoded with the request's charset).
-- **Responses** are written as JSON (codecs encode `Date`s), text, bytes, files (named by `File.name` via
+- **Responses** are written as JSON (codecs encode `Date`s), XML (declared XML errors too), text, bytes, files (named by `File.name` via
   `Content-Disposition`), multipart (`form-data` dispositions, files with their names and types), server-sent events
   (typed `@events` unions by event name with JSON/text/literal data and terminal events, or untyped `SseMessage`s),
   JSON Lines, or raw byte/text streams; streams stop (closing the handler's iterator) when the client disconnects.
@@ -506,3 +667,17 @@ server.listen(3000);
   a `ws` `WebSocket`; `attach<Service>WebSockets(server, handlers, options)` serves them on the HTTP server's upgrade
   requests (`basePath`, an existing `wss`, `unmatched: "reject" | "ignore"`). Auth and parameter failures refuse the
   upgrade with their status and JSON body; a handler that throws closes the socket with 1011.
+- **Mocks** (`features.mocks`). `server/mocks.ts` has handlers returning sample values that fit the declared types and
+  constraints; `server/main.ts` runs them (`PORT`, default 3000). It accepts every credential: for development only.
+- **Swagger UI** (`features.swagger-ui`). `createDocsRouter` serves the OpenAPI document and a page showing it. It reads only the
+  one file or URL you name, on each request; a document that cannot be read is a 404. A file path is relative to the working
+  directory. `document` is required without `openapi-path`. The page loads Swagger UI 5.36.0 from a CDN, so browsers need
+  access to `cdn.jsdelivr.net`. `main.ts` mounts it when `openapi-path` is set.
+
+```ts
+import { createDocsRouter, createPetStoreRouter } from "./generated/server";
+import { mockPetStoreApiHandlers } from "./generated/server/mocks";
+
+app.use(createPetStoreRouter(mockPetStoreApiHandlers));
+app.use(createDocsRouter({ document: "openapi.json", title: "Pet Store" }));   // also docsPath, openapiPath
+```

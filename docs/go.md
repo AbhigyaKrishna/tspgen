@@ -19,10 +19,10 @@ options:
 
 Generated files are under `models/`, `client/`, and `server/`, each with its own `go.mod`. The client returns a typed
 success body (or a `<Op>Response` for several success responses or response headers) and `HTTPError`; the server generates
-a `Service` interface, `RegisterRoutes`, and `NewHandler`. Both cover JSON, text, binary, file and multipart bodies,
+a `Service` interface, `RegisterRoutes`, and `NewHandler`. Both cover JSON, XML, text, binary, file and multipart bodies,
 server-sent events, JSON Lines and raw streams, authentication, pagination, API versions and WebSockets; see
-[HTTP features](#http-features). The few unsupported shapes (nullable, `unknown`, byte and file parameters, success responses
-that share a status without distinct media types, nested discriminated models) produce TypeSpec diagnostics.
+[HTTP features](#http-features). Operations the generator cannot represent are skipped with a warning; see
+[Diagnostics and limits](#diagnostics-and-limits).
 
 Models with additional properties (`...Record<T>`, `extends Record<T>`, `is Record<T>`) get an
 `AdditionalProperties map[string]T` field. Unknown JSON keys land there, it is written after the declared properties,
@@ -77,6 +77,7 @@ options:
       go-mod: true
       optional-presence: false         # opt in: Optional[T] for optional nullable fields (go-version >= 1.24)
       lifecycle-models: false          # opt in: UserCreate / UserUpdate payloads from HTTP lifecycle visibility
+      package-files: false             # opt in: README.md (targets have their own setting)
     targets:
       - "@abhigyakrishna/tspgen-go-nethttp-client":
           module: example.com/pets/client
@@ -94,6 +95,12 @@ options:
             client-constructor: true
             generic-methods: true      # opt-in, requires effective Go version >= 1.27
             opentelemetry: false       # opt-in: otelhttp tracing and metrics (Go 1.26+)
+            server-url: true           # DefaultBaseURL and ServerVariables from @server
+            retry: false               # opt-in, like the four below
+            page-links: false
+            head-as-boolean: false
+            request-helpers: false
+            package-files: false
             validate: false
             ignore-unknown-keys: true
             encode-defaults: false
@@ -110,11 +117,17 @@ options:
           api-version: { in: header, name: X-Api-Version }  # and reject other versions (400)
           max-body-size: 1048576
           error-body: problem           # json | problem | none
+          openapi-path: openapi.yaml    # file or http(s) URL for swagger-ui
+          docs-route: /docs
+          openapi-route: /openapi
           features:
             go-mod: true
             handler: true              # false retains RegisterRoutes
             call-access: false         # *gin.Context, or *http.Request for net/http
             opentelemetry: false       # opt-in: otelhttp spans named by route (Go 1.26+)
+            swagger-ui: false          # opt-in, needs openapi-path
+            mocks: false               # opt-in
+            package-files: false       # opt-in
             validate: true
             ignore-unknown-keys: false
             encode-defaults: false
@@ -129,7 +142,10 @@ and applies its runtime minimum; an explicit target version below either minimum
 Model layouts and HTTP grouping organize files within one configured Go package. Grouped servers expose a
 service interface per group and embed those interfaces in the root service. Type names, field names, enum
 constants, and operation names follow the emitter's naming configuration; conflicting generated identifiers
-produce diagnostics. `scalar-style: alias` emits Go aliases for referenced user scalars, retaining their wire codecs.
+produce diagnostics. Types of different namespaces that share a Go name get the shortest namespace prefix that tells them
+apart (`PetsItem`, `ToysItem`); other names stay. A `type-names` entry by type id is kept as written; types renamed alike by
+an unqualified entry are prefixed too. Same-named interfaces of different namespaces are prefixed the same way, which
+renames their operations. `scalar-style: alias` emits Go aliases for referenced user scalars, retaining their wire codecs.
 HTTP parameters always preserve optional presence, even with `optional-fields: values` for model properties.
 net/http routes match exact paths, including root and trailing-slash routes. Router conflicts are reported during
 generation, including equivalent wildcard routes and overlapping paths without an unambiguous precedence.
@@ -220,7 +236,9 @@ Client and server share the operation planning below; the net/http and Gin serve
 
 **Parameters.** Path, query, header and cookie parameters accept scalars, enums, text unions and arrays of them. Query
 arrays are repeated (`explode: true`) or joined by their delimiter (comma by default, or the `@encode` array delimiter);
-header arrays are comma-separated. Models, records and other unions travel as JSON text. A declared `content-type`
+header arrays are comma-separated. `bytes` are base64 text (base64url with `@encode`). Models, records and other unions
+travel as JSON text, except path lists and records (see **Paths** below). Header dates are HTTP dates (RFC 7231)
+unless `@encode` says otherwise: `models.HTTPDate` with `date-time: time.Time`, else a string you fill with the HTTP date text. A declared `content-type`
 header parameter is omitted: the body sets `Content-Type`.
 
 **Responses.** An operation with one fixed-status success and no response headers returns its body. Otherwise the
@@ -231,11 +249,20 @@ that share a status but differ in media type get a field each (`Body200JSON`, `B
 pointers): the client fills the one matching the response `Content-Type`, and the server writes the first one the
 service set.
 
-**Bodies.** JSON bodies use the models codecs. Scalar `text/*` bodies use the parameter text codecs; `bytes` bodies are
+**Bodies.** JSON bodies use the models codecs. A body offering both JSON and XML travels as JSON. Scalar `text/*` bodies use the parameter text codecs; `bytes` bodies are
 `[]byte`. `Http.File` bodies and responses are `*File` (`Filename`, `ContentType`, `Contents`, carried in
 `Content-Disposition` and `Content-Type`). Model-form `@multipartBody` requests and responses get a per-operation
 form struct (`<Op>Form`, `<Op>ResponseForm`) with `*File` file parts, decoded text parts, JSON parts and slices for
 repeated parts; tuple-form bodies get `Item1`, `Item2`, … fields, their unnamed parts sent as `part1`, `part2`, …. Servers buffer non-streamed bodies up to `max-body-size` and answer 415 for an undeclared media type.
+
+**XML.** `application/xml`, `text/xml` and `+xml` bodies of named models use `models.EncodeXML` and `models.DecodeXML`,
+following `@typespec/xml` names, attributes, namespaces and unwrapping; `errors: typed` covers XML error bodies. A `string`
+or `bytes` body is the raw document. Document type declarations are rejected. Unions, discriminated models, tuples, additional
+properties, `unknown` and nested or nullable-item arrays have no XML form; operations using them are skipped.
+
+**Shared routes.** Operations with the same verb and path (`@sharedRoute`) are told apart by request `Content-Type`, then by
+`Accept`; the server answers 415 or 406 when none matches. Without an `Accept` header the first one declared answers. The
+client sends each operation's media types as `Accept`. Operations nothing tells apart: the server keeps the first.
 
 **Streams.** Servers write streams from iterators, `func(yield func(T, error) bool)` (range-over-func compatible),
 flushing every item and stopping when the client goes away; clients read them through `*Stream[T]`
@@ -275,10 +302,11 @@ A credential that is sent must verify; an operation that also allows `NoAuth` ad
 A verifier error with an `HTTPStatus` method (for example `&server.HTTPError{StatusCode: 403}`) sets the status.
 Schemes without a configured verifier never authenticate, so their operations answer 401.
 
-**Pagination.** `@list` operations whose links or tokens are in the response body get `<Op>Pages` and `<Op>Items`
+**Pagination.** `@list` operations whose links or tokens are in the response body or in text response headers get `<Op>Pages` and `<Op>Items`
 iterators on the client, following the next link (`<Op>FromLink` fetches one, resolved against `BaseURL` with the
 request's headers and credentials), sending the continuation token back, or advancing the offset or page index until
-a page is empty or shorter than the requested page size. A repeated link or token fails the iteration.
+a page is empty or shorter than the requested page size. A repeated link or token fails the iteration. Credentials are only
+sent to links on the same origin as `BaseURL`.
 
 **API versions.** With the target option `api-version: { in: header | query, name: … }`, clients of a `@versioned`
 service send the generated version (`Client.APIVersion` overrides it; a pointer to `""` sends none), and servers reject
@@ -291,9 +319,126 @@ handshake is an `HTTPError`); the service method receives the accepted connectio
 handler closes it when the method returns. `server.WithWebSocketOptions` configures accepted origins, subprotocols and
 compression. Modules with WebSocket operations require the library and Go 1.23 or newer; run `go mod tidy`.
 
-**Server paths.** Optional whole-segment path parameters (`{id}`, `{/id}`) register one route per combination, and a
-trailing `{+path}` becomes a catch-all route. Label (`{.ext}`), matrix (`{;name}`) and fragment expressions, and
-parameters that share a segment with text, produce `unsupported-operation`; the client expands every operator.
+**Paths.** The client expands every RFC 6570 operator. Lists and flat records are expanded too, honouring `explode`:
+
+| Template | `["a","b"]` | `{a: 1, b: 2}` |
+|---|---|---|
+| `{p}` / `{p*}` | `a,b` / `a,b` | `a,1,b,2` / `a=1,b=2` |
+| `{/p}` / `{/p*}` | `/a,b` / `/a/b` | `/a,1,b,2` / `/a=1/b=2` |
+| `{.p}` / `{.p*}` | `.a,b` / `.a.b` | `.a,1,b,2` / `.a=1.b=2` |
+| `{;p}` / `{;p*}` | `;p=a,b` / `;p=a;p=b` | `;p=a,1,b,2` / `;a=1;b=2` |
+
+Record keys are sorted, and records of models or lists are sent as JSON. Single values and list
+items of `.` and `..` are refused (single reserved `{+p}` values are not).
+
+Servers match the same forms, and still accept `a%2Cb` lists and JSON records. Optional path parameters (`{id}`, `{/id}`)
+register one route per combination; a trailing `{+path}`, or `{/items*}` list or record, becomes a catch-all. Label, matrix and
+mixed segments (`report{id}.json`, `{name}:cancel`) are matched inside the handler: the narrower route wins, and text no route
+matches answers 404. Because older clients escaped the commas between list items, servers may split an item that
+contains a comma.
+
+## Opt-in features
+
+Each is off by default; set it under the target's `features`.
+
+**`retry`** (client). `NewClient` sets `Client.Retry`. Statuses 408, 429, 500, 502, 503 and 504, and connection errors, are
+retried for idempotent methods with exponential backoff, jitter and `Retry-After`. Bodies that cannot be sent again are not.
+
+```go
+api := client.NewClient("https://api.example.com")
+api.Retry = &client.RetryPolicy{MaxRetries: 5, InitialDelay: time.Second} // nil turns retries off
+```
+
+`MaxDelay`, `MaxRetryAfter` and `AllowUnsafeMethods` (retry POST and PATCH too) are the other fields.
+
+**`page-links`** (client). `@prevLink`, `@firstLink` and `@lastLink` give `<Op>PrevPage`, `<Op>FirstPage` and `<Op>LastPage`:
+
+```go
+page, err := api.PetsList(ctx, client.PetsListRequest{})
+previous, err := api.PetsListPrevPage(ctx, page, client.PetsListRequest{}) // client.ErrNoPage without a link
+```
+
+**`head-as-boolean`** (client). HEAD operations without response headers return a bool: true for 2xx, false for 404. Other
+statuses are errors.
+
+```go
+exists, err := api.PetsExists(ctx, client.PetsExistsRequest{PathId: 1})
+```
+
+**`request-helpers`** (client).
+
+- Declared conditional headers get `WithIfMatch`, `WithIfNoneMatch`, `WithIfModifiedSince` and `WithIfUnmodifiedSince`, which
+  return a changed copy of the request.
+- Declared `Repeatability-Request-ID` and `Repeatability-First-Sent` headers left empty are filled in, and stay the same on
+  retries. With `retry`, requests carrying the ID are retried even when they are POST or PATCH.
+- `application/merge-patch+json` requests get `NullProperties`: JSON Pointers of properties to send as null.
+
+```go
+request := client.PetsReadRequest{PathId: 1}.WithIfNoneMatch("\"v1\"").WithIfModifiedSince(since)
+pet, err := api.PetsRead(ctx, request)
+pet, err = api.PetsUpdate(ctx, client.PetsUpdateRequest{PathId: 1, Body: patch, NullProperties: []string{"/nickname"}})
+```
+
+**`mocks`** (servers). `MockService` answers every operation with sample values that fit its constraints, and `cmd/mockserver`
+serves it (`go run ./cmd/mockserver -addr 127.0.0.1:8080`), accepting any credentials. The command needs `features.handler`.
+An operation without a sample answers 501 and warns `mock-sample`. Streams are empty, and WebSockets close at once.
+
+```go
+http.ListenAndServe(":8080", server.NewHandler(server.MockService{}))
+```
+
+**`swagger-ui`** (servers). Serves a Swagger UI page and the OpenAPI document, both without authentication. The page loads
+swagger-ui-dist 5.36.0 from jsDelivr with integrity hashes. `openapi-path` is a file read on each request (the only file
+served), or an http(s) URL redirected to. `NewHandler` adds both routes; with your own router call `RegisterDocs`.
+
+```yaml
+openapi-path: openapi.yaml             # required
+docs-route: /docs                      # defaults
+openapi-route: /openapi
+features: { swagger-ui: true }
+```
+
+```go
+server.RegisterRoutes(mux, service)
+server.RegisterDocs(mux)
+```
+
+A missing `openapi-path`, or a route that clashes with the API, fails generation.
+
+**`package-files`** (models and targets). Writes a `README.md` with install and use instructions beside each `go.mod`:
+
+```yaml
+features: { package-files: true }
+```
+
+## Server URLs
+
+On by default (`features.server-url`): a `@server` gives the client `DefaultBaseURL`, used by `NewClient("")`. Variables give
+`ServerVariables` and `NewClientForServer`, with a type for variables of fixed values:
+
+```go
+api, err := client.NewClientForServer(client.ServerVariables{Region: client.ServerRegionUs})
+```
+
+Empty variables take their default; one without a default, or an unknown value, is an error, and there is no
+`DefaultBaseURL` while one has no default. Several servers are numbered in declaration order (`Default2BaseURL`,
+`Server2Variables`, `NewClientForServer2`). With several services, the first one declaring servers counts.
+
+## Every version at once
+
+`version: all` generates each version into its own directory. Modules and packages carry the version, so one program can
+import them all:
+
+```go
+import (
+    "example.com/pets/client/clientv1"
+    "example.com/pets/client/clientv2"
+)
+```
+
+The suffix goes after the package name: module `example.com/pets/models` becomes `example.com/pets/models/modelsv1`, and a
+version starting with a digit gets an underscore (`models_2024_01_01`). A bare `/v1` would not be a valid Go module path.
+See [Versioning](versioning.md#every-version-at-once).
 
 ## Encodings, nested hierarchies and docs
 
@@ -367,10 +512,10 @@ module to resolve its dependencies. Implement the generated `Service` interface,
 
 For an existing Gin engine, `server.RegisterRoutes(engine.Group("/api"), service)` mounts routes on a group
 and uses its middleware. Set `engine.UseEscapedPath = true` before registering routes to match the generated
-escaped patterns. The handlers decode path values once and preserve literal `+` and `%` characters. TypeSpec path
-parameters must occupy a whole path segment; incompatible routes produce diagnostics.
+escaped patterns. The handlers decode path values once and preserve literal `+` and `%` characters. A catch-all that shares
+its place with another route of the same method is skipped with a warning, because Gin panics on it.
 
-Handlers decode parameters and bodies as described in [HTTP features](#http-features), accept JSON media types including
+Handlers decode parameters and bodies as described in [HTTP features](#http-features). For JSON bodies they accept media types including
 `application/*+json`, and return 400 for malformed or trailing JSON, 415 for a non-JSON body, and 413 for a
 body exceeding `max-body-size`. Optional empty bodies are accepted. Nonnullable bodies reject JSON `null`.
 TypeSpec constraints, required properties, and nullability are checked by default; unknown model properties
@@ -381,3 +526,29 @@ are supported. Other errors and response encoding failures return a sanitized 50
 encoding errors are also available through Gin's `Context.Errors` for application middleware. The Gin
 target supports the same HTTP features as the Go standard-library targets. Select one server target per
 output directory, or give each target a separate `output-dir`.
+
+## Diagnostics and limits
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `unsupported-operation` | warning | The operation is skipped: everywhere, or only by a server that cannot route it |
+| `unsupported-error` | warning | With `errors: typed`, an error response has no typed form; it is an `HTTPError` |
+| `mock-sample` | warning | The mock of an operation answers 501 |
+| `unsupported-type` | error | A model or setting has no Go form |
+| `duplicate-name` | error | Two declarations still have the same Go name |
+| `invalid-package`, `invalid-module` | error | Not a valid Go package name or module path |
+
+Skipped everywhere:
+
+- Nullable, `unknown` and file parameters.
+- Success responses that share a status without distinct media types.
+- A streamed response beside another success response, and streamed errors.
+- XML without an XML form, and XML multipart parts.
+
+Skipped by servers:
+
+- Fragments (`{#x}`) and `{+x}` that is not a whole final segment.
+- Exploded `{/items*}` lists and records before the end of the path.
+- Adjacent parameters (`{a}{b}`), and segments that overlap without one being narrower.
+- Literal colons or wildcards in segments without parameters (`/files:list`).
+- Routes that conflict in `http.ServeMux` or Gin.

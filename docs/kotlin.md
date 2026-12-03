@@ -37,7 +37,7 @@ Output (inside the emitter output dir):
 ```
 models/<pkg>/models/…   data classes, enums, sealed interfaces           (shared)
 models/<pkg>/api/…      <Op>Result sealed types, <Error>Exception types   (shared)
-server/<pkg>/server/…   <Group>Service, <Group>Routes, <Service>Module, ServerSupport
+server/<pkg>/server/…   <Group>Service, <Group>Routes, <Service>Module, <Service>Errors, ServerSupport
 client/<pkg>/client/…   <Group>Client, <Service>ApiClient, ClientSupport
 .generated-manifest.json
 ```
@@ -79,6 +79,66 @@ install `json(serverJson)` (or your own Json with `serializersModule = modelSeri
 variant model nothing else references is declared inside it, named after its variant key
 (`union NodeSource { catalog: CatalogSource }` → `NodeSource.Catalog`, or `@Kotlin.name` on the model);
 variants used elsewhere stay top-level. `union-variants: top-level` keeps every variant in its own file.
+
+**Discriminators.** A discriminated model that nothing extends is a data class with the discriminator as a property. When a
+hierarchy has discriminators on several levels, each class has them all as properties with defaults
+(`kind = "shark"`, `sharktype = "saw"`).
+
+**Same names.** Models with one name in different namespaces are prefixed with their innermost namespace (`CatsPet`,
+`DogsPet`); the model in the outermost namespace keeps its name if it is the only one there. `@Kotlin.name` or a different
+package (`packages`) avoids the prefix. Interfaces with one name all get the prefix: `interface Api` in `Cats` and `Dogs`
+becomes `CatsApiClient` and `DogsApiClient`.
+
+**Header dates.** `utcDateTime` and `offsetDateTime` request and response headers without `@encode` are HTTP dates
+(`Sun, 01 Feb 2026 00:00:00 GMT`). Use `@encode("rfc3339")` on the header for ISO 8601.
+
+## Publishing as a library
+
+`features.package-files` (off by default) writes `build.gradle.kts`, `settings.gradle.kts` and `README.md` next to the models:
+
+```yaml
+package: com.acme.pets
+package-name: com.acme:pet-api     # group:artifact; default com.acme.pets:pets
+package-version: 1.4.0             # default 0.1.0
+features: { package-files: true }
+```
+
+The build compiles the models and the Ktor targets into one library and declares their dependencies (Kotlin 2.4.20,
+Ktor 3.6.0, JVM 17). Run `gradle publishToMavenLocal` to publish it locally. A Ktor engine is yours to add; only
+`features.mocks` adds one (`ktor-server-cio`).
+
+## Every version at once
+
+`version: all` generates each version into its own directory, with the version at the end of every package, so one program
+can use them all (see [versioning](versioning.md#every-version-at-once)):
+
+```kotlin
+import com.acme.pets.v1.client.PetStoreApiClient as PetStoreV1
+import com.acme.pets.v2.client.PetStoreApiClient as PetStoreV2
+```
+
+This covers `package`, `packages`, `@Kotlin.packageName` and a target's own `package`. The name is the version enum member in
+lower case: other characters become `_`, and a `v` is put in front unless it starts with `v` and a digit (`2024-01-01` →
+`v2024_01_01`, `preview` → `vpreview`). With `package-files`, a set `package-name` gets the version too: `pet-api-v2`.
+`1` and `v1` both become `v1`, which is not reported: rename one.
+
+## XML bodies
+
+Models sent as `application/xml`, `text/xml` or a `+xml` type use a generated codec (`models/<pkg>/models/xml/XmlSupport.kt`),
+in the client and the server, without an option or dependency. Names follow `@encodedName("application/xml", …)` and
+[`@typespec/xml`](https://typespec.io/docs/libraries/xml/reference/) (attributes, unwrapped lists and text, namespaces).
+
+```tsp
+@Xml.name("pet") model Pet { @Xml.attribute id: int64; name: string; @Xml.unwrapped @Xml.name("tag") tags: string[] }
+@get readXml(@path id: int64): { @header contentType: "application/xml"; @body pet: Pet };
+```
+
+- A body that offers XML and another type is not sent as XML. Strings and bytes are sent as they are.
+- The client asks for XML with `Accept`. The server answers malformed XML with 400 and another media type with 415.
+- Document types, entities and elements nested deeper than 64 are rejected. The reader uses SAX, which Android has too; it
+  is tested on the JVM only.
+- Some shapes have no XML form: discriminated models, unions of models, tuples, additional properties next to declared ones,
+  text mixed with child elements. Such an operation is skipped with the warning `unsupported-xml`.
 
 ## Optional libraries
 
@@ -210,6 +270,61 @@ The module installs StatusPages with `<svc>Errors()`; `features.status-pages: fa
 generated one for the same exception class. A buffered multipart model whose `init { }` check fails answers 400,
 not 500. `IllegalArgumentException` is not mapped globally: thrown by a service, it is still a 500.
 
+### Paths and shared routes
+
+Both routing styles support these URI templates, and the Ktor client builds the same paths:
+
+| Template | Example path | Notes |
+|---|---|---|
+| `{id}` | `/7` | lists and records are joined with commas: `a,b` |
+| `{/id}`, `{/ids*}` | `/7`, `/a/b` | an exploded list must come last |
+| `{.ext}`, `{;color}` | `.json`, `;color=red` | may be optional, lists or records |
+| `{+path}` | `/a/b.txt` | keeps slashes; must come last |
+
+Not supported on the server, and reported as `unsupported-path-expression`: fragments (`{#id}`), several parameters in one
+label or matrix expression, and an optional label or matrix parameter that fills a segment before the last one.
+
+Operations may share a verb and path (`@sharedRoute`). The server picks one by `Accept` when their response types differ,
+else by the request's `Content-Type`; a request matching neither answers 406 or 415. If nothing tells them apart, the warning
+`ambiguous-route` is reported and only the first is reached.
+
+### Mocks
+
+```yaml
+"@abhigyakrishna/tspgen-kotlin-ktor-server": { features: { mocks: true } }
+```
+
+`features.mocks` (off by default) generates `MockPetsService`, answering every operation with sample values, and
+`PetStoreMockServer.kt`, whose `main()` serves the mocks on port `PORT` (default 8080). Add `io.ktor:ktor-server-cio`;
+`features.module` must be on. The classes are open, so you can replace single operations:
+
+```kotlin
+class MyPets : MockPetsService() { override suspend fun exists(id: Long) {} }
+fun Application.module() = petStoreModule(MyPets())
+```
+
+An operation with no possible sample warns `mock-sample` and throws `NotImplementedError`. The mock server accepts every
+credential: use it for development only.
+
+### Swagger UI
+
+```yaml
+"@abhigyakrishna/tspgen-kotlin-ktor-server":
+  openapi-path: openapi.yaml    # a file, read on each request, or an http(s) URL; required
+  docs-path: /docs              # default
+  openapi-route: /openapi       # default
+  features: { swagger-ui: true }
+```
+
+`features.swagger-ui` (off by default) generates `PetStoreDocs.kt`. The module adds both routes, without authentication. A
+missing file answers 404; a URL is redirected to. The page loads a fixed `swagger-ui-dist` version from jsDelivr, with
+integrity hashes. tspgen does not create the OpenAPI document. To place the routes yourself, for example with
+`features.module: false`:
+
+```kotlin
+routing { route("/api") { petStoreDocs(openApi = "openapi.yaml") } }   // /api/docs and /api/openapi
+```
+
 ## Client
 
 ### Large clients and wire fidelity
@@ -243,15 +358,16 @@ features:
 `optional-presence` maps an optional nullable field (`label?: string | null`) to
 `OptionalValue<String?>`. `OptionalValue.Absent` omits the key, while
 `OptionalValue.Present(null)` writes an explicit null. This distinction survives
-`encodeDefaults = true` and `explicitNulls = false`. Optional non-nullable fields
-retain their existing representation. Model checks apply to present values.
+`encodeDefaults = true` and `explicitNulls = false`. With `strict-optionals` (on by
+default), all other optional fields use `OptionalValue` too. Model checks apply to present values.
 
 `untagged-unions` generates sealed wrappers with JSON serializers for unions that
 would otherwise become `JsonElement`. For example, `Permission.Simple(Level.READ)`
 still encodes as `"Read"`, and `Permission.Specific(config)` encodes as the object
 it wraps. The decoder checks JSON kinds first and requires exactly one successful
 variant. Overlapping shapes fail with `SerializationException` instead of selecting
-a variant by declaration order. These serializers require JSON; opaque `unknown`
+a variant by declaration order, except enums and literals that share a value: the first
+declared one wins. These serializers require JSON; opaque `unknown`
 types remain `JsonElement`. Literal `null` now maps to `JsonNull` without widening.
 
 Raw non-JSON HTTP `bytes` bodies map to `ByteArray`; JSON `bytes` retain their
@@ -286,8 +402,8 @@ The reader consumes at most the limit plus one byte to detect overflow. Overflow
 throws `ApiException` carrying the HTTP status and a fixed message, without the
 oversized body. Typed errors and explicit scalar serializers use the same bounded
 reader. Text respects the response charset. Explicit streaming successes bypass
-the buffer limit; their error responses still use the error limit. The shared
-transport uses the supplied `HttpClient` without adding retries.
+the buffer limit; their error responses still use the error limit. Requests are not
+retried unless [`features.retry`](#opt-in-client-features) is on.
 
 Run `pnpm benchmark:kotlin 100` for a repeatable 200-operation fixture reporting
 generated file counts, source bytes and generation duration for normal generation.
@@ -313,6 +429,77 @@ also works on a client built with `expectSuccess = true`. An error response with
 the body text. An `application/problem+json` response throws that `ApiException` too, even at a status with a
 declared error model: a problem is never decoded as the model. `sse-max-size` (bytes, default 1 MiB) limits event lines and data.
 
+
+### Server URLs
+
+With a declared `@server`, `PetStoreServers` has a function per server, in declaration order (`url`, `url2`), taking its
+variables:
+
+```tsp
+@server("https://{region}.example.com/{tier}", "Production", { region: "eu" | "us" = "eu", tier?: string = "free" })
+@server("http://localhost:8080", "Local")
+```
+
+```kotlin
+PetStoreApiClient(http)                                                // the first server
+PetStoreApiClient(http, PetStoreServers.url(PetStoreServers.Region.US))
+PetStoreApiClient(http, PetStoreServers.url2())
+```
+
+`baseUrl` defaults to the first server only if all its variables have defaults. `features.server-url: false` turns this off.
+
+### Opt-in client features
+
+```yaml
+"@abhigyakrishna/tspgen-kotlin-ktor-client":
+  features: { retry: true, page-links: true, head-as-boolean: true, request-helpers: true }
+```
+
+**`retry`** sends failed requests again: statuses 408, 429, 500, 502, 503 and 504, and connection errors. It waits longer
+each time and follows `Retry-After`. POST and PATCH need `retryUnsafeMethods = true`; streams are never retried.
+
+```kotlin
+PetStoreApiClient(http, retry = RetryPolicy(maxRetries = 5))   // default RetryPolicy(): 3 retries
+PetStoreApiClient(http, retry = null)                          // no retries
+```
+
+**`page-links`** adds a method per declared `@prevLink`, `@firstLink` and `@lastLink`; null means the page has no such link:
+
+```kotlin
+val previous: PetPage? = api.pets.listPrevPage(page)           // also listFirstPage, listLastPage
+```
+
+Without an option, `<op>Pages` / `<op>Items` also follow continuation tokens in response headers; their pages are then
+result variants (`LogsResult.Ok`).
+
+**`head-as-boolean`** makes HEAD operations without response headers return true for 2xx and false for 404; other statuses
+throw:
+
+```kotlin
+val found: Boolean = api.pets.exists(id = 1)
+```
+
+**`request-helpers`** covers conditional headers, Repeatability headers and merge patches, for plain, streaming, WebSocket and
+paged operations:
+
+```kotlin
+api.pets.save(RequestConditions(ifMatch = "v1"), id = 1, pet = pet)   // sends If-Match: "v1"
+api.pets.create(pet = pet)                                            // Repeatability headers filled in
+api.pets.edit(1, "application/merge-patch+json", PetPatch(), nullProperties = setOf("name", "/owner/phone"))
+```
+
+- `RequestConditions` takes `ifMatch`, `ifNoneMatch`, `ifModifiedSince` and `ifUnmodifiedSince` (dates only if some operation
+  declares them). ETags may be given with or without quotes. A condition the operation does not declare throws
+  `IllegalArgumentException`.
+- Repeatability values are new per call, or per collection of a `Flow`, unless you pass them. Retries, the resend after a 401
+  and SSE reconnects keep them.
+- `<op>Pages` / `<op>Items` send conditions with the first page only and new Repeatability values with each page. Page-link
+  methods apply conditions to the page they fetch. Links to another origin get none of these headers. A required condition
+  header is sent with every page, so these two methods take no `RequestConditions`.
+- `nullProperties` names JSON properties sent as null; a nested one is a path such as `/owner/phone`.
+- Conditions need string ETags and `Instant` dates, Repeatability IDs strings or UUIDs, and `nullProperties` a JSON object
+  body; custom scalars of those types work. Anything else, and a required condition header on a paged operation, warns
+  `unsupported-feature`.
 
 ### WebSocket client operations
 
@@ -382,8 +569,9 @@ Without the generated module, install that plugin yourself. A route-scoped plugi
 handshake parameters before upgrade; invalid values answer 400. Authentication uses the normal route
 wrapper before upgrade.
 
-Frame protocols, reconnect policy, pagination traversal and long-running-operation polling remain
+Frame protocols, WebSocket reconnect policy and long-running-operation polling remain
 application-owned; no additional TypeSpec wire contract is inferred for them.
 
-Resources routing delegates operations with JSON-structured or explicitly encoded parameters to the DSL
-decoder so they keep the same wire format. Other operations retain typed `@Resource` routes.
+Resources routing delegates operations with JSON-structured or explicitly encoded parameters, shared routes, and paths
+typed resources cannot express (see [paths](#paths-and-shared-routes)) to the DSL decoder so they keep the same wire
+format. Other operations retain typed `@Resource` routes.

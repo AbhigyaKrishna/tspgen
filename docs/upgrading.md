@@ -2,24 +2,47 @@
 
 ## Upgrading to 0.5.2
 
-0.5.2 changes generated output and some wire formats without an option. **Regenerate and deploy clients and servers
-together.**
+0.5.2 changes generated output and some wire formats without an option. **Regenerate clients and servers together.** If
+you cannot switch both at once, deploy servers first: new servers also accept the old form of lists and records in paths.
+
+### What is sent
 
 | Change | Affects | What to do |
 |---|---|---|
-| Header dates without `@encode` are HTTP dates (`Sun, 01 Feb 2026 00:00:00 GMT`), as TypeSpec specifies; they were ISO 8601 | all languages | `@encode("rfc3339")` on the header keeps ISO 8601 |
-| Go header dates with `date-time: time.Time` have type `models.HTTPDate` | Go | update callers, or use `@encode("rfc3339")` |
-| Lists and records in paths follow RFC 6570 (`a,b`), not `a%2Cb` or JSON | Go, Kotlin, Python clients | regenerate |
+| Header dates without `@encode` are HTTP dates (`Sun, 01 Feb 2026 00:00:00 GMT`), as TypeSpec specifies; they were ISO 8601. Python converts request headers only | all languages | `@encode("rfc3339")` on the header keeps ISO 8601. Where dates are strings (Go and TypeScript by default, Python response headers), write the HTTP date text yourself |
+| Lists and records in paths follow RFC 6570 (`a,b`), not `a%2Cb` or JSON | Go, Kotlin, Python | regenerate |
+| XML bodies are XML; some were JSON labelled as XML | Kotlin, TypeScript, Express | regenerate |
+| With zod and `date-type: date`, RFC 7231 and Unix dates in JSON bodies, multipart parts and JSON Lines are sent in that form; they were ISO | TypeScript, Express | regenerate |
+| `application/merge-patch+json` properties set to `None` are sent as `null` | Python | leave the property unset |
+| Merge-patch bodies are sent with their declared content type | flat TypeScript client | none, unless the server relied on `application/json` |
+| Operations sharing a route are chosen by `Content-Type` (415), then `Accept` (406). Those no header tells apart are skipped with a warning | servers | send matching headers; check warnings |
+| Clients send `Accept` for shared routes (TypeScript: XML too); Kotlin no longer adds `application/json` to a declared `Accept` | clients | none, unless a server relied on it |
+| `bytes` responses carry their declared content type | Kotlin server | update code expecting another type |
+| Next-page links are followed with GET, also after a POST | Python client | none |
+
+### Generated code
+
+| Change | Affects | What to do |
+|---|---|---|
 | The first `@server` is the default; it was the last | all languages | reorder the declarations, or pass the URL |
-| Clients use the declared `@server` when no URL is given | clients | pass a URL; `features.server-url: false` (Go, Kotlin) |
-| Merge-patch properties set to `None` are sent as `null` | Python | leave the property unset |
-| Operations named like a client member are renamed (`auth_`, `constructor_`) | TypeScript | update callers |
-| Handlers receive the declared content type, without parameters such as `;charset=utf-8` | Express | update handlers comparing it |
-| With zod and `date-type: date`, multipart dates arrive as `Date` | TypeScript | update code reading strings |
+| Clients use the first declared `@server` when no URL is given (Go: an empty string) and all its variables have defaults. Server Actions do not | clients | pass a URL; `features.server-url: false` (Go, Kotlin) leaves the new names out |
+| With `@server`, the client constructor takes a new config type | TypeScript | update code using the old type |
+| Header dates with `date-time: time.Time` have type `models.HTTPDate` | Go | update callers |
+| Operations that were skipped (XML, shared routes, `bytes` parameters, path styles) become service methods | servers | implement them |
+| Unsupported operations are skipped with a warning; they failed the run | Go | check the warnings |
+| Exploded `{/items*}` before the end of a path, and Gin routes that would panic at startup, are skipped with a warning | Go servers | change the route |
+| Path list items `.` and `..` are refused | Go client | none |
+| Same-named interfaces take their namespace as a prefix. Clashing types do too, which used to be an error | Go, Kotlin, TypeScript | rename uses, or set the name yourself |
+| Operations named like a client member are renamed: `auth_`, `send_`, `request_` (flat); `constructor_`, `config_` (grouped) | TypeScript | update callers |
+| Handlers receive the declared content type, without parameters such as `;charset=utf-8` | Express | update code comparing it |
+| With zod and `date-type: date`, dates in multipart responses arrive as `Date` | TypeScript clients | update code reading strings |
 | Discriminated models that nothing extends are data classes | Kotlin | update code using the sealed interface |
-| Same-named interfaces and clashing models are prefixed with their namespace | Go, Kotlin, TypeScript; clashing models also Python | rename uses, or set the name yourself |
-| Unsupported operations are skipped with a warning instead of failing | Go | check the emitter's warnings |
-| Gin routes that would panic at startup are skipped with a warning | Go (Gin) | change the route |
+| With discriminators on several levels, each class has them as constructor properties | Kotlin | use named arguments |
+| XML operations that cannot be generated are skipped with `unsupported-xml` | Kotlin | check the warnings |
+| `<op>_pages` yields `Reply` for operations with response headers | Python | update type hints |
+| An explicit HEAD operation replaces FastAPI's automatic one | Python | none |
+| `never` properties are left out of models | all languages | remove uses |
+| `GoServerTransport` requires `pathSegment`; client targets need `httpTargetOptions` for `version: all` | custom Go targets | see the [Go internals README](../packages/go/README.md#adding-a-go-target) |
 
 XML bodies need `@typespec/xml` only if the spec uses its decorators.
 

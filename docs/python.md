@@ -31,7 +31,8 @@ pip install "pydantic>=2.11" httpx fastapi django   # what the generated code im
 Every package is written to the directory of its import path. Parents of a dotted path (`petstore/`) get no
 `__init__.py`: they stay namespace packages, so models, client and servers can live in different output directories
 (`output-dir` on a target, `models-output-dir` on the emitter). Each package gets a `py.typed` marker
-(`features.py-typed`). All options are in the [options reference](options.md).
+(`features.py-typed`); `features.package-files` adds a `pyproject.toml` ([Package files](#package-files)). All options
+are in the [options reference](options.md).
 
 ## Models
 
@@ -66,6 +67,10 @@ digit: they serialize with the `_rt.EXACT` context and `_rt.exact_json`, and dec
 
 `features.enum-unknown` makes enums decode unknown values to pseudo-members named `UNKNOWN` that keep (and re-encode)
 the received value. `features.lifecycle-models` generates create/update/read payload models from HTTP visibility.
+Types with the same name in different namespaces get their closest namespaces as a prefix: `Cats.Info` and `Dogs.Info`
+become `CatsInfo` and `DogsInfo`. Only clashing names change; names no namespace tells apart (`Cat` and `cat`) are
+`duplicate-name` errors.
+
 `@doc` comments become docstrings and field descriptions (`features.docs`, overridable per declaration with
 `@meta("python", #{ features: #{ docs: false } })`). The `extra` option sets how models without additional properties
 treat unknown JSON keys (`ignore`, the default, `allow` or `forbid`).
@@ -88,6 +93,40 @@ body, responses, auth, paging), and `<package>/api.py` is the runtime both sides
 
 Multipart bodies are dataclasses in the models module (`PhotoUpload(caption=…, photo=File(…), extras=[…])`); tuple-form
 bodies have `item1`, `item2`, … fields and their unnamed parts travel as `part1`, `part2`, ….
+
+Dates in header parameters are HTTP dates (`Tue, 15 Nov 2022 12:45:26 GMT`) unless `@encode` says otherwise;
+`@encode("rfc3339")` gives ISO 8601. `bytes` parameters are base64 text (`@encode` with `base64url` changes it). Response
+headers are plain strings in `Reply.headers`: services write dates there as text themselves.
+
+Bodies with `application/merge-patch+json` send properties set to `None` as `null`; leave a property unset to keep it.
+
+### XML
+
+Model bodies with an XML content type are sent and read as XML, by the client and both servers. `@typespec/xml`
+decorators set names, attributes, namespaces and unwrapped arrays; without it, names are the TypeSpec names. No extra
+Python package is needed.
+
+```typespec
+@Xml.name("XmlBook")
+model Book {
+  @Xml.attribute id: int32;
+  title: string;
+  @Xml.unwrapped @Xml.name("Author") authors: string[];
+}
+```
+
+`Book(id=1, title="x", authors=["a", "b"])` is sent as
+`<XmlBook id="1"><title>x</title><Author>a</Author><Author>b</Author></XmlBook>` after an XML declaration.
+
+A body that offers both JSON and XML uses JSON. A string body is sent as it is. Operations whose body XML cannot carry are
+skipped with `unsupported-operation`: bodies that are not models, unions of models, values of mixed types
+(`string | int32`), nested arrays, arrays with nulls, `unknown`, XML parts in multipart bodies and XML event payloads.
+
+### Shared routes
+
+`@sharedRoute` operations with one method and path become one route. Servers choose by `Content-Type` if the operations
+take different request types, then by `Accept`; they answer 415 or 406 when nothing fits. Clients send the operation's
+`Accept`. An operation that neither header tells apart from an earlier one is skipped with `unsupported-server-route`.
 
 ## httpx client
 
@@ -113,12 +152,85 @@ Groups are attributes (`client.pets`); required parameters are positional, optio
   `on_unauthorized()` runs after a 401 and, when it returns true, the request is sent once more;
 - `headers`, `timeout`, `http_client` (an `httpx.Client` / `AsyncClient` to reuse; it is not closed);
 - `sse_reconnect=SseReconnect(max_attempts, delay)` to resume GET event streams with `Last-Event-ID` and `retry:`;
+- the variables of the first `@server` URL, when it has any: `base_url` is then optional. Without variables that URL is
+  the default `base_url`;
+- `retry` with `features.retry`;
 - `api_version` when the target's `api-version` option is set (the selected version; `None` to omit it).
 
 Streamed responses (SSE, JSON Lines, raw streams) return a `Stream` (`AsyncStream`); close it or use it as a context
 manager. Streamed request bodies take any iterable (async iterables on `AsyncClient`); lists are sent with a length,
 other iterables chunked. WebSocket operations (`@meta("python", #{ webSocket: true })`) return a
 [`websockets`](https://websockets.readthedocs.io/) connection, after sending parameters and credentials.
+
+For `@server("https://{region}.example.com/{stage}", "main", { region: string, stage: "v1" | "v2" = "v2" })`:
+
+```python
+Client(region="eu")                 # https://eu.example.com/v2
+Client("http://localhost:8000")     # the variables are not used
+```
+
+A variable without a default is required unless `base_url` is given; a value not in its list raises `ValueError`.
+
+`@list` operations get `<op>_pages` and `<op>_items`. Links and continuation tokens may be in the body or in response
+headers; with header values every page is a `Reply`. A next link is followed with GET, whatever the operation's method.
+Links to another origin are sent without credentials. A link or token returned twice raises `RuntimeError`.
+
+### Retries
+
+`features.retry` adds `RetryPolicy`. Nothing is retried until you pass one:
+
+```python
+from petstore.client import Client, RetryPolicy
+
+client = Client("https://api.example.com", retry=RetryPolicy(max_retries=5))
+```
+
+It retries connection failures, timeouts and the statuses 408, 429, 500, 502, 503 and 504, with growing random waits or
+the server's `Retry-After`. Only GET, HEAD, PUT, DELETE, OPTIONS and TRACE are retried unless `retry_unsafe=True`.
+Streamed request bodies are never retried. Other fields: `base_delay`, `max_delay`, `max_retry_after` (a longer
+`Retry-After` is not retried) and `statuses`. Closing the sync client ends a wait.
+
+### Page links
+
+`features.page-links` adds `<op>_prev_page`, `<op>_first_page` and `<op>_last_page` for the links an operation declares:
+
+```python
+page = client.pets.list()
+previous = client.pets.list_prev_page(page)   # None without the link
+```
+
+### Boolean HEAD
+
+With `features.head-as-boolean`, HEAD operations return `True` for 2xx and `False` for 404; other statuses raise
+`ApiError`.
+
+```python
+if client.pets.exists(1): ...
+```
+
+### Request helpers
+
+`features.request-helpers` adds three things:
+
+```python
+from petstore.client import RequestConditions, with_null
+
+reply = client.pets.read(1)
+client.pets.save(1, pet, conditions=RequestConditions.unchanged(reply))   # If-Match with the ETag
+client.pets.order()                                                       # fills in the Repeatability headers
+client.pets.update(1, with_null(Pet(id=1), "name"))                       # {"id":1,"name":null}
+```
+
+- `conditions=` is there on operations that declare `If-Match`, `If-None-Match`, `If-Modified-Since` or
+  `If-Unmodified-Since`. `RequestConditions` takes `if_match`, `if_none_match`, `if_modified_since` and
+  `if_unmodified_since`, or comes from a reply (`unchanged`, `changed`). A condition whose header the operation lacks
+  raises `ValueError`.
+- `Repeatability-Request-ID` and `Repeatability-First-Sent` are filled in when declared and not passed. Retries send
+  the same values.
+- `with_null` is there when the API has merge-patch bodies. It returns a copy that sends `null` for these optional
+  properties.
+
+These headers become keyword arguments, even required ones; a required condition given neither way raises `TypeError`.
 
 ## FastAPI server
 
@@ -141,10 +253,11 @@ app = create_app(pets=Pets(), authenticator=MyAuthenticator())
 `service.py` declares one abstract class per operation group (`<Group>Service`); every method takes the
 `RequestContext` and keyword arguments. Return the success value for the operation's first success status, a `Reply`,
 or an iterable (async on FastAPI) for streamed responses; raise `ApiError` for error responses. Methods may be sync or
-async. `create_router` registers only the groups it is given, most specific path first. Parameters are validated by
-FastAPI (422 on failure) and request bodies by the generated codecs (also 422), so request bodies are not part of the
-OpenAPI document; responses are. WebSocket methods receive the `fastapi.WebSocket` after parameters and auth were
-checked (failures close it with 1008). Streamed request bodies arrive as async iterators.
+async. `create_router` registers only the groups it is given, most specific path first. Generated code reads
+parameters and bodies; failures answer 400 with `{"detail": [...]}`. FastAPI's OpenAPI document lists parameters and
+JSON responses with a fixed status, but no request bodies. GET routes also answer HEAD, unless the API declares that
+HEAD operation. Bodies over `max-body-size` (1 MiB) answer 413. WebSocket methods receive the `fastapi.WebSocket` after
+parameters and auth were checked (failures close it with 1008). Streamed request bodies arrive as async iterators.
 
 ## Django server
 
@@ -160,6 +273,64 @@ The service classes are the same, with sync methods. `urlpatterns(...)` returns 
 dispatching on the method (405 otherwise); decoding failures answer 400 with `{"detail": [...]}`. Streamed request
 bodies arrive as iterators; a chunked (unsized) request body is read only when the WSGI server terminates its input
 (`wsgi.input_terminated`, as gunicorn does). Django has no WebSocket routes (`unsupported-server-route`).
+
+## Mocks
+
+`features.mocks` on a server target adds `mocks.py` (services that answer with sample values) and `__main__.py`:
+
+```bash
+python -m petstore.api      # HOST and PORT default to 127.0.0.1 and 8000
+```
+
+The FastAPI command needs `uvicorn`. In your own code use
+`create_app(**mock_services(), authenticator=MockAuthenticator())`;
+`MockAuthenticator` accepts any credential, so use it for development only. An operation without a possible sample value
+answers 501 (`unsupported-mock` warning).
+
+## Swagger UI
+
+`features.swagger-ui` on a server target serves a Swagger UI page and the OpenAPI document:
+
+```yaml
+- "@abhigyakrishna/tspgen-python-fastapi-server":
+    package: petstore.api
+    openapi-path: openapi.yaml      # file, or http(s) URL
+    docs-route: /docs               # default
+    openapi-route: /openapi         # default
+    features: { swagger-ui: true }
+```
+
+A relative file path is read from the process's working directory, on each request. Django needs `openapi-path`; FastAPI
+serves its own document without it. `create_app` and `urlpatterns` include both routes and replace FastAPI's `/docs`,
+`/redoc` and `/openapi.json`. Elsewhere use `docs_router()` from `petstore.api.routes` or `docs_urlpatterns()` from
+`petstore.web.urls`. The routes ask for no credentials. The page loads swagger-ui-dist 5.36.0 from jsDelivr, checked by
+hash, so browsers need internet access. A GET operation on the same path is an error.
+
+## Every version at once
+
+`version: all` writes each version to its own directory and adds the version to every package name:
+
+```python
+# sys.path has out/v1 and out/v2
+from petstore import models_v1, models_v2
+from petstore.client_v2 import Client
+```
+
+`2024-01` becomes `models_v2024_01`. Versions that get the same name (`1.0` and `v1.0`) are a `duplicate-version` error.
+See [versioning](versioning.md#every-version-at-once).
+
+## Package files
+
+`features.package-files` writes `pyproject.toml` and `README.md` beside the packages:
+
+```yaml
+features: { package-files: true }
+package-name: acme-petstore     # default: the models package's, with hyphens
+package-version: 1.2.0          # default: 0.1.0
+```
+
+The dependencies cover the built-in targets that have no `output-dir` of their own. With `version: all`, each version is
+its own distribution (`acme-petstore-v1`).
 
 ## Optional libraries
 
@@ -208,18 +379,34 @@ Servers check each operation's `@useAuth` alternatives (any alternative; every s
 
 ## Paths and routing
 
-Clients expand every RFC 6570 path operator. Servers route optional whole-segment parameters (`/opt/{id}`, `{/id}`;
-one route per combination) and a trailing `{+path}` catch-all; label, matrix and fragment expressions and optional
-parameters inside a segment are reported as `unsupported-server-route` warnings and skipped. Both servers route on the
-decoded path, so a path parameter value containing `/` does not reach its route.
+Clients expand every RFC 6570 path operator. Both servers route them too, except fragments:
+
+| Path | Example |
+|---|---|
+| `/list/{ids}` | `/list/a,b` |
+| `/point/{at}`, a model | `/point/x,1,y,2` |
+| `/label{.ext}`, `/labels{.exts*}` | `/label.json`, `/labels.a.b` |
+| `/matrix{;ids}`, `/matrix{;ids*}` | `/matrix;ids=1,2`, `/matrix;ids=1;ids=2` |
+| `/point{;at*}`, a model | `/point;x=1;y=2` |
+| `/segments{/parts*}` | `/segments/a/b` |
+| `/deep/{+path}/end` | `/deep/x/y/end` |
+
+Optional parameters add one route per combination, also inside a segment (`/opt{.ext}`). `{#fragment}` operations are
+skipped with `unsupported-server-route`. Nested values inside a path model travel as JSON.
+
+Servers see the decoded path. So a value containing `/` only reaches `{+path}` and `{/parts*}` routes, and a list item
+containing the separator (`,` in `{ids}`) is split.
 
 ## Diagnostics
 
-- `unsupported-operation` (warning): an operation no Python target can represent (`bytes`, file or `unknown` parameters,
-  streamed error responses); it is skipped.
+- `unsupported-operation` (warning): an operation no Python target can represent (file or `unknown` parameters, streamed
+  error responses, [XML](#xml) limits); it is skipped.
 - `unsupported-server-route` (warning): a route one server cannot serve; the other targets keep it.
-- `unsupported-paging` (warning): an `@list` operation whose paging values are in headers or the request body; it keeps
-  its plain method.
+- `unsupported-paging` (warning): an `@list` operation with several success responses, items outside the response body, or
+  paging parameters in the request body; it keeps its plain method.
+- `unsupported-mock` (warning): a mock without a sample value; it answers 501.
+- `duplicate-version` (error): two versions with one Python name under `version: all`. The second version is
+  not written; earlier ones may already be.
 - `duplicate-name`, `invalid-package`, `unsupported-type` (errors).
 
 See the [compatibility matrix](compatibility.md) for the full feature list.

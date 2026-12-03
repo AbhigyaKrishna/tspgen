@@ -23,7 +23,7 @@ this order:
 
 | Declared | Next page |
 | --- | --- |
-| `@nextLink` in the response | a `GET` of the link, resolved against the base URL (as a directory: `https://api/v1` + `pets?p=2` → `https://api/v1/pets?p=2`), with the call's header/cookie parameters and credentials |
+| `@nextLink` in the response body or a response header | a `GET` of the link, resolved against the base URL (as a directory: `https://api/v1` + `pets?p=2` → `https://api/v1/pets?p=2`), with the call's header/cookie parameters and credentials |
 | `@continuationToken` in the response body or a response header, and a request parameter (query, header, path or a top-level JSON body property) | the same call with the token, until a page has none (absent, null or empty) |
 | `@offset` parameter | the same call with the offset advanced by the page's item count |
 | `@pageIndex` parameter | the same call with the index advanced by one |
@@ -67,12 +67,11 @@ generated (there is no `features.paging` gate).
 
 With the client target's `features.page-links` (default off), operations whose response has `@prevLink`, `@firstLink` or
 `@lastLink` get a method for each declared link: `<op>PrevPage`, `<op>FirstPage` and `<op>LastPage` (Python:
-`<operation>_prev_page`, `_first_page` and `_last_page`).
+`<operation>_prev_page`, `_first_page` and `_last_page`). In TypeScript the operation must also use `@nextLink`.
 
 ## Limitations
 
-- A paging link read from a response header, or an operation with several success
-  responses is not paged: tspgen reports `unsupported-paging` and generates the plain method only.
+- An operation with several success responses is not paged: tspgen reports `unsupported-paging` and generates the plain method only.
 - Offsets and page indexes must be `int32`/`int64` parameters (Kotlin `Int`/`Long`, TypeScript `number`).
 - Request continuation tokens nested deeper than a top-level body property are reported as `unsupported-paging`.
 - Helper names avoid clashes with the group's methods by appending a number (`listPages2`).

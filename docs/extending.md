@@ -26,5 +26,5 @@ Read [Architecture](architecture.md) first: it covers the layers, where helpers 
   [Go internals README](../packages/go/README.md#adding-a-go-target).
 - **New language:** create an emitter package with a `LanguageModule` (`transform(apiIR) → YourIR`,
   base `templates`, `helpers`, optional `format`, and `ir`: the optional `ApiIR` shapes it supports, such as
-  `{ tuples: true, wireEncodings: true }`) and a built-in models target, and call `runPipeline`
+  `{ tuples: true, wireEncodings: true }`; `xml` adds XML names and `uniqueGroups` makes same-named interfaces unique) and a built-in models target, and call `runPipeline`
   from `$onEmit`. Core (IR, plugins, templates, targets, manifest) is reused unchanged.
