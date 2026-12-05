@@ -2,8 +2,20 @@
 
 All packages (`@abhigyakrishna/tspgen-core`, `-kotlin`, `-kotlin-ktor-server`, `-kotlin-ktor-client`,
 `-typescript`, `-ts-nextjs-client`, `-ts-express-server`, `-go`, `-go-nethttp-client`, `-go-nethttp-server`, `-go-gin-server`,
-`-python`, `-python-httpx-client`, `-python-fastapi-server`, `-python-django-server`)
+`-python`, `-python-httpx-client`, `-python-fastapi-server`, `-python-django-server`,
+`-java`, `-java-httpclient`, `-java-okhttp-client`, `-java-spring-server`, `-java-jaxrs-server`)
 are released together with the same version.
+
+## 0.6.0 — 2026-12-05
+
+### Added
+
+- **Java emitter and targets** (`@abhigyakrishna/tspgen-java`, `@abhigyakrishna/tspgen-java-httpclient`, `@abhigyakrishna/tspgen-java-okhttp-client`, `@abhigyakrishna/tspgen-java-spring-server`, `@abhigyakrishna/tspgen-java-jaxrs-server`):
+  - Configurable Java language target (`java-version: "11" | "17" | "21"`, default `"17"`, using `sealed interface` and `record` on 17/21 and virtual-thread `HttpClient` on 21) and JSON serializer (`serializer: "jackson" | "gson"`, default `"jackson"`).
+  - Full model, enum (string/numeric/mixed/arbitrary-precision `BigInteger`), open enum, `@discriminator` hierarchy, `@discriminated` and untagged union, tuple, generic (`Page<T>` with Jackson `TypeReference` / Gson `TypeToken` support), `...Record<T>` additional properties, `extra: "allow"` (`extraProperties`), `OptionalValue<T>`, `@encode`, exact-number `BigInteger`/`BigDecimal`, `java.time`, `UUID`, validation (`ModelCheckException`), lifecycle model projection, `@Java.*` decorators, and zero-dependency JDK SAX/StAX XML codec support (models and root arrays).
+  - Clients for JDK `java.net.http.HttpClient` and OkHttp with `@useAuth` + `onUnauthorized` refresh-and-retry, `@list` pagination (`Pages`/`Items`/`FromLink`/page-links), SSE (+ `SseReconnect`), JSON Lines, raw streams, WebSockets, multipart/file uploads and downloads, RFC 6570 path expansion, `RetryPolicy`, `RequestConditions`, Repeatability/merge-patch helpers, `head-as-boolean`, `@server` URL builders, `api-version`, and OpenTelemetry spans.
+  - Servers for Spring Web MVC (`@RestController` + `WebSocketConfigurer`) and Jakarta REST / JAX-RS 3.1 (`Resource` + `Application`) sharing `<Group>Service` interfaces and `ApiDispatcher`, with `@sharedRoute` Content-Type/Accept negotiation, `ApiAuthenticator`, `max-body-size`, `version: all`, `features.mocks` (including runnable `<Service>MockServer`), `features.swagger-ui`, `features.package-files` (Gradle), and OpenTelemetry spans.
+  - Full Java unit test suite, Gradle `e2e/java` suite (all 17 E2E specs), `@typespec/http-specs` conformance integration (66 specs), and documentation ([docs/java.md](docs/java.md)).
 
 ## 0.5.2 — 2026-12-04
 
