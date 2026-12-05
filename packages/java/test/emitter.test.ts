@@ -5,6 +5,16 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { emitter, HEADER, TARGETS } from "./tester.js";
 
+function javacMajorVersion(): number | undefined {
+  try {
+    const out = execFileSync("javac", ["-version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const match = /javac\s+(\d+)/.exec(out);
+    return match ? Number(match[1]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function findCachedJar(groupDir: string, jarPrefix: string): string | undefined {
   const base = join(homedir(), ".gradle/caches/modules-2/files-2.1", groupDir);
   if (!existsSync(base)) return undefined;
@@ -208,6 +218,7 @@ describe("@abhigyakrishna/tspgen-java", () => {
       }
     `;
 
+    const hostJdk = javacMajorVersion();
     for (const ver of ["11", "17", "21"] as const) {
       const [{ outputs }, diagnostics] = await emitter({
         package: `com.acme.v${ver}.models`,
@@ -216,6 +227,7 @@ describe("@abhigyakrishna/tspgen-java", () => {
         targets: [{ [TARGETS.httpclient]: { package: `com.acme.v${ver}.client`, features: { retry: true, "head-as-boolean": true } } }],
       }).compileAndDiagnose(spec);
       expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+      if (hostJdk === undefined || Number(ver) > hostJdk) continue;
 
       const dir = mkdtempSync(join(tmpdir(), `tspgen-java-v${ver}-`));
       try {
