@@ -1,3 +1,4 @@
+import type { Program } from "@typespec/compiler";
 import {
   authDocs,
   authHeaderConflicts,
@@ -10,7 +11,6 @@ import {
   type AuthKind,
 } from "@abhigyakrishna/tspgen-core";
 import { propertyKey, type TsOperation, type TsService } from "@abhigyakrishna/tspgen-typescript";
-import type { Program } from "@typespec/compiler";
 
 export type { AuthKind };
 
@@ -106,7 +106,11 @@ export function clientAuth(program: Program, service: TsService, target: string)
   }
   if (supported.size === 0 && custom.size === 0) return undefined;
   checkHeaderConflicts(program, service, supported, target);
-  const members = [...supported.values()].map(({ auth, kind }) => ({ key: propertyKey(auth.id), kind, docs: authDocs(auth, kind) }));
+  const members = [...supported.values()].map(({ auth, kind }) => ({
+    key: propertyKey(auth.id),
+    kind,
+    docs: authDocs(auth, kind),
+  }));
   const scheme = (id: string): string => {
     const found = supported.get(id);
     return found ? schemeExpr(found.auth, found.kind) : schemeExpr(custom.get(id)!, "custom");
@@ -117,7 +121,9 @@ export function clientAuth(program: Program, service: TsService, target: string)
     basic: members.some((m) => m.kind === "basic"),
     descriptor(op) {
       // An empty (NoAuth) alternative sends nothing; it is what remains when no other one is satisfied.
-      const alternatives = (op.auth?.options ?? []).filter((o) => o.length > 0 && o.every((id) => supported.has(id) || custom.has(id)));
+      const alternatives = (op.auth?.options ?? []).filter(
+        (o) => o.length > 0 && o.every((id) => supported.has(id) || custom.has(id)),
+      );
       if (alternatives.length === 0) return undefined;
       const rendered = alternatives.map((o) => `[${[...new Set(o)].map(scheme).join(", ")}]`);
       return `[${rendered.join(", ")}]`;

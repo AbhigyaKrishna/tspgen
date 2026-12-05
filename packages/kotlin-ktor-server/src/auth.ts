@@ -1,6 +1,6 @@
+import { NoTarget, type Program, type Type } from "@typespec/compiler";
 import { metaStrings, reportDiagnostic } from "@abhigyakrishna/tspgen-core";
 import { kotlinString, type KotlinIR } from "@abhigyakrishna/tspgen-kotlin";
-import { NoTarget, type Program, type Type } from "@typespec/compiler";
 import type { ServerOperation } from "./context.js";
 import type { KtorServerOptions } from "./options.js";
 import { builtinStyles, type RoutingStyle } from "./styles.js";
@@ -73,7 +73,11 @@ function renderAuth(wrapper: AuthWrapper): string {
   return `authenticate(${args.join(", ")})`;
 }
 
-export function serverExtras(program: Program, units: ServerUnit[], options: KtorServerOptions): Record<string, ServerOpExtras> {
+export function serverExtras(
+  program: Program,
+  units: ServerUnit[],
+  options: KtorServerOptions,
+): Record<string, ServerOpExtras> {
   const extras: Record<string, ServerOpExtras> = {};
   for (const unit of units) {
     for (const op of unit.operations) {
@@ -119,7 +123,9 @@ function generatedAuth(op: ServerOperation, options: KtorServerOptions): AuthWra
       ...(required.length < alternatives.length ? { optional: true } : {}),
       combination: {
         name,
-        alternatives: alternatives.map((alternative) => alternative.map((id) => options["auth-providers"]?.[id] ?? kotlinString(id))),
+        alternatives: alternatives.map((alternative) =>
+          alternative.map((id) => options["auth-providers"]?.[id] ?? kotlinString(id)),
+        ),
       },
     };
   }
@@ -201,7 +207,11 @@ export function checkAuthProviders(program: Program, ir: KotlinIR, options: Ktor
 }
 
 /** `wrap`, `routeSet` and `nest-routes` are dsl-only; other styles must not silently drop guards. */
-export function checkDslOnly(options: KtorServerOptions, units: ServerUnit[], extras: Record<string, ServerOpExtras>): void {
+export function checkDslOnly(
+  options: KtorServerOptions,
+  units: ServerUnit[],
+  extras: Record<string, ServerOpExtras>,
+): void {
   if (options["routing-style"] === "dsl") return;
   const used =
     options.features["nest-routes"] ||
@@ -212,6 +222,8 @@ export function checkDslOnly(options: KtorServerOptions, units: ServerUnit[], ex
       }),
     );
   if (used) {
-    throw new Error(`'wrap', 'routeSet' and 'nest-routes' need routing-style "dsl" (got "${options["routing-style"]}")`);
+    throw new Error(
+      `'wrap', 'routeSet' and 'nest-routes' need routing-style "dsl" (got "${options["routing-style"]}")`,
+    );
   }
 }

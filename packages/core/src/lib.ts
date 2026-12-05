@@ -5,19 +5,27 @@ export const $lib = createTypeSpecLibrary({
   diagnostics: {
     "unsupported-request-stream": {
       severity: "error",
-      messages: { default: paramMessage`Operation '${"operation"}' declares an SSE request stream. SSE-encoded uploads are not implemented; use a JSON-lines request stream or a JSON request with an SSE response.` },
+      messages: {
+        default: paramMessage`Operation '${"operation"}' declares an SSE request stream. SSE-encoded uploads are not implemented; use a JSON-lines request stream or a JSON request with an SSE response.`,
+      },
     },
     "unsupported-path-expression": {
       severity: "error",
-      messages: { default: paramMessage`Operation '${"operation"}' uses the path expression '${"expression"}', which ${"target"} cannot route: ${"reason"}.` },
+      messages: {
+        default: paramMessage`Operation '${"operation"}' uses the path expression '${"expression"}', which ${"target"} cannot route: ${"reason"}.`,
+      },
     },
     "optional-raw-stream": {
       severity: "error",
-      messages: { default: paramMessage`Operation '${"operation"}' declares an optional raw stream body. Raw stream request bodies must be required; an empty stream represents an empty body.` },
+      messages: {
+        default: paramMessage`Operation '${"operation"}' declares an optional raw stream body. Raw stream request bodies must be required; an empty stream represents an empty body.`,
+      },
     },
     "unsupported-json-lines": {
       severity: "error",
-      messages: { default: paramMessage`JSON-lines operation '${"operation"}' requires one fixed-status success response without response headers.` },
+      messages: {
+        default: paramMessage`JSON-lines operation '${"operation"}' requires one fixed-status success response without response headers.`,
+      },
     },
     "invalid-selection": {
       severity: "error",
@@ -222,7 +230,8 @@ export const $lib = createTypeSpecLibrary({
   },
 });
 
-export const { reportDiagnostic, createDiagnostic } = $lib;
+export const reportDiagnostic: typeof $lib.reportDiagnostic = (...args) => $lib.reportDiagnostic(...args);
+export const createDiagnostic: typeof $lib.createDiagnostic = (...args) => $lib.createDiagnostic(...args);
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

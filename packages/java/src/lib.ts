@@ -1,3 +1,4 @@
+import { createTypeSpecLibrary, paramMessage, type JSONSchemaType } from "@typespec/compiler";
 import {
   coreEmitterOptionsSchemaProperties,
   coreFeatures,
@@ -5,7 +6,6 @@ import {
   defineFeatures,
   type LanguageEmitterOptions,
 } from "@abhigyakrishna/tspgen-core";
-import { createTypeSpecLibrary, paramMessage, type JSONSchemaType } from "@typespec/compiler";
 
 export const JAVA_EMITTER = "@abhigyakrishna/tspgen-java";
 
@@ -19,21 +19,25 @@ export const javaFeatures = defineFeatures({
   validation: {
     default: true,
     override: "declaration",
-    description: "Generate model and parameter constraint validation checks (minLength, maxLength, bounds, pattern, literals, integer ranges).",
+    description:
+      "Generate model and parameter constraint validation checks (minLength, maxLength, bounds, pattern, literals, integer ranges).",
   },
   "enum-unknown": {
     default: false,
     override: "declaration",
-    description: "Enums decode unknown wire values to UNKNOWN value instances that keep and re-encode the received value.",
+    description:
+      "Enums decode unknown wire values to UNKNOWN value instances that keep and re-encode the received value.",
   },
   "optional-presence": {
     default: false,
     override: "declaration",
-    description: "Use OptionalValue<T> for optional nullable properties so absent keys and explicit JSON null are distinct.",
+    description:
+      "Use OptionalValue<T> for optional nullable properties so absent keys and explicit JSON null are distinct.",
   },
   "raw-streams": {
     default: false,
-    description: "Expose custom declared HTTP streams (HttpStream with bytes or string bodies) as raw InputStream or Stream<String> chunks; application code owns record framing.",
+    description:
+      "Expose custom declared HTTP streams (HttpStream with bytes or string bodies) as raw InputStream or Stream<String> chunks; application code owns record framing.",
   },
   "lifecycle-models": {
     default: false,
@@ -41,7 +45,8 @@ export const javaFeatures = defineFeatures({
   },
   "package-files": {
     default: false,
-    description: "Emit build.gradle.kts, settings.gradle.kts and README.md beside the generated packages (options package-name, package-version).",
+    description:
+      "Emit build.gradle.kts, settings.gradle.kts and README.md beside the generated packages (options package-name, package-version).",
   },
 });
 
@@ -65,19 +70,22 @@ const optionsSchema = {
     package: {
       type: "string",
       default: "generated.models",
-      description: "Java package of the generated models (e.g. com.acme.pets.models); files go to the matching directory.",
+      description:
+        "Java package of the generated models (e.g. com.acme.pets.models); files go to the matching directory.",
     },
     "java-version": {
       type: "string",
       enum: ["11", "17", "21"],
       default: "17",
-      description: "Target Java language level: 11 (classes/interfaces), 17 (sealed interfaces and records), or 21 (Java 21 pattern matching and virtual-thread helpers).",
+      description:
+        "Target Java language level: 11 (classes/interfaces), 17 (sealed interfaces and records), or 21 (Java 21 pattern matching and virtual-thread helpers).",
     },
     serializer: {
       type: "string",
       enum: ["jackson", "gson"],
       default: "jackson",
-      description: "JSON serialization library used by ModelJson: jackson (Jackson 2 ObjectMapper) or gson (Google Gson).",
+      description:
+        "JSON serialization library used by ModelJson: jackson (Jackson 2 ObjectMapper) or gson (Google Gson).",
     },
     extra: {
       type: "string",
@@ -89,13 +97,15 @@ const optionsSchema = {
       type: "string",
       enum: ["string", "java"],
       default: "string",
-      description: "String scalars with @format(\"uuid\"): plain String, or java.util.UUID (canonical 36-character form validated on decode).",
+      description:
+        'String scalars with @format("uuid"): plain String, or java.util.UUID (canonical 36-character form validated on decode).',
     },
     "package-name": {
       type: "string",
       nullable: true,
       pattern: "^[A-Za-z0-9._-]+:[A-Za-z0-9._-]+$",
-      description: "Maven coordinates group:artifact for build.gradle.kts (features.package-files); derived from package by default.",
+      description:
+        "Maven coordinates group:artifact for build.gradle.kts (features.package-files); derived from package by default.",
     },
     "package-version": {
       type: "string",
@@ -107,7 +117,12 @@ const optionsSchema = {
     targets: {
       type: "array",
       nullable: true,
-      items: { anyOf: [{ type: "string" }, { type: "object", minProperties: 1, maxProperties: 1, additionalProperties: { type: "object" } }] },
+      items: {
+        anyOf: [
+          { type: "string" },
+          { type: "object", minProperties: 1, maxProperties: 1, additionalProperties: { type: "object" } },
+        ],
+      },
     },
   },
 } as const;
@@ -141,11 +156,15 @@ export const $lib = createTypeSpecLibrary({
     },
     "unsupported-encoding": {
       severity: "warning",
-      messages: { default: paramMessage`Java does not recognize encoding '${"encoding"}' on '${"target"}'; using the default wire representation.` },
+      messages: {
+        default: paramMessage`Java does not recognize encoding '${"encoding"}' on '${"target"}'; using the default wire representation.`,
+      },
     },
     "duplicate-version": {
       severity: "error",
-      messages: { default: paramMessage`Versions '${"first"}' and '${"second"}' both become '${"name"}' in Java package names; rename one, or generate a single version.` },
+      messages: {
+        default: paramMessage`Versions '${"first"}' and '${"second"}' both become '${"name"}' in Java package names; rename one, or generate a single version.`,
+      },
     },
     "invalid-package": {
       severity: "error",
@@ -155,4 +174,4 @@ export const $lib = createTypeSpecLibrary({
   emitter: { options: optionsSchema as unknown as JSONSchemaType<JavaEmitterOptions> },
 });
 
-export const { reportDiagnostic } = $lib;
+export const reportDiagnostic: typeof $lib.reportDiagnostic = (...args) => $lib.reportDiagnostic(...args);

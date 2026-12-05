@@ -42,7 +42,9 @@ val PetStoreJson: Json = Json {
         @route("/slots") op list(): Slot[];
       `)
     ).outputs[`${DIR}/SApiClient.kt`];
-    expect(api).toContain("val SJson: Json = Json {\n    ignoreUnknownKeys = true\n    serializersModule = modelSerializersModule\n}\n");
+    expect(api).toContain(
+      "val SJson: Json = Json {\n    ignoreUnknownKeys = true\n    serializersModule = modelSerializersModule\n}\n",
+    );
     expect(api).toContain("import com.acme.models.modelSerializersModule\n");
   });
 
@@ -110,7 +112,8 @@ describe("ktor client error handling", () => {
       }
     `);
     const pets = outputs[`${DIR}/PetsClient.kt`];
-    expect(pets).toContain(`            if (response.isProblem()) throw ApiException(response.status.value, response.errorMessage())
+    expect(pets)
+      .toContain(`            if (response.isProblem()) throw ApiException(response.status.value, response.errorMessage())
             throw when (response.status.value) {
                 400 -> BadInputException(response.body(), response.status.value)
 `);

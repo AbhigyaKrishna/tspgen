@@ -27,7 +27,12 @@ describe("@encode", () => {
       @route("/m/{id}") op get(@path @encode(string) id: int64, @header @encode(string) count: safeint): M;
     `);
     const ir = buildApiIR(program);
-    const big = { kind: "scalar", name: "int64", custom: expect.objectContaining({ id: "S.BigId" }), encoding: "string" };
+    const big = {
+      kind: "scalar",
+      name: "int64",
+      custom: expect.objectContaining({ id: "S.BigId" }),
+      encoding: "string",
+    };
     expect(model(ir, "S.M").properties.map((p) => p.type)).toEqual([
       { kind: "scalar", name: "int64", encoding: "string" },
       { kind: "scalar", name: "uint64", encoding: "string" },

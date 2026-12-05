@@ -86,7 +86,7 @@ const shapes = Tester.import("@typespec/http/streams").emit("@abhigyakrishna/tsp
 describe("Django server", () => {
   it("emits services and URL patterns, most specific route first", async () => {
     const { outputs } = await app("django").compile(features);
-    const urls = outputs["app/server/urls.py"]!;
+    const urls = outputs["app/server/urls.py"];
     expect(outputs["app/server/service.py"]).toMatch(/    def read\(\n\s+self,/);
     expect(outputs["app/server/service.py"]).not.toContain("async def");
     expect(urls).toContain("def urlpatterns(");
@@ -102,7 +102,7 @@ describe("Django server", () => {
       @get @route("/files/{+path}") op reserved(@path path: string): E;
       @TspGen.meta("python", #{ webSocket: true }) @get @route("/ws") op chat(): void;
     `);
-    const urls = outputs["server/urls.py"]!;
+    const urls = outputs["server/urls.py"];
     expect(urls).toContain('"opt/<str:p0>", "GET", ("id",)');
     expect(urls).toContain('"opt/"');
     expect(urls).toContain('"files/<path:p0>", "GET", ("path",)');
@@ -111,30 +111,44 @@ describe("Django server", () => {
 
   it("validates its options", async () => {
     for (const options of [{ package: "bad name" }, { package: "models" }, { unknown: true }]) {
-      const [, diagnostics] = await emitter({ targets: [{ [TARGETS.django]: options }] }).compileAndDiagnose("@service namespace S; model A { a: string; }");
+      const [, diagnostics] = await emitter({ targets: [{ [TARGETS.django]: options }] }).compileAndDiagnose(
+        "@service namespace S; model A { a: string; }",
+      );
       expect(diagnostics.length).toBeGreaterThan(0);
     }
   });
 
   it("routes operations by path shape, whatever their path parameters are named", async () => {
     const { outputs } = await shapes.compile(SHAPES);
-    const urls = outputs["app/server/urls.py"]!;
+    const urls = outputs["app/server/urls.py"];
     expect(urls).toContain('("pets/<str:p0>", "GET", ("id",),');
     expect(urls).toContain('("pets/<str:p0>", "DELETE", ("pet_id",),');
   });
 
-  it.skipIf(!pythonInterpreter())("serves operations sharing a path shape and streams under ASGI", async () => {
-    const { outputs } = await shapes.compile(SHAPES);
-    expect(runPython({ ...outputs, "shapes_check.py": SHAPES_CHECK }, "shapes_check.py")).toContain("PASS");
-  }, 180000);
+  it.skipIf(!pythonInterpreter())(
+    "serves operations sharing a path shape and streams under ASGI",
+    async () => {
+      const { outputs } = await shapes.compile(SHAPES);
+      expect(runPython({ ...outputs, "shapes_check.py": SHAPES_CHECK }, "shapes_check.py")).toContain("PASS");
+    },
+    180000,
+  );
 
-  it.skipIf(!pythonInterpreter())("serves the shared features contract to the generated clients", async () => {
-    const { outputs } = await app("django").compile(features);
-    expect(runPython(outputs, "features_roundtrip.py", ["django"])).toContain("PASS");
-  }, 180000);
+  it.skipIf(!pythonInterpreter())(
+    "serves the shared features contract to the generated clients",
+    async () => {
+      const { outputs } = await app("django").compile(features);
+      expect(runPython(outputs, "features_roundtrip.py", ["django"])).toContain("PASS");
+    },
+    180000,
+  );
 
-  it.skipIf(!pythonInterpreter())("serves auth, encodings, text/bytes bodies, replies and delimited arrays", async () => {
-    const { outputs } = await app("django").compile(http);
-    expect(runPython(outputs, "http_roundtrip.py", ["django"])).toContain("PASS");
-  }, 180000);
+  it.skipIf(!pythonInterpreter())(
+    "serves auth, encodings, text/bytes bodies, replies and delimited arrays",
+    async () => {
+      const { outputs } = await app("django").compile(http);
+      expect(runPython(outputs, "http_roundtrip.py", ["django"])).toContain("PASS");
+    },
+    180000,
+  );
 });

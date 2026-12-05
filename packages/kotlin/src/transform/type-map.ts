@@ -61,7 +61,10 @@ export const JAVA_TIME_CLASSES: readonly string[] = Object.values(JAVA_TIME).map
  * `java.time` types have no kotlinx serializer, so request parameters and headers of those types are
  * parsed with `X.parse(...)` and written with `toString()` (both ISO-8601). Undefined for other types.
  */
-export function javaTimeCodec(typeText: string, imports: readonly string[]): { parse: string; encode: string } | undefined {
+export function javaTimeCodec(
+  typeText: string,
+  imports: readonly string[],
+): { parse: string; encode: string } | undefined {
   // Written qualified (`java.time.Duration`) when a generated type has the same simple name.
   const fqn = typeText.startsWith("java.time.") ? typeText : `java.time.${typeText}`;
   if (!JAVA_TIME_CLASSES.includes(fqn) || (fqn !== typeText && !imports.includes(fqn))) return undefined;
@@ -78,8 +81,11 @@ export const SERIALIZED_CLASSES: readonly string[] = [...JAVA_TIME_CLASSES, "jav
 export function serializedIn(type: KtTypeUse): string[] {
   const qualified: string[] = type.text.match(/java\.(?:time|math)\.[A-Za-z]+/g) ?? [];
   // java.util.UUID only from the `uuid: java` option (`needs`); a `@Kotlin.type` mapping to it brings its own serializer.
-  return SERIALIZED_CLASSES.filter((fqn) => type.needs?.includes(fqn) ||
-    (fqn !== "java.util.UUID" && (type.imports.includes(fqn) || qualified.includes(fqn))));
+  return SERIALIZED_CLASSES.filter(
+    (fqn) =>
+      Boolean(type.needs?.includes(fqn)) ||
+      (fqn !== "java.util.UUID" && (type.imports.includes(fqn) || qualified.includes(fqn))),
+  );
 }
 
 export const JSON_ELEMENT: KtTypeUse = {
@@ -94,8 +100,11 @@ export function scalarTypeUse(
   dateTime: DateTimeMapping = "kotlin.time",
   decimal: DecimalMapping = "big-decimal",
 ): KtTypeUse {
-  const bigDecimal = decimal === "big-decimal" && (name === "decimal" || name === "decimal128") ? BIG_DECIMAL : undefined;
-  const [text, fqn] = (dateTime === "java.time" ? JAVA_TIME[name] : undefined) ?? bigDecimal ?? SCALARS[name] ?? ["String"];
+  const bigDecimal =
+    decimal === "big-decimal" && (name === "decimal" || name === "decimal128") ? BIG_DECIMAL : undefined;
+  const [text, fqn] = (dateTime === "java.time" ? JAVA_TIME[name] : undefined) ??
+    bigDecimal ??
+    SCALARS[name] ?? ["String"];
   return { text, imports: fqn ? [fqn] : [], nullable: false };
 }
 
@@ -108,7 +117,12 @@ export function fqnTypeUse(fqn: string): KtTypeUse {
 
 export function nullable(type: KtTypeUse): KtTypeUse {
   if (type.nullable) return type;
-  return { ...type, text: `${type.text}?`, nullable: true, ...(type.serialText ? { serialText: `${type.serialText}?` } : {}) };
+  return {
+    ...type,
+    text: `${type.text}?`,
+    nullable: true,
+    ...(type.serialText ? { serialText: `${type.serialText}?` } : {}),
+  };
 }
 
 /** A container element as written in a model: its `serialText`, or its serializer as a type annotation. */
@@ -117,7 +131,10 @@ function serialElement(item: KtTypeUse): string | undefined {
   return item.serializer ? `@Serializable(with = ${item.serializer}::class) ${item.text}` : undefined;
 }
 
-function serialFields(item: KtTypeUse, wrap: (element: string) => string): Pick<KtTypeUse, "serialText" | "serialImports"> {
+function serialFields(
+  item: KtTypeUse,
+  wrap: (element: string) => string,
+): Pick<KtTypeUse, "serialText" | "serialImports"> {
   const element = serialElement(item);
   return element ? { serialText: wrap(element), serialImports: item.serialImports ?? [] } : {};
 }
@@ -177,15 +194,23 @@ function serializerOf(t: KtTypeUse, force: boolean): [string, string[]] | undefi
     if (e) inner = [`ListSerializer(${e[0]})`, [`${BUILTINS}.ListSerializer`, ...e[1]]];
   } else if (t.value) {
     const v = serializerOf(t.value, false);
-    if (v) inner = [`MapSerializer(String.serializer(), ${v[0]})`, [`${BUILTINS}.MapSerializer`, `${BUILTINS}.serializer`, ...v[1]]];
+    if (v)
+      inner = [
+        `MapSerializer(String.serializer(), ${v[0]})`,
+        [`${BUILTINS}.MapSerializer`, `${BUILTINS}.serializer`, ...v[1]],
+      ];
   } else if (t.generic) {
     const { base, args } = t.generic;
     if (args.some((a) => serializerOf(a, false))) {
       const parts = args.map((a) => serializerOf(a, true)!);
-      inner = [`${base.text}.serializer(${parts.map((p) => p[0]).join(", ")})`, [...base.imports, ...parts.flatMap((p) => p[1])]];
+      inner = [
+        `${base.text}.serializer(${parts.map((p) => p[0]).join(", ")})`,
+        [...base.imports, ...parts.flatMap((p) => p[1])],
+      ];
     }
   }
-  if (!inner) return force ? [`serializer<${t.text}>()`, ["kotlinx.serialization.serializer", ...t.imports]] : undefined;
+  if (!inner)
+    return force ? [`serializer<${t.text}>()`, ["kotlinx.serialization.serializer", ...t.imports]] : undefined;
   return t.nullable ? [`${inner[0]}.nullable`, [...inner[1], `${BUILTINS}.nullable`]] : inner;
 }
 
@@ -216,10 +241,13 @@ export function jsonSerializer(type: KtTypeUse, parameters: readonly string[] = 
   if (type.serializer) return type.serializer;
   if (type.element) return `ListSerializer(${jsonSerializer(type.element, parameters)})`;
   if (type.value) return `MapSerializer(String.serializer(), ${jsonSerializer(type.value, parameters)})`;
-  if (type.generic) return `${type.generic.base.text}.serializer(${type.generic.args.map((arg) => jsonSerializer(arg, parameters)).join(", ")})`;
+  if (type.generic)
+    return `${type.generic.base.text}.serializer(${type.generic.args.map((arg) => jsonSerializer(arg, parameters)).join(", ")})`;
   if (parameters.includes(type.text)) return `${type.text}Serializer`;
   if (type.underlying && !type.wrapper) return jsonSerializer(type.underlying, parameters);
-  const custom = serializedIn(type).find((fqn) => type.text === fqn || type.text === fqn.slice(fqn.lastIndexOf(".") + 1));
+  const custom = serializedIn(type).find(
+    (fqn) => type.text === fqn || type.text === fqn.slice(fqn.lastIndexOf(".") + 1),
+  );
   if (custom) return `${custom.slice(custom.lastIndexOf(".") + 1)}Serializer`;
   return `${type.text}.serializer()`;
 }

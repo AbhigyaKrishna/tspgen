@@ -1,9 +1,9 @@
-import type { FileSpec, OperationIR } from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
+import type { FileSpec, OperationIR } from "@abhigyakrishna/tspgen-core";
 import { reportDiagnostic } from "./lib.js";
 import { javaString } from "./naming.js";
 import { NoSample, Samples } from "./samples.js";
-import type { JavaGroup, JavaIR, JavaOperation } from "./transform/index.js";
+import type { JavaIR, JavaOperation } from "./transform/index.js";
 
 export interface MockOpPlan {
   op: JavaOperation;
@@ -28,7 +28,7 @@ export function mockFiles(
 
   const rt = ir.runtimePackage;
   const groups = ir.services.flatMap((s) => s.groups);
-  const mockServerName = ir.services.length === 1 ? `${ir.services[0]!.name}MockServer` : "ApiMockServer";
+  const mockServerName = ir.services.length === 1 ? `${ir.services[0].name}MockServer` : "ApiMockServer";
   const files: FileSpec[] = [
     {
       path: `${pkg.path}/MockAuthenticator.java`,
@@ -74,8 +74,7 @@ function mockBody(
   program: Program,
 ): string {
   if (op.webSocket) return "// No-op mock WebSocket handler";
-  const successes = op.responses.filter((r) => !r.isError);
-  const first = successes[0];
+  const first = op.responses.find((r) => !r.isError);
   const rawSuccess = rawOp?.responses.find((r) => !r.isError);
 
   const notImplemented = (reason: string) => {
@@ -83,7 +82,7 @@ function mockBody(
     return `throw new ${rt}.ApiException(501, "Mock not implemented: " + ${javaString(reason)});`;
   };
 
-  if (!first || !first.body) {
+  if (!first?.body) {
     if (op.reply) {
       return `return new ${rt}.Reply<${op.successType}>(null, ${op.defaultStatus}, java.util.Collections.emptyMap());`;
     }
@@ -96,11 +95,12 @@ function mockBody(
     let expr: string;
     if (b.kind === "sse") {
       if (b.events?.length) {
-        const ev = b.events[0]!;
+        const ev = b.events[0];
         const rawEv = rawSuccess?.body?.stream?.events?.[0];
-        const sample = ev.kind === "text"
-          ? javaString("sample")
-          : `${rt}.ModelJson.fromJson(${javaString(rawEv ? samples.json(rawEv.payload) : "{}")}, ${ev.codecExpr})`;
+        const sample =
+          ev.kind === "text"
+            ? javaString("sample")
+            : `${rt}.ModelJson.fromJson(${javaString(rawEv ? samples.json(rawEv.payload) : "{}")}, ${ev.codecExpr})`;
         expr = `java.util.Collections.singletonList(new ${rt}.SseEvent<>(${sample}, ${javaString(ev.name)}, "1", null))`;
       } else {
         expr = `java.util.Collections.singletonList(new ${rt}.SseEvent<java.lang.String>("sample", "message", "1", null))`;
@@ -131,11 +131,12 @@ function mockBody(
     } else if (b.kind === "multipart" && b.form) {
       const setters = b.form.parts
         .map((p) => {
-          const val = p.kind === "file"
-            ? `new ${rt}.ApiFile("sample".getBytes(java.nio.charset.StandardCharsets.UTF_8), "sample.bin", "application/octet-stream")`
-            : p.kind === "text"
-              ? `${rt}.ModelJson.fromJson("\\"sample\\"", ${p.codecExpr})`
-              : `${rt}.ModelJson.fromJson("{}", ${p.codecExpr})`;
+          const val =
+            p.kind === "file"
+              ? `new ${rt}.ApiFile("sample".getBytes(java.nio.charset.StandardCharsets.UTF_8), "sample.bin", "application/octet-stream")`
+              : p.kind === "text"
+                ? `${rt}.ModelJson.fromJson("\\"sample\\"", ${p.codecExpr})`
+                : `${rt}.ModelJson.fromJson("{}", ${p.codecExpr})`;
           return `.${p.field}(${p.multi ? `java.util.Collections.singletonList(${val})` : val})`;
         })
         .join("");

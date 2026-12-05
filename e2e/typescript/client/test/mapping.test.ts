@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createLedgerClient } from "../generated/mapping/client";
 import { LedgerClient } from "../generated/mapping-flat/client";
+import { createLedgerClient } from "../generated/mapping/client";
 
 /** The JSON the Kotlin mapping e2e asserts: ISO dates, string-encoded int64 (beyond 2^53), decimal strings. */
 const WIRE = {
@@ -14,10 +14,11 @@ const AT = new Date("2026-09-27T10:00:00Z");
 const SENT = { ...WIRE, at: "2026-09-27T10:00:00.000Z", reminders: ["2026-09-28T08:00:00.000Z"] };
 
 function stub() {
-  return vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
-    new Response(init?.method === "POST" ? String(init.body) : JSON.stringify([WIRE]), {
-      headers: { "content-type": "application/json" },
-    }),
+  return vi.fn(
+    async (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Response(init?.method === "POST" ? String(init.body) : JSON.stringify([WIRE]), {
+        headers: { "content-type": "application/json" },
+      }),
   );
 }
 
@@ -52,8 +53,11 @@ describe("date-type: date clients", () => {
 describe("@encode(string) top-level bodies", () => {
   const KOTLIN_WIRE = '["9007199254740993","1"]';
   const ids = () =>
-    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
-      new Response(init?.method === "POST" ? String(init.body) : KOTLIN_WIRE, { headers: { "content-type": "application/json" } }),
+    vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Response(init?.method === "POST" ? String(init.body) : KOTLIN_WIRE, {
+          headers: { "content-type": "application/json" },
+        }),
     );
 
   it("grouped: reads and sends string ids", async () => {

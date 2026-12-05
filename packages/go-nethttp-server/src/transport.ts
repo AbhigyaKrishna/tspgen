@@ -4,7 +4,7 @@ function literalSegment(segment: string): string {
   const bytes = Buffer.from(segment).toString("latin1");
   // Match PathUnescape's byte semantics, including invalid UTF-8 and malformed escapes.
   if (/%(?![0-9a-fA-F]{2})/.test(bytes)) return bytes;
-  return bytes.replace(/%([0-9a-fA-F]{2})/g, (_match, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
+  return bytes.replaceAll(/%([0-9a-fA-F]{2})/g, (_match, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
 }
 
 function segmentKind(segment: string): "multi" | "single" | "end" | "literal" {
@@ -20,8 +20,9 @@ export function serveMuxConflict(first: GoServerRoute, second: GoServerRoute): b
   if (methods.size > 1 && !(methods.has("GET") && methods.has("HEAD"))) return false;
   const firstSegments = first.path.split("/");
   const secondSegments = second.path.split("/");
-  const firstHasMulti = firstSegments.length > 0 && segmentKind(firstSegments[firstSegments.length - 1]!) === "multi";
-  const secondHasMulti = secondSegments.length > 0 && segmentKind(secondSegments[secondSegments.length - 1]!) === "multi";
+  const firstHasMulti = firstSegments.length > 0 && segmentKind(firstSegments[firstSegments.length - 1]) === "multi";
+  const secondHasMulti =
+    secondSegments.length > 0 && segmentKind(secondSegments[secondSegments.length - 1]) === "multi";
   if (!firstHasMulti && !secondHasMulti && firstSegments.length !== secondSegments.length) return false;
   if (!firstHasMulti && firstSegments.length < secondSegments.length) return false;
   if (!secondHasMulti && secondSegments.length < firstSegments.length) return false;
@@ -29,8 +30,9 @@ export function serveMuxConflict(first: GoServerRoute, second: GoServerRoute): b
   let secondSpecific = second.op.verb === "HEAD" && first.op.verb === "GET";
   const length = Math.max(firstSegments.length, secondSegments.length);
   for (let index = 0; index < length; index++) {
-    const firstSegment = index < firstSegments.length ? firstSegments[index]! : firstSegments[firstSegments.length - 1]!;
-    const secondSegment = index < secondSegments.length ? secondSegments[index]! : secondSegments[secondSegments.length - 1]!;
+    const firstSegment = index < firstSegments.length ? firstSegments[index] : firstSegments[firstSegments.length - 1];
+    const secondSegment =
+      index < secondSegments.length ? secondSegments[index] : secondSegments[secondSegments.length - 1];
     const firstKind = segmentKind(firstSegment);
     const secondKind = segmentKind(secondSegment);
     if (firstKind === "multi" && secondKind === "multi") continue;
@@ -72,7 +74,7 @@ export const serveMuxTransport: GoServerTransport = {
   abort: [],
   record: () => [],
   routeParam: (key, rest) => `{${key}${rest ? "..." : ""}}`,
-  finishRoute: (path) => path.endsWith("/") ? `${path}{$}` : path,
+  finishRoute: (path) => (path.endsWith("/") ? `${path}{$}` : path),
   pathValue: (key) => ({ expression: `r.PathValue(${JSON.stringify(key)})`, fallible: false }),
   pathSegment: (key, rest) => `pathSegment(r, ${key.slice(1)}, ${rest})`,
   conflicts: serveMuxConflict,

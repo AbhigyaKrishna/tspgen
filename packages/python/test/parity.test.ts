@@ -59,7 +59,7 @@ print("PASS")
 describe("parameters and packaging", () => {
   it("maps bytes parameters, header dates and merge patches", async () => {
     const { outputs } = await app("fastapi").compile(BYTES);
-    const ops = outputs["app/models/operations.py"]!;
+    const ops = outputs["app/models/operations.py"];
     expect(ops).toContain("lambda: _rt.Base64Bytes");
     expect(ops).toContain("lambda: list[_rt.Base64UrlBytes]");
     expect(ops).toContain("lambda: _rt.HttpDate");
@@ -69,34 +69,71 @@ describe("parameters and packaging", () => {
   });
 
   for (const server of ["fastapi", "django"] as const) {
-    it.skipIf(!pythonInterpreter())(`sends and receives them (${server})`, async () => {
-      const { outputs } = await app(server).compile(BYTES);
-      expect(runPython({ ...outputs, "bytes_check.py": BYTES_CHECK }, "bytes_check.py", [server])).toContain("PASS");
-    }, 180000);
+    it.skipIf(!pythonInterpreter())(
+      `sends and receives them (${server})`,
+      async () => {
+        const { outputs } = await app(server).compile(BYTES);
+        expect(runPython({ ...outputs, "bytes_check.py": BYTES_CHECK }, "bytes_check.py", [server])).toContain("PASS");
+      },
+      180000,
+    );
   }
 
   it("emits package files on request only", async () => {
     const spec = '@service(#{ title: "Pet Shop" }) namespace S; model A { a: string; } op read(): A;';
-    const options = { package: "shop.models", targets: [{ [TARGETS.client]: { package: "shop.client", features: { http2: true } } }, { [TARGETS.fastapi]: { package: "shop_server" } }] };
+    const options = {
+      package: "shop.models",
+      targets: [
+        { [TARGETS.client]: { package: "shop.client", features: { http2: true } } },
+        { [TARGETS.fastapi]: { package: "shop_server" } },
+      ],
+    };
     const off = await emitter(options).compile(spec);
     expect(off.outputs["pyproject.toml"]).toBeUndefined();
-    const { outputs } = await emitter({ ...options, features: { "package-files": true }, "package-name": "pet-shop", "package-version": "1.2.0" }).compile(spec);
-    const toml = outputs["pyproject.toml"]!;
-    for (const line of ['name = "pet-shop"', 'version = "1.2.0"', 'description = "Pet Shop"', '"httpx[http2]>=0.28"', '"fastapi>=0.115"', 'include = ["shop", "shop.*", "shop_server", "shop_server.*"]']) expect(toml).toContain(line);
+    const { outputs } = await emitter({
+      ...options,
+      features: { "package-files": true },
+      "package-name": "pet-shop",
+      "package-version": "1.2.0",
+    }).compile(spec);
+    const toml = outputs["pyproject.toml"];
+    for (const line of [
+      'name = "pet-shop"',
+      'version = "1.2.0"',
+      'description = "Pet Shop"',
+      '"httpx[http2]>=0.28"',
+      '"fastapi>=0.115"',
+      'include = ["shop", "shop.*", "shop_server", "shop_server.*"]',
+    ])
+      expect(toml).toContain(line);
     expect(toml).not.toContain("django");
     expect(outputs["README.md"]).toContain("pip install pet-shop");
     const [, diagnostics] = await emitter({ ...options, "package-name": "bad name" }).compileAndDiagnose(spec);
     expect(diagnostics.length).toBeGreaterThan(0);
   });
 
-  it.skipIf(!pythonInterpreter())("writes a valid pyproject.toml", async () => {
-    const { outputs } = await emitter({ features: { "package-files": true } }).compile('@service(#{ title: "A \\"quoted\\" title" }) namespace S; op read(): void;');
-    const check = 'import tomllib; d = tomllib.load(open("pyproject.toml", "rb")); assert d["project"]["name"] == "models" and d["project"]["version"] == "0.1.0", d; print("PASS")';
-    expect(runPython({ ...outputs, "toml_check.py": check }, "toml_check.py")).toContain("PASS");
-  }, 180000);
+  it.skipIf(!pythonInterpreter())(
+    "writes a valid pyproject.toml",
+    async () => {
+      const { outputs } = await emitter({ features: { "package-files": true } }).compile(
+        '@service(#{ title: "A \\"quoted\\" title" }) namespace S; op read(): void;',
+      );
+      const check =
+        'import tomllib; d = tomllib.load(open("pyproject.toml", "rb")); assert d["project"]["name"] == "models" and d["project"]["version"] == "0.1.0", d; print("PASS")';
+      expect(runPython({ ...outputs, "toml_check.py": check }, "toml_check.py")).toContain("PASS");
+    },
+    180000,
+  );
 
   it("makes strings matching patterns", () => {
-    for (const p of ["^[a-z]+$", "^\\d{3}-\\d{4}$", "^(foo|bar)+x?$", "^[^a-z]{2,4}$", "^[A-Z]{2}[0-9]*\\.(?:png|gif)$", "^a\\w\\s.$"]) {
+    for (const p of [
+      "^[a-z]+$",
+      "^\\d{3}-\\d{4}$",
+      "^(foo|bar)+x?$",
+      "^[^a-z]{2,4}$",
+      "^[A-Z]{2}[0-9]*\\.(?:png|gif)$",
+      "^a\\w\\s.$",
+    ]) {
       expect(fromPattern(p, 0)).toMatch(new RegExp(p));
     }
     expect(() => fromPattern("(?=x)", 0)).toThrow();

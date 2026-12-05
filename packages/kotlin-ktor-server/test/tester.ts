@@ -1,6 +1,6 @@
+import { resolve } from "node:path";
 import { resolvePath } from "@typespec/compiler";
 import { createTester } from "@typespec/compiler/testing";
-import { resolve } from "node:path";
 
 export const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
   libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-kotlin"],

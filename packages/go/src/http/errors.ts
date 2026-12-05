@@ -1,9 +1,16 @@
 import { NoTarget } from "@typespec/compiler";
-import { isDefaultStatus, isFixedStatus, isXmlBody, type ResponseIR, type TargetContext, type TypeRef } from "@abhigyakrishna/tspgen-core";
+import {
+  isDefaultStatus,
+  isFixedStatus,
+  isXmlBody,
+  type ResponseIR,
+  type TargetContext,
+  type TypeRef,
+} from "@abhigyakrishna/tspgen-core";
 import { reportDiagnostic } from "../lib.js";
+import type { GoIR, GoOperation } from "../transform/model.js";
 import { goType, typeUse } from "../transform/type-map.js";
 import { xmlRoot } from "../transform/xml.js";
-import type { GoIR, GoOperation } from "../transform/model.js";
 
 export interface TypedHTTPError {
   name: string;
@@ -17,14 +24,20 @@ export function typedErrors(op: GoOperation, ir: GoIR, ctx: TargetContext): Type
     const code = response.statusCodes;
     const suffix = errorStatusSuffix(code);
     const skip = (reason: string): TypedHTTPError[] => {
-      reportDiagnostic(ctx.program, { code: "unsupported-error", format: { id: op.id, status: suffix, reason }, target: NoTarget });
+      reportDiagnostic(ctx.program, {
+        code: "unsupported-error",
+        format: { id: op.id, status: suffix, reason },
+        target: NoTarget,
+      });
       return [];
     };
-    if (response.headers.length || response.body?.stream) return skip("typed errors cannot represent response headers or streams");
+    if (response.headers.length || response.body?.stream)
+      return skip("typed errors cannot represent response headers or streams");
     if (response.body) {
       if (isXmlBody(response.body.contentTypes)) {
         const xml = xmlRoot(response.body.type, ir);
-        if (typeof xml !== "string") return [{ name: `${op.name}${suffix}Error`, response, body: response.body.type, xmlRoot: xml.root }];
+        if (typeof xml !== "string")
+          return [{ name: `${op.name}${suffix}Error`, response, body: response.body.type, xmlRoot: xml.root }];
         return skip(xml);
       }
       if (!response.body.contentTypes.some((contentType) => contentType.includes("json"))) {

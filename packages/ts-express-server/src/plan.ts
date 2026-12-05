@@ -1,3 +1,4 @@
+import { NoTarget, type Program } from "@typespec/compiler";
 import {
   authKind,
   authSchemeTarget,
@@ -21,13 +22,10 @@ import {
   type TsService,
 } from "@abhigyakrishna/tspgen-typescript";
 import { reportDiagnostic as reportExpressDiagnostic } from "./lib.js";
-import { NoTarget, type Program } from "@typespec/compiler";
+import { mockFiles } from "./mocks.js";
 import { names } from "./names.js";
 import type { ExpressServerOptions } from "./options.js";
-import { mockFiles } from "./mocks.js";
-import { indistinct, produces, routeKey, shareParams, type Alternative } from "./shared-routes.js";
 import { compareRoutes, expressRoute, type ExpressRoute } from "./paths.js";
-import { EFFECT, paramKind, setSchemaDeclarations, ZOD, type SchemaDialect } from "./schema.js";
 import {
   hoistSchema,
   httpRoute,
@@ -35,12 +33,13 @@ import {
   rawStreamOf,
   singleEvents,
   socketRoute,
-  streamsEvents,
   type PlanIR,
   type Route,
   type RouteCtx,
   type ServerAuth,
 } from "./route-codegen.js";
+import { EFFECT, paramKind, setSchemaDeclarations, ZOD, type SchemaDialect } from "./schema.js";
+import { indistinct, produces, routeKey, shareParams, type Alternative } from "./shared-routes.js";
 
 export { paramKind, type SchemaDialect };
 
@@ -54,27 +53,49 @@ const external = (name: string, from: string, typeOnly = false): TsImport => ({ 
 
 const str = (value: string) => JSON.stringify(value);
 
-function file(path: string, ir: PlanIR, imports: TsImport[], body: string, data: Record<string, unknown> = {}): FileSpec {
+function file(
+  path: string,
+  ir: PlanIR,
+  imports: TsImport[],
+  body: string,
+  data: Record<string, unknown> = {},
+): FileSpec {
   return {
-    path: path + ".ts",
+    path: `${path}.ts`,
     template: "ts/file",
-    data: { imports: renderImports(path, imports, ir.importExtension, ir.modelsPrefix), body, zod: ir.zod, schemaLib: ir.dialect?.lib, ...data },
+    data: {
+      imports: renderImports(path, imports, ir.importExtension, ir.modelsPrefix),
+      body,
+      zod: ir.zod,
+      schemaLib: ir.dialect?.lib,
+      ...data,
+    },
   };
 }
 
 /** Operations marked `webSocket` (server scope, the `typescript` scope, or the Next.js client's scope). */
 function isWebSocket(program: Program, op: TsOperation, report = true): boolean {
-  const value = resolveMeta(op.meta, "typescript", "ts-express-server").webSocket ?? resolveMeta(op.meta, "typescript", "ts-nextjs-client").webSocket;
+  const value =
+    resolveMeta(op.meta, "typescript", "ts-express-server").webSocket ??
+    resolveMeta(op.meta, "typescript", "ts-nextjs-client").webSocket;
   if (value === undefined || value === false) return false;
-  const success = op.result.kind === "union" ? op.result.decl.variants.some((v) => v.body || v.headers.length > 0) : op.result.type.text !== "void";
+  const success =
+    op.result.kind === "union"
+      ? op.result.decl.variants.some((v) => Boolean(v.body) || v.headers.length > 0)
+      : op.result.type.text !== "void";
   const reason =
-    value !== true ? "webSocket metadata must be a boolean"
-      : op.verb !== "get" ? "it must be a GET operation"
-        : op.body ? "it has a request body"
-          : success ? "it has a success body or success headers"
+    value !== true
+      ? "webSocket metadata must be a boolean"
+      : op.verb !== "get"
+        ? "it must be a GET operation"
+        : op.body
+          ? "it has a request body"
+          : success
+            ? "it has a success body or success headers"
             : undefined;
   if (reason) {
-    if (report) reportDiagnostic(program, { code: "invalid-websocket", format: { operation: op.id, reason }, target: NoTarget });
+    if (report)
+      reportDiagnostic(program, { code: "invalid-websocket", format: { operation: op.id, reason }, target: NoTarget });
     return false;
   }
   return true;
@@ -92,9 +113,9 @@ function serverAuth(program: Program, s: TsService): ServerAuth | undefined {
       messageId: "hook",
       format: {
         scheme: auth.id,
-        kind: auth.type === "http" ? ("http " + (auth.scheme ?? "")).trim() : auth.type,
+        kind: auth.type === "http" ? `http ${auth.scheme ?? ""}`.trim() : auth.type,
         target: TARGET,
-        hook: "a custom verifier (auth." + auth.id + ")",
+        hook: `a custom verifier (auth.${auth.id})`,
       },
       target: authSchemeTarget(program, s.id, auth),
     });
@@ -107,30 +128,61 @@ function serverAuth(program: Program, s: TsService): ServerAuth | undefined {
       if (!op.auth || op.auth.options.length === 0) return undefined;
       const options = op.auth.options;
       if (options.every((o) => o.length === 0)) return undefined;
-      return "[" + options.map((o) => "[" + [...new Set(o)].map((id) => {
-        const { auth, kind } = schemes.get(id)!;
-        const location = kind === "apiKey" ? ", in: " + str(auth.in ?? "header") + ", name: " + str(auth.name ?? "") : "";
-        const challenge = kind === "custom" && auth.type === "http" && auth.scheme ? ", challenge: " + str(auth.scheme) : "";
-        return "{ id: " + str(id) + ", kind: " + str(kind) + location + challenge + " }";
-      }).join(", ") + "]").join(", ") + "]";
+      return `[${options
+        .map(
+          (o) =>
+            `[${[...new Set(o)]
+              .map((id) => {
+                const { auth, kind } = schemes.get(id)!;
+                const location =
+                  kind === "apiKey" ? `, in: ${str(auth.in ?? "header")}, name: ${str(auth.name ?? "")}` : "";
+                const challenge =
+                  kind === "custom" && auth.type === "http" && auth.scheme ? `, challenge: ${str(auth.scheme)}` : "";
+                return `{ id: ${str(id)}, kind: ${str(kind)}${location}${challenge} }`;
+              })
+              .join(", ")}]`,
+        )
+        .join(", ")}]`;
     },
   };
 }
 
 /** Why an operation cannot be served, or undefined. */
 function unsupportedReason(op: TsOperation): string | undefined {
-  if (op.body?.kind === "multipart" && !(op.body.parts?.length)) return "its multipart body has no parts";
+  if (op.body?.kind === "multipart" && !op.body.parts?.length) return "its multipart body has no parts";
   return undefined;
 }
 
-function paramsDecl(g: TsGroup, op: TsOperation, jsdoc: (docs?: string, indent?: string, deprecated?: string) => string): string | undefined {
+function paramsDecl(
+  g: TsGroup,
+  op: TsOperation,
+  formatJsdoc: (docs?: string, indent?: string, deprecated?: string) => string,
+): string | undefined {
   const fields = [
-    ...op.params.map((p) => ({ key: p.name, type: p.type.text, optional: p.optional, docs: p.docs, deprecated: p.deprecated })),
-    ...(op.body ? [{ key: op.body.name, type: op.body.type.text, optional: op.body.optional, docs: op.body.docs, deprecated: op.body.deprecated }] : []),
+    ...op.params.map((p) => ({
+      key: p.name,
+      type: p.type.text,
+      optional: p.optional,
+      docs: p.docs,
+      deprecated: p.deprecated,
+    })),
+    ...(op.body
+      ? [
+          {
+            key: op.body.name,
+            type: op.body.type.text,
+            optional: op.body.optional,
+            docs: op.body.docs,
+            deprecated: op.body.deprecated,
+          },
+        ]
+      : []),
   ];
   if (fields.length === 0) return undefined;
-  const lines = fields.map((f) => jsdoc(f.docs, "  ", f.deprecated) + "  " + key(f.key) + (f.optional ? "?" : "") + ": " + f.type + ";");
-  return "export interface " + names.params(g, op) + " {\n" + lines.join("\n") + "\n}";
+  const lines = fields.map(
+    (f) => `${formatJsdoc(f.docs, "  ", f.deprecated)}  ${key(f.key)}${f.optional ? "?" : ""}: ${f.type};`,
+  );
+  return `export interface ${names.params(g, op)} {\n${lines.join("\n")}\n}`;
 }
 
 export interface ExpressGroup {
@@ -140,21 +192,21 @@ export interface ExpressGroup {
 }
 
 function jsdoc(docs?: string, indent = "", deprecated?: string): string {
-  const sanitize = (text: string) => text.replace(/\*\//g, "* /").replace(/\r\n|\r|\n|\u2028|\u2029/g, "\n");
+  const sanitize = (text: string) => text.replaceAll("*/", "* /").replaceAll(/\r\n|\r|\n|\u2028|\u2029/g, "\n");
   const lines = [
     ...(docs ? sanitize(docs).split("\n") : []),
-    ...(deprecated ? sanitize("@deprecated " + deprecated).split("\n") : []),
+    ...(deprecated ? sanitize(`@deprecated ${deprecated}`).split("\n") : []),
   ];
   if (lines.length === 0) return "";
-  return indent + "/**\n" + lines.map((l) => indent + " *" + (l ? " " + l : "")).join("\n") + "\n" + indent + " */\n";
+  return `${indent}/**\n${lines.map((l) => `${indent} *${l ? ` ${l}` : ""}`).join("\n")}\n${indent} */\n`;
 }
 
 /** The type a handler returns: streams may be any (async) iterable or a ReadableStream; events may carry SseFields. */
 function returnType(op: TsOperation): string {
   const r = op.result;
   if (r.kind === "single" && r.stream) {
-    const item = singleEvents(op) ? "(" + r.stream.type.text + ") & SseFields" : r.stream.type.text;
-    return "AsyncIterable<" + item + "> | Iterable<" + item + ">" + (rawStreamOf(r.stream) ? " | ReadableStream<" + item + ">" : "");
+    const item = singleEvents(op) ? `(${r.stream.type.text}) & SseFields` : r.stream.type.text;
+    return `AsyncIterable<${item}> | Iterable<${item}>${rawStreamOf(r.stream) ? ` | ReadableStream<${item}>` : ""}`;
   }
   return r.type.text;
 }
@@ -177,8 +229,27 @@ export interface PlannedService {
   authIds: string[];
 }
 
-function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boolean, validateResponses: boolean, apiVersion?: RouteCtx["apiVersion"], otel = false, allVersions = false): PlannedService | undefined {
-  const c: RouteCtx = { ir, validate, use: new Set(), imports: [], hoisted: [], hoistedSchemas: new Map(), types: new Set(), ...(apiVersion ? { apiVersion } : {}), ...(otel ? { otel } : {}) };
+function serviceFile(
+  program: Program,
+  ir: PlanIR,
+  s: TsService,
+  validate: boolean,
+  validateResponses: boolean,
+  apiVersion?: RouteCtx["apiVersion"],
+  otel = false,
+  allVersions = false,
+): PlannedService | undefined {
+  const c: RouteCtx = {
+    ir,
+    validate,
+    use: new Set(),
+    imports: [],
+    hoisted: [],
+    hoistedSchemas: new Map(),
+    types: new Set(),
+    ...(apiVersion ? { apiVersion } : {}),
+    ...(otel ? { otel } : {}),
+  };
   if (apiVersion && allVersions) c.use.add("otherVersion");
   const auth = serverAuth(program, s);
   const groups: ExpressGroup[] = [];
@@ -194,30 +265,43 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
   }
   const unreachable = new Map<TsOperation, string>();
   const sharedOf = new Map<string, { ops: TsOperation[]; name: string; route?: ExpressRoute }>();
-  for (const [key, ops] of byRoute) {
+  for (const [rKey, ops] of byRoute) {
     if (ops.length < 2) continue;
     const kept: TsOperation[] = [];
     for (const op of ops) {
       const clash = indistinct(op, kept);
-      if (clash) unreachable.set(op, "it has the verb and path of '" + clash.id + "', and neither Accept nor Content-Type tells them apart");
+      if (clash)
+        unreachable.set(
+          op,
+          `it has the verb and path of '${clash.id}', and neither Accept nor Content-Type tells them apart`,
+        );
       else kept.push(op);
     }
     if (kept.length < 2) continue;
-    const name = "alternatives" + (sharedOf.size + 1);
-    sharedOf.set(key, { ops: kept, name });
+    const name = `alternatives${sharedOf.size + 1}`;
+    sharedOf.set(rKey, { ops: kept, name });
     const alternatives = kept.map((op): Alternative => ({
       ...(produces(op) ? { accepts: produces(op)! } : {}),
-      ...(op.body ? { consumes: op.body.contentTypes ?? [op.body.contentType], ...(op.body.optional ? { bodyOptional: true } : {}) } : {}),
+      ...(op.body
+        ? {
+            consumes: op.body.contentTypes ?? [op.body.contentType],
+            ...(op.body.optional ? { bodyOptional: true } : {}),
+          }
+        : {}),
     }));
     c.types.add("RouteAlternative");
-    c.hoisted.push("const " + name + ": RouteAlternative[] = " + JSON.stringify(alternatives) + ";");
+    c.hoisted.push(`const ${name}: RouteAlternative[] = ${JSON.stringify(alternatives)};`);
   }
   for (const g of s.groups) {
     const operations: TsOperation[] = [];
     for (const op of g.operations) {
       const reason = unsupportedReason(op) ?? unreachable.get(op);
       if (reason) {
-        reportExpressDiagnostic(program, { code: "express-server-unsupported", format: { operation: op.id, reason }, target: NoTarget });
+        reportExpressDiagnostic(program, {
+          code: "express-server-unsupported",
+          format: { operation: op.id, reason },
+          target: NoTarget,
+        });
         continue;
       }
       const socket = isWebSocket(program, op);
@@ -235,7 +319,7 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
         }
         c.use.add("when");
         const joint = shareParams(route, (shared.route ??= route));
-        routes.push(httpRoute(g, op, joint, auth, c, "when(" + shared.name + ", " + shared.ops.indexOf(op) + ")"));
+        routes.push(httpRoute(g, op, joint, auth, c, `when(${shared.name}, ${shared.ops.indexOf(op)})`));
       }
     }
     if (operations.length === 0) continue;
@@ -243,9 +327,15 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
   }
   if (groups.length === 0) return undefined;
   // Stable sort: literal segments before parameters before wildcards, RegExp routes last.
-  const ordered = routes.map((r, i) => ({ r, i })).sort((a, b) => compareRoutes(a.r.route, b.r.route) || a.i - b.i).map((x) => x.r);
-  const orderedSockets = sockets.map((r, i) => ({ r, i })).sort((a, b) => compareRoutes(a.r.route, b.r.route, true) || a.i - b.i).map((x) => x.r);
-  const parsers = ordered.some((r) => r.lines[0]!.includes("parsers."));
+  const ordered = routes
+    .map((r, i) => ({ r, i }))
+    .toSorted((a, b) => compareRoutes(a.r.route, b.r.route) || a.i - b.i)
+    .map((x) => x.r);
+  const orderedSockets = sockets
+    .map((r, i) => ({ r, i }))
+    .toSorted((a, b) => compareRoutes(a.r.route, b.r.route, true) || a.i - b.i)
+    .map((x) => x.r);
+  const parsers = ordered.some((r) => r.lines[0].includes("parsers."));
   // Typed error bodies with date codecs are encoded by their schema.
   const encoders = new Map<string, string>();
   const d = ir.dialect;
@@ -255,7 +345,10 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
         if (!e.body?.codec || encoders.has(e.errorClass.text)) continue;
         c.imports.push(...e.errorClass.imports.map((i) => ({ ...i, typeOnly: false })), d.base, ...d.imports(e.body));
         const schema = hoistSchema(d.schema(e.body), c);
-        encoders.set(e.errorClass.text, "[" + e.errorClass.text + ", (body) => " + d.encode(schema, "body as " + e.body.text) + "]");
+        encoders.set(
+          e.errorClass.text,
+          `[${e.errorClass.text}, (body) => ${d.encode(schema, `body as ${e.body.text}`)}]`,
+        );
         c.imports.push(...e.body.imports);
       }
     }
@@ -265,35 +358,62 @@ function serviceFile(program: Program, ir: PlanIR, s: TsService, validate: boole
   const ws = (name: string, typeOnly = false): TsImport => ({ name, from: WEBSOCKET, typeOnly });
   const schemes = auth ? [...auth.schemes.values()] : [];
   const imports: TsImport[] = [
-    ...(ordered.length > 0 ? [external("Router", "express"), runtime("errorHandler"), runtime("HandlerContext", true), runtime("RouterOptions", true)] : []),
+    ...(ordered.length > 0
+      ? [
+          external("Router", "express"),
+          runtime("errorHandler"),
+          runtime("HandlerContext", true),
+          runtime("RouterOptions", true),
+        ]
+      : []),
     ...(parsers ? [runtime("bodyParsers")] : []),
     ...(encoders.size > 0 ? [runtime("ErrorEncoder", true)] : []),
     ...(schemes.some((x) => x.kind !== "custom") ? [runtime("AuthVerifier", true)] : []),
     ...(schemes.some((x) => x.kind === "custom") ? [runtime("CustomAuthVerifier", true)] : []),
     ...(schemes.some((x) => x.kind === "basic") ? [runtime("BasicCredentials", true)] : []),
-    ...(sockets.length > 0 ? [external("WebSocket", "ws", true), external("Server", "node:http", true), ws("attachWebSockets"), ws("UpgradeContext", true), ws("WebSocketOptions", true), ws("WebSocketServer", true)] : []),
+    ...(sockets.length > 0
+      ? [
+          external("WebSocket", "ws", true),
+          external("Server", "node:http", true),
+          ws("attachWebSockets"),
+          ws("UpgradeContext", true),
+          ws("WebSocketOptions", true),
+          ws("WebSocketServer", true),
+        ]
+      : []),
     ...[...c.use].map((n) => runtime(n)),
     ...[...c.types].map((n) => runtime(n, true)),
-    ...(groups.some((eg) => eg.operations.some((op) => !socketOps.has(op) && singleEvents(op))) ? [runtime("SseFields", true)] : []),
+    ...(groups.some((eg) => eg.operations.some((op) => !socketOps.has(op) && singleEvents(op)))
+      ? [runtime("SseFields", true)]
+      : []),
     ...c.imports,
   ];
   const handlerSignature = (g: TsGroup, op: TsOperation) => {
-    const params = op.params.length > 0 || op.body ? "params: " + names.params(g, op) + ", " : "";
-    if (socketOps.has(op)) return op.name + "(" + params + "socket: WebSocket, ctx: UpgradeContext): void | Promise<void>;";
+    const params = op.params.length > 0 || op.body ? `params: ${names.params(g, op)}, ` : "";
+    if (socketOps.has(op)) return `${op.name}(${params}socket: WebSocket, ctx: UpgradeContext): void | Promise<void>;`;
     const result = returnType(op);
-    return op.name + "(" + params + "ctx: HandlerContext): Promise<" + result + "> | " + result + ";";
+    return `${op.name}(${params}ctx: HandlerContext): Promise<${result}> | ${result};`;
   };
-  const authMembers = schemes.map(({ auth: a, kind }) => kind === "custom" ? {
-    key: propertyKey(a.id),
-    optional: true,
-    type: "CustomAuthVerifier",
-    docs: "Checks the " + (a.type === "http" ? "http " + (a.scheme ?? "") : a.type) + " scheme, which the server cannot read itself; without it, alternatives needing it fail.",
-  } : ({
-    key: propertyKey(a.id),
-    optional: false,
-    type: "AuthVerifier<" + (kind === "basic" ? "BasicCredentials" : "string") + ">",
-    docs: kind === "basic" ? "Checks HTTP Basic credentials." : kind === "bearer" ? "Checks a bearer token (Authorization: Bearer …)." : "Checks the API key sent in the " + (a.in ?? "header") + " '" + (a.name ?? "") + "'.",
-  }));
+  const authMembers = schemes.map(({ auth: a, kind }) =>
+    kind === "custom"
+      ? {
+          key: propertyKey(a.id),
+          optional: true,
+          type: "CustomAuthVerifier",
+          docs: `Checks the ${a.type === "http" ? `http ${a.scheme ?? ""}` : a.type} scheme, which the server cannot read itself; without it, alternatives needing it fail.`,
+        }
+      : {
+          key: propertyKey(a.id),
+          optional: false,
+          type: `AuthVerifier<${kind === "basic" ? "BasicCredentials" : "string"}>`,
+          docs:
+            kind === "basic"
+              ? "Checks HTTP Basic credentials."
+              : kind === "bearer"
+                ? "Checks a bearer token (Authorization: Bearer …)."
+                : `Checks the API key sent in the ${a.in ?? "header"} '${a.name ?? ""}'.`,
+        },
+  );
   return {
     sockets: sockets.length > 0,
     groups,
@@ -335,11 +455,11 @@ function apiVersionOf(ir: TsIR, options: ExpressServerOptions, service: TsServic
 /** `swagger-ui`; versions generated together have their own default paths. */
 function docsFile(ir: PlanIR, options: ExpressServerOptions, service: TsService, ctx: TargetContext): FileSpec {
   const version = ctx.emitterOptions["all-versions"];
-  const suffix = typeof version === "string" ? "/" + version.replace(/[^A-Za-z0-9._~-]+/g, "-") : "";
+  const suffix = typeof version === "string" ? `/${version.replaceAll(/[^A-Za-z0-9._~-]+/g, "-")}` : "";
   return file(DOCS, ir, [external("Router", "express"), external("readFile", "node:fs/promises")], "ts-express/docs", {
     document: options["openapi-path"],
-    docsPath: options["docs-path"] ?? "/docs" + suffix,
-    openapiPath: options["openapi-route"] ?? "/openapi" + suffix,
+    docsPath: options["docs-path"] ?? `/docs${suffix}`,
+    openapiPath: options["openapi-route"] ?? `/openapi${suffix}`,
     title: ir.api.services.find((s) => s.id === service.id)?.title ?? service.name,
     swaggerUi: SWAGGER_UI,
   });
@@ -353,24 +473,50 @@ export function planExpressFiles(tsIR: TsIR, options: ExpressServerOptions, ctx:
     reportCoreDiagnostic(ctx.program, {
       code: "unsupported-feature",
       messageId: "option",
-      format: { key: "schema-library: " + requested, reason: "without features." + requested + " on the TypeScript emitter; requests are not validated" },
+      format: {
+        key: `schema-library: ${requested}`,
+        reason: `without features.${requested} on the TypeScript emitter; requests are not validated`,
+      },
       target: NoTarget,
     });
   }
   const dialect = available ? (lib === "zod" ? ZOD : EFFECT) : undefined;
-  const ir: PlanIR = { ...tsIR, modelsPrefix: modelsPrefix(ctx.outputDir, ctx.modelsOutputDir), ...(dialect ? { dialect } : {}) };
+  const ir: PlanIR = {
+    ...tsIR,
+    modelsPrefix: modelsPrefix(ctx.outputDir, ctx.modelsOutputDir),
+    ...(dialect ? { dialect } : {}),
+  };
   setSchemaDeclarations(ir.declarations);
   const validate = options.features.validate && dialect !== undefined;
   if (!dialect) {
-    reportUnsupportedFeature(ctx.program, ctx.features, "validate", "neither features.zod nor features.effect on the TypeScript emitter");
-    reportUnsupportedFeature(ctx.program, ctx.features, "validate-responses", "neither features.zod nor features.effect on the TypeScript emitter");
+    reportUnsupportedFeature(
+      ctx.program,
+      ctx.features,
+      "validate",
+      "neither features.zod nor features.effect on the TypeScript emitter",
+    );
+    reportUnsupportedFeature(
+      ctx.program,
+      ctx.features,
+      "validate-responses",
+      "neither features.zod nor features.effect on the TypeScript emitter",
+    );
   }
   const validateResponses = options.features["validate-responses"] && dialect !== undefined;
   const otel = options.features.opentelemetry;
   const allVersions = typeof ctx.emitterOptions["all-versions"] === "string";
   const services = ir.services.filter((s) => s.groups.length > 0);
   const planned = services.flatMap((s) => {
-    const result = serviceFile(ctx.program, ir, s, validate, validateResponses, apiVersionOf(ir, options, s), otel, allVersions);
+    const result = serviceFile(
+      ctx.program,
+      ir,
+      s,
+      validate,
+      validateResponses,
+      apiVersionOf(ir, options, s),
+      otel,
+      allVersions,
+    );
     return result ? [{ service: s, ...result }] : [];
   });
   if (planned.length === 0) return [];
@@ -397,11 +543,29 @@ export function planExpressFiles(tsIR: TsIR, options: ExpressServerOptions, ctx:
         ...(dialect ? [dialect.base] : []),
         ...(exact ? [codecs("parseJson"), codecs("stringifyJson")] : []),
         ...(otel
-          ? [external("context", "@opentelemetry/api"), external("propagation", "@opentelemetry/api"), external("SpanKind", "@opentelemetry/api"), external("SpanStatusCode", "@opentelemetry/api"), external("trace", "@opentelemetry/api"), external("Context", "@opentelemetry/api", true), external("Span", "@opentelemetry/api", true)]
+          ? [
+              external("context", "@opentelemetry/api"),
+              external("propagation", "@opentelemetry/api"),
+              external("SpanKind", "@opentelemetry/api"),
+              external("SpanStatusCode", "@opentelemetry/api"),
+              external("trace", "@opentelemetry/api"),
+              external("Context", "@opentelemetry/api", true),
+              external("Span", "@opentelemetry/api", true),
+            ]
           : []),
       ],
       "ts-express/runtime",
-      { apiVersion: apiVersioned, allVersions: apiVersioned && allVersions, partEncode: planned.some((p) => p.partEncode), textTypes: [...new Set(planned.flatMap((p) => p.textTypes))], contentTypes: planned.some((p) => p.contentTypes), exact, otel, xml: ir.xml !== undefined, shared: planned.some((p) => p.shared) },
+      {
+        apiVersion: apiVersioned,
+        allVersions: apiVersioned && allVersions,
+        partEncode: planned.some((p) => p.partEncode),
+        textTypes: [...new Set(planned.flatMap((p) => p.textTypes))],
+        contentTypes: planned.some((p) => p.contentTypes),
+        exact,
+        otel,
+        xml: ir.xml !== undefined,
+        shared: planned.some((p) => p.shared),
+      },
     ),
     ...(sockets
       ? [
@@ -424,10 +588,17 @@ export function planExpressFiles(tsIR: TsIR, options: ExpressServerOptions, ctx:
         ]
       : []),
     ...planned.map((p) => p.spec),
-    ...(options.features.mocks ? mockFiles(ir, dialect, planned, file, options.features["swagger-ui"] && options["openapi-path"] !== undefined) : []),
-    ...(options.features["swagger-ui"] ? [docsFile(ir, options, services[0]!, ctx)] : []),
+    ...(options.features.mocks
+      ? mockFiles(ir, dialect, planned, file, options.features["swagger-ui"] && options["openapi-path"] !== undefined)
+      : []),
+    ...(options.features["swagger-ui"] ? [docsFile(ir, options, services[0], ctx)] : []),
     file(INDEX, ir, [], "ts-express/index", {
-      exports: [RUNTIME, ...(sockets ? [WEBSOCKET] : []), ...(options.features["swagger-ui"] ? [DOCS] : []), ...planned.map((p) => names.serviceFile(p.service))].map((f) => relativeSpecifier(INDEX, f, ir.importExtension)),
+      exports: [
+        RUNTIME,
+        ...(sockets ? [WEBSOCKET] : []),
+        ...(options.features["swagger-ui"] ? [DOCS] : []),
+        ...planned.map((p) => names.serviceFile(p.service)),
+      ].map((f) => relativeSpecifier(INDEX, f, ir.importExtension)),
     }),
   ];
 }

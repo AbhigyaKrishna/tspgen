@@ -12,7 +12,6 @@ import {
   targetPackage,
   validateSwaggerOptions,
   type JavaIR,
-  type SwaggerOptions,
 } from "@abhigyakrishna/tspgen-java";
 
 export default {
@@ -32,16 +31,14 @@ export default {
     );
     const sets = routeSets(routes, ctx.program, "JAX-RS");
     const groups = groupsOf(ir);
-    const swagger = features["swagger-ui"] === true
-      ? validateSwaggerOptions(ctx.options as SwaggerOptions, routes)
-      : undefined;
+    const swagger = features["swagger-ui"] ? validateSwaggerOptions(ctx.options, routes) : undefined;
 
     const apiVersionsByService: Record<string, string | undefined> = {};
     for (const s of ir.services) {
       apiVersionsByService[s.id] = apiVersionOf(ir, s.id);
     }
 
-    const stem = ir.services.length === 1 ? ir.services[0]!.name : "Api";
+    const stem = ir.services.length === 1 ? ir.services[0].name : "Api";
     const resourceName = `${stem}Resource`;
     const appName = `${stem}Application`;
 
@@ -88,7 +85,7 @@ export default {
       },
     ];
 
-    if (features.mocks === true) {
+    if (features.mocks) {
       files.push(...mockFiles(ir, pkg, ctx.program));
     }
 

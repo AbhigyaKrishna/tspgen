@@ -44,29 +44,33 @@ describe("flat client: headers, cookies, result unions and text bodies", () => {
     for (const options of [{}, { features: { zod: true } }, { features: { zod: true }, "date-type": "date" }]) {
       const { outputs } = await nextjs({ "client-style": "flat" }, options).compile(spec);
       expect(typecheck(outputs, { exactOptionalPropertyTypes: true, jsx: "react-jsx" })).toBe("");
-      expect(outputs["queries.ts"]).toContain("headers: { \"x-trace\": string; since?:");
+      expect(outputs["queries.ts"]).toContain('headers: { "x-trace": string; since?:');
     }
   });
 
   it("sends header and cookie parameters, reads unions and text", async () => {
-    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": false } }, { layout: "single-file", features: { zod: true }, "date-type": "date" }).compile(spec);
+    const { outputs } = await nextjs(
+      { "client-style": "flat", features: { "react-query": false } },
+      { layout: "single-file", features: { zod: true }, "date-type": "date" },
+    ).compile(spec);
     const module = await import(pathToFileURL(join(write("flat", outputs), "client.ts")).href);
     const born = "2025-01-01T00:00:00.000Z";
     const { calls, fetch } = stub((url, init) => {
       if (url.pathname === "/pets/count") return new Response("42", { headers: { "content-type": "text/plain" } });
       if (url.pathname === "/pets/note") return new Response(null, { status: 204 });
-      if (init.method === "POST") return Response.json({ name: "rex", born }, { status: 201, headers: { location: "/pets/1", "x-count": "3" } });
+      if (init.method === "POST")
+        return Response.json({ name: "rex", born }, { status: 201, headers: { location: "/pets/1", "x-count": "3" } });
       return Response.json({ name: "rex", born });
     });
     const api = new module.ShopClient({ baseUrl: "http://x", fetch, headers: { "x-trace": "client" } });
     const since = new Date(Date.UTC(1994, 10, 6, 8, 49, 37));
     const pet = await api.get("1", { limit: 2 }, { "x-trace": "t", since }, { session: "s 1" });
     expect(pet.born).toBeInstanceOf(Date);
-    const sent = new Headers(calls[0]!.init.headers);
+    const sent = new Headers(calls[0].init.headers);
     expect(sent.get("x-trace")).toBe("t");
     expect(sent.get("since")).toBe("Sun, 06 Nov 1994 08:49:37 GMT");
     expect(sent.get("cookie")).toBe("session=s%201");
-    expect(calls[0]!.url.search).toBe("?limit=2");
+    expect(calls[0].url.search).toBe("?limit=2");
     const created = await api.create({ name: "rex", born: new Date(born) });
     expect(created.status).toBe(201);
     expect(created.headers).toEqual({ location: "/pets/1", count: 3 });

@@ -70,7 +70,9 @@ data class Pet(
       model Opts { reqDefault: int32 = 5; kind: "a" | "b" = "a"; optDefault?: int32 = 3; plain: string }
     `);
     const opts = outputs["models/com/acme/models/Opts.kt"];
-    expect(opts).toContain("import kotlinx.serialization.EncodeDefault\nimport kotlinx.serialization.ExperimentalSerializationApi\n");
+    expect(opts).toContain(
+      "import kotlinx.serialization.EncodeDefault\nimport kotlinx.serialization.ExperimentalSerializationApi\n",
+    );
     expect(opts).toContain(`@OptIn(ExperimentalSerializationApi::class) // @EncodeDefault
 @Serializable
 data class Opts(
@@ -144,7 +146,9 @@ data class Slot(
       model Slot { at: utcDateTime; day: plainDate; length: duration }
     `);
     const slot = outputs["models/com/acme/models/Slot.kt"];
-    expect(slot).toContain("import kotlin.time.Duration\nimport kotlin.time.Instant\nimport kotlinx.datetime.LocalDate\n");
+    expect(slot).toContain(
+      "import kotlin.time.Duration\nimport kotlin.time.Instant\nimport kotlinx.datetime.LocalDate\n",
+    );
     expect(slot).not.toContain("UseSerializers");
     expect(outputs["models/com/acme/models/ModelSerializers.kt"]).toBeUndefined();
   });
@@ -210,7 +214,8 @@ sealed interface Pet {
 `);
     // Shared is also used by UsesShared, so it stays top-level.
     expect(outputs["models/com/acme/models/Shared.kt"]).toContain("data class Shared(\n    val name: String,\n) : Pet");
-    for (const gone of ["Cat", "Dog", "Wolf", "Hound"]) expect(outputs[`models/com/acme/models/${gone}.kt`]).toBeUndefined();
+    for (const gone of ["Cat", "Dog", "Wolf", "Hound"])
+      expect(outputs[`models/com/acme/models/${gone}.kt`]).toBeUndefined();
   });
 
   it("nests single-use variants from other namespaces too, in the union's package", async () => {
@@ -335,7 +340,9 @@ data class Page<T>(
       model Tag { id: int64 }
       model Holder { boxes: Page<Box<Pet>>; pets: Page<Pet[]>; tags: Page<Tag[]> }
     `);
-    expect(outputs["models/com/acme/models/PageBoxPet.kt"]).toContain("data class PageBoxPet(\n    val items: List<BoxPet>,\n)");
+    expect(outputs["models/com/acme/models/PageBoxPet.kt"]).toContain(
+      "data class PageBoxPet(\n    val items: List<BoxPet>,\n)",
+    );
     expect(outputs["models/com/acme/models/PageArrayPet.kt"]).toContain("val items: List<List<Pet>>,");
     expect(outputs["models/com/acme/models/PageArrayTag.kt"]).toContain("val items: List<List<Tag>>,");
   });
@@ -435,7 +442,11 @@ typealias Loose = String
   it("uses template overrides from template-dir", async () => {
     const templateDir = dirWith({ "kotlin/common/header.eta": "// custom header" });
     const { outputs } = await emitter({ "template-dir": templateDir }).compile(petSpec);
-    expect(outputs["models/com/acme/models/Pet.kt"].startsWith("// custom header\n@file:UseSerializers(InstantSerializer::class)\npackage com.acme.models")).toBe(true);
+    expect(
+      outputs["models/com/acme/models/Pet.kt"].startsWith(
+        "// custom header\n@file:UseSerializers(InstantSerializer::class)\npackage com.acme.models",
+      ),
+    ).toBe(true);
   });
 
   it("applies plugins", async () => {
@@ -448,7 +459,9 @@ typealias Loose = String
       };`,
     });
     const { outputs } = await emitter({ plugins: [join(dir, "plugin.mjs")] }).compile(petSpec);
-    expect(outputs["models/com/acme/models/Pet.kt"]).toContain("@Audited\n@OptIn(ExperimentalSerializationApi::class) // @EncodeDefault\n@Serializable\ndata class Pet(");
+    expect(outputs["models/com/acme/models/Pet.kt"]).toContain(
+      "@Audited\n@OptIn(ExperimentalSerializationApi::class) // @EncodeDefault\n@Serializable\ndata class Pet(",
+    );
   });
 
   it("loads external targets with their templates and options", async () => {

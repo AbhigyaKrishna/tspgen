@@ -1,5 +1,14 @@
-import { jsonSerializer, kotlinString as str, serializerExpr, serializerImports, type KtEvent, type KtEvents, type KtOperation, type KtStream } from "@abhigyakrishna/tspgen-kotlin";
-import { decode } from "./helpers.js";
+import {
+  jsonSerializer,
+  kotlinString as str,
+  paramDecode,
+  serializerExpr,
+  serializerImports,
+  type KtEvent,
+  type KtEvents,
+  type KtOperation,
+  type KtStream,
+} from "@abhigyakrishna/tspgen-kotlin";
 
 /** A single server-sent event stream (not JSON Lines nor raw): its cold Flow reconnects as the client's `sseReconnect` says. */
 export function isSse(op: KtOperation): boolean {
@@ -13,7 +22,7 @@ export function streamOf(op: KtOperation): KtStream | undefined {
 }
 
 export function responseStreams(op: KtOperation): KtStream[] {
-  return op.responses.flatMap((response) => !response.isError && response.stream ? [response.stream] : []);
+  return op.responses.flatMap((response) => (!response.isError && response.stream ? [response.stream] : []));
 }
 
 export function scopedStream(op: KtOperation): boolean {
@@ -58,9 +67,11 @@ function payloadExpr(e: KtEvent): string {
   const data = e.data!;
   if (e.json) {
     const serializer = serializerExpr(data);
-    return serializer ? `json.decodeFromString(${serializer}, event.data)` : `json.decodeFromString<${data.text}>(event.data)`;
+    return serializer
+      ? `json.decodeFromString(${serializer}, event.data)`
+      : `json.decodeFromString<${data.text}>(event.data)`;
   }
-  return decode("event.data", data);
+  return paramDecode("event.data", data);
 }
 
 function valueExpr(decl: KtEvents, e: KtEvent): string {
@@ -92,7 +103,7 @@ export function eventFunctions(decl: KtEvents): string[] {
     [
       `/** The ${decl.name} value of [event]; null for an event this API does not declare. */`,
       `internal fun ${decodeFunction(decl)}(event: TspgenSseEvent${usesJson(decl) ? ", json: Json" : ""}): ${decl.name}? =`,
-      "    when (event.event ?: \"message\") {",
+      '    when (event.event ?: "message") {',
       ...branches,
       "        else -> null",
       "    }",

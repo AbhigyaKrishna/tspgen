@@ -58,14 +58,14 @@ export function packageMetadata(ir: JavaIR, ctx: TargetContext): FileSpec[] {
   const rawCoord = typeof options["package-name"] === "string" ? options["package-name"] : undefined;
   let group: string;
   let artifact: string;
-  if (rawCoord && rawCoord.includes(":")) {
+  if (rawCoord?.includes(":")) {
     const [g, a] = rawCoord.split(":", 2);
     group = g!;
-    artifact = ir.allVersions ? `${a}-${versionSegment(ir.allVersions)}` : a!;
+    artifact = ir.allVersions ? `${a}-${versionSegment(ir.allVersions)}` : a;
   } else {
     const parts = ir.packageName.split(".");
     group = parts.length > 1 ? parts.slice(0, -1).join(".") : ir.packageName;
-    artifact = (parts[parts.length - 1] ?? "generated").replace(/_/g, "-");
+    artifact = (parts[parts.length - 1] ?? "generated").replaceAll("_", "-");
   }
   const version = typeof options["package-version"] === "string" ? options["package-version"] : "0.1.0";
   const title = ir.api.services[0]?.title ?? ir.api.services[0]?.name ?? artifact;
@@ -85,7 +85,16 @@ export function packageMetadata(ir: JavaIR, ctx: TargetContext): FileSpec[] {
     {
       path: "README.md",
       template: "java/readme",
-      data: { title, group, artifact, version, modelsPackage: ir.packageName, javaVersion: ir.javaVersion, serializer: ir.serializer, targets },
+      data: {
+        title,
+        group,
+        artifact,
+        version,
+        modelsPackage: ir.packageName,
+        javaVersion: ir.javaVersion,
+        serializer: ir.serializer,
+        targets,
+      },
     },
   ];
 }

@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import expressApp from "express";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { afterAll, describe, expect, it } from "vitest";
 import { express } from "./tester.js";
 import { typecheck } from "./typecheck.js";
@@ -52,22 +52,31 @@ describe("XML bodies", () => {
     const { createShopRouter } = await load(outputs, "server/index.ts");
     const seen: unknown[] = [];
     let fails = false;
-    const base = await listen(createShopRouter({
-      pets: {
-        create: ({ pet }: { pet: unknown }) => {
-          seen.push(pet);
-          if (fails) throw new Error("unexpected");
-          return pet;
+    const base = await listen(
+      createShopRouter({
+        pets: {
+          create: ({ pet }: { pet: unknown }) => {
+            seen.push(pet);
+            if (fails) throw new Error("unexpected");
+            return pet;
+          },
         },
-      },
-    }));
-    const post = (body: string, type = "application/xml") => fetch(base + "/pets", { method: "POST", headers: { "content-type": type }, body });
+      }),
+    );
+    const post = (body: string, type = "application/xml") =>
+      fetch(`${base}/pets`, { method: "POST", headers: { "content-type": type }, body });
     const res = await post(petXml, "application/xml; charset=utf-8");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("application/xml");
     expect(await res.text()).toContain(petXml);
     expect(seen).toEqual([{ name: "a & b", age: 3, tags: ["x"] }]);
-    expect((await post('<!DOCTYPE Pet [<!ENTITY e SYSTEM "file:///etc/passwd">]><Pet><pet-name>&e;</pet-name><age>3</age><tags/></Pet>')).status).toBe(400);
+    expect(
+      (
+        await post(
+          '<!DOCTYPE Pet [<!ENTITY e SYSTEM "file:///etc/passwd">]><Pet><pet-name>&e;</pet-name><age>3</age><tags/></Pet>',
+        )
+      ).status,
+    ).toBe(400);
     expect((await post("<Pet><pet-name>a")).status).toBe(400);
     expect((await post("{}", "application/json")).status).toBeGreaterThanOrEqual(400);
     fails = true;
@@ -80,14 +89,20 @@ describe("XML bodies", () => {
     outputs["all.ts"] = 'export * from "./server/index"; export * as errors from "./api/errors";';
     const all = await load(outputs, "all.ts");
     const ErrorClass = all["errors"].BadError ?? all["errors"].ProblemError;
-    const base = await listen(all["createShopRouter"]({
-      pets: {
-        create: () => {
-          throw new ErrorClass(409, { message: "no <more>" });
+    const base = await listen(
+      all["createShopRouter"]({
+        pets: {
+          create: () => {
+            throw new ErrorClass(409, { message: "no <more>" });
+          },
         },
-      },
-    }));
-    const res = await fetch(base + "/pets", { method: "POST", headers: { "content-type": "application/xml" }, body: petXml });
+      }),
+    );
+    const res = await fetch(`${base}/pets`, {
+      method: "POST",
+      headers: { "content-type": "application/xml" },
+      body: petXml,
+    });
     expect(res.status).toBe(409);
     expect(res.headers.get("content-type")).toContain("application/xml");
     expect(await res.text()).toContain("<message>no &lt;more&gt;</message>");
@@ -107,16 +122,16 @@ describe("operations sharing a verb and path", () => {
     expect(typecheck(outputs)).toBe("");
     const { createShopRouter } = await load(outputs, "server/index.ts");
     const handlers = {
-      asPng: ({ id }: { id: string }) => new TextEncoder().encode("png" + id),
+      asPng: ({ id }: { id: string }) => new TextEncoder().encode(`png${id}`),
       asJson: ({ key }: { key: string }) => ({ name: key }),
-      upJson: ({ pet }: { pet: { name: string } }) => ({ kind: "json " + pet.name }),
-      upText: ({ text }: { text: string }) => ({ kind: "text " + text }),
+      upJson: ({ pet }: { pet: { name: string } }) => ({ kind: `json ${pet.name}` }),
+      upText: ({ text }: { text: string }) => ({ kind: `text ${text}` }),
     };
-    const property = /readonly (\w+): \w+Handlers|  (\w+): \w+Handlers;/.exec(outputs["server/shop.ts"]!);
+    const property = /readonly (\w+): \w+Handlers|  (\w+): \w+Handlers;/.exec(outputs["server/shop.ts"]);
     const base = await listen(createShopRouter({ [(property?.[1] ?? property?.[2])!]: handlers }));
     const pic = async (accept: string) => {
-      const res = await fetch(base + "/pic/7", { headers: { accept } });
-      return res.ok ? await res.text() : res.status;
+      const res = await fetch(`${base}/pic/7`, { headers: { accept } });
+      return res.ok ? res.text() : res.status;
     };
     const png = "png7";
     const json = '{"name":"7"}';
@@ -128,7 +143,7 @@ describe("operations sharing a verb and path", () => {
     expect(await pic("image/png;q=0, */*")).toBe(json);
     expect(await pic("text/html")).toBe(406);
     const up = async (type: string, body: string) => {
-      const res = await fetch(base + "/up", { method: "POST", headers: { "content-type": type }, body });
+      const res = await fetch(`${base}/up`, { method: "POST", headers: { "content-type": type }, body });
       return res.ok ? ((await res.json()) as { kind: string }).kind : res.status;
     };
     expect(await up("application/json; charset=utf-8", '{"name":"rex"}')).toBe("json rex");
@@ -142,8 +157,10 @@ describe("operations sharing a verb and path", () => {
       @sharedRoute @get @route("/a") op one(@query x?: string): { one: string };
       @sharedRoute @get @route("/a") op two(@query y?: string): { two: string };
     `);
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-ts-express-server/express-server-unsupported");
-    expect(outputs["server/shop.ts"]!.match(/router\.get\(/g)).toHaveLength(1);
+    expect(diagnostics.map((d) => d.code)).toContain(
+      "@abhigyakrishna/tspgen-ts-express-server/express-server-unsupported",
+    );
+    expect(outputs["server/shop.ts"].match(/router\.get\(/g)).toHaveLength(1);
   });
 });
 
@@ -186,15 +203,15 @@ describe("mocks", () => {
     const { mockShopApiHandlers } = await load(outputs, "server/mocks.ts");
     const base = await listen(createShopRouter(mockShopApiHandlers, { validateResponses: true }));
     const pet = { name: "samplesa", rank: 5, species: "dog", tags: ["sample", "sample"] };
-    const list = await fetch(base + "/pets");
+    const list = await fetch(`${base}/pets`);
     expect(list.status).toBe(200);
     const [first] = (await list.json()) as Record<string, string>[];
     expect(first).toMatchObject(pet);
-    expect(first!["code"]).toMatch(/^[A-Z]{2}-\d{3,}$/);
-    const one = await fetch(base + "/pets/one");
+    expect(first["code"]).toMatch(/^[A-Z]{2}-\d{3,}$/);
+    const one = await fetch(`${base}/pets/one`);
     expect([one.status, one.headers.get("x-count")]).toEqual([200, "1"]);
-    expect(await (await fetch(base + "/pets/raw")).text()).toBe("sample");
-    expect((await fetch(base + "/pets", { method: "DELETE" })).status).toBe(204);
+    expect(await (await fetch(`${base}/pets/raw`)).text()).toBe("sample");
+    expect((await fetch(`${base}/pets`, { method: "DELETE" })).status).toBe(204);
   });
 
   it("main.ts starts a server", async () => {

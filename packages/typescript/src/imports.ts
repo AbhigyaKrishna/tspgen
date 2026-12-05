@@ -1,5 +1,5 @@
-import { ensureRelativePrefix, relativeOutputPath } from "@abhigyakrishna/tspgen-core";
 import { isAbsolute, posix } from "node:path";
+import { ensureRelativePrefix, relativeOutputPath } from "@abhigyakrishna/tspgen-core";
 
 /** An imported name; `from` is an output-relative path without extension, or a module when `external`. */
 export interface TsImport {
@@ -24,7 +24,9 @@ export function modelsPrefix(outputDir: string, modelsOutputDir: string): string
   const rel = relativeOutputPath(outputDir, modelsOutputDir);
   // On Windows, directories on different drives have no relative path, so no relative import can work.
   if (isAbsolute(rel)) {
-    throw new Error(`models output dir '${modelsOutputDir}' cannot be imported relatively from '${outputDir}' (different drives)`);
+    throw new Error(
+      `models output dir '${modelsOutputDir}' cannot be imported relatively from '${outputDir}' (different drives)`,
+    );
   }
   return rel;
 }
@@ -51,7 +53,7 @@ export function renderImports(file: string, imports: readonly TsImport[], extens
     }
     (i.typeOnly ? group.types : group.values).add(i.name);
   }
-  const specs = [...groups.keys()].sort((a, b) => {
+  const specs = [...groups.keys()].toSorted((a, b) => {
     const ea = groups.get(a)!.external;
     const eb = groups.get(b)!.external;
     return ea === eb ? a.localeCompare(b) : ea ? -1 : 1;
@@ -61,8 +63,8 @@ export function renderImports(file: string, imports: readonly TsImport[], extens
     const { values, types } = groups.get(spec)!;
     const typeOnly = [...types].filter((t) => !values.has(t));
     const quoted = JSON.stringify(spec);
-    if (values.size > 0) lines.push(`import { ${[...values].sort().join(", ")} } from ${quoted};`);
-    if (typeOnly.length > 0) lines.push(`import type { ${typeOnly.sort().join(", ")} } from ${quoted};`);
+    if (values.size > 0) lines.push(`import { ${[...values].toSorted().join(", ")} } from ${quoted};`);
+    if (typeOnly.length > 0) lines.push(`import type { ${typeOnly.toSorted().join(", ")} } from ${quoted};`);
   }
   return lines;
 }

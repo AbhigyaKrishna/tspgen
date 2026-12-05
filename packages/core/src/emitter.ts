@@ -1,12 +1,12 @@
 import { NoTarget, resolvePath, type EmitContext } from "@typespec/compiler";
+import { loadVersioning, serviceVersions } from "./ir/versioning.js";
 import { reportDiagnostic } from "./lib.js";
 import { checkMovedOptions } from "./moved-options.js";
 import { coreMovedOptions, type CoreEmitterOptions } from "./options.js";
-import { loadPlugins } from "./plugins/load.js";
-import { loadVersioning, serviceVersions } from "./ir/versioning.js";
-import type { TspGenPlugin } from "./plugins/plugin.js";
 import { normalizeDir } from "./output/manifest.js";
 import { runPipeline } from "./pipeline/run.js";
+import { loadPlugins } from "./plugins/load.js";
+import type { TspGenPlugin } from "./plugins/plugin.js";
 import { loadTargets, type TargetSpec } from "./targets/load.js";
 import type { LanguageModule, Target } from "./targets/target.js";
 
@@ -32,7 +32,8 @@ export async function emitLanguage<L>(
   const plugins = await loadPlugins(program, options.plugins ?? [], baseDir);
   if (!plugins) return;
   const templateDir = options["template-dir"];
-  const dir = (spec: string | undefined) => (spec ? resolveOutputDir(spec, baseDir, context.emitterOutputDir) : undefined);
+  const dir = (spec: string | undefined) =>
+    spec ? resolveOutputDir(spec, baseDir, context.emitterOutputDir) : undefined;
   const modelsDir = dir(options["models-output-dir"]);
   const run = (version?: string) => {
     const within = (path: string) => (version === undefined ? path : resolvePath(path, version));
@@ -66,12 +67,12 @@ export async function emitLanguage<L>(
 
 /** What versions generated side by side must differ in: names become directories, packages and modules. */
 function versionKey(version: string): string {
-  return version.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  return version.toLowerCase().replaceAll(/[^a-z0-9]+/g, "_");
 }
 
 /** `{project-root}` / `{emitter-output-dir}` interpolated; relative paths resolve against the project root. */
 export function resolveOutputDir(spec: string, projectRoot: string, emitterOutputDir: string): string {
-  const interpolated = spec.replace(/\{(?:project-root|emitter-output-dir)\}/g, (match) =>
+  const interpolated = spec.replaceAll(/\{(?:project-root|emitter-output-dir)\}/g, (match) =>
     match === "{project-root}" ? projectRoot : emitterOutputDir,
   );
   return normalizeDir(resolvePath(projectRoot, interpolated));

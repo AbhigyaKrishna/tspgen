@@ -26,10 +26,13 @@ describe("ts-nextjs @meta keys", () => {
 
   it("applies default staleTime to queryOptions and still type-checks", async () => {
     const { outputs } = await nextjs().compile(withMeta);
-    expect(outputs["client/react-query/queries.ts"]).toContain(`        queryFn: ({ signal }) => client.pets.get(params, { signal }),
+    expect(outputs["client/react-query/queries.ts"])
+      .toContain(`        queryFn: ({ signal }) => client.pets.get(params, { signal }),
         staleTime: 30000,
       }),`);
-    expect(typecheck({ ...outputs, "env.d.ts": "declare const process: { env: Record<string, string | undefined> };\n" })).toBe("");
+    expect(
+      typecheck({ ...outputs, "env.d.ts": "declare const process: { env: Record<string, string | undefined> };\n" }),
+    ).toBe("");
   });
 });
 
@@ -48,9 +51,12 @@ describe("ts-nextjs @meta keys (flat client)", () => {
   `;
 
   it("sends @meta next defaults under the caller's options, once per invalid meta warning", async () => {
-    const [{ outputs }, diagnostics] = await sseNextjs({ "client-style": "flat" }, { layout: "single-file" }).compileAndDiagnose(flatMeta);
+    const [{ outputs }, diagnostics] = await sseNextjs(
+      { "client-style": "flat" },
+      { layout: "single-file" },
+    ).compileAndDiagnose(flatMeta);
     expect(diagnostics.filter((d) => d.code.startsWith("@abhigyakrishna/"))).toEqual([]);
-    const client = outputs["client.ts"]!;
+    const client = outputs["client.ts"];
     expect(client).toContain(
       '    return this.send("GET", `/items/${encodeURIComponent(String(id))}`, undefined, { next: {"revalidate":5,"tags":["item"]}, ...init });',
     );

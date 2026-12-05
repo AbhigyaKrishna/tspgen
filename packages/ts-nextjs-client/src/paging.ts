@@ -66,18 +66,34 @@ export function pagingPlan(op: TsOperation, taken: Set<string>): TsPagingPlan | 
   const strategy: PagingStrategy | undefined = pagingStrategy(paging);
   if (!strategy) return undefined;
   const r = op.result;
-  const only = r.kind === "union" && r.decl.variants.length === 1 ? r.decl.variants[0]! : undefined;
-  if (r.kind === "single" ? r.stream || r.read || r.headBoolean || r.type.text === "void" : !only?.body || only.stream || only.read) {
-    return { reason: "returns several success responses or no JSON or XML body, which the client does not read as one page" };
+  const only = r.kind === "union" && r.decl.variants.length === 1 ? r.decl.variants[0] : undefined;
+  if (
+    r.kind === "single"
+      ? r.stream || r.read || r.headBoolean || r.type.text === "void"
+      : !only?.body || only.stream || only.read
+  ) {
+    return {
+      reason: "returns several success responses or no JSON or XML body, which the client does not read as one page",
+    };
   }
   const located = only ? locate(paging, only.headers) : paging;
-  const input = strategy === "token" ? paging.continuationToken!.request : strategy === "offset" ? paging.offset : strategy === "pageIndex" ? paging.pageIndex : undefined;
-  if (input?.location === "body" && (!op.body || op.body.kind !== "single" || op.body.binary || op.body.text || op.body.jsonLines || op.body.rawStream)) {
+  const input =
+    strategy === "token"
+      ? paging.continuationToken!.request
+      : strategy === "offset"
+        ? paging.offset
+        : strategy === "pageIndex"
+          ? paging.pageIndex
+          : undefined;
+  if (
+    input?.location === "body" &&
+    (op.body?.kind !== "single" || op.body.binary || op.body.text || op.body.jsonLines || op.body.rawStream)
+  ) {
     return { reason: "sends its paging input in a non-JSON body" };
   }
   if (input && (strategy === "offset" || strategy === "pageIndex")) {
     const param = op.params.find((p) => p.name === input.name);
-    if (input.location === "body" || !param || param.type.text.replace(/ \| (undefined|null)$/g, "") !== "number") {
+    if (input.location === "body" || param?.type.text.replaceAll(/ \| (undefined|null)$/g, "") !== "number") {
       return { reason: `declares its @${strategy} outside the parameters or with a type other than number` };
     }
   }
@@ -105,7 +121,13 @@ function locate(paging: TsPaging, headers: readonly TsHeader[]): TsPaging {
   const field = (f: TsPagingField): TsPagingField => {
     if (f.location === "body") return { ...f, path: [{ key: "body", nullable: false }, ...f.path] };
     const header = headers.find((h) => h.wireName.toLowerCase() === f.header?.toLowerCase());
-    return { ...f, path: [{ key: "headers", nullable: false }, { key: header?.name ?? f.header ?? "", nullable: header?.optional ?? true }] };
+    return {
+      ...f,
+      path: [
+        { key: "headers", nullable: false },
+        { key: header?.name ?? f.header ?? "", nullable: header?.optional ?? true },
+      ],
+    };
   };
   return {
     ...paging,
@@ -114,7 +136,9 @@ function locate(paging: TsPaging, headers: readonly TsHeader[]): TsPaging {
     ...(paging.prevLink ? { prevLink: field(paging.prevLink) } : {}),
     ...(paging.firstLink ? { firstLink: field(paging.firstLink) } : {}),
     ...(paging.lastLink ? { lastLink: field(paging.lastLink) } : {}),
-    ...(paging.continuationToken ? { continuationToken: { ...paging.continuationToken, response: field(paging.continuationToken.response) } } : {}),
+    ...(paging.continuationToken
+      ? { continuationToken: { ...paging.continuationToken, response: field(paging.continuationToken.response) } }
+      : {}),
   };
 }
 
@@ -134,7 +158,13 @@ export function itemsExpr(plan: TsPagingPlan, page: string): string {
  * Body lines of `<op>Pages` (an async generator): `call(args)` is the awaited method call for one page,
  * `linkCall(link)` the call fetching the page at a next link.
  */
-export function pagesLines(plan: TsPagingPlan, shape: CallShape, call: (args: string[]) => string, linkCall: (link: string) => string, opName: string): string[] {
+export function pagesLines(
+  plan: TsPagingPlan,
+  shape: CallShape,
+  call: (args: string[]) => string,
+  linkCall: (link: string) => string,
+  opName: string,
+): string[] {
   const empty = (v: string) => `${v} === undefined || ${v} === null || String(${v}) === ""`;
   if (plan.strategy === "link") {
     const next = readField(plan.paging.nextLink!, "page").expr;
@@ -176,7 +206,9 @@ export function pagesLines(plan: TsPagingPlan, shape: CallShape, call: (args: st
     "  yield page;",
     `  const count = ${itemsExpr(plan, "page")}.length;`,
     "  if (count === 0) return;",
-    ...(shape.pageSize ? [`  const size = ${shape.pageSize};`, "  if (size !== undefined && size !== null && count < size) return;"] : []),
+    ...(shape.pageSize
+      ? [`  const size = ${shape.pageSize};`, "  if (size !== undefined && size !== null && count < size) return;"]
+      : []),
     `  position += ${plan.strategy === "offset" ? "count" : "1"};`,
     "}",
   ];
@@ -186,7 +218,12 @@ export function pagesLines(plan: TsPagingPlan, shape: CallShape, call: (args: st
  * The TanStack Query `useInfiniteQuery` options of a paging operation: `call(args)` calls the client method,
  * `linkCall(pageParam)` the next-link method.
  */
-export function infiniteOptions(plan: TsPagingPlan, shape: CallShape, call: (args: string[]) => string, linkCall: (link: string) => string): { pageParam: string; lines: string[] } {
+export function infiniteOptions(
+  plan: TsPagingPlan,
+  shape: CallShape,
+  call: (args: string[]) => string,
+  linkCall: (link: string) => string,
+): { pageParam: string; lines: string[] } {
   if (plan.strategy === "link") {
     const next = readField(plan.paging.nextLink!, "page").expr;
     return {
@@ -233,7 +270,13 @@ export function infiniteOptions(plan: TsPagingPlan, shape: CallShape, call: (arg
  * Grouped style: the method takes one params object (`params`, of type `paramsType`; none when the operation has no
  * inputs) before its options.
  */
-export function groupedShape(op: TsOperation, plan: TsPagingPlan, params: string, paramsType: string, hasParams: boolean): CallShape {
+export function groupedShape(
+  op: TsOperation,
+  plan: TsPagingPlan,
+  params: string,
+  paramsType: string,
+  hasParams: boolean,
+): CallShape {
   const input = plan.input;
   const body = op.body;
   const size = pageSizeParam(plan);
@@ -242,7 +285,9 @@ export function groupedShape(op: TsOperation, plan: TsPagingPlan, params: string
       if (!hasParams) return [];
       if (value === undefined || !input) return [params];
       if (input.location === "body") {
-        return [`{ ...${params}, ${member(body!.name, `{ ...${access(params, body!.name)}, ${setMember(input.name, value)} }`)} }`];
+        return [
+          `{ ...${params}, ${member(body!.name, `{ ...${access(params, body!.name)}, ${setMember(input.name, value)} }`)} }`,
+        ];
       }
       return [`{ ...${params}, ${setMember(input.name, value)} }`];
     },
@@ -275,12 +320,21 @@ export function flatShape(
   const input = plan.input;
   const size = pageSizeParam(plan);
   const objectOf = (location: TsPagingParam["location"]) =>
-    location === "query" ? slots.query : location === "header" ? slots.headers : location === "cookie" ? slots.cookies : location === "body" ? slots.body : undefined;
-  const varsKey = (location: TsPagingParam["location"]) => (location === "query" ? "query" : location === "header" ? "headers" : location === "cookie" ? "cookies" : "body");
+    location === "query"
+      ? slots.query
+      : location === "header"
+        ? slots.headers
+        : location === "cookie"
+          ? slots.cookies
+          : location === "body"
+            ? slots.body
+            : undefined;
+  const varsKey = (location: TsPagingParam["location"]) =>
+    location === "query" ? "query" : location === "header" ? "headers" : location === "cookie" ? "cookies" : "body";
   const readParam = (p: TsPagingParam) => {
     if (p.location === "path") return slots.path.find((x) => x.name === p.name)?.local ?? p.name;
     const key = p.location === "body" ? p.name : p.wireName;
-    return access(objectOf(p.location)!, key, optionalObjects || p.location === "body" && op.body?.optional === true);
+    return access(objectOf(p.location)!, key, optionalObjects || (p.location === "body" && op.body?.optional === true));
   };
   return {
     args(value) {
@@ -289,7 +343,9 @@ export function flatShape(
         return `{ ...${slot}, ${setMember(input.location === "body" ? input.name : input.wireName, value)} }`;
       };
       return [
-        ...slots.path.map((p) => (value !== undefined && input?.location === "path" && input.name === p.name ? value : p.local)),
+        ...slots.path.map((p) =>
+          value !== undefined && input?.location === "path" && input.name === p.name ? value : p.local,
+        ),
         ...(slots.body ? [replace(slots.body, "body")] : []),
         ...(slots.query ? [replace(slots.query, "query")] : []),
         ...(slots.headers ? [replace(slots.headers, "header")] : []),
@@ -304,4 +360,47 @@ export function flatShape(
     },
     ...(size ? { pageSize: readParam(size) } : {}),
   };
+}
+
+/** What templates/ts-nextjs/paging-methods.eta renders for one operation (both client styles). */
+export interface PagingView {
+  op: string;
+  strategy: TsPagingPlan["strategy"];
+  pages: string;
+  items: string;
+  signature: string;
+  pageType: string;
+  itemType: string;
+  pagesLines: string[];
+  itemsLine: string;
+  pageSize: boolean;
+  link?: { name: string; lines: string[] };
+  /** `page-links`: methods fetching the page another link of a page points to. */
+  links?: { name: string; kind: string; next: string; call: string }[];
+  /** grouped style: the React Query infinite hook. */
+  infinite?: { hook: string; pageParam: string; lines: string[]; key: string };
+  plan: TsPagingPlan;
+}
+
+/** `page-links`: the previous/first/last page methods of an operation following next links. */
+export function pageLinkViews(
+  plan: TsPagingPlan,
+  opName: string,
+  taken: Set<string>,
+  linkCall: (link: string) => string,
+): NonNullable<PagingView["links"]> {
+  if (!plan.link) return [];
+  return (["prev", "first", "last"] as const).flatMap((kind) => {
+    const field = plan.paging[`${kind}Link`];
+    if (!field) return [];
+    const name = memberNamed(`${opName}${kind.charAt(0).toUpperCase()}${kind.slice(1)}Page`, taken);
+    return [
+      {
+        name,
+        kind: kind === "prev" ? "previous" : kind,
+        next: readField(field, "from").expr,
+        call: linkCall("String(target)"),
+      },
+    ];
+  });
 }

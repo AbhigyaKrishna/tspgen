@@ -120,8 +120,22 @@ describe("Next.js client audit regression tests", () => {
       verb: "get",
       path: "/a`b${evil}/{id}",
       meta: {},
-      params: [{ name: "id", wireName: "id", location: "path", type: { text: "string", imports: [], schema: "z.string()", schemaImports: [] }, optional: false, explode: false, constrained: false }],
-      result: { kind: "single", type: { text: "void", imports: [], schema: "z.void()", schemaImports: [] }, status: 204 },
+      params: [
+        {
+          name: "id",
+          wireName: "id",
+          location: "path",
+          type: { text: "string", imports: [], schema: "z.string()", schemaImports: [] },
+          optional: false,
+          explode: false,
+          constrained: false,
+        },
+      ],
+      result: {
+        kind: "single",
+        type: { text: "void", imports: [], schema: "z.void()", schemaImports: [] },
+        status: 204,
+      },
       errors: [],
     });
     expect(escaped).toBe("`/a\\`b\\${evil}/${encodeURIComponent(String(params.id))}`");
@@ -133,9 +147,9 @@ describe("Next.js client audit regression tests", () => {
       @service namespace S;
       @route("/x") interface X { @post go(): void; }
     `);
-    const sc = outputs["client/actions/server-client.ts"]!;
+    const sc = outputs["client/actions/server-client.ts"];
     expect(sc).toContain('throw new Error("API_URL\\"); evil(); // */ is not set");');
-    expect(sc).not.toContain('*/ unless');
+    expect(sc).not.toContain("*/ unless");
 
     const [, diags] = await nextjs({ "client-style": "flat", "error-class": "123Bad; evil()" }).compileAndDiagnose(`
       @service namespace S;
@@ -160,7 +174,10 @@ describe("Next.js client audit regression tests", () => {
     let capturedSignal: AbortSignal | null | undefined;
     const fetch = vi.fn(async (_input: unknown, init?: RequestInit) => {
       capturedSignal = init?.signal;
-      return new Response(JSON.stringify({ id: "1" }), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ id: "1" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
     }) as unknown as typeof globalThis.fetch;
     const api = mod.createSEffectClient({ baseUrl: "https://api.example.com", fetch });
     const res = await Effect.runPromise(api.get("1", { "x-t": "hdr" }, { c: "ck" }));
@@ -176,8 +193,18 @@ describe("Next.js client audit regression tests", () => {
         @list @get list(@query @continuationToken token?: string, @query after?: utcDateTime, @query minId?: int64): Page;
       }
     `;
-    const grouped = (await nextjs({ features: { "react-query": true, hooks: true } }, { features: { zod: true }, "date-type": "date", "big-numbers": "bigint" }).compile(spec)).outputs;
-    const flat = (await nextjs({ "client-style": "flat", features: { "react-query": true, hooks: true } }, { features: { zod: true }, "date-type": "date", "big-numbers": "bigint" }).compile(spec)).outputs;
+    const grouped = (
+      await nextjs(
+        { features: { "react-query": true, hooks: true } },
+        { features: { zod: true }, "date-type": "date", "big-numbers": "bigint" },
+      ).compile(spec)
+    ).outputs;
+    const flat = (
+      await nextjs(
+        { "client-style": "flat", features: { "react-query": true, hooks: true } },
+        { features: { zod: true }, "date-type": "date", "big-numbers": "bigint" },
+      ).compile(spec)
+    ).outputs;
     expect(typecheck(grouped, { types: ["node"] })).toBe("");
     expect(typecheck(flat, { types: ["node"] })).toBe("");
     expect(grouped["client/react-query/hooks.ts"]).toContain("keyPart(params)");
@@ -206,7 +233,12 @@ describe("Next.js client audit regression tests", () => {
         @post @route("/stream") stream(@body item: Item): SSEStream<Ev>;
       }
     `;
-    const flat = (await sseNextjs({ "client-style": "flat" }, { features: { zod: true }, "date-type": "date", "big-numbers": "bigint" }).compile(spec)).outputs;
+    const flat = (
+      await sseNextjs(
+        { "client-style": "flat" },
+        { features: { zod: true }, "date-type": "date", "big-numbers": "bigint" },
+      ).compile(spec)
+    ).outputs;
     expect(typecheck(flat, { types: ["node"] })).toBe("");
     // Constrained codec path param uses z.encode
     expect(flat["client.ts"]).toContain("z.encode(bigIntString.refine(");
@@ -215,11 +247,12 @@ describe("Next.js client audit regression tests", () => {
 
     const root = write("bug46-flat", flat);
     const mod = await import(pathToFileURL(join(root, "client.ts")).href);
-    const fetch = vi.fn(async () =>
-      new Response('{"id":9007199254740993,"at":"2024-01-01T00:00:00.000Z"}', {
-        status: 200,
-        headers: { "content-type": "application/JSON" },
-      }),
+    const fetch = vi.fn(
+      async () =>
+        new Response('{"id":9007199254740993,"at":"2024-01-01T00:00:00.000Z"}', {
+          status: 200,
+          headers: { "content-type": "application/JSON" },
+        }),
     ) as unknown as typeof globalThis.fetch;
     const client = new mod.SClient({ baseUrl: "https://api.example.com", fetch });
     // Valid bigint path param works; out-of-bounds fails validation without calling fetch
@@ -236,15 +269,20 @@ describe("Next.js client audit regression tests", () => {
       model Account { id: int64; balance: decimal }
       @route("/accounts") interface Accounts { @get get(): Account; }
     `;
-    const effOut = (await nextjs({ features: { effect: true } }, { features: { effect: true }, "big-numbers": "bigint" }).compile(effectOnlySpec)).outputs;
+    const effOut = (
+      await nextjs({ features: { effect: true } }, { features: { effect: true }, "big-numbers": "bigint" }).compile(
+        effectOnlySpec,
+      )
+    ).outputs;
     expect(typecheck(effOut, { types: ["node"] })).toBe("");
     const effRoot = write("bug46-effect", effOut);
     const effMod = await import(pathToFileURL(join(effRoot, "client/effect.ts")).href);
-    const effFetch = vi.fn(async () =>
-      new Response('{"id":9007199254740993,"balance":12.50}', {
-        status: 200,
-        headers: { "content-type": "application/JSON" },
-      }),
+    const effFetch = vi.fn(
+      async () =>
+        new Response('{"id":9007199254740993,"balance":12.50}', {
+          status: 200,
+          headers: { "content-type": "application/JSON" },
+        }),
     ) as unknown as typeof globalThis.fetch;
     const effClient = effMod.createSEffectClient({ baseUrl: "https://api.example.com", fetch: effFetch });
     const account = await Effect.runPromise(effClient.accounts.get());

@@ -19,7 +19,9 @@ describe("Ktor client WebSockets", () => {
       "suspend fun connect(room: String, target: String, trace: String? = null, sid: String? = null, consume: suspend (io.ktor.client.plugins.websocket.DefaultClientWebSocketSession) -> Unit)",
     );
     expect(code).toContain("AuthCall(this@RoomsClient.authPlan1, auth?.customAuth, null).resolve()");
-    expect(code).toContain('executeApiWebSocket(this@RoomsClient.http, this@RoomsClient.baseUrl, listOf("rooms", room, "socket"), {');
+    expect(code).toContain(
+      'executeApiWebSocket(this@RoomsClient.http, this@RoomsClient.baseUrl, listOf("rooms", room, "socket"), {',
+    );
     expect(code).toContain('encodedParameters.append("target[type]", target.encodeURLParameter())');
     expect(code).toContain('trace?.let { header("x-trace", it) }');
     expect(code).toContain('sid?.let { cookie("sid", it) }');
@@ -48,7 +50,9 @@ describe("Ktor client WebSockets", () => {
       }
     `);
     const code = outputs[`${DIR}/ConnectionsClient.kt`];
-    expect(code).toContain("consumeSocketSocket: suspend (io.ktor.client.plugins.websocket.DefaultClientWebSocketSession) -> Unit");
+    expect(code).toContain(
+      "consumeSocketSocket: suspend (io.ktor.client.plugins.websocket.DefaultClientWebSocketSession) -> Unit",
+    );
     expect(code).toContain("}, consumeSocketSocket)");
     expect(code).toContain("executeApiWebSocket(this@ConnectionsClient.http, this@ConnectionsClient.baseUrl,");
     expect(code).toContain("suspend fun plain(): String");

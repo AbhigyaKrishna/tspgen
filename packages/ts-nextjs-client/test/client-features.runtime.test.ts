@@ -34,7 +34,11 @@ function stub(respond: (url: URL, init: RequestInit, n: number) => Response | Pr
 }
 
 /** The operations of a one-interface service, in either style. */
-async function client(style: (typeof styles)[number], outputs: Record<string, string>, config: Record<string, unknown>): Promise<any> {
+async function client(
+  style: (typeof styles)[number],
+  outputs: Record<string, string>,
+  config: Record<string, unknown>,
+): Promise<any> {
   const mod = await load(outputs, style === "flat" ? "client.ts" : "client/index.ts");
   const api = style === "flat" ? new mod["SClient"](config) : mod["createSClient"](config);
   return style === "flat" ? api : api.things;
@@ -59,20 +63,26 @@ describe.each(styles)("%s client: XML", (style) => {
     const xml = { headers: { "content-type": "application/xml" } };
     const { calls, fetch } = stub((url, init) => {
       if (init.method === "PUT") {
-        if (String(init.body).includes("bad")) return new Response("<Problem><message>no</message></Problem>", { ...xml, status: 409 });
+        if (typeof init.body === "string" && init.body.includes("bad"))
+          return new Response("<Problem><message>no</message></Problem>", { ...xml, status: 409 });
         return new Response("<Pet><pet-name>b</pet-name><age>2</age></Pet>", xml);
       }
       const last = url.searchParams.has("token");
-      return new Response(`<Page><pets><Pet><pet-name>p</pet-name><age>${last ? 2 : 1}</age></Pet></pets>${last ? "" : "<next>t</next>"}</Page>`, xml);
+      return new Response(
+        `<Page><pets><Pet><pet-name>p</pet-name><age>${last ? 2 : 1}</age></Pet></pets>${last ? "" : "<next>t</next>"}</Page>`,
+        xml,
+      );
     });
     const api = await client(style, outputs, { baseUrl: "http://x", fetch });
     const put = (name: string) => {
       const pet = { name, age: 1 };
-      return style === "flat" ? api.put(pet, { "Content-Type": "application/xml", "content-type": "application/xml" }) : api.put({ contentType: "application/xml", pet });
+      return style === "flat"
+        ? api.put(pet, { "Content-Type": "application/xml", "content-type": "application/xml" })
+        : api.put({ contentType: "application/xml", pet });
     };
     expect(await put("a & b")).toEqual({ name: "b", age: 2 });
-    expect(calls[0]!.init.body).toContain("<Pet><pet-name>a &amp; b</pet-name><age>1</age></Pet>");
-    expect(new Headers(calls[0]!.init.headers).get("content-type")).toBe("application/xml");
+    expect(calls[0].init.body).toContain("<Pet><pet-name>a &amp; b</pet-name><age>1</age></Pet>");
+    expect(new Headers(calls[0].init.headers).get("content-type")).toBe("application/xml");
     await expect(put("bad")).rejects.toMatchObject({ status: 409, body: { message: "no" } });
     const items: { age: number }[] = [];
     for await (const pet of api.listItems()) items.push(pet);
@@ -80,15 +90,26 @@ describe.each(styles)("%s client: XML", (style) => {
   });
 
   it("sends XML through the Effect client", async () => {
-    const { outputs } = await nextjs({ "client-style": style, features: { ...quiet, effect: true } }, { features: { effect: true } }).compile(spec);
+    const { outputs } = await nextjs(
+      { "client-style": style, features: { ...quiet, effect: true } },
+      { features: { effect: true } },
+    ).compile(spec);
     expect(typecheck(outputs)).toBe("");
-    const { calls, fetch } = stub(() => new Response("<Pet><pet-name>b</pet-name><age>2</age></Pet>", { headers: { "content-type": "application/xml" } }));
+    const { calls, fetch } = stub(
+      () =>
+        new Response("<Pet><pet-name>b</pet-name><age>2</age></Pet>", {
+          headers: { "content-type": "application/xml" },
+        }),
+    );
     const mod = await load(outputs, style === "flat" ? "effect.ts" : "client/index.ts");
     const api = mod["createSEffectClient"]({ baseUrl: "http://x", fetch });
     const pet = { name: "a", age: 1 };
-    const task = style === "flat" ? api.put(pet, { "content-type": "application/xml" }) : api.things.put({ contentType: "application/xml", pet });
+    const task =
+      style === "flat"
+        ? api.put(pet, { "content-type": "application/xml" })
+        : api.things.put({ contentType: "application/xml", pet });
     expect(await Effect.runPromise(task)).toEqual({ name: "b", age: 2 });
-    expect(calls[0]!.init.body).toContain("<pet-name>a</pet-name>");
+    expect(calls[0].init.body).toContain("<pet-name>a</pet-name>");
   });
 });
 
@@ -98,7 +119,8 @@ describe.each(styles)("%s client: retry", (style) => {
     @route("/things") interface Things { @get get(): { ok: boolean }; @post post(): { ok: boolean }; }
   `;
   const fast = { maxRetries: 3, baseDelay: 1 };
-  const compile = async () => (await nextjs({ "client-style": style, features: { ...quiet, retry: true } }).compile(spec)).outputs;
+  const compile = async () =>
+    (await nextjs({ "client-style": style, features: { ...quiet, retry: true } }).compile(spec)).outputs;
 
   it("is off without the feature, and without the option", async () => {
     const { outputs } = await nextjs({ "client-style": style, features: quiet }).compile(spec);
@@ -113,7 +135,9 @@ describe.each(styles)("%s client: retry", (style) => {
     const outputs = await compile();
     expect(typecheck(outputs)).toBe("");
     for (const status of [408, 429, 500, 502, 503, 504]) {
-      const { calls, fetch } = stub((_u, _i, n) => (n === 1 ? new Response(null, { status }) : Response.json({ ok: true })));
+      const { calls, fetch } = stub((_u, _i, n) =>
+        n === 1 ? new Response(null, { status }) : Response.json({ ok: true }),
+      );
       const api = await client(style, outputs, { baseUrl: "http://x", fetch, retry: fast });
       expect(await api.get()).toEqual({ ok: true });
       expect(calls).toHaveLength(2);
@@ -122,32 +146,48 @@ describe.each(styles)("%s client: retry", (style) => {
       if (n === 1) throw new TypeError("fetch failed");
       return Response.json({ ok: true });
     });
-    expect(await (await client(style, outputs, { baseUrl: "http://x", fetch: broken.fetch, retry: fast })).get()).toEqual({ ok: true });
+    expect(
+      await (await client(style, outputs, { baseUrl: "http://x", fetch: broken.fetch, retry: fast })).get(),
+    ).toEqual({ ok: true });
     const always = stub(() => new Response(null, { status: 503 }));
-    await expect((await client(style, outputs, { baseUrl: "http://x", fetch: always.fetch, retry: fast })).get()).rejects.toMatchObject({ status: 503 });
+    await expect(
+      (await client(style, outputs, { baseUrl: "http://x", fetch: always.fetch, retry: fast })).get(),
+    ).rejects.toMatchObject({ status: 503 });
     expect(always.calls).toHaveLength(4);
     const final = stub(() => new Response(null, { status: 404 }));
-    await expect((await client(style, outputs, { baseUrl: "http://x", fetch: final.fetch, retry: fast })).get()).rejects.toMatchObject({ status: 404 });
+    await expect(
+      (await client(style, outputs, { baseUrl: "http://x", fetch: final.fetch, retry: fast })).get(),
+    ).rejects.toMatchObject({ status: 404 });
     expect(final.calls).toHaveLength(1);
   });
 
   it("honours Retry-After, unsafeMethods and cancellation", async () => {
     const outputs = await compile();
-    const after = stub((_u, _i, n) => (n === 1 ? new Response(null, { status: 503, headers: { "retry-after": "1" } }) : Response.json({ ok: true })));
+    const after = stub((_u, _i, n) =>
+      n === 1 ? new Response(null, { status: 503, headers: { "retry-after": "1" } }) : Response.json({ ok: true }),
+    );
     const started = Date.now();
     await (await client(style, outputs, { baseUrl: "http://x", fetch: after.fetch, retry: fast })).get();
     expect(Date.now() - started).toBeGreaterThanOrEqual(950);
     const unsafe = stub((_u, _i, n) => (n === 1 ? new Response(null, { status: 503 }) : Response.json({ ok: true })));
     const api = await client(style, outputs, { baseUrl: "http://x", fetch: unsafe.fetch, retry: fast });
     await expect(api.post()).rejects.toMatchObject({ status: 503 });
-    const eager = await client(style, outputs, { baseUrl: "http://x", fetch: unsafe.fetch, retry: { ...fast, unsafeMethods: true } });
+    const eager = await client(style, outputs, {
+      baseUrl: "http://x",
+      fetch: unsafe.fetch,
+      retry: { ...fast, unsafeMethods: true },
+    });
     expect(await eager.post()).toEqual({ ok: true });
     const abort = new AbortController();
     const slow = stub(() => {
       setTimeout(() => abort.abort(), 20);
       return new Response(null, { status: 503 });
     });
-    const waiting = await client(style, outputs, { baseUrl: "http://x", fetch: slow.fetch, retry: { maxRetries: 5, baseDelay: 10_000 } });
+    const waiting = await client(style, outputs, {
+      baseUrl: "http://x",
+      fetch: slow.fetch,
+      retry: { maxRetries: 5, baseDelay: 10_000 },
+    });
     const begun = Date.now();
     await expect(waiting.get({ signal: abort.signal })).rejects.toThrow();
     expect(Date.now() - begun).toBeLessThan(2000);
@@ -156,14 +196,24 @@ describe.each(styles)("%s client: retry", (style) => {
 });
 
 it.each(styles)("%s client: never retries a one-shot body", async (style) => {
-  const { outputs } = await nextjs({ "client-style": style, features: { ...quiet, retry: true } }, { features: { "raw-streams": true } }).compile(`
+  const { outputs } = await nextjs(
+    { "client-style": style, features: { ...quiet, retry: true } },
+    { features: { "raw-streams": true } },
+  ).compile(`
     @service namespace S;
     @route("/things") interface Things { @put put(@header contentType: "application/octet-stream", @body data: bytes): void; }
   `);
   const { calls, fetch } = stub(() => new Response(null, { status: 503 }));
-  const api = await client(style, outputs, { baseUrl: "http://x", fetch, retry: { maxRetries: 2, baseDelay: 1, unsafeMethods: true } });
+  const api = await client(style, outputs, {
+    baseUrl: "http://x",
+    fetch,
+    retry: { maxRetries: 2, baseDelay: 1, unsafeMethods: true },
+  });
   const data = new ReadableStream({ start: (c) => c.close() });
-  const put = style === "flat" ? api.put(data, { "content-type": "application/octet-stream" }) : api.put({ contentType: "application/octet-stream", data });
+  const put =
+    style === "flat"
+      ? api.put(data, { "content-type": "application/octet-stream" })
+      : api.put({ contentType: "application/octet-stream", data });
   await expect(put).rejects.toMatchObject({ status: 503 });
   expect(calls).toHaveLength(1);
 });
@@ -175,7 +225,10 @@ describe.each(styles)("%s client: server URL", (style) => {
       @route("/things") interface Things { @get get(): void; }
     `);
     expect(typecheck(outputs)).toBe("");
-    const urls = await load(outputs, Object.keys(outputs).find((p) => p.includes("server-url"))!);
+    const urls = await load(
+      outputs,
+      Object.keys(outputs).find((p) => p.includes("server-url"))!,
+    );
     const url = urls["sServerUrl"];
     expect(url({ tenant: "t" })).toBe("https://eu.example.com/t");
     expect(url({ tenant: "t", region: "us" })).toBe("https://us.example.com/t");
@@ -183,7 +236,7 @@ describe.each(styles)("%s client: server URL", (style) => {
     expect(() => url({ tenant: "t", region: "mars" })).toThrow(/region/);
     const explicit = stub(() => new Response(null, { status: 204 }));
     await (await client(style, outputs, { baseUrl: "http://x", fetch: explicit.fetch })).get();
-    expect(explicit.calls[0]!.url.href).toBe("http://x/things");
+    expect(explicit.calls[0].url.href).toBe("http://x/things");
   });
 });
 
@@ -198,10 +251,16 @@ describe.each(styles)("%s client: paging", (style) => {
   `;
 
   it("follows response-header tokens", async () => {
-    const { outputs } = await nextjs({ "client-style": style, features: quiet }, { features: { zod: true } }).compile(spec);
+    const { outputs } = await nextjs({ "client-style": style, features: quiet }, { features: { zod: true } }).compile(
+      spec,
+    );
     expect(typecheck(outputs)).toBe("");
     expect(Object.values(outputs).join("\n")).not.toMatch(/listPrev|listFirst|listLast/);
-    const { fetch } = stub((url) => (url.searchParams.has("token") ? Response.json({ items: ["b"] }) : Response.json({ items: ["a"] }, { headers: { "next-token": "t" } })));
+    const { fetch } = stub((url) =>
+      url.searchParams.has("token")
+        ? Response.json({ items: ["b"] })
+        : Response.json({ items: ["a"] }, { headers: { "next-token": "t" } }),
+    );
     const api = await client(style, outputs, { baseUrl: "http://x", fetch });
     const items: string[] = [];
     for await (const item of api.tokensItems()) items.push(item);
@@ -209,12 +268,23 @@ describe.each(styles)("%s client: paging", (style) => {
   });
 
   it("page-links fetches the previous, first and last page", async () => {
-    const { outputs } = await nextjs({ "client-style": style, features: { ...quiet, "page-links": true } }).compile(spec);
+    const { outputs } = await nextjs({ "client-style": style, features: { ...quiet, "page-links": true } }).compile(
+      spec,
+    );
     expect(typecheck(outputs)).toBe("");
-    const { calls, fetch } = stub(() => Response.json({ items: [], prev: "http://x/things?p=1", first: "http://x/things?p=0", last: "http://x/things?p=9" }));
+    const { calls, fetch } = stub(() =>
+      Response.json({
+        items: [],
+        prev: "http://x/things?p=1",
+        first: "http://x/things?p=0",
+        last: "http://x/things?p=9",
+      }),
+    );
     const api = await client(style, outputs, { baseUrl: "http://x", fetch });
     const page = await api.list();
-    const names = Object.getOwnPropertyNames(Object.getPrototypeOf(api)).filter((n) => /^list(Prev|First|Last)/.test(n)).sort();
+    const names = Object.getOwnPropertyNames(Object.getPrototypeOf(api))
+      .filter((n) => /^list(Prev|First|Last)/.test(n))
+      .toSorted();
     expect(names).toHaveLength(3);
     for (const name of names) await api[name](page);
     expect(calls.slice(1).map((c) => c.url.search)).toEqual(["?p=0", "?p=9", "?p=1"]);
@@ -222,10 +292,13 @@ describe.each(styles)("%s client: paging", (style) => {
 });
 
 it.each(styles)("%s client: head-as-boolean", async (style) => {
-  const spec = '@service namespace S; @error model E { message: string } @route("/things") interface Things { @head has(): void | E; }';
+  const spec =
+    '@service namespace S; @error model E { message: string } @route("/things") interface Things { @head has(): void | E; }';
   const off = await nextjs({ "client-style": style, features: quiet }).compile(spec);
   expect(Object.values(off.outputs).join("\n")).not.toContain("Promise<boolean>");
-  const { outputs } = await nextjs({ "client-style": style, features: { ...quiet, "head-as-boolean": true } }).compile(spec);
+  const { outputs } = await nextjs({ "client-style": style, features: { ...quiet, "head-as-boolean": true } }).compile(
+    spec,
+  );
   expect(typecheck(outputs)).toBe("");
   let status = 200;
   const { fetch } = stub(() => new Response(null, { status }));
@@ -251,17 +324,32 @@ it.each(styles)("%s client: reserved member names, shared routes and merge-patch
   expect(typecheck(outputs)).toBe("");
   const { calls, fetch } = stub(() => Response.json({ name: "a" }));
   const api = await client(style, outputs, { baseUrl: "http://x", fetch });
-  expect(await api.constructor_()).toEqual({ name: "a" });
-  if (style === "flat") await api.patch({ name: "b" }, { "content-type": "application/merge-patch+json", "Content-Type": "application/merge-patch+json", "If-Match": "e1" });
+  expect(await api["constructor_"]()).toEqual({ name: "a" });
+  if (style === "flat")
+    await api.patch(
+      { name: "b" },
+      {
+        "content-type": "application/merge-patch+json",
+        "Content-Type": "application/merge-patch+json",
+        "If-Match": "e1",
+      },
+    );
   else await api.patch({ contentType: "application/merge-patch+json", etag: "e1", pet: { name: "b" } });
-  const sent = new Headers(calls[1]!.init.headers);
-  expect([sent.get("content-type"), sent.get("if-match"), calls[1]!.init.body]).toEqual(["application/merge-patch+json", "e1", '{"name":"b"}']);
+  const sent = new Headers(calls[1].init.headers);
+  expect([sent.get("content-type"), sent.get("if-match"), calls[1].init.body]).toEqual([
+    "application/merge-patch+json",
+    "e1",
+    '{"name":"b"}',
+  ]);
   await (style === "flat" ? api.asJson({ accept: "application/json" }) : api.asJson({ accept: "application/json" }));
-  expect(new Headers(calls[2]!.init.headers).get("accept")).toBe("application/json");
+  expect(new Headers(calls[2].init.headers).get("accept")).toBe("application/json");
 });
 
 it.each(styles)("%s client: dates in JSON bodies go out in their declared form", async (style) => {
-  const { outputs } = await nextjs({ "client-style": style, features: quiet }, { features: { zod: true }, "date-type": "date" }).compile(`
+  const { outputs } = await nextjs(
+    { "client-style": style, features: quiet },
+    { features: { zod: true }, "date-type": "date" },
+  ).compile(`
     @service namespace S;
     model When { @encode(DateTimeKnownEncoding.rfc7231) http: utcDateTime; @encode(DateTimeKnownEncoding.unixTimestamp, int32) unix: utcDateTime }
     @route("/things") interface Things { @put put(@body when: When): void; }
@@ -271,22 +359,28 @@ it.each(styles)("%s client: dates in JSON bodies go out in their declared form",
   const api = await client(style, outputs, { baseUrl: "http://x", fetch });
   const when = { http: new Date(Date.UTC(1994, 10, 6, 8, 49, 37)), unix: new Date(1000) };
   await (style === "flat" ? api.put(when) : api.put({ when }));
-  expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ http: "Sun, 06 Nov 1994 08:49:37 GMT", unix: 1 });
+  expect(JSON.parse(calls[0].init.body as string)).toEqual({ http: "Sun, 06 Nov 1994 08:49:37 GMT", unix: 1 });
 });
 
 it("flat client: qualified-names keeps same-named operations apart", async () => {
-  const spec = '@service namespace S; @route("/a") interface A { @get get(): void; } @route("/b") interface B { @get get(): void; }';
-  const { outputs } = await nextjs({ "client-style": "flat", features: { ...quiet, "qualified-names": true } }).compile(spec);
+  const spec =
+    '@service namespace S; @route("/a") interface A { @get get(): void; } @route("/b") interface B { @get get(): void; }';
+  const { outputs } = await nextjs({ "client-style": "flat", features: { ...quiet, "qualified-names": true } }).compile(
+    spec,
+  );
   expect(typecheck(outputs)).toBe("");
   expect(await nextjs({ "client-style": "flat", features: quiet }).diagnose(spec)).not.toEqual([]);
 });
 
 it.each(styles)("%s client: package-files builds", async (style) => {
-  const { outputs } = await nextjs({ "client-style": style }, { features: { zod: true, "package-files": true } }).compile('@service namespace S; model Pet { name: string } @route("/things") interface Things { @get get(): Pet; }');
-  const pkg = JSON.parse(outputs["package.json"]!) as Record<string, any>;
+  const { outputs } = await nextjs(
+    { "client-style": style },
+    { features: { zod: true, "package-files": true } },
+  ).compile('@service namespace S; model Pet { name: string } @route("/things") interface Things { @get get(): Pet; }');
+  const pkg = JSON.parse(outputs["package.json"]) as Record<string, any>;
   expect(Object.keys(pkg["dependencies"])).toContain("zod");
   expect(Object.keys(pkg["peerDependencies"])).toEqual(["@tanstack/react-query", "react"]);
-  const { compilerOptions } = JSON.parse(outputs["tsconfig.json"]!) as { compilerOptions: Record<string, unknown> };
+  const { compilerOptions } = JSON.parse(outputs["tsconfig.json"]) as { compilerOptions: Record<string, unknown> };
   const { rootDir: _, outDir: __, declaration: ___, ...options } = compilerOptions;
   expect(typecheck(outputs, options)).toBe("");
   expect(outputs[(pkg["main"] as string).replace("./dist/", "").replace(/js$/, "ts")]).toBeDefined();

@@ -1,5 +1,11 @@
-import { metaBoolean, resolveMeta, type ConstraintsIR, type PropertyIR, type TypeRef } from "@abhigyakrishna/tspgen-core";
 import type { Program } from "@typespec/compiler";
+import {
+  metaBoolean,
+  resolveMeta,
+  type ConstraintsIR,
+  type PropertyIR,
+  type TypeRef,
+} from "@abhigyakrishna/tspgen-core";
 import { kotlinString } from "../kotlin-string.js";
 import { boundChecks } from "./bounds.js";
 import type { KtProperty, KtTypeUse } from "./model.js";
@@ -31,8 +37,15 @@ function withoutScalarConstraints(c: ConstraintsIR, ref: TypeRef): ConstraintsIR
  */
 export function propertyChecks(ctx: CheckContext, p: PropertyIR, prop: KtProperty, where: string): string[] {
   if (prop.presence) {
-    const inner = propertyChecks(ctx, p, { ...prop, presence: undefined, name: `${prop.name}.value`, type: prop.presence }, where);
-    return inner.length ? [`if (${prop.name} is OptionalValue.Present) {`, ...inner.map((line) => `    ${line}`), "}"] : [];
+    const inner = propertyChecks(
+      ctx,
+      p,
+      { ...prop, presence: undefined, name: `${prop.name}.value`, type: prop.presence },
+      where,
+    );
+    return inner.length
+      ? [`if (${prop.name} is OptionalValue.Present) {`, ...inner.map((line) => `    ${line}`), "}"]
+      : [];
   }
   const notBlank = metaBoolean(ctx.program, resolveMeta(prop.meta, "kotlin"), "notBlank", where) === true;
   let c = ctx.validation ? p.constraints : undefined;
@@ -59,7 +72,9 @@ function literalChecks(ctx: CheckContext, ref: TypeRef, expression: string, null
   const literal = ctx.defaultLiteral(ref.numericText ?? ref.value, ref, ctx.typeUse(ref));
   if (literal === undefined) return [];
   const condition = `${nullableValue ? `${expression} == null || ` : ""}${expression} == ${literal}`;
-  return [`if (!(${condition})) throw ModelCheckException(${kotlinString(`${expression} must equal ${String(ref.value)}`)})`];
+  return [
+    `if (!(${condition})) throw ModelCheckException(${kotlinString(`${expression} must equal ${String(ref.value)}`)})`,
+  ];
 }
 
 export function collectionChecks(
@@ -77,7 +92,8 @@ export function collectionChecks(
   if (!itemType) return [];
   const item = `item${depth}`;
   const scalar = element.kind === "nullable" ? element.of : element;
-  const constraints = scalar.kind === "scalar" && itemType.wrapper !== "value-class" ? scalar.custom?.constraints : undefined;
+  const constraints =
+    scalar.kind === "scalar" && itemType.wrapper !== "value-class" ? scalar.custom?.constraints : undefined;
   const underlying = itemType.underlying;
   const value = itemType.wrapper === "value-class" ? `${item}.value` : item;
   const checks = constraintChecks(
@@ -121,12 +137,16 @@ export function constraintChecks(
     } else if (c.minLength !== undefined) {
       add(`${name}.length >= ${c.minLength}`, `${label} must be at least ${c.minLength} characters`);
     }
-    if (c.maxLength !== undefined) add(`${name}.length <= ${c.maxLength}`, `${label} must be at most ${c.maxLength} characters`);
-    if (c.pattern !== undefined) add(`Regex(${kotlinString(c.pattern)}).containsMatchIn(${name})`, `${label} must match ${c.pattern}`);
+    if (c.maxLength !== undefined)
+      add(`${name}.length <= ${c.maxLength}`, `${label} must be at most ${c.maxLength} characters`);
+    if (c.pattern !== undefined)
+      add(`Regex(${kotlinString(c.pattern)}).containsMatchIn(${name})`, `${label} must match ${c.pattern}`);
   }
   if (base.startsWith("List<")) {
-    if (c.minItems !== undefined) add(`${name}.size >= ${c.minItems}`, `${label} must have at least ${items(c.minItems)}`);
-    if (c.maxItems !== undefined) add(`${name}.size <= ${c.maxItems}`, `${label} must have at most ${items(c.maxItems)}`);
+    if (c.minItems !== undefined)
+      add(`${name}.size >= ${c.minItems}`, `${label} must have at least ${items(c.minItems)}`);
+    if (c.maxItems !== undefined)
+      add(`${name}.size <= ${c.maxItems}`, `${label} must have at most ${items(c.maxItems)}`);
   }
   for (const check of boundChecks(name, label, c, type)) add(check.condition, check.message);
   return out;

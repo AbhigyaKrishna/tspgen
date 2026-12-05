@@ -19,7 +19,15 @@ import type {
 } from "@abhigyakrishna/tspgen-typescript";
 import { names } from "./names.js";
 import type { ExpressRoute } from "./paths.js";
-import { bigKind, dateParamSchema, isBigIntStringParam, isDateParam, itemText, paramKind, type SchemaDialect } from "./schema.js";
+import {
+  bigKind,
+  dateParamSchema,
+  isBigIntStringParam,
+  isDateParam,
+  itemText,
+  paramKind,
+  type SchemaDialect,
+} from "./schema.js";
 import { acceptParam, literalHeader } from "./shared-routes.js";
 
 export type PlanIR = TsIR & { modelsPrefix?: string; dialect?: SchemaDialect };
@@ -63,7 +71,7 @@ const str = (value: string) => JSON.stringify(value);
 export const key = (name: string) => (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : str(name));
 
 function where(p: TsParam): string {
-  return p.location + " parameter '" + p.wireName + "'";
+  return `${p.location} parameter '${p.wireName}'`;
 }
 
 export function hoistSchema(expr: string, c: RouteCtx): string {
@@ -94,8 +102,8 @@ function isJsonContentType(contentType: string | undefined): boolean {
 
 function statusCondition(codes: StatusCodes, ref: string): string {
   if (isDefaultStatus(codes)) return "true";
-  if (isFixedStatus(codes)) return ref + " === " + codes;
-  return ref + " >= " + codes.start + " && " + ref + " <= " + codes.end;
+  if (isFixedStatus(codes)) return `${ref} === ${codes}`;
+  return `${ref} >= ${codes.start} && ${ref} <= ${codes.end}`;
 }
 
 /** Whether the operation responds with server-sent events (alone or as a result variant). */
@@ -106,43 +114,57 @@ export function streamsEvents(op: TsOperation): boolean {
 
 /** A single server-sent event stream: its events may carry `id` / `retry` (SseFields). */
 export function singleEvents(op: TsOperation): boolean {
-  return op.result.kind === "single" && op.result.stream !== undefined && (op.result.stream.protocol === undefined || op.result.stream.protocol === "sse");
+  return (
+    op.result.kind === "single" &&
+    op.result.stream !== undefined &&
+    (op.result.stream.protocol === undefined || op.result.stream.protocol === "sse")
+  );
 }
 
 /** A multipart descriptor: `[{ name, key?, kind, multi, optional?, decode?, contentType?, schema? }, …]`. */
 function partsExpr(parts: readonly TsPart[], c: RouteCtx, read: boolean, op?: TsOperation): string {
-  return "[" + parts.map((p) => {
-    const fields = ["name: " + str(p.name)];
-    if (p.key !== p.name) fields.push("key: " + str(p.key));
-    fields.push("kind: " + str(p.kind), "multi: " + p.multi);
-    if (p.optional) fields.push("optional: true");
-    const d = c.ir.dialect;
-    const date = read && d !== undefined && p.type.date === true;
-    if (date && p.kind === "text") {
-      if (p.type.dateWire === "unixTimestamp") fields.push("decode: \"number\"");
-    } else if (p.kind === "text" && paramKind(p.type) !== "string") fields.push("decode: " + str(paramKind(p.type)));
-    const contentType = p.contentTypes.find((t) => t !== "*/*");
-    if (contentType && p.kind !== "text") fields.push("contentType: " + str(contentType));
-    if (!read && op && d && p.type.codec && (p.kind === "json" || (p.kind === "text" && p.type.dateWire !== undefined))) {
-      c.partEncode = true;
-      fields.push("encode: (value) => " + encodeExpr(p.type, "value", op, c));
-    }
-    if (read && d && p.kind !== "file" && !(p.kind === "text" && p.type.big) && (c.validate || p.type.codec)) {
-      c.imports.push(d.base, ...d.imports(p.type));
-      fields.push("schema: " + d.schema(p.type));
-    }
-    return "{ " + fields.join(", ") + " }";
-  }).join(", ") + "]";
+  return `[${parts
+    .map((p) => {
+      const fields = [`name: ${str(p.name)}`];
+      if (p.key !== p.name) fields.push(`key: ${str(p.key)}`);
+      fields.push(`kind: ${str(p.kind)}`, `multi: ${p.multi}`);
+      if (p.optional) fields.push("optional: true");
+      const d = c.ir.dialect;
+      const date = read && d !== undefined && p.type.date === true;
+      if (date && p.kind === "text") {
+        if (p.type.dateWire === "unixTimestamp") fields.push('decode: "number"');
+      } else if (p.kind === "text" && paramKind(p.type) !== "string") fields.push(`decode: ${str(paramKind(p.type))}`);
+      const contentType = p.contentTypes.find((t) => t !== "*/*");
+      if (contentType && p.kind !== "text") fields.push(`contentType: ${str(contentType)}`);
+      if (
+        !read &&
+        op &&
+        d &&
+        p.type.codec &&
+        (p.kind === "json" || (p.kind === "text" && p.type.dateWire !== undefined))
+      ) {
+        c.partEncode = true;
+        fields.push(`encode: (value) => ${encodeExpr(p.type, "value", op, c)}`);
+      }
+      if (read && d && p.kind !== "file" && !(p.kind === "text" && p.type.big) && (c.validate || p.type.codec)) {
+        c.imports.push(d.base, ...d.imports(p.type));
+        fields.push(`schema: ${d.schema(p.type)}`);
+      }
+      return `{ ${fields.join(", ")} }`;
+    })
+    .join(", ")}]`;
 }
 
 function eventsExpr(stream: TsStream): string | undefined {
   if (!stream.events) return undefined;
-  return "[" + stream.events.map((e) => {
-    const parts = ["event: " + str(e.event), "data: " + str(e.data)];
-    if (e.literal !== undefined) parts.push("literal: " + str(e.literal));
-    if (e.terminal) parts.push("terminal: true");
-    return "{ " + parts.join(", ") + " }";
-  }).join(", ") + "]";
+  return `[${stream.events
+    .map((e) => {
+      const parts = [`event: ${str(e.event)}`, `data: ${str(e.data)}`];
+      if (e.literal !== undefined) parts.push(`literal: ${str(e.literal)}`);
+      if (e.terminal) parts.push("terminal: true");
+      return `{ ${parts.join(", ")} }`;
+    })
+    .join(", ")}]`;
 }
 
 /** The value of a JSON body as sent: encoded by its schema (codecs, `validateResponses`). */
@@ -152,13 +174,13 @@ function encodeExpr(type: TsTypeUse, ref: string, op: TsOperation, c: RouteCtx):
   c.imports.push(d.base, ...d.imports(type));
   c.use.add("encodeWith");
   const schema = hoistSchema(d.schema(type), c);
-  return "encodeWith(" + schema + ", " + ref + ", " + Boolean(type.codec) + ", validateResponses, " + str(op.id) + ")";
+  return `encodeWith(${schema}, ${ref}, ${Boolean(type.codec)}, validateResponses, ${str(op.id)})`;
 }
 
 /** The XML document of a body (encoded by its schema first). */
 function xmlExpr(xml: string, type: TsTypeUse, ref: string, op: TsOperation, c: RouteCtx): string {
   c.imports.push(xmlImport(c.ir, "encodeXml"));
-  return "encodeXml(" + str(xml) + ", " + encodeExpr(type, ref, op, c) + ")";
+  return `encodeXml(${str(xml)}, ${encodeExpr(type, ref, op, c)})`;
 }
 
 function xmlImport(ir: PlanIR, name: string): TsImport {
@@ -176,23 +198,30 @@ function sendLine(
   extra: { stream?: TsStream; parts?: readonly TsPart[]; xml?: string } = {},
 ): string {
   c.use.add("send");
-  const ct = contentType && !(kind === "json" && contentType === "application/json") && !(kind === "sse" && contentType === "text/event-stream") ? str(contentType) : "undefined";
+  const ct =
+    contentType &&
+    !(kind === "json" && contentType === "application/json") &&
+    !(kind === "sse" && contentType === "text/event-stream")
+      ? str(contentType)
+      : "undefined";
   const options: string[] = [];
-  if (kind === "jsonl" && extra.stream && c.ir.dialect) options.push("encode: (item) => " + encodeExpr(extra.stream.type, "item", op, c));
+  if (kind === "jsonl" && extra.stream && c.ir.dialect)
+    options.push(`encode: (item) => ${encodeExpr(extra.stream.type, "item", op, c)}`);
   if (kind === "sse" && extra.stream) {
     const events = eventsExpr(extra.stream);
     if (events) {
-      options.push("events: " + events);
-      if (c.ir.dialect) options.push("encode: (item) => " + encodeExpr(extra.stream.type, "item", op, c));
+      options.push(`events: ${events}`);
+      if (c.ir.dialect) options.push(`encode: (item) => ${encodeExpr(extra.stream.type, "item", op, c)}`);
     }
   }
-  if (kind === "multipart") options.push("parts: " + partsExpr(extra.parts ?? [], c, false, op));
-  if (extra.xml !== undefined && type) return "return send(res, " + status + ", \"xml\", " + xmlExpr(extra.xml, type, ref, op, c) + ", " + str(contentType ?? "application/xml") + ");";
+  if (kind === "multipart") options.push(`parts: ${partsExpr(extra.parts ?? [], c, false, op)}`);
+  if (extra.xml !== undefined && type)
+    return `return send(res, ${status}, "xml", ${xmlExpr(extra.xml, type, ref, op, c)}, ${str(contentType ?? "application/xml")});`;
   const value = kind === "json" && type ? encodeExpr(type, ref, op, c) : ref;
   const args = ["res", status, str(kind), value];
   if (ct !== "undefined" || options.length > 0) args.push(ct);
-  if (options.length > 0) args.push("{ " + options.join(", ") + " }");
-  return "return send(" + args.join(", ") + ");";
+  if (options.length > 0) args.push(`{ ${options.join(", ")} }`);
+  return `return send(${args.join(", ")});`;
 }
 
 function variantLines(v: TsResultVariant, op: TsOperation, c: RouteCtx): string[] {
@@ -200,37 +229,43 @@ function variantLines(v: TsResultVariant, op: TsOperation, c: RouteCtx): string[
   const lines = v.headers.map((h) => {
     c.use.add("setHeader");
     const kind = h.type.dateWire === "rfc7231" ? "string" : paramKind(h.type);
-    return "setHeader(res, " + str(h.wireName) + ", result.headers?.[" + str(h.name) + "]" + (kind === "string" ? "" : ", " + str(kind)) + ");";
+    return `setHeader(res, ${str(h.wireName)}, result.headers?.[${str(h.name)}]${kind === "string" ? "" : `, ${str(kind)}`});`;
   });
   if (!v.body) {
-    lines.push("res.status(" + status + ").end();", "return;");
+    lines.push(`res.status(${status}).end();`, "return;");
     return lines;
   }
   const kind = bodyKind(v.read, v.stream);
-  const ref = kind === "json" ? "result.body as " + v.body.text : "result.body";
-  lines.push(sendLine(v.body, status, kind, ref, v.contentType, op, c, { ...(v.xml !== undefined ? { xml: v.xml } : {}), ...(v.stream ? { stream: v.stream } : {}), ...(v.parts ? { parts: v.parts } : {}) }));
+  const ref = kind === "json" ? `result.body as ${v.body.text}` : "result.body";
+  lines.push(
+    sendLine(v.body, status, kind, ref, v.contentType, op, c, {
+      ...(v.xml !== undefined ? { xml: v.xml } : {}),
+      ...(v.stream ? { stream: v.stream } : {}),
+      ...(v.parts ? { parts: v.parts } : {}),
+    }),
+  );
   return lines;
 }
 
 /** The runtime expression reading a parameter's raw value(s). */
 function rawExpr(p: TsParam, list: boolean, route: ExpressRoute, use: Set<string>): string {
-  const wire = str(p.location === "path" ? route.groups.get(p.wireName) ?? p.wireName : p.wireName);
+  const wire = str(p.location === "path" ? (route.groups.get(p.wireName) ?? p.wireName) : p.wireName);
   if (p.location === "path" && !route.groups.has(p.wireName)) return "undefined";
   const reader = { path: "pathParam", query: "queryParam", header: "headerParam", cookie: "cookieParam" }[p.location];
   if (!list) {
     use.add(reader);
-    return reader + "(req, " + wire + ")";
+    return `${reader}(req, ${wire})`;
   }
   if (p.location === "query" && p.explode && p.delimiter === undefined) {
     use.add("queryParams");
-    return "queryParams(req, " + wire + ")";
+    return `queryParams(req, ${wire})`;
   }
   if (p.location === "header" && p.delimiter === undefined) {
     use.add("headerList");
-    return "headerList(req, " + wire + ")";
+    return `headerList(req, ${wire})`;
   }
   use.add(reader).add("split");
-  return "split(" + reader + "(req, " + wire + "), " + str(p.delimiter ?? ",") + ")";
+  return `split(${reader}(req, ${wire}), ${str(p.delimiter ?? ",")})`;
 }
 
 function decodeExpr(p: TsParam, route: ExpressRoute, use: Set<string>, schemaCheck: boolean): string {
@@ -239,7 +274,9 @@ function decodeExpr(p: TsParam, route: ExpressRoute, use: Set<string>, schemaChe
     use.add("decodeList");
     let kind: string;
     if (item === "globalThis.Date") {
-      kind = /\bunixTimestampCodec\b|value \* 1000/.test(p.type.schema + " " + (p.type.effectSchema ?? "")) ? "unixDate" : "date";
+      kind = /\bunixTimestampCodec\b|value \* 1000/.test(`${p.type.schema} ${p.type.effectSchema ?? ""}`)
+        ? "unixDate"
+        : "date";
     } else if (schemaCheck && isBigIntStringParam(p)) {
       kind = "integer";
     } else if ((item === "bigint" || item === "string") && p.type.codec) {
@@ -247,18 +284,19 @@ function decodeExpr(p: TsParam, route: ExpressRoute, use: Set<string>, schemaChe
     } else {
       kind = paramKind(item);
     }
-    return "decodeList(" + rawExpr(p, true, route, use) + ", " + str(kind) + ", " + str(where(p)) + ", " + !p.optional + ")";
+    return `decodeList(${rawExpr(p, true, route, use)}, ${str(kind)}, ${str(where(p))}, ${!p.optional})`;
   }
   use.add("decodeParam");
   const kind = schemaCheck && isBigIntStringParam(p) ? "integer" : paramKind(p.type, p.json);
-  return "decodeParam(" + rawExpr(p, false, route, use) + ", " + str(kind) + ", " + str(where(p)) + ", " + !p.optional + ")";
+  return `decodeParam(${rawExpr(p, false, route, use)}, ${str(kind)}, ${str(where(p))}, ${!p.optional})`;
 }
 
 /** The media types a Content-Type parameter takes, unless it takes any string. */
 function declaredTypes(p: TsParam, op: TsOperation): string[] | undefined {
   const literals = literalHeader(p, "content-type");
   if (literals) return literals;
-  if (p.location !== "header" || p.wireName.toLowerCase() !== "content-type" || p.type.text === "string") return undefined;
+  if (p.location !== "header" || p.wireName.toLowerCase() !== "content-type" || p.type.text === "string")
+    return undefined;
   return op.body!.contentTypes ?? [op.body!.contentType];
 }
 
@@ -273,10 +311,10 @@ function paramLines(g: TsGroup, op: TsOperation, route: ExpressRoute, c: RouteCt
     const contentType = op.body ? declaredTypes(p, op) : undefined;
     if (contentType) {
       c.use.add("contentTypeParam").add("decodeParam");
-      return key(p.name) + ": decodeParam(contentTypeParam(req, " + JSON.stringify(contentType) + "), \"string\", " + str(where(p)) + ", " + !p.optional + ")";
+      return `${key(p.name)}: decodeParam(contentTypeParam(req, ${JSON.stringify(contentType)}), "string", ${str(where(p))}, ${!p.optional})`;
     }
-    if (accept?.length === 1) return key(p.name) + ": " + str(accept[0]!);
-    return key(p.name) + ": " + decodeExpr(p, route, c.use, c.validate && d !== undefined);
+    if (accept?.length === 1) return `${key(p.name)}: ${str(accept[0])}`;
+    return `${key(p.name)}: ${decodeExpr(p, route, c.use, c.validate && d !== undefined)}`;
   });
   if (needsCheck && d) {
     const schema = names.paramsSchema(g, op);
@@ -290,29 +328,36 @@ function paramLines(g: TsGroup, op: TsOperation, route: ExpressRoute, c: RouteCt
         inner = d.schema(p.type);
         c.imports.push(...d.imports(p.type));
       }
-      return key(p.name) + ": " + (p.optional ? d.optional(inner) : inner);
+      return `${key(p.name)}: ${p.optional ? d.optional(inner) : inner}`;
     });
-    c.hoisted.push("const " + schema + " = " + d.object(props) + ";");
+    c.hoisted.push(`const ${schema} = ${d.object(props)};`);
     c.imports.push(d.base);
     c.use.add("check");
-    return ["const input = check(" + schema + ", {", ...fields.map((f) => "  " + f + ","), "}, \"request parameters\");"];
+    return [`const input = check(${schema}, {`, ...fields.map((f) => `  ${f},`), '}, "request parameters");'];
   }
-  return ["const input = {", ...fields.map((f) => "  " + f + ","), "} as Omit<" + names.params(g, op) + ", " + str(op.body?.name ?? "") + ">;"];
+  return [
+    "const input = {",
+    ...fields.map((f) => `  ${f},`),
+    `} as Omit<${names.params(g, op)}, ${str(op.body?.name ?? "")}>;`,
+  ];
 }
 
 /** Parser middleware and the expression reading the body. */
 function bodyRead(g: TsGroup, op: TsOperation, c: RouteCtx): { middleware?: string; expr: string } {
   const body = op.body!;
   const { ir, use } = c;
-  const bodyWhere = "\"request body\"";
+  const bodyWhere = '"request body"';
   c.imports.push(...body.type.imports);
   const opt = body.optional ? " | undefined" : "";
   if (body.kind === "multipart") {
     use.add("multipartBody");
     const descriptor = names.partsConst(g, op);
-    c.hoisted.push("const " + descriptor + ": PartSpec[] = " + partsExpr(body.parts ?? [], c, true) + ";");
+    c.hoisted.push(`const ${descriptor}: PartSpec[] = ${partsExpr(body.parts ?? [], c, true)};`);
     c.types.add("PartSpec");
-    return { middleware: "parsers.raw", expr: "multipartBody(req, " + descriptor + ", " + bodyWhere + ", " + !body.optional + ") as unknown as " + body.type.text + opt };
+    return {
+      middleware: "parsers.raw",
+      expr: `multipartBody(req, ${descriptor}, ${bodyWhere}, ${!body.optional}) as unknown as ${body.type.text}${opt}`,
+    };
   }
   if (body.jsonLines) {
     use.add("jsonLinesBody");
@@ -322,53 +367,64 @@ function bodyRead(g: TsGroup, op: TsOperation, c: RouteCtx): { middleware?: stri
       c.imports.push(d.base, ...d.imports(item));
       use.add("check");
       const schema = hoistSchema(d.schema(item), c);
-      return { expr: "jsonLinesBody(req, (item, where) => check(" + schema + ", item, where)) as AsyncIterable<" + item.text + ">" };
+      return {
+        expr: `jsonLinesBody(req, (item, where) => check(${schema}, item, where)) as AsyncIterable<${item.text}>`,
+      };
     }
-    return { expr: "jsonLinesBody(req) as AsyncIterable<" + item.text + ">" };
+    return { expr: `jsonLinesBody(req) as AsyncIterable<${item.text}>` };
   }
   if (body.rawStream) {
     use.add("rawStreamBody");
-    return { expr: "rawStreamBody(req, " + str(body.rawStream) + ")" };
+    return { expr: `rawStreamBody(req, ${str(body.rawStream)})` };
   }
   if (body.kind === "file" || body.binary) {
     use.add("rawBody").add("requestBody");
-    const read = "rawBody(req, " + (body.kind === "file") + ")";
-    return { middleware: "parsers.raw", expr: "(requestBody(req, " + bodyWhere + ", " + !body.optional + "), " + read + " as " + body.type.text + opt + ")" };
+    const read = `rawBody(req, ${body.kind === "file"})`;
+    return {
+      middleware: "parsers.raw",
+      expr: `(requestBody(req, ${bodyWhere}, ${!body.optional}), ${read} as ${body.type.text}${opt})`,
+    };
   }
   if (body.xml !== undefined) {
     use.add("xmlBody");
     c.imports.push(xmlImport(ir, "decodeXml"));
-    const read = "xmlBody(req, (text) => decodeXml(" + str(body.xml) + ", text), " + bodyWhere + ", " + !body.optional + ")";
+    const read = `xmlBody(req, (text) => decodeXml(${str(body.xml)}, text), ${bodyWhere}, ${!body.optional})`;
     const d = ir.dialect;
     if (d && (c.validate || body.type.codec)) {
       c.imports.push(d.base, ...d.imports(body.type));
       use.add("check");
       const schema = hoistSchema(body.optional ? d.optional(d.schema(body.type)) : d.schema(body.type), c);
-      return { middleware: "parsers.xml", expr: "check(" + schema + ", " + read + ", " + bodyWhere + ")" + (d.lib === "effect" ? " as " + body.type.text + opt : "") };
+      return {
+        middleware: "parsers.xml",
+        expr: `check(${schema}, ${read}, ${bodyWhere})${d.lib === "effect" ? ` as ${body.type.text}${opt}` : ""}`,
+      };
     }
-    return { middleware: "parsers.xml", expr: read + " as " + body.type.text + opt };
+    return { middleware: "parsers.xml", expr: `${read} as ${body.type.text}${opt}` };
   }
   if (body.text || !isJsonContentType(body.contentType)) {
     use.add("requestBody").add("decodeParam");
     for (const type of body.contentTypes ?? [body.contentType]) {
-      const media = type.split(";")[0]!.trim().toLowerCase();
+      const media = type.split(";")[0].trim().toLowerCase();
       if (!media.startsWith("text/")) (c.textTypes ??= new Set()).add(media);
     }
     return {
       middleware: "parsers.text",
-      expr: "decodeParam(requestBody(req, " + bodyWhere + ", " + !body.optional + ") as string | undefined, " + str(paramKind(body.type)) + ", " + bodyWhere + ", " + !body.optional + ") as " + body.type.text + opt,
+      expr: `decodeParam(requestBody(req, ${bodyWhere}, ${!body.optional}) as string | undefined, ${str(paramKind(body.type))}, ${bodyWhere}, ${!body.optional}) as ${body.type.text}${opt}`,
     };
   }
   use.add("requestBody");
-  const raw = "requestBody(req, " + bodyWhere + ", " + !body.optional + ")";
+  const raw = `requestBody(req, ${bodyWhere}, ${!body.optional})`;
   const d = ir.dialect;
   if (d && (c.validate || body.type.codec)) {
     c.imports.push(d.base, ...d.imports(body.type));
     use.add("check");
     const schema = hoistSchema(body.optional ? d.optional(d.schema(body.type)) : d.schema(body.type), c);
-    return { middleware: "parsers.json", expr: "check(" + schema + ", " + raw + ", " + bodyWhere + ")" + (d.lib === "effect" ? " as " + body.type.text + opt : "") };
+    return {
+      middleware: "parsers.json",
+      expr: `check(${schema}, ${raw}, ${bodyWhere})${d.lib === "effect" ? ` as ${body.type.text}${opt}` : ""}`,
+    };
   }
-  return { middleware: "parsers.json", expr: raw + " as " + body.type.text + opt };
+  return { middleware: "parsers.json", expr: `${raw} as ${body.type.text}${opt}` };
 }
 
 /** `requireApiVersion` (400 unless the request carries the served version), unless the operation declares the parameter itself. */
@@ -382,65 +438,97 @@ function authLine(op: TsOperation, auth: ServerAuth | undefined, c: RouteCtx, ct
   const alternatives = auth?.alternatives(op);
   if (alternatives === undefined) return [];
   c.use.add("authorize");
-  return ["await authorize(" + ctx + ", " + alternatives + ", options.auth);"];
+  return [`await authorize(${ctx}, ${alternatives}, options.auth);`];
 }
 
 function routeArg(route: ExpressRoute): string {
-  return route.path !== undefined ? str(route.path) : "/" + route.regex + "/";
+  return route.path !== undefined ? str(route.path) : `/${route.regex}/`;
 }
 
-export function httpRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: ServerAuth | undefined, c: RouteCtx, when?: string): Route {
-  const lines: string[] = [...authLine(op, auth, c, "ctx"), ...versionLine(op, c), ...paramLines(g, op, route, c, when !== undefined)];
+export function httpRoute(
+  g: TsGroup,
+  op: TsOperation,
+  route: ExpressRoute,
+  auth: ServerAuth | undefined,
+  c: RouteCtx,
+  when?: string,
+): Route {
+  const lines: string[] = [
+    ...authLine(op, auth, c, "ctx"),
+    ...versionLine(op, c),
+    ...paramLines(g, op, route, c, when !== undefined),
+  ];
   const errors = xmlErrors(op, c);
-  if (errors !== undefined) lines.unshift("xmlErrors(res, " + errors + ");");
-  const handler = "handlers." + names.groupProperty(g) + "." + op.name;
+  if (errors !== undefined) lines.unshift(`xmlErrors(res, ${errors});`);
+  const handler = `handlers.${names.groupProperty(g)}.${op.name}`;
   let middleware: string | undefined;
   let bodyExpr: string | undefined;
   if (op.body) ({ middleware, expr: bodyExpr } = bodyRead(g, op, c));
   const args: string[] = [];
   if (op.params.length > 0 || op.body) {
-    const parts = [...(op.params.length > 0 ? ["...input"] : []), ...(op.body ? [key(op.body.name) + ": " + bodyExpr] : [])];
-    lines.push("const params: " + names.params(g, op) + " = { " + parts.join(", ") + " };");
+    const parts = [
+      ...(op.params.length > 0 ? ["...input"] : []),
+      ...(op.body ? [`${key(op.body.name)}: ${bodyExpr}`] : []),
+    ];
+    lines.push(`const params: ${names.params(g, op)} = { ${parts.join(", ")} };`);
     args.push("params");
   }
   args.push("ctx");
-  const call = handler + "(" + args.join(", ") + ")";
+  const call = `${handler}(${args.join(", ")})`;
   const r = op.result;
   c.imports.push(...r.type.imports);
   if (r.kind === "single") {
     if (r.type.text === "void" && !r.stream) {
-      lines.push("await " + call + ";", "res.status(" + r.status + ").end();");
+      lines.push(`await ${call};`, `res.status(${r.status}).end();`);
     } else {
-      lines.push("const result = await " + call + ";");
+      lines.push(`const result = await ${call};`);
       const kind = bodyKind(r.read, r.stream);
-      lines.push(sendLine(r.type, String(r.status), kind, "result", r.contentType, op, c, { ...(r.xml !== undefined ? { xml: r.xml } : {}), ...(r.stream ? { stream: r.stream } : {}), ...(r.parts ? { parts: r.parts } : {}) }));
+      lines.push(
+        sendLine(r.type, String(r.status), kind, "result", r.contentType, op, c, {
+          ...(r.xml !== undefined ? { xml: r.xml } : {}),
+          ...(r.stream ? { stream: r.stream } : {}),
+          ...(r.parts ? { parts: r.parts } : {}),
+        }),
+      );
     }
   } else {
-    c.imports.push(...r.decl.variants.flatMap((v) => [...(v.body?.imports ?? []), ...v.headers.flatMap((h) => h.type.imports)]));
-    lines.push("const result = (await " + call + ") as { status: number; body?: unknown; headers?: Record<string, unknown> };");
+    c.imports.push(
+      ...r.decl.variants.flatMap((v) => [...(v.body?.imports ?? []), ...v.headers.flatMap((h) => h.type.imports)]),
+    );
+    lines.push(
+      `const result = (await ${call}) as { status: number; body?: unknown; headers?: Record<string, unknown> };`,
+    );
     const variants = r.decl.variants;
     variants.forEach((v, i) => {
       let cond = statusCondition(v.statusCodes, "result.status");
       const later = variants.slice(i + 1).some((w) => statusCondition(w.statusCodes, "result.status") === cond);
       if (later && v.body) {
         c.use.add("bodyIs");
-        const shape = "bodyIs(result.body, " + str(bodyKind(v.read, v.stream)) + ")";
-        cond = cond === "true" ? shape : cond + " && " + shape;
+        const shape = `bodyIs(result.body, ${str(bodyKind(v.read, v.stream))})`;
+        cond = cond === "true" ? shape : `${cond} && ${shape}`;
       }
       const inner = variantLines(v, op, c);
       if (cond === "true") lines.push(...inner);
-      else lines.push("if (" + cond + ") {", ...inner.map((l) => "  " + l), "}");
+      else lines.push(`if (${cond}) {`, ...inner.map((l) => `  ${l}`), "}");
     });
     if (!variants.some((v) => isDefaultStatus(v.statusCodes))) {
       c.use.add("undeclaredStatus");
-      lines.push("undeclaredStatus(res, result.status, " + str(op.id) + ");");
+      lines.push(`undeclaredStatus(res, result.status, ${str(op.id)});`);
     }
   }
   if (c.otel) c.use.add("serverSpan").add("inSpan");
   const routeHandler = c.otel ? "inSpan(async (req, res) => {" : "async (req, res) => {";
-  const header = "router." + op.verb + "(" + routeArg(route) + ", " + [...(when !== undefined ? [when] : []), ...(c.otel ? ["serverSpan(" + str(op.path) + ")"] : []), ...(middleware ? [middleware] : []), routeHandler].join(", ");
-  const ctxFields = "req, res" + (streamsEvents(op) ? ", lastEventId: req.get(\"last-event-id\")" : "");
-  return { route, lines: [header, "  const ctx: HandlerContext = { " + ctxFields + " };", ...lines.map((l) => "  " + l), c.otel ? "}));" : "});"] };
+  const header = `router.${op.verb}(${routeArg(route)}, ${[...(when !== undefined ? [when] : []), ...(c.otel ? [`serverSpan(${str(op.path)})`] : []), ...(middleware ? [middleware] : []), routeHandler].join(", ")}`;
+  const ctxFields = `req, res${streamsEvents(op) ? ', lastEventId: req.get("last-event-id")' : ""}`;
+  return {
+    route,
+    lines: [
+      header,
+      `  const ctx: HandlerContext = { ${ctxFields} };`,
+      ...lines.map((l) => `  ${l}`),
+      c.otel ? "}));" : "});",
+    ],
+  };
 }
 
 /** The operation's XML error bodies, as ErrorEncoders; undefined without any. */
@@ -449,32 +537,42 @@ function xmlErrors(op: TsOperation, c: RouteCtx): string | undefined {
   if (errors.length === 0) return undefined;
   c.use.add("xmlErrors");
   c.imports.push(xmlImport(c.ir, "encodeXml"));
-  const encoders = [...new Map(errors.map((e) => {
-    c.imports.push(...e.errorClass.imports.map((i) => ({ ...i, typeOnly: false })));
-    const d = c.ir.dialect;
-    let ref = "body";
-    if (d && e.body!.codec) {
-      c.imports.push(d.base, ...d.imports(e.body!), ...e.body!.imports);
-      ref = d.encode(hoistSchema(d.schema(e.body!), c), "body as " + e.body!.text);
-    }
-    return [e.errorClass.text, "[" + e.errorClass.text + ", (body) => encodeXml(" + str(e.xml!) + ", " + ref + ")]"] as const;
-  })).values()];
-  return "[" + encoders.join(", ") + "], " + str(errors[0]!.contentType ?? "application/xml");
+  const encoders = [
+    ...new Map(
+      errors.map((e) => {
+        c.imports.push(...e.errorClass.imports.map((i) => ({ ...i, typeOnly: false })));
+        const d = c.ir.dialect;
+        let ref = "body";
+        if (d && e.body!.codec) {
+          c.imports.push(d.base, ...d.imports(e.body!), ...e.body!.imports);
+          ref = d.encode(hoistSchema(d.schema(e.body!), c), `body as ${e.body!.text}`);
+        }
+        return [e.errorClass.text, `[${e.errorClass.text}, (body) => encodeXml(${str(e.xml!)}, ${ref})]`] as const;
+      }),
+    ).values(),
+  ];
+  return `[${encoders.join(", ")}], ${str(errors[0].contentType ?? "application/xml")}`;
 }
 
-export function socketRoute(g: TsGroup, op: TsOperation, route: ExpressRoute, auth: ServerAuth | undefined, c: RouteCtx): Route {
+export function socketRoute(
+  g: TsGroup,
+  op: TsOperation,
+  route: ExpressRoute,
+  auth: ServerAuth | undefined,
+  c: RouteCtx,
+): Route {
   const lines = [...authLine(op, auth, c, "ctx"), ...versionLine(op, c), ...paramLines(g, op, route, c)];
   const args = op.params.length > 0 ? ["params", "socket", "ctx"] : ["socket", "ctx"];
-  if (op.params.length > 0) lines.push("const params: " + names.params(g, op) + " = { ...input };");
-  lines.push("return (socket) => handlers." + names.groupProperty(g) + "." + op.name + "(" + args.join(", ") + ");");
+  if (op.params.length > 0) lines.push(`const params: ${names.params(g, op)} = { ...input };`);
+  lines.push(`return (socket) => handlers.${names.groupProperty(g)}.${op.name}(${args.join(", ")});`);
   return {
     route,
     lines: [
       "{",
-      "  pattern: /" + route.regex + "/,",
+      `  pattern: /${route.regex}/,`,
       "  prepare: async (req) => {",
       "    const ctx: UpgradeContext = { req };",
-      ...lines.map((l) => "    " + l),
+      ...lines.map((l) => `    ${l}`),
       "  },",
       "},",
     ],

@@ -1,5 +1,5 @@
-import { decoratorArg } from "@abhigyakrishna/tspgen-kotlin";
 import type { ApiIR, ConstraintsIR, ModelIR, PropertyIR, TypeIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import { decoratorArg } from "@abhigyakrishna/tspgen-kotlin";
 
 /** Why a type has no sample value. */
 export class NoSample extends Error {}
@@ -12,7 +12,10 @@ const DATE = "2024-01-01";
 export class Samples {
   private readonly types: Map<string, TypeIR>;
 
-  constructor(api: ApiIR, private readonly preciseNumbers: boolean) {
+  constructor(
+    api: ApiIR,
+    private readonly preciseNumbers: boolean,
+  ) {
     this.types = new Map(api.types.map((t) => [t.id, t]));
   }
 
@@ -45,17 +48,20 @@ export class Samples {
   }
 
   private scalar(ref: Extract<TypeRef, { kind: "scalar" }>, c: ConstraintsIR): string {
-    if (decoratorArg(ref.custom?.decorators, "Kotlin.type")) throw new NoSample(`the scalar ${ref.custom!.name} has a custom Kotlin type`);
+    if (decoratorArg(ref.custom?.decorators, "Kotlin.type"))
+      throw new NoSample(`the scalar ${ref.custom!.name} has a custom Kotlin type`);
     const { name } = ref;
     const encoding = ref.wireEncoding?.name;
     const quoted = ref.wireEncoding?.type === "string" || ref.encoding === "string";
-    if (name === "string" || name === "url") return JSON.stringify(sampleString(c, ref.custom?.format ?? (name === "url" ? "url" : undefined)));
+    if (name === "string" || name === "url")
+      return JSON.stringify(sampleString(c, ref.custom?.format ?? (name === "url" ? "url" : undefined)));
     if (name === "boolean") return quoted ? '"true"' : "true";
     if (name === "bytes") return JSON.stringify("c2FtcGxl");
     const bound = c.scalarBounds?.minValue ?? c.scalarBounds?.maxValue;
     if (name === "utcDateTime" || name === "offsetDateTime") {
       const instant = new Date(bound ?? `${DATE}T00:00:00Z`);
-      if (encoding === "unixTimestamp") return quoted ? `"${Math.floor(instant.getTime() / 1000)}"` : String(Math.floor(instant.getTime() / 1000));
+      if (encoding === "unixTimestamp")
+        return quoted ? `"${Math.floor(instant.getTime() / 1000)}"` : String(Math.floor(instant.getTime() / 1000));
       if (encoding === "rfc7231") return JSON.stringify(instant.toUTCString());
       return JSON.stringify(bound ?? `${DATE}T00:00:00Z`);
     }
@@ -68,7 +74,7 @@ export class Samples {
       return quoted ? `"${value}"` : value;
     }
     const number = sampleNumber(c, /^(u?int|integer|safeint)/.test(name));
-    const asText = quoted || (/^decimal/.test(name) && !this.preciseNumbers);
+    const asText = quoted || (name.startsWith("decimal") && !this.preciseNumbers);
     return asText ? JSON.stringify(number) : number;
   }
 
@@ -87,10 +93,13 @@ export class Samples {
           const d = type.discriminator;
           if (!d) return value;
           const tag = JSON.stringify(variant.name ?? "");
-          if (d.envelope === "object") return `{${JSON.stringify(d.property)}:${tag},${JSON.stringify(d.envelopeProperty)}:${value}}`;
+          if (d.envelope === "object")
+            return `{${JSON.stringify(d.property)}:${tag},${JSON.stringify(d.envelopeProperty)}:${value}}`;
           const own = JSON.parse(value) as Record<string, unknown>;
           if (d.property in own) return value;
-          return value === "{}" ? `{${JSON.stringify(d.property)}:${tag}}` : `{${JSON.stringify(d.property)}:${tag},${value.slice(1)}`;
+          return value === "{}"
+            ? `{${JSON.stringify(d.property)}:${tag}}`
+            : `{${JSON.stringify(d.property)}:${tag},${value.slice(1)}`;
         } catch (error) {
           failure = error;
         }
@@ -98,7 +107,9 @@ export class Samples {
       throw failure instanceof NoSample ? failure : new NoSample(`the union ${type.name} is empty`);
     }
     const args = ref.args?.map((arg) => substitute(arg, env));
-    const inner: Env = Object.fromEntries((type.typeParameters ?? []).map((p, i) => [p, args?.[i] ?? { kind: "unknown" as const }]));
+    const inner: Env = Object.fromEntries(
+      (type.typeParameters ?? []).map((p, i) => [p, args?.[i] ?? { kind: "unknown" as const }]),
+    );
     return this.model(type, inner, inside);
   }
 
@@ -111,9 +122,21 @@ export class Samples {
     if (model.discriminator) {
       // A concrete subtype: one that is not a discriminated base itself.
       for (const type of this.types.values()) {
-        if (type.kind !== "model" || type === model || type.discriminator || !this.chain(type).includes(model) || open.includes(type.id)) continue;
+        if (
+          type.kind !== "model" ||
+          type === model ||
+          type.discriminator ||
+          !this.chain(type).includes(model) ||
+          open.includes(type.id)
+        )
+          continue;
         const tag = Object.entries(model.discriminator.mapping).find(([, id]) => id === type.id)?.[0];
-        return this.properties(type, env, [...open, type.id], tag === undefined ? undefined : { property: model.discriminator.property, value: tag });
+        return this.properties(
+          type,
+          env,
+          [...open, type.id],
+          tag === undefined ? undefined : { property: model.discriminator.property, value: tag },
+        );
       }
       throw new NoSample(`${model.name} has no concrete subtype`);
     }
@@ -121,22 +144,34 @@ export class Samples {
     return this.properties(model, env, open);
   }
 
-  private properties(model: ModelIR, env: Env, open: readonly string[], tag?: { property: string; value: string }): string {
+  private properties(
+    model: ModelIR,
+    env: Env,
+    open: readonly string[],
+    tag?: { property: string; value: string },
+  ): string {
     const byName = new Map<string, PropertyIR>();
     const chain = this.chain(model);
     for (const m of chain) for (const p of m.properties) byName.set(p.name, p);
-    const discriminators = new Map(chain.flatMap((m) => {
-      const value = m !== model && m.discriminator ? Object.entries(m.discriminator.mapping).find(([, id]) => id === model.id)?.[0] : undefined;
-      return value === undefined ? [] : [[m.discriminator!.property, value] as const];
-    }));
+    const discriminators = new Map(
+      chain.flatMap((m) => {
+        const value =
+          m !== model && m.discriminator
+            ? Object.entries(m.discriminator.mapping).find(([, id]) => id === model.id)?.[0]
+            : undefined;
+        return value === undefined ? [] : [[m.discriminator!.property, value] as const];
+      }),
+    );
     if (tag) discriminators.set(tag.property, tag.value);
     const fields = [...byName.values()].flatMap((p) => {
       const value = discriminators.get(p.name);
       discriminators.delete(p.name);
-      if (value !== undefined && p.type.kind !== "literal") return [`${JSON.stringify(p.wireName)}:${JSON.stringify(value)}`];
+      if (value !== undefined && p.type.kind !== "literal")
+        return [`${JSON.stringify(p.wireName)}:${JSON.stringify(value)}`];
       if (p.optional) return [];
       if (p.type.kind === "nullable" && open.length > 8) return [`${JSON.stringify(p.wireName)}:null`];
-      if (decoratorArg(p.decorators, "Kotlin.type")) throw new NoSample(`${model.name}.${p.name} has a custom Kotlin type`);
+      if (decoratorArg(p.decorators, "Kotlin.type"))
+        throw new NoSample(`${model.name}.${p.name} has a custom Kotlin type`);
       return [`${JSON.stringify(p.wireName)}:${this.json(p.type, p.constraints, env, open)}`];
     });
     return `{${[...[...discriminators].map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`), ...fields].join(",")}}`;
@@ -150,7 +185,8 @@ export function text(json: string): string {
 
 function substitute(ref: TypeRef, env: Env): TypeRef {
   if (ref.kind === "typeParam") return env[ref.name] ?? ref;
-  if (ref.kind === "array" || ref.kind === "map" || ref.kind === "nullable") return { ...ref, of: substitute(ref.of, env) };
+  if (ref.kind === "array" || ref.kind === "map" || ref.kind === "nullable")
+    return { ...ref, of: substitute(ref.of, env) };
   if (ref.kind === "named" && ref.args) return { ...ref, args: ref.args.map((arg) => substitute(arg, env)) };
   return ref;
 }
@@ -175,8 +211,15 @@ function sampleNumber(c: ConstraintsIR, integer: boolean): string {
 }
 
 const FORMATS: Record<string, string> = {
-  uuid: "00000000-0000-4000-8000-000000000000", email: "user@example.com", uri: "https://example.com", url: "https://example.com",
-  hostname: "example.com", ipv4: "192.0.2.1", ipv6: "2001:db8::1", date: DATE, "date-time": `${DATE}T00:00:00Z`,
+  uuid: "00000000-0000-4000-8000-000000000000",
+  email: "user@example.com",
+  uri: "https://example.com",
+  url: "https://example.com",
+  hostname: "example.com",
+  ipv4: "192.0.2.1",
+  ipv6: "2001:db8::1",
+  date: DATE,
+  "date-time": `${DATE}T00:00:00Z`,
 };
 
 function sampleString(c: ConstraintsIR, format: string | undefined): string {
@@ -189,7 +232,8 @@ function sampleString(c: ConstraintsIR, format: string | undefined): string {
     } catch {
       throw new NoSample(`no sample for the pattern ${c.pattern}`);
     }
-    if (!pattern.test(value) || value.length < (c.minLength ?? 0) || value.length > (c.maxLength ?? Infinity)) throw new NoSample(`no sample for the pattern ${c.pattern}`);
+    if (!pattern.test(value) || value.length < (c.minLength ?? 0) || value.length > (c.maxLength ?? Infinity))
+      throw new NoSample(`no sample for the pattern ${c.pattern}`);
     return value;
   }
   if (c.maxLength !== undefined && value.length > c.maxLength) value = value.slice(0, c.maxLength);
@@ -258,7 +302,9 @@ function fromPattern(pattern: string, minLength: number): string {
     })();
     const test = new RegExp(`^[${pattern.slice(i, end)}]$`, "u");
     i = end + 1;
-    const found = [..."aA1 -_.@/:"].find((c) => test.test(c)) ?? Array.from({ length: 95 }, (_, n) => String.fromCharCode(32 + n)).find((c) => test.test(c));
+    const found =
+      "aA1 -_.@/:".split("").find((c) => test.test(c)) ??
+      Array.from({ length: 95 }, (_, n) => String.fromCharCode(32 + n)).find((c) => test.test(c));
     if (found === undefined) throw new Error("class");
     return found;
   }

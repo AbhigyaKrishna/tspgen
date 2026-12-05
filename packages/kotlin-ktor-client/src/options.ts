@@ -7,7 +7,8 @@ export const ktorClientFeatures = defineFeatures({
   },
   "ignore-unknown-keys": {
     default: true,
-    description: "Ignore response fields the models don't declare (false: they fail decoding with SerializationException).",
+    description:
+      "Ignore response fields the models don't declare (false: they fail decoding with SerializationException).",
   },
   "encode-defaults": {
     default: false,
@@ -16,7 +17,8 @@ export const ktorClientFeatures = defineFeatures({
   },
   paging: {
     default: true,
-    description: "Add <op>Pages / <op>Items Flow helpers to @list operations, following next links, continuation tokens, offsets or page indexes.",
+    description:
+      "Add <op>Pages / <op>Items Flow helpers to @list operations, following next links, continuation tokens, offsets or page indexes.",
   },
   auth: {
     default: true,
@@ -29,7 +31,8 @@ export const ktorClientFeatures = defineFeatures({
   },
   "server-url": {
     default: true,
-    description: "Generate <Service>Servers (URLs of the declared @server, with typed variables) and default the client's baseUrl to the first one when it needs no argument.",
+    description:
+      "Generate <Service>Servers (URLs of the declared @server, with typed variables) and default the client's baseUrl to the first one when it needs no argument.",
   },
   "page-links": {
     default: false,
@@ -37,7 +40,8 @@ export const ktorClientFeatures = defineFeatures({
   },
   "head-as-boolean": {
     default: false,
-    description: "HEAD operations without response headers return a Boolean: true for 2xx, false for 404; other statuses throw.",
+    description:
+      "HEAD operations without response headers return a Boolean: true for 2xx, false for 404; other statuses throw.",
   },
   "request-helpers": {
     default: false,

@@ -5,7 +5,9 @@ options:
     emitter-output-dir: "{project-root}/../generated/petstore"
     package: petstore.models
     targets:
-      - "@abhigyakrishna/tspgen-java-httpclient": { package: petstore.client, features: { retry: true, "head-as-boolean": true } }
-      - "@abhigyakrishna/tspgen-java-okhttp-client": { package: petstore.okhttp, features: { retry: true, "head-as-boolean": true } }
+      - "@abhigyakrishna/tspgen-java-httpclient":
+          { package: petstore.client, features: { retry: true, "head-as-boolean": true } }
+      - "@abhigyakrishna/tspgen-java-okhttp-client":
+          { package: petstore.okhttp, features: { retry: true, "head-as-boolean": true } }
       - "@abhigyakrishna/tspgen-java-spring-server": { package: petstore.spring, features: { mocks: true } }
       - "@abhigyakrishna/tspgen-java-jaxrs-server": { package: petstore.jaxrs, features: { mocks: true } }

@@ -16,7 +16,9 @@ describe("XML bodies", () => {
   }
 `);
     const routes = outputs[`${DIR}/PetsRoutes.kt`];
-    expect(routes).toContain('call.respondXml(HttpStatusCode.OK, "application/xml", XmlBody(XmlName("pet"), XmlShapes.pet), service.read())');
+    expect(routes).toContain(
+      'call.respondXml(HttpStatusCode.OK, "application/xml", XmlBody(XmlName("pet"), XmlShapes.pet), service.read())',
+    );
     expect(routes).toContain('val pet = call.receiveXml<Pet>(XmlBody(XmlName("pet"), XmlShapes.pet))');
     expect(outputs[`${DIR}/ServerSupport.kt`]).toContain("receiveXml");
   });
@@ -68,10 +70,14 @@ describe("label and matrix parameters", () => {
     `);
     expectDiagnosticEmpty(diagnostics);
     const routes = outputs[`${DIR}/SRoutes.kt`];
-    expect(routes).toContain('get("/a.{p}") {\n        val p = (call.parameters["p"]?.takeIf { it.isNotEmpty() }?.split(".")).required("p")');
+    expect(routes).toContain(
+      'get("/a.{p}") {\n        val p = (call.parameters["p"]?.takeIf { it.isNotEmpty() }?.split(".")).required("p")',
+    );
     expect(routes).toContain('get("/b;p={p}") {');
     expect(routes).toContain('?.split(";")?.decodePathMap<Map<String, Int>>("p", true)).required("p")');
-    expect(routes).toContain('get("/d/{p...}") {\n        val p = (call.parameters.getAll("p")?.takeIf { it.isNotEmpty() }).required("p")');
+    expect(routes).toContain(
+      'get("/d/{p...}") {\n        val p = (call.parameters.getAll("p")?.takeIf { it.isNotEmpty() }).required("p")',
+    );
   });
 });
 
@@ -89,7 +95,9 @@ describe("features.mocks", () => {
     expectDiagnosticEmpty(diagnostics);
     const mock = outputs[`${DIR}/MockSService.kt`];
     expect(mock).toContain("open class MockSService : SService {");
-    expect(mock).toContain(String.raw`{\"id\":5,\"name\":\"samp\",\"code\":\"AA-1\",\"color\":\"red\",\"at\":\"2024-01-01T00:00:00Z\"}`);
+    expect(mock).toContain(
+      String.raw`{\"id\":5,\"name\":\"samp\",\"code\":\"AA-1\",\"color\":\"red\",\"at\":\"2024-01-01T00:00:00Z\"}`,
+    );
     expect(mock).toContain("override suspend fun remove() {}");
     expect(outputs[`${DIR}/SMockServer.kt`]).toContain("fun main() {");
     expect(outputs[`${DIR}/SMockServer.kt`]).toContain("sModule(MockSService())");
@@ -114,10 +122,21 @@ describe("features.mocks", () => {
 describe("version: all", () => {
   it("gives every version its own packages", async () => {
     const Versioned = createTester(resolvePath(import.meta.dirname, ".."), {
-      libraries: ["@typespec/http", "@typespec/versioning", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-kotlin"],
-    }).importLibraries().using("Http", "Versioning");
+      libraries: [
+        "@typespec/http",
+        "@typespec/versioning",
+        "@abhigyakrishna/tspgen-core",
+        "@abhigyakrishna/tspgen-kotlin",
+      ],
+    })
+      .importLibraries()
+      .using("Http", "Versioning");
     for (const pkg of [undefined, "org.other"]) {
-      const { outputs } = await Versioned.emit("@abhigyakrishna/tspgen-kotlin", { package: "com.acme", version: "all", targets: [{ [TARGET]: pkg ? { package: pkg } : {} }] }).compile(`
+      const { outputs } = await Versioned.emit("@abhigyakrishna/tspgen-kotlin", {
+        package: "com.acme",
+        version: "all",
+        targets: [{ [TARGET]: pkg ? { package: pkg } : {} }],
+      }).compile(`
         @service @versioned(Versions) namespace S;
         enum Versions { v1, v2 }
         @get op read(): string;
@@ -134,11 +153,19 @@ describe("features.swagger-ui", () => {
   const spec = "@service namespace S; @get op read(): string;";
 
   it("serves the document and a pinned Swagger UI page", async () => {
-    const { outputs } = await server({ features: { "swagger-ui": true }, "openapi-path": "api/$x\".json", "docs-path": "/help" }).compile(spec);
+    const { outputs } = await server({
+      features: { "swagger-ui": true },
+      "openapi-path": 'api/$x".json',
+      "docs-path": "/help",
+    }).compile(spec);
     const docs = outputs[`${DIR}/SDocs.kt`];
     expect(docs).toContain("swagger-ui-dist@5.36.0");
-    expect(docs).toContain('integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc" crossorigin="anonymous"');
-    expect(docs).toContain('integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+" crossorigin="anonymous"');
+    expect(docs).toContain(
+      'integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc" crossorigin="anonymous"',
+    );
+    expect(docs).toContain(
+      'integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+" crossorigin="anonymous"',
+    );
     expect(docs).toContain('openApi: String = "api/\\$x\\".json"');
     expect(docs).toContain('docsPath: String = "/help"');
     expect(docs).toContain("url.escapeHTML()");

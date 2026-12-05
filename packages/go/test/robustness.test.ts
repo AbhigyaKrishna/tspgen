@@ -1,12 +1,14 @@
-import { createTester } from "@typespec/compiler/testing";
 import { resolve } from "node:path";
+import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { goName, sourceFileName, validJSONTagName } from "../src/naming.js";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
   libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
-}).importLibraries().using("Http");
+})
+  .importLibraries()
+  .using("Http");
 const client = resolve(import.meta.dirname, "../../go-nethttp-client/dist/index.js");
 const server = resolve(import.meta.dirname, "../../go-nethttp-server/dist/index.js");
 const module = "example.com/review/models";
@@ -16,7 +18,8 @@ const serverModule = { module: "example.com/review/server" };
 describe("Go generation robustness", () => {
   it("compiles client operations that use no models", async () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, targets: [
+      module,
+      targets: [
         { [client]: { ...clientModule, grouping: "per-interface" } },
         { [server]: { ...serverModule, grouping: "per-interface" } },
       ],
@@ -51,23 +54,28 @@ describe("Go generation robustness", () => {
 
   it("defaults typed range errors to a status inside their range", async () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, targets: [{ [server]: { ...serverModule, errors: "typed" } }],
+      module,
+      targets: [{ [server]: { ...serverModule, errors: "typed" } }],
     }).compile(`@service namespace S;
       @error model Broad { @statusCode @minValue(400) @maxValue(499) status: int32; message: string; }
       @get @route("/r") op read(): void | Broad;
     `);
-    expect(outputs["server/server.go"]).toMatch(/func \(e \*SRead400To499Error\) HTTPStatus\(\) int \{[^}]*\}\n\treturn 400\n\}/);
+    expect(outputs["server/server.go"]).toMatch(
+      /func \(e \*SRead400To499Error\) HTTPStatus\(\) int \{[^}]*\}\n\treturn 400\n\}/,
+    );
   });
 
   it("answers bodiless service errors with the fallback error body instead of null", async () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, targets: [{ [server]: { ...serverModule, errors: "typed" } }],
+      module,
+      targets: [{ [server]: { ...serverModule, errors: "typed" } }],
     }).compile(`@service namespace S;
       @error model Missing { @statusCode _: 404 }
       model Pet { id: string }
       @get @route("/pets/{id}") op read(@path id: string): void | Missing;
     `);
-    runGo(outputs, { "server/errors_test.go": `package server_test
+    runGo(outputs, {
+      "server/errors_test.go": `package server_test
 
 import (
 	"context"
@@ -95,7 +103,8 @@ func TestBodilessErrors(t *testing.T) {
 		}
 	}
 }
-` });
+`,
+    });
   }, 180000);
 
   it("names exported identifiers, source files and JSON tags safely", () => {

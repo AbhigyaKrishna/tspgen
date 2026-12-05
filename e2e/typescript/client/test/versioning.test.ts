@@ -2,7 +2,11 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createLibraryClient as createV1Client } from "../generated/versioned/v1/client";
-import { API_VERSION as V1_API_VERSION, BookSchema as V1BookSchema, type Book as V1Book } from "../generated/versioned/v1/models";
+import {
+  API_VERSION as V1_API_VERSION,
+  BookSchema as V1BookSchema,
+  type Book as V1Book,
+} from "../generated/versioned/v1/models";
 import { createLibraryClient as createV2Client } from "../generated/versioned/v2/client";
 import {
   API_VERSION as V2_API_VERSION,

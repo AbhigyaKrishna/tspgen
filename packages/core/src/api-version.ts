@@ -11,7 +11,11 @@ export const apiVersionOptionSchema = {
   required: ["in", "name"],
   properties: {
     in: { type: "string", enum: ["header", "query"], description: "Where the version travels." },
-    name: { type: "string", minLength: 1, description: "Header or query parameter name (for example \"X-Api-Version\" or \"api-version\")." },
+    name: {
+      type: "string",
+      minLength: 1,
+      description: 'Header or query parameter name (for example "X-Api-Version" or "api-version").',
+    },
   },
   description:
     "Versioned services only: the generated client sends the selected version (the version enum member's value) in this header or query parameter, and the server rejects requests whose value is missing or different with 400. Both can be switched off at runtime.",

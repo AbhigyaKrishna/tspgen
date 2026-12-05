@@ -29,7 +29,8 @@ describe("@encode(string)", () => {
     val amount: BigDecimal,
 )`);
     expect(account).toContain("import kotlinx.serialization.builtins.LongAsStringSerializer\n");
-    expect(outputs["models/com/acme/models/ModelSerializers.kt"]).toContain(`/** Writes \`ULong\` as a JSON string (\`@encode(string)\` on uint64). */
+    expect(outputs["models/com/acme/models/ModelSerializers.kt"])
+      .toContain(`/** Writes \`ULong\` as a JSON string (\`@encode(string)\` on uint64). */
 object ULongAsStringSerializer : KSerializer<ULong> {
     override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("com.acme.models.ULongAsString", PrimitiveKind.STRING)
 

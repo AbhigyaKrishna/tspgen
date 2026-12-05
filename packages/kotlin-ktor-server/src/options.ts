@@ -1,10 +1,16 @@
-import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption, type MovedOptions } from "@abhigyakrishna/tspgen-core";
+import {
+  apiVersionOptionSchema,
+  defineFeatures,
+  type ApiVersionOption,
+  type MovedOptions,
+} from "@abhigyakrishna/tspgen-core";
 
 export const ktorServerFeatures = defineFeatures({
   module: { default: true, description: "<Service>Module.kt: content negotiation, StatusPages and routing." },
   auth: {
     default: true,
-    description: "Wrap routes in authenticate(...) per the operations' @useAuth (off: only the authenticate/wrap meta keys).",
+    description:
+      "Wrap routes in authenticate(...) per the operations' @useAuth (off: only the authenticate/wrap meta keys).",
   },
   "call-access": { default: false, description: "Pass the ApplicationCall to handlers." },
   "nest-routes": {
@@ -13,7 +19,8 @@ export const ktorServerFeatures = defineFeatures({
   },
   "status-pages": {
     default: true,
-    description: "The module installs StatusPages with <svc>Errors(); false: call <svc>Errors() inside your own install(StatusPages).",
+    description:
+      "The module installs StatusPages with <svc>Errors(); false: call <svc>Errors() inside your own install(StatusPages).",
   },
   "ignore-unknown-keys": {
     default: false,
@@ -21,7 +28,8 @@ export const ktorServerFeatures = defineFeatures({
   },
   "encode-defaults": {
     default: false,
-    description: "Write optional properties equal to their default (unset ones as null) in responses and events; required ones are always written.",
+    description:
+      "Write optional properties equal to their default (unset ones as null) in responses and events; required ones are always written.",
   },
   errors: {
     default: true,
@@ -150,16 +158,28 @@ export const ktorServerOptionsSchema = {
     "openapi-path": {
       type: "string",
       minLength: 1,
-      description: "features.swagger-ui: the OpenAPI document, a file path read on each request or an http(s) URL the docs page loads.",
+      description:
+        "features.swagger-ui: the OpenAPI document, a file path read on each request or an http(s) URL the docs page loads.",
     },
-    "docs-path": { type: "string", pattern: "^(/[A-Za-z0-9._~-]+)+$", default: "/docs", description: "features.swagger-ui: path of the Swagger UI page." },
-    "openapi-route": { type: "string", pattern: "^(/[A-Za-z0-9._~-]+)+$", default: "/openapi", description: "features.swagger-ui: path of the OpenAPI document." },
+    "docs-path": {
+      type: "string",
+      pattern: "^(/[A-Za-z0-9._~-]+)+$",
+      default: "/docs",
+      description: "features.swagger-ui: path of the Swagger UI page.",
+    },
+    "openapi-route": {
+      type: "string",
+      pattern: "^(/[A-Za-z0-9._~-]+)+$",
+      default: "/openapi",
+      description: "features.swagger-ui: path of the OpenAPI document.",
+    },
     "sse-headers": {
       type: "object",
       propertyNames: { pattern: "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" },
       additionalProperties: { type: "string", pattern: "^[^\\r\\n]*$" },
       default: { "Cache-Control": "no-store", "X-Accel-Buffering": "no" },
-      description: "Headers set on every event-stream response (both sse modes); a configured map replaces the default, {} sets none.",
+      description:
+        "Headers set on every event-stream response (both sse modes); a configured map replaces the default, {} sets none.",
     },
   },
 };

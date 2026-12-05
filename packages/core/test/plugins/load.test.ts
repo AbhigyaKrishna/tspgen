@@ -59,7 +59,9 @@ describe("loadModuleDefault with TypeScript under Node", () => {
   });
 
   it("explains syntax Node cannot strip", () => {
-    expect(load("./enum.mts")).toMatch(/^error: '\.\/enum\.mts' uses TypeScript syntax that Node cannot strip.*erasableSyntaxOnly/);
+    expect(load("./enum.mts")).toMatch(
+      /^error: '\.\/enum\.mts' uses TypeScript syntax that Node cannot strip.*erasableSyntaxOnly/,
+    );
   });
 });
 

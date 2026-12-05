@@ -76,7 +76,9 @@ fun Route.uploadsRoutes(service: UploadsService) {
     expect(support).toContain(`throw BadRequestException("Part '$name' must be sent at most once")`);
     expect(support).toContain("if (size > limit) throw PayloadTooLargeException(limit)");
     expect(support).toContain("internal suspend fun ApplicationCall.receiveFile(limit: Long): HttpFile {");
-    expect(support).toContain("is PartData.FormItem -> throw BadRequestException(\"File part '$name' must be sent with a filename\")");
+    expect(support).toContain(
+      "is PartData.FormItem -> throw BadRequestException(\"File part '$name' must be sent with a filename\")",
+    );
     expect(support).toContain("val serverJson: Json = Json(DefaultJson) {\n    encodeDefaults = false\n}\n");
     expect(support).not.toContain("partChannel");
   });
@@ -156,7 +158,9 @@ fun Route.uploadsRoutes(service: UploadsService) {
 `);
     const support = outputs[`${DIR}/ServerSupport.kt`];
     expect(support).toContain("internal fun PartData.partChannel(): ByteReadChannel =");
-    expect(support).toContain("internal fun <T> ApplicationCall.partsFlow(limit: Long, emitPart: suspend FlowCollector<T>.(PartData) -> Unit): Flow<T> {");
+    expect(support).toContain(
+      "internal fun <T> ApplicationCall.partsFlow(limit: Long, emitPart: suspend FlowCollector<T>.(PartData) -> Unit): Flow<T> {",
+    );
     expect(support).not.toContain("receiveParts");
     expect(support).not.toContain("receiveFile");
   });
@@ -186,7 +190,9 @@ interface UploadsService {
     const support = outputs[`${DIR}/ServerSupport.kt`];
     expect(support).not.toContain("PartData.");
     expect(support).not.toContain("withUploadLimit");
-    expect(support).toContain("internal suspend fun <T> ApplicationCall.withMultipart(limit: Long, block: suspend (MultiPartData) -> T): T {");
+    expect(support).toContain(
+      "internal suspend fun <T> ApplicationCall.withMultipart(limit: Long, block: suspend (MultiPartData) -> T): T {",
+    );
     // Only the parser's own limit failure answers 413, matched on Ktor's wording.
     expect(support).toContain('message.startsWith("Multipart content length exceeds limit ")');
     expect(support).not.toContain('contains("limit", ignoreCase = true)');
@@ -253,8 +259,8 @@ interface UploadsService {
     it(`keeps HttpFile out of text-only multipart (${mode})`, async () => {
       const { outputs } = await server({ multipart: mode }).compile(textOnly);
       expect(Object.keys(outputs).some((p) => p.endsWith("/HttpFile.kt"))).toBe(false);
-      for (const [path, text] of Object.entries(outputs)) {
-        if (path.startsWith("server/")) expect(text, path).not.toContain("HttpFile");
+      for (const [path, text] of Object.entries(outputs).filter(([p]) => p.startsWith("server/"))) {
+        expect(text, path).not.toContain("HttpFile");
       }
     });
   }
@@ -270,9 +276,12 @@ interface UploadsService {
   });
 
   it("declares each streaming part class once per model, qualifying distinct models with the same name", async () => {
-    const { outputs } = await server({ multipart: "streaming" }, {
-      packages: [{ namespace: "S.Other", package: "com.acme.other" }],
-    }).compile(`
+    const { outputs } = await server(
+      { multipart: "streaming" },
+      {
+        packages: [{ namespace: "S.Other", package: "com.acme.other" }],
+      },
+    ).compile(`
       @service namespace S;
       model Form { name: HttpPart<string>; }
       namespace Other { model Form { n: HttpPart<int32>; } }
@@ -284,16 +293,23 @@ interface UploadsService {
         @post @route("other") other(@header contentType: "multipart/form-data", @multipartBody body: Other.Form): void;
       }
     `);
-    expect(outputs[`${DIR}/FormPart.kt`]).toContain("sealed class FormPart {\n    data class Name(val value: String) : FormPart()\n}");
-    expect(outputs[`${DIR}/OtherFormPart.kt`]).toContain("sealed class OtherFormPart {\n    data class N(val value: Int) : OtherFormPart()\n}");
+    expect(outputs[`${DIR}/FormPart.kt`]).toContain(
+      "sealed class FormPart {\n    data class Name(val value: String) : FormPart()\n}",
+    );
+    expect(outputs[`${DIR}/OtherFormPart.kt`]).toContain(
+      "sealed class OtherFormPart {\n    data class N(val value: Int) : OtherFormPart()\n}",
+    );
     expect(outputs[`${DIR}/AService.kt`]).not.toContain("sealed class");
     expect(outputs[`${DIR}/BService.kt`]).toContain("    suspend fun other(parts: Flow<OtherFormPart>)");
   });
 
   it("imports part classes and upload helpers into services in other packages", async () => {
-    const { outputs } = await server({ multipart: "streaming", grouping: "per-namespace" }, {
-      packages: [{ namespace: "S.Sub", package: "com.acme.sub" }],
-    }).compile(`
+    const { outputs } = await server(
+      { multipart: "streaming", grouping: "per-namespace" },
+      {
+        packages: [{ namespace: "S.Sub", package: "com.acme.sub" }],
+      },
+    ).compile(`
       @service namespace S;
       model Form { name: HttpPart<string>; }
       namespace Sub {
@@ -302,7 +318,7 @@ interface UploadsService {
         }
       }
     `);
-    const [service] = Object.entries(outputs).filter(([p]) => p.endsWith("Service.kt") && p.includes("/sub/"));
+    const service = Object.entries(outputs).find(([p]) => p.endsWith("Service.kt") && p.includes("/sub/"));
     expect(service?.[1]).toContain("import com.acme.server.FormPart\n");
   });
 
@@ -383,8 +399,11 @@ interface UploadsService {
       @post op send(@header contentType: "multipart/form-data", @multipartBody body: Form): void;
       @@meta(S.Form.title, "kotlin", #{ notBlank: true });
     `);
-    expect(outputs["models/com/acme/models/Form.kt"]).toContain(`if (!(title.isNotBlank())) throw ModelCheckException("title must not be blank")`);
-    expect(outputs[`${DIR}/SRoutes.kt`]).toContain(`        val body = call.receiveParts(52428800L, setOf("title")).let { parts ->
+    expect(outputs["models/com/acme/models/Form.kt"]).toContain(
+      `if (!(title.isNotBlank())) throw ModelCheckException("title must not be blank")`,
+    );
+    expect(outputs[`${DIR}/SRoutes.kt`])
+      .toContain(`        val body = call.receiveParts(52428800L, setOf("title")).let { parts ->
             validRequest {
                 Form(
                     title = parts.text("title").required("title"),

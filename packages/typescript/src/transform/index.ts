@@ -1,3 +1,4 @@
+import { NoTarget, type Program } from "@typespec/compiler";
 import {
   apiVersionConstants,
   reportDiagnostic as reportCoreDiagnostic,
@@ -6,14 +7,13 @@ import {
   type ApiVersionConstant,
   type ResolvedFeatures,
 } from "@abhigyakrishna/tspgen-core";
-import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic } from "../lib.js";
 import { DeclarationBuilder } from "./declarations.js";
 import type { EnumStyle, TsDecl, TsIR } from "./model.js";
 import { ApiBuilder } from "./operations.js";
 import { XmlBuilder } from "./xml.js";
 
-export * from "./model.js";
+export type * from "./model.js";
 
 export interface TsTransformOptions {
   zod: boolean;
@@ -28,7 +28,7 @@ export interface TsTransformOptions {
   enumStyle?: EnumStyle;
   declaration?: "interface" | "type";
   /** Resolved language features (declaration-level overrides). */
-  features?: ResolvedFeatures<string>;
+  features?: ResolvedFeatures;
   dateType?: "string" | "date";
   /** `big-numbers` option. */
   bigNumbers?: "number" | "bigint" | "string";
@@ -38,7 +38,7 @@ export interface TsTransformOptions {
   formatChecks?: boolean;
 }
 
-export function resolveTsOptions(options: Record<string, unknown>, features?: ResolvedFeatures<string>): TsTransformOptions {
+export function resolveTsOptions(options: Record<string, unknown>, features?: ResolvedFeatures): TsTransformOptions {
   return {
     zod: features?.values.zod === true,
     effect: features?.values.effect === true,
@@ -50,7 +50,8 @@ export function resolveTsOptions(options: Record<string, unknown>, features?: Re
     enumStyle: (["union", "enum", "const-array"] as const).find((s) => s === options["enum-style"]) ?? "union-const",
     declaration: options.declaration === "type" ? "type" : "interface",
     dateType: options["date-type"] === "date" ? "date" : "string",
-    bigNumbers: options["big-numbers"] === "bigint" ? "bigint" : options["big-numbers"] === "string" ? "string" : "number",
+    bigNumbers:
+      options["big-numbers"] === "bigint" ? "bigint" : options["big-numbers"] === "string" ? "string" : "number",
     defaults: features?.values.defaults === true,
     formatChecks: features?.values["format-checks"] === true,
     ...(features ? { features } : {}),
@@ -73,12 +74,16 @@ export function transformToTs(program: Program, api: ApiIR, options: TsTransform
     reportCoreDiagnostic(program, {
       code: "unsupported-feature",
       messageId: "option",
-      format: { key: `big-numbers: ${options.bigNumbers}`, reason: "without features.zod or features.effect; int64 & co. stay numbers" },
+      format: {
+        key: `big-numbers: ${options.bigNumbers}`,
+        reason: "without features.zod or features.effect; int64 & co. stay numbers",
+      },
       target: NoTarget,
     });
   }
   const bigNumbers = schemas ? (options.bigNumbers ?? "number") : "number";
-  if (options.features && !schemas) reportUnsupportedFeature(program, options.features, "format-checks", "features.zod and features.effect off");
+  if (options.features && !schemas)
+    reportUnsupportedFeature(program, options.features, "format-checks", "features.zod and features.effect off");
   const builder = new DeclarationBuilder(program, api, {
     layout,
     zod: options.zod,
@@ -139,7 +144,11 @@ function versionConstants(program: Program, api: ApiIR, declarations: TsDecl[]):
   return apiVersionConstants(api).filter((constant) => {
     const decl = exported.get(constant.name);
     if (!decl) return true;
-    reportDiagnostic(program, { code: "api-version-name-clash", format: { name: constant.name, id: decl.id }, target: NoTarget });
+    reportDiagnostic(program, {
+      code: "api-version-name-clash",
+      format: { name: constant.name, id: decl.id },
+      target: NoTarget,
+    });
     return false;
   });
 }

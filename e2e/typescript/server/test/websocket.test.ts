@@ -32,7 +32,7 @@ beforeAll(async () => {
         sockets: {
           connect: (params, socket, ctx) => {
             socket.send(JSON.stringify({ params, path: ctx.req.params }));
-            socket.on("message", (data) => socket.send("echo:" + String(data)));
+            socket.on("message", (data) => socket.send(`echo:${String(data)}`));
           },
           collisions: (params, socket) => {
             socket.send(JSON.stringify(params));
@@ -65,12 +65,26 @@ function status(url: string, headers: Record<string, string> = {}): Promise<numb
 
 describe("websocket.tsp: generated client against generated server", () => {
   it("opens a socket with path, query, header and cookie parameters and echoes messages", async () => {
-    const socket = await api.sockets.connect({ room: "lobby room", target: "user", trace: "t-9", sid: "s-1", labels: ["a", "b"], ids: [1, 2, 3] });
+    const socket = await api.sockets.connect({
+      room: "lobby room",
+      target: "user",
+      trace: "t-9",
+      sid: "s-1",
+      labels: ["a", "b"],
+      ids: [1, 2, 3],
+    });
     const received = messages(socket, 2);
     socket.addEventListener("open", () => socket.send("ping"));
     const [params, echo] = await received;
     socket.close();
-    expect(JSON.parse(params!).params).toEqual({ room: "lobby room", target: "user", trace: "t-9", sid: "s-1", labels: ["a", "b"], ids: [1, 2, 3] });
+    expect(JSON.parse(params!).params).toEqual({
+      room: "lobby room",
+      target: "user",
+      trace: "t-9",
+      sid: "s-1",
+      labels: ["a", "b"],
+      ids: [1, 2, 3],
+    });
     expect(echo).toBe("echo:ping");
   });
 
@@ -90,12 +104,14 @@ describe("websocket.tsp: generated client against generated server", () => {
 
   it("serves a NoAuth operation without credentials and relays the close code", async () => {
     const socket = await unauthenticated.sockets.closing();
-    const closed = await new Promise<{ code: number; reason: string }>((resolve) => socket.addEventListener("close", (e) => resolve({ code: e.code, reason: e.reason })));
+    const closed = await new Promise<{ code: number; reason: string }>((resolve) =>
+      socket.addEventListener("close", (e) => resolve({ code: e.code, reason: e.reason })),
+    );
     expect(closed).toEqual({ code: 4001, reason: "bye" });
   });
 
   it("refuses the upgrade without valid bearer credentials (401)", async () => {
-    const url = running.base.replace("http", "ws") + "/rooms/x?target[type]=u";
+    const url = `${running.base.replace("http", "ws")}/rooms/x?target[type]=u`;
     expect(await status(url)).toBe(401);
     expect(await status(url, { authorization: "Bearer bad" })).toBe(401);
     expect(await status(url, { authorization: "Bearer good" })).toBe(101);
@@ -110,9 +126,9 @@ describe("websocket.tsp: generated client against generated server", () => {
   it("refuses invalid parameters (400) and unknown paths (404)", async () => {
     const auth = { authorization: "Bearer good" };
     const base = running.base.replace("http", "ws");
-    expect(await status(base + "/rooms/x", auth)).toBe(400);
-    expect(await status(base + "/rooms/x?target[type]=u&ids[]=a,b", auth)).toBe(400);
-    expect(await status(base + "/nowhere", auth)).toBe(404);
+    expect(await status(`${base}/rooms/x`, auth)).toBe(400);
+    expect(await status(`${base}/rooms/x?target[type]=u&ids[]=a,b`, auth)).toBe(400);
+    expect(await status(`${base}/nowhere`, auth)).toBe(404);
   });
 
   it("closes the socket when the AbortSignal fires", async () => {

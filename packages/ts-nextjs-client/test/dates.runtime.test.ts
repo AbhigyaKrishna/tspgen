@@ -17,8 +17,11 @@ function write(sub: string, outputs: Record<string, string>): string {
 
 const importFrom = (root: string, file: string) => import(pathToFileURL(join(root, file)).href);
 const dates = { features: { zod: true }, "date-type": "date" };
-const json = (body: unknown, init: ResponseInit = {}) =>
-  new Response(JSON.stringify(body), { ...init, headers: { "content-type": "application/json", ...init.headers } });
+const json = (body: unknown, init: ResponseInit = {}) => {
+  const headers = new Headers(init.headers);
+  if (!headers.has("content-type")) headers.set("content-type", "application/json");
+  return new Response(JSON.stringify(body), { ...init, headers });
+};
 const AT = "2026-09-27T10:00:00.000Z";
 
 async function loadGrouped() {
@@ -45,7 +48,7 @@ describe("grouped client with Date values (runtime)", () => {
     const { createShopClient } = await loadGrouped();
     const fetch = vi.fn(async (_url: URL, init: RequestInit) =>
       init.method === "POST"
-        ? json(JSON.parse(String(init.body)))
+        ? json(JSON.parse(init.body as string))
         : json([], { headers: { "last-modified": "2026-09-26T00:00:00Z" } }),
     );
     const api = createShopClient({ baseUrl: "http://x", fetch });
@@ -56,12 +59,12 @@ describe("grouped client with Date values (runtime)", () => {
     expect(listUrl.searchParams.get("days")).toBe(`${AT},${AT}`);
 
     const created = await api.meetings.create({ meeting: { title: "a", at } });
-    const [, createInit] = fetch.mock.calls[1] as unknown as [URL, RequestInit];
-    expect(JSON.parse(String(createInit.body))).toEqual({ title: "a", at: AT });
+    const [, createInit] = fetch.mock.calls[1];
+    expect(JSON.parse(createInit.body as string)).toEqual({ title: "a", at: AT });
     expect(created.at).toEqual(at);
 
     const result = await api.meetings.byDay({ day: at, since: at });
-    const [dayUrl, dayInit] = fetch.mock.calls[2] as unknown as [URL, RequestInit];
+    const [dayUrl, dayInit] = fetch.mock.calls[2];
     expect(dayUrl.pathname).toBe(`/meetings/${encodeURIComponent(AT)}`);
     expect(new Headers(dayInit.headers).get("x-since")).toBe(new Date(AT).toUTCString());
     expect(result.headers.modified).toEqual(new Date("2026-09-26T00:00:00Z"));
@@ -70,7 +73,9 @@ describe("grouped client with Date values (runtime)", () => {
   it("decodes Date fields of typed error bodies", async () => {
     const { createShopClient, ProblemError } = await loadGrouped();
     const fetch = vi.fn(async () => json({ at: AT, message: "taken" }, { status: 409 }));
-    const error = await createShopClient({ baseUrl: "http://x", fetch }).meetings.create({ meeting: { title: "a", at: new Date(AT) } }).catch((e: unknown) => e);
+    const error = await createShopClient({ baseUrl: "http://x", fetch })
+      .meetings.create({ meeting: { title: "a", at: new Date(AT) } })
+      .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ProblemError);
     expect((error as { error: { at: Date } }).error.at).toEqual(new Date(AT));
   });
@@ -78,14 +83,16 @@ describe("grouped client with Date values (runtime)", () => {
   it("keeps the raw error body when a codec error body fails to decode, instead of throwing or becoming undefined", async () => {
     const { createShopClient, ProblemError } = await loadGrouped();
     const fetch = vi.fn(async () => json({ at: "not-a-date", message: "taken" }, { status: 409 }));
-    const error = await createShopClient({ baseUrl: "http://x", fetch }).meetings.create({ meeting: { title: "a", at: new Date(AT) } }).catch((e: unknown) => e);
+    const error = await createShopClient({ baseUrl: "http://x", fetch })
+      .meetings.create({ meeting: { title: "a", at: new Date(AT) } })
+      .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ProblemError);
     expect((error as { error: unknown }).error).toEqual({ at: "not-a-date", message: "taken" });
   });
 
   it("Server Actions accept Date input and reject an invalid Date without calling the API", async () => {
     const { configureShopActions, meetingsCreateAction } = await loadGrouped();
-    const fetch = vi.fn(async (_url: URL, init: RequestInit) => json(JSON.parse(String(init.body))));
+    const fetch = vi.fn(async (_url: URL, init: RequestInit) => json(JSON.parse(init.body as string)));
     configureShopActions({ baseUrl: "http://x", fetch });
     const ok = await meetingsCreateAction({ meeting: { title: "a", at: new Date(AT) } });
     expect(ok).toEqual({ ok: true, data: { title: "a", at: new Date(AT) } });
@@ -96,24 +103,29 @@ describe("grouped client with Date values (runtime)", () => {
 
   it("Server Actions strip keys unknown to the schema before forwarding Date params", async () => {
     const { configureShopActions, meetingsCreateAction } = await loadGrouped();
-    const fetch = vi.fn(async (_url: URL, init: RequestInit) => json(JSON.parse(String(init.body))));
+    const fetch = vi.fn(async (_url: URL, init: RequestInit) => json(JSON.parse(init.body as string)));
     configureShopActions({ baseUrl: "http://x", fetch });
     await meetingsCreateAction({ meeting: { title: "a", at: new Date(AT), extra: "nope" } as never });
-    const [, init] = fetch.mock.calls[0] as unknown as [URL, RequestInit];
-    expect(JSON.parse(String(init.body))).toEqual({ title: "a", at: AT });
+    const [, init] = fetch.mock.calls[0];
+    expect(JSON.parse(init.body as string)).toEqual({ title: "a", at: AT });
   });
 
   it("decodes Date payloads of server-sent events with validate: false", async () => {
-    const { outputs } = await sseNextjs({ features: { "react-query": false, "server-actions": false } }, dates).compile(`
+    const { outputs } = await sseNextjs({ features: { "react-query": false, "server-actions": false } }, dates)
+      .compile(`
       @service namespace Feed;
       model Tick { at: utcDateTime }
       @events union Ticks { tick: Tick }
       @route("/ticks") op ticks(): SSEStream<Ticks>;
     `);
     const { createFeedClient } = await importFrom(write("sse", outputs), "client/index.ts");
-    const fetch = vi.fn(async () => new Response(`event: tick\ndata: {"at":"${AT}"}\n\n`, { headers: { "content-type": "text/event-stream" } }));
+    const fetch = vi.fn(
+      async () =>
+        new Response(`event: tick\ndata: {"at":"${AT}"}\n\n`, { headers: { "content-type": "text/event-stream" } }),
+    );
     const events = [];
-    for await (const event of createFeedClient({ baseUrl: "http://x", fetch, validate: false }).feed.ticks()) events.push(event);
+    for await (const event of createFeedClient({ baseUrl: "http://x", fetch, validate: false }).feed.ticks())
+      events.push(event);
     expect(events).toEqual([{ event: "tick", data: { at: new Date(AT) } }]);
   });
 });

@@ -61,7 +61,12 @@ export class Sampler {
     }
   }
 
-  private array(ref: Extract<TypeRef, { kind: "array" }>, constraints: ConstraintsIR | undefined, env: Env, stack: readonly string[]): unknown {
+  private array(
+    ref: Extract<TypeRef, { kind: "array" }>,
+    constraints: ConstraintsIR | undefined,
+    env: Env,
+    stack: readonly string[],
+  ): unknown {
     const min = constraints?.minItems ?? 0;
     const count = Math.min(Math.max(1, min), constraints?.maxItems ?? Number.POSITIVE_INFINITY);
     let items: unknown[] = [];
@@ -85,17 +90,21 @@ export class Sampler {
           if (!type.discriminator) return value;
           const { property, envelope, envelopeProperty } = type.discriminator;
           const name = v.name ?? "";
-          return envelope === "object" ? { [property]: name, [envelopeProperty]: value } : { [property]: name, ...(value as object) };
+          return envelope === "object"
+            ? { [property]: name, [envelopeProperty]: value }
+            : { [property]: name, ...(value as object) };
         } catch (error) {
           if (!(error instanceof NoSample)) throw error;
         }
       }
       throw new NoSample();
     }
-    const args = new Map((type.typeParameters ?? []).map((name, i): [string, TypeRef] => {
-      const arg = ref.args?.[i] ?? { kind: "unknown" };
-      return [name, arg.kind === "typeParam" ? (env.get(arg.name) ?? arg) : arg];
-    }));
+    const args = new Map(
+      (type.typeParameters ?? []).map((name, i): [string, TypeRef] => {
+        const arg = ref.args?.[i] ?? { kind: "unknown" };
+        return [name, arg.kind === "typeParam" ? (env.get(arg.name) ?? arg) : arg];
+      }),
+    );
     for (const [value, id] of Object.entries(type.discriminator?.mapping ?? {})) {
       if (id === type.id) continue;
       const found = { ...(this.named({ kind: "named", id }, env, inner) as object) } as Record<string, unknown>;
@@ -110,7 +119,11 @@ export class Sampler {
 
   private discriminator(type: ModelIR): string {
     const name = type.discriminator!.property;
-    return this.chain(type).flatMap((m) => m.properties).find((p) => p.name === name)?.wireName ?? name;
+    return (
+      this.chain(type)
+        .flatMap((m) => m.properties)
+        .find((p) => p.name === name)?.wireName ?? name
+    );
   }
 
   private chain(model: ModelIR): ModelIR[] {
@@ -148,6 +161,8 @@ function sampleScalar(ref: Extract<TypeRef, { kind: "scalar" }>, constraints: Co
       return 1;
     case "base64url":
       return "c2FtcGxl";
+    case undefined:
+      break;
   }
   if (ref.encoding === "string" || ref.name.startsWith("decimal")) return String(number());
   if (integer || /^(float(32|64)?|numeric)$/.test(ref.name)) return number();
@@ -200,7 +215,9 @@ function sampleString(c: ConstraintsIR): string {
     const found = matching(c.pattern!, repeat);
     return found === undefined ? [] : [found];
   });
-  const fits = [...candidates, ...candidates.map((t) => t.padEnd(min, "a"))].find((t) => regex.test(t) && t.length >= min && t.length <= max);
+  const fits = [...candidates, ...candidates.map((t) => t.padEnd(min, "a"))].find(
+    (t) => regex.test(t) && t.length >= min && t.length <= max,
+  );
   if (fits === undefined) throw new NoSample();
   return fits;
 }
@@ -242,7 +259,7 @@ function matching(pattern: string, repeat: number): string | undefined {
     return c;
   };
   const atom = (): string => {
-    const c = pattern[i++]!;
+    const c = pattern[i++];
     if (c === "^" || c === "$") return "";
     if (c === ".") return "a";
     if (c === "\\") return escape(pattern[i++] ?? "");
@@ -260,7 +277,7 @@ function matching(pattern: string, repeat: number): string | undefined {
   const characterClass = (): string => {
     const start = i;
     while (i < pattern.length && (pattern[i] !== "]" || i === start)) i += pattern[i] === "\\" ? 2 : 1;
-    const source = "[" + pattern.slice(start, i) + "]";
+    const source = `[${pattern.slice(start, i)}]`;
     i++;
     const regex = new RegExp(source);
     for (const c of "a1A-_. /@#:+") if (regex.test(c)) return c;

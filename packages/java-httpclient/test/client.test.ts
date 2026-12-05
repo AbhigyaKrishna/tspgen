@@ -39,11 +39,11 @@ describe("@abhigyakrishna/tspgen-java-httpclient", () => {
     `);
 
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    const client = outputs["com/acme/pets/client/PetStoreClient.java"]!;
-    const group = outputs["com/acme/pets/client/PetsClient.java"]!;
-    const transport = outputs["com/acme/pets/client/JdkHttpTransport.java"]!;
-    const servers = outputs["com/acme/pets/client/PetStoreServers.java"]!;
-    const base = outputs["com/acme/pets/client/ClientBase.java"]!;
+    const client = outputs["com/acme/pets/client/PetStoreClient.java"];
+    const group = outputs["com/acme/pets/client/PetsClient.java"];
+    const transport = outputs["com/acme/pets/client/JdkHttpTransport.java"];
+    const servers = outputs["com/acme/pets/client/PetStoreServers.java"];
+    const base = outputs["com/acme/pets/client/ClientBase.java"];
 
     expect(client).toContain("public Builder bearerAuth(");
     expect(client).toContain("public Builder retryPolicy(");

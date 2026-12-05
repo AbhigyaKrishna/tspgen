@@ -19,7 +19,9 @@ export function goSourceFile(
     template: "go/file",
     data: {
       package: packageName,
-      imports: [...new Set(imports)].sort().map((path) => ({ path, alias: path === ir.module ? "models" : "" })),
+      imports: [...new Set(imports)]
+        .toSorted()
+        .map((importPath) => ({ path: importPath, alias: importPath === ir.module ? "models" : "" })),
       sections,
     },
   };

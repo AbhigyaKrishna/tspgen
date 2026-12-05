@@ -1,4 +1,4 @@
-import { type ApiIR, type EnumIR, type ModelIR, type PropertyIR, type TypeRef, type UnionIR, type XmlIR } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, EnumIR, ModelIR, PropertyIR, TypeRef, UnionIR, XmlIR } from "@abhigyakrishna/tspgen-core";
 import { pyString } from "../naming.js";
 import type { PyXml, PyXmlModel } from "./model.js";
 import { Unsupported } from "./unsupported.js";
@@ -40,10 +40,13 @@ export class XmlBuilder {
     if (model?.kind !== "model") throw new Unsupported("an XML body must be a model (its name is the root element)");
     const known = new Set(this.built.keys());
     try {
-      return { root: pyString(this.name(model.xml ?? { name: model.name })), shape: this.shape(inner, new Map(), `model '${model.id}'`) };
+      return {
+        root: pyString(this.name(model.xml ?? { name: model.name })),
+        shape: this.shape(inner, new Map(), `model '${model.id}'`),
+      };
     } catch (error) {
       // Models described on the way may refer to the one that failed.
-      for (const key of [...this.built.keys()]) if (!known.has(key)) this.built.delete(key);
+      for (const key of this.built.keys()) if (!known.has(key)) this.built.delete(key);
       throw error;
     }
   }
@@ -68,7 +71,13 @@ export class XmlBuilder {
     if (type.kind === "map") return `("map", ${this.shape(type.of, env, where)})`;
     if (type.kind === "named") {
       const decl = this.types.get(type.id);
-      if (decl?.kind === "model") return `("model", ${pyString(this.model(decl, (type.args ?? []).map((a) => this.substitute(a, env))))})`;
+      if (decl?.kind === "model")
+        return `("model", ${pyString(
+          this.model(
+            decl,
+            (type.args ?? []).map((a) => this.substitute(a, env)),
+          ),
+        )})`;
       throw new Unsupported(`${where} uses the union '${type.id}', which has no XML form`);
     }
     if (type.kind === "array") throw new Unsupported(`${where} nests an array whose items have no XML element name`);
@@ -85,7 +94,10 @@ export class XmlBuilder {
         return { ...ref, of: this.substitute(ref.of, env) };
       case "named":
         return ref.args ? { ...ref, args: ref.args.map((a) => this.substitute(a, env)) } : ref;
-      default:
+      case "file":
+      case "literal":
+      case "scalar":
+      case "unknown":
         return ref;
     }
   }
@@ -97,7 +109,13 @@ export class XmlBuilder {
         return this.leaf(ref.of);
       case "literal":
         if (ref.value === null) return undefined;
-        return typeof ref.value === "string" ? "str" : typeof ref.value === "boolean" ? "bool" : Number.isInteger(ref.value) ? "int" : "float";
+        return typeof ref.value === "string"
+          ? "str"
+          : typeof ref.value === "boolean"
+            ? "bool"
+            : Number.isInteger(ref.value)
+              ? "int"
+              : "float";
       case "scalar":
         // An encoded number, date or boolean is decoded from its text by its annotation.
         if (ref.encoding ?? ref.custom?.encoding ?? ref.wireEncoding ?? ref.custom?.wireEncoding) return "str";
@@ -107,12 +125,24 @@ export class XmlBuilder {
         return ref.name === "boolean" ? "bool" : "str";
       case "named": {
         const type = this.types.get(ref.id);
-        if (type?.kind === "enum") return this.only(type.members.map((m) => (typeof m.value === "string" ? "str" : Number.isInteger(m.value) ? "int" : "float")), ref.id);
+        if (type?.kind === "enum")
+          return this.only(
+            type.members.map((m) =>
+              typeof m.value === "string" ? "str" : Number.isInteger(m.value) ? "int" : "float",
+            ),
+            ref.id,
+          );
         if (type?.kind !== "union" || type.discriminator || type.events) return undefined;
-        const kinds = type.variants.filter((v) => !(v.type.kind === "literal" && v.type.value === null)).map((v) => this.leaf(v.type));
+        const kinds = type.variants
+          .filter((v) => !(v.type.kind === "literal" && v.type.value === null))
+          .map((v) => this.leaf(v.type));
         return kinds.every((k) => k !== undefined) ? this.only(kinds, ref.id) : undefined;
       }
-      default:
+      case "array":
+      case "file":
+      case "map":
+      case "typeParam":
+      case "unknown":
         return undefined;
     }
   }
@@ -120,7 +150,8 @@ export class XmlBuilder {
   /** XML text is untyped: values of different JSON types could not be told apart when decoding. */
   private only(kinds: Leaf[], id: string): Leaf | undefined {
     const distinct = new Set(kinds);
-    if (distinct.size > 1) throw new Unsupported(`'${id}' mixes ${[...distinct].join(" and ")} values, which XML text cannot tell apart`);
+    if (distinct.size > 1)
+      throw new Unsupported(`'${id}' mixes ${[...distinct].join(" and ")} values, which XML text cannot tell apart`);
     return kinds[0];
   }
 
@@ -129,13 +160,20 @@ export class XmlBuilder {
     if (this.built.has(key)) return key;
     if (m.tuple || m.multipart) throw new Unsupported(`'${m.id}' (a tuple or multipart model) has no XML form`);
     this.built.set(key, undefined);
-    this.built.set(key, this.describe(m, key, new Map((m.typeParameters ?? []).map((p, i) => [p, args[i] ?? { kind: "unknown" as const }]))));
+    this.built.set(
+      key,
+      this.describe(
+        m,
+        key,
+        new Map((m.typeParameters ?? []).map((p, i) => [p, args[i] ?? { kind: "unknown" as const }])),
+      ),
+    );
     return key;
   }
 
   private lineage(m: ModelIR): ModelIR[] {
     const chain: ModelIR[] = [];
-    for (let at: ModelIR | undefined = m; at && !chain.includes(at); ) {
+    for (let at: ModelIR | undefined = m; at && !chain.includes(at);) {
       chain.unshift(at);
       const base: ModelIR | EnumIR | UnionIR | undefined = at.baseId ? this.types.get(at.baseId) : undefined;
       at = base?.kind === "model" ? base : undefined;
@@ -158,20 +196,32 @@ export class XmlBuilder {
     const seen = new Set<string>();
     for (const p of props) {
       const slot = p.mode === "text" ? "text" : `${p.mode === "attribute" ? "@" : ""}${p.element}`;
-      if (seen.has(slot)) throw new Unsupported(`two properties of '${m.id}' share the XML ${p.mode === "text" ? "text content" : `name '${p.element}'`}`);
+      if (seen.has(slot))
+        throw new Unsupported(
+          `two properties of '${m.id}' share the XML ${p.mode === "text" ? "text content" : `name '${p.element}'`}`,
+        );
       seen.add(slot);
     }
     const open = chain.find((level) => level.additionalProperties)?.additionalProperties;
-    const variants = Object.entries(m.discriminator?.mapping ?? {}).filter(([, id]) => id !== m.id && this.types.get(id)?.kind === "model");
+    const variants = Object.entries(m.discriminator?.mapping ?? {}).filter(
+      ([, id]) => id !== m.id && this.types.get(id)?.kind === "model",
+    );
     let discriminator: string | undefined;
     if (variants.length) {
       const name = m.discriminator!.property;
-      const tag = properties.get(name) ?? this.lineage(this.types.get(variants[0]![1]) as ModelIR).flatMap((l) => l.properties).find((p) => p.name === name);
+      const tag =
+        properties.get(name) ??
+        this.lineage(this.types.get(variants[0][1]) as ModelIR)
+          .flatMap((l) => l.properties)
+          .find((p) => p.name === name);
       if (!tag) throw new Unsupported(`the discriminator '${name}' of '${m.id}' is not a property`);
       const described = this.property(m, tag, env);
-      if (described.mode !== "attribute" && described.mode !== "element") throw new Unsupported(`the discriminator '${name}' of '${m.id}' is not an XML element or attribute`);
+      if (described.mode !== "attribute" && described.mode !== "element")
+        throw new Unsupported(`the discriminator '${name}' of '${m.id}' is not an XML element or attribute`);
       discriminator = tuple([
-        pyString(tag.wireName), pyString(described.element), described.mode === "attribute" ? "True" : "False",
+        pyString(tag.wireName),
+        pyString(described.element),
+        described.mode === "attribute" ? "True" : "False",
         `{${variants.map(([value, id]) => `${pyString(value)}: ${pyString(this.model(this.types.get(id) as ModelIR, []))}`).join(", ")}}`,
       ]);
     }
@@ -183,7 +233,11 @@ export class XmlBuilder {
     };
   }
 
-  private property(m: ModelIR, p: PropertyIR, env: Env): { wire: string; element: string; mode: "element" | "attribute" | "text" | "items"; shape: string } {
+  private property(
+    m: ModelIR,
+    p: PropertyIR,
+    env: Env,
+  ): { wire: string; element: string; mode: "element" | "attribute" | "text" | "items"; shape: string } {
     const where = `property '${p.name}' of '${m.id}'`;
     const xml = p.xml ?? { name: p.name };
     const element = this.name(xml);
@@ -195,18 +249,34 @@ export class XmlBuilder {
       if (type.delimiter !== undefined) {
         const kind = item && this.leaf(item);
         if (!kind) throw new Unsupported(`${where} joins items that are not text`);
-        return { wire: p.wireName, element, mode: xml.attribute ? "attribute" : xml.unwrapped ? "text" : "element", shape: `("joined", ${pyString(type.delimiter)}, "${kind}")` };
+        return {
+          wire: p.wireName,
+          element,
+          mode: xml.attribute ? "attribute" : xml.unwrapped ? "text" : "element",
+          shape: `("joined", ${pyString(type.delimiter)}, "${kind}")`,
+        };
       }
-      if (!item || item.kind === "nullable") throw new Unsupported(`${where} is an array with null items, which XML cannot carry`);
+      if (!item || item.kind === "nullable")
+        throw new Unsupported(`${where} is an array with null items, which XML cannot carry`);
       if (xml.attribute) throw new Unsupported(`${where} is an array used as an XML attribute`);
       const shape = this.shape(item, env, where);
       if (xml.unwrapped) return { wire: p.wireName, element, mode: "items", shape };
-      return { wire: p.wireName, element, mode: "element", shape: `("list", ${pyString(this.itemName(type.of, item, xml.item, where))}, ${shape})` };
+      return {
+        wire: p.wireName,
+        element,
+        mode: "element",
+        shape: `("list", ${pyString(this.itemName(type.of, item, xml.item, where))}, ${shape})`,
+      };
     }
     if (xml.attribute) {
       if (!leaf) throw new Unsupported(`${where} is not text, so it cannot be an XML attribute`);
       const text = `("text", "${leaf}")`;
-      return { wire: p.wireName, element, mode: "attribute", shape: resolved.kind === "nullable" && !p.optional ? `("nullable", ${text})` : text };
+      return {
+        wire: p.wireName,
+        element,
+        mode: "attribute",
+        shape: resolved.kind === "nullable" && !p.optional ? `("nullable", ${text})` : text,
+      };
     }
     if (xml.unwrapped) {
       if (!leaf) throw new Unsupported(`${where} is @unwrapped but neither an array nor text`);
@@ -214,7 +284,12 @@ export class XmlBuilder {
     }
     const shape = this.shape(type, env, where);
     // A null is an absent element; without the element an optional property is unset instead.
-    return { wire: p.wireName, element, mode: "element", shape: resolved.kind === "nullable" && !p.optional ? `("nullable", ${shape})` : shape };
+    return {
+      wire: p.wireName,
+      element,
+      mode: "element",
+      shape: resolved.kind === "nullable" && !p.optional ? `("nullable", ${shape})` : shape,
+    };
   }
 
   /** Item element name; a type parameter's is the name of the type argument. */

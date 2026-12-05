@@ -3,18 +3,54 @@ import { pascal, typeName } from "@abhigyakrishna/tspgen-core";
 export { pascal, typeName };
 
 export const PYTHON_KEYWORDS = new Set([
-  "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif",
-  "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or",
-  "pass", "raise", "return", "try", "while", "with", "yield", "match", "case", "type", "_",
+  "False",
+  "None",
+  "True",
+  "and",
+  "as",
+  "assert",
+  "async",
+  "await",
+  "break",
+  "class",
+  "continue",
+  "def",
+  "del",
+  "elif",
+  "else",
+  "except",
+  "finally",
+  "for",
+  "from",
+  "global",
+  "if",
+  "import",
+  "in",
+  "is",
+  "lambda",
+  "nonlocal",
+  "not",
+  "or",
+  "pass",
+  "raise",
+  "return",
+  "try",
+  "while",
+  "with",
+  "yield",
+  "match",
+  "case",
+  "type",
+  "_",
 ]);
 
 /** "petStore v2" → "pet_store_v2", "URLPath" → "url_path"; a leading digit gets a `v` prefix. */
 export function snake(value: string): string {
   const name = value
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
-    .replace(/[^A-Za-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
+    .replaceAll(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replaceAll(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .replaceAll(/[^A-Za-z0-9]+/g, "_")
+    .replaceAll(/^_+|_+$/g, "")
     .toLowerCase();
   if (!name) return "value";
   return /^[0-9]/.test(name) ? `v${name}` : name;
@@ -32,7 +68,9 @@ export function className(value: string): string {
 
 /** Python enum member name: UPPER_SNAKE, a leading digit gets a `V_` prefix. */
 export function memberName(value: string): string {
-  const name = snake(String(value)).toUpperCase().replace(/^V(?=[0-9])/, "V_");
+  const name = snake(value)
+    .toUpperCase()
+    .replace(/^V(?=[0-9])/, "V_");
   return identifier(name || "VALUE");
 }
 
@@ -76,13 +114,17 @@ export function pyLiteral(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(pyLiteral).join(", ")}]`;
   if (typeof value === "object") {
     const text = (value as { text?: unknown }).text;
-    if (value.constructor?.name === "ExactNumericDefault" && typeof text === "string") return /^-?\d+$/.test(text) ? text : pyString(text);
-    return `{${Object.entries(value as Record<string, unknown>).map(([k, v]) => `${pyString(k)}: ${pyLiteral(v)}`).join(", ")}}`;
+    if (value.constructor?.name === "ExactNumericDefault" && typeof text === "string")
+      return /^-?\d+$/.test(text) ? text : pyString(text);
+    return `{${Object.entries(value as Record<string, unknown>)
+      .map(([k, v]) => `${pyString(k)}: ${pyLiteral(v)}`)
+      .join(", ")}}`;
   }
-  return pyString(String(value));
+  if (typeof value === "symbol" || typeof value === "function") return pyString(value.toString());
+  return pyString(JSON.stringify(value) ?? "");
 }
 
 /** Docstring body text: backslashes and triple quotes escaped. */
 export function docText(text: string): string {
-  return text.replace(/\\/g, "\\\\").replace(/"""/g, '\\"\\"\\"').trim();
+  return text.replaceAll("\\", "\\\\").replaceAll('"""', '\\"\\"\\"').trim();
 }

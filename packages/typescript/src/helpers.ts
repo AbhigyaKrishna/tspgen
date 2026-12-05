@@ -9,7 +9,7 @@ export const tsHelpers = {
   },
   /** JSDoc block (with trailing newline) or "" when there is nothing to document. */
   jsdoc(docs?: string, indent = "", deprecated?: string, defaultDoc?: string, extra: readonly string[] = []): string {
-    const sanitize = (text: string) => text.replace(/\*\//g, "* /").replace(/\r\n|\r|\n|\u2028|\u2029/g, "\n");
+    const sanitize = (text: string) => text.replaceAll("*/", "* /").replaceAll(/\r\n|\r|\n|\u2028|\u2029/g, "\n");
     const lines = [
       ...(docs ? sanitize(docs).split("\n") : []),
       ...(deprecated ? sanitize(`@deprecated ${deprecated}`).split("\n") : []),
@@ -27,7 +27,7 @@ export const tsHelpers = {
   },
   /** `// ── Title ───…` padded to 80 columns (including `indent`). */
   banner(title: string, indent = ""): string {
-    const safe = title.replace(/[\r\n\u2028\u2029]+/g, " ");
+    const safe = title.replaceAll(/[\r\n\u2028\u2029]+/g, " ");
     const head = `${indent}// ── ${safe} `;
     return head + "─".repeat(Math.max(3, 80 - head.length));
   },
@@ -36,7 +36,9 @@ export const tsHelpers = {
     const literals = d.members.map((m) => tsHelpers.literal(m.value));
     const tuple = d.values ? `export const ${d.values} = [${literals.join(", ")}] as const;` : "";
     if (d.style === "enum") {
-      const members = d.members.map((m) => `${tsHelpers.jsdoc(m.docs, "  ", m.deprecated)}  ${m.name} = ${tsHelpers.literal(m.value)},`);
+      const members = d.members.map(
+        (m) => `${tsHelpers.jsdoc(m.docs, "  ", m.deprecated)}  ${m.name} = ${tsHelpers.literal(m.value)},`,
+      );
       return `export enum ${d.name} {\n${members.join("\n")}\n}${tuple ? `\n\n${tuple}` : ""}`;
     }
     const open = tsHelpers.openTypes(d);
@@ -48,13 +50,18 @@ export const tsHelpers = {
   openTypes(d: TsEnum): string {
     if (!d.open) return "";
     const kinds = new Set(d.members.map((m) => typeof m.value));
-    return [...kinds].sort().map((k) => ` | (${k} & {})`).join("");
+    return [...kinds]
+      .toSorted()
+      .map((k) => ` | (${k} & {})`)
+      .join("");
   },
   /** zod schema of an enum: the enum object or const-array tuple when there is one, else the literal values. */
   enumSchema(d: TsEnum): string {
     const closed = tsHelpers.closedEnumSchema(d);
     if (!d.open || d.members.length === 0) return closed;
-    const kinds = [...new Set(d.members.map((m) => typeof m.value))].sort().map((k) => (k === "string" ? "z.string()" : "z.number()"));
+    const kinds = [...new Set(d.members.map((m) => typeof m.value))]
+      .toSorted()
+      .map((k) => (k === "string" ? "z.string()" : "z.number()"));
     return `z.union([${closed}, ${kinds.join(", ")}])`;
   },
   closedEnumSchema(d: TsEnum): string {
@@ -63,7 +70,9 @@ export const tsHelpers = {
     if (d.style === "enum") return `z.enum(${d.name})`;
     if (strings && d.style === "const-array" && d.values) return `z.enum(${d.values})`;
     const literals = d.members.map((m) => tsHelpers.literal(m.value));
-    return strings ? `z.enum([${literals.join(", ")}])` : `z.union([${literals.map((l) => `z.literal(${l})`).join(", ")}])`;
+    return strings
+      ? `z.enum([${literals.join(", ")}])`
+      : `z.union([${literals.map((l) => `z.literal(${l})`).join(", ")}])`;
   },
   /** Effect schema expression for a declaration; named references suspend to support cycles. */
   effectSchema(d: TsDecl): string {
@@ -73,7 +82,9 @@ export const tsHelpers = {
       if (d.style === "enum") return `Schema.Enum(${d.name})`;
       const literals = `Schema.Literals([${d.members.map((m) => tsHelpers.literal(m.value)).join(", ")}])`;
       if (!d.open) return literals;
-      const kinds = [...new Set(d.members.map((m) => typeof m.value))].sort().map((k) => (k === "string" ? "Schema.String" : "Schema.Finite"));
+      const kinds = [...new Set(d.members.map((m) => typeof m.value))]
+        .toSorted()
+        .map((k) => (k === "string" ? "Schema.String" : "Schema.Finite"));
       return `Schema.Union([${literals}, ${kinds.join(", ")}]) as unknown as Schema.Codec<${d.name}, unknown>`;
     }
     const fields = d.properties.map((p) => {
@@ -93,7 +104,10 @@ export const tsHelpers = {
     const typeParameters = d.typeParameters?.length ? `<${d.typeParameters.join(", ")}>` : "";
     // Declared keys keep their own schemas: the additional-properties record covers only the other keys.
     const declared = JSON.stringify(d.properties.map((p) => p.wireName));
-    const key = d.additional && d.properties.length > 0 ? `Schema.String.check(Schema.makeFilter((key: string) => !${declared}.includes(key)))` : "Schema.String";
+    const key =
+      d.additional && d.properties.length > 0
+        ? `Schema.String.check(Schema.makeFilter((key: string) => !${declared}.includes(key)))`
+        : "Schema.String";
     const rest = d.additional ? `Schema.mutableKey(${d.additional.effectSchema})` : "Schema.Unknown";
     const withRest = `Schema.StructWithRest(${schema}, [Schema.Record(${key}, ${rest})])`;
     return `${exact ? `exactKeysEffect(${withRest}, ${exact})` : withRest} as unknown as Schema.Codec<${d.name}${typeParameters}, unknown>`;
@@ -131,7 +145,9 @@ export const tsHelpers = {
     const fields = [`status: ${v.status ?? "number"}`];
     if (v.body) fields.push(`body: ${v.body.text}`);
     if (v.headers.length > 0) {
-      fields.push(`headers: { ${v.headers.map((h) => `${h.name}${h.optional ? "?" : ""}: ${h.type.text}`).join("; ")} }`);
+      fields.push(
+        `headers: { ${v.headers.map((h) => `${h.name}${h.optional ? "?" : ""}: ${h.type.text}`).join("; ")} }`,
+      );
     }
     return `{ ${fields.join("; ")} }`;
   },

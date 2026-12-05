@@ -1,3 +1,4 @@
+import { NoTarget } from "@typespec/compiler";
 import type { FileSpec, TargetContext } from "@abhigyakrishna/tspgen-core";
 import {
   propertyKey,
@@ -7,9 +8,8 @@ import {
   type TsOperation,
   type TsTypeUse,
 } from "@abhigyakrishna/tspgen-typescript";
-import { reportDiagnostic } from "./lib.js";
-import { NoTarget } from "@typespec/compiler";
 import { nextjsHelpers } from "./helpers.js";
+import { reportDiagnostic } from "./lib.js";
 import { names } from "./names.js";
 import type { NextClientOptions } from "./options.js";
 
@@ -42,8 +42,8 @@ function checkClientNames(ir: TsIR, imports: TsImport[], ctx: TargetContext): vo
   ]);
   const collisions = new Set<string>();
   for (const decl of ir.declarations) {
-    const names = decl.kind === "enum" && decl.values ? [decl.name, decl.values] : [decl.name];
-    for (const name of names) if (exportedNames.has(name)) collisions.add(name);
+    const declNames = decl.kind === "enum" && decl.values ? [decl.name, decl.values] : [decl.name];
+    for (const name of declNames) if (exportedNames.has(name)) collisions.add(name);
   }
   const owners = new Map<string, string>(
     [...exportedNames, "toEffectError", "withSignal", "effectMethod", "streamMethod", "abortableIterable"].map(

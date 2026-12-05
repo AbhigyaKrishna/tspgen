@@ -26,7 +26,9 @@ describe("ktor server json", () => {
   });
 
   it("applies encode-defaults and ignore-unknown-keys", async () => {
-    const { outputs } = await server({ features: { "encode-defaults": true, "ignore-unknown-keys": true } }).compile(petSpec);
+    const { outputs } = await server({ features: { "encode-defaults": true, "ignore-unknown-keys": true } }).compile(
+      petSpec,
+    );
     expect(outputs[`${DIR}/ServerSupport.kt`]).toContain(
       "val serverJson: Json = Json(DefaultJson) {\n    encodeDefaults = true\n    ignoreUnknownKeys = true\n}\n",
     );
@@ -142,7 +144,15 @@ internal fun BadRequestException.problemDetail(): String? {
 }`);
     // kotlinx's messages name model classes and echo the request body: never sent.
     expect(support).not.toContain("lastOrNull()?.message");
-    for (const i of ["io.ktor.http.ContentType", "kotlinx.serialization.ExperimentalSerializationApi", "kotlinx.serialization.MissingFieldException", "kotlinx.serialization.SerializationException", "io.ktor.server.response.respondText", "kotlinx.serialization.json.buildJsonObject", "kotlinx.serialization.json.put"]) {
+    for (const i of [
+      "io.ktor.http.ContentType",
+      "kotlinx.serialization.ExperimentalSerializationApi",
+      "kotlinx.serialization.MissingFieldException",
+      "kotlinx.serialization.SerializationException",
+      "io.ktor.server.response.respondText",
+      "kotlinx.serialization.json.buildJsonObject",
+      "kotlinx.serialization.json.put",
+    ]) {
       expect(support).toContain(`import ${i}\n`);
     }
   });
@@ -155,7 +165,9 @@ internal fun BadRequestException.problemDetail(): String? {
     );
     // The 400/413/415 handlers are registered too, so a custom responder sees them.
     for (const e of ["BadRequestException", "PayloadTooLargeException", "ContentTransformationException"]) {
-      expect(errors).toContain(`    exception<${e}> { call, cause ->\n        responder(call, call.serverErrorOf(cause)!!)\n    }\n`);
+      expect(errors).toContain(
+        `    exception<${e}> { call, cause ->\n        responder(call, call.serverErrorOf(cause)!!)\n    }\n`,
+      );
     }
     expect(errors).toContain("import io.ktor.server.response.respond\n");
     expect(outputs[`${DIR}/ServerSupport.kt`]).toContain("\nsuspend fun ApplicationCall.respondProblem(");
@@ -179,19 +191,25 @@ internal fun BadRequestException.problemDetail(): String? {
     const off = (await server({ features: { "status-pages": false } }).compile(petSpec)).outputs;
     expect(off[`${DIR}/PetStoreModule.kt`]).not.toContain("StatusPages");
     expect(off[`${DIR}/PetStoreModule.kt`]).toContain(" * Installs content negotiation and all PetStore routes.\n");
-    expect(off[`${DIR}/PetStoreErrors.kt`]).toContain("fun StatusPagesConfig.petStoreErrors(responder: ServerErrorResponder");
+    expect(off[`${DIR}/PetStoreErrors.kt`]).toContain(
+      "fun StatusPagesConfig.petStoreErrors(responder: ServerErrorResponder",
+    );
   });
 
   it("emits the errors file without the module", async () => {
     const { outputs } = await server({ features: { module: false } }).compile(petSpec);
     expect(outputs[`${DIR}/PetStoreModule.kt`]).toBeUndefined();
-    expect(outputs[`${DIR}/PetStoreErrors.kt`]).toContain("fun StatusPagesConfig.petStoreErrors(responder: ServerErrorResponder");
+    expect(outputs[`${DIR}/PetStoreErrors.kt`]).toContain(
+      "fun StatusPagesConfig.petStoreErrors(responder: ServerErrorResponder",
+    );
     expect(outputs[`${DIR}/ServerSupport.kt`]).toContain("respondProblem");
   });
 
   it("follows visibility: internal", async () => {
     const { outputs } = await server({}, { visibility: "internal" }).compile(petSpec);
-    expect(outputs[`${DIR}/PetStoreErrors.kt`]).toContain("\ninternal fun StatusPagesConfig.petStoreErrors(responder: ServerErrorResponder");
+    expect(outputs[`${DIR}/PetStoreErrors.kt`]).toContain(
+      "\ninternal fun StatusPagesConfig.petStoreErrors(responder: ServerErrorResponder",
+    );
     expect(outputs[`${DIR}/ServerSupport.kt`]).toContain("\ninternal val serverJson: Json = Json(DefaultJson) {");
     const support = outputs[`${DIR}/ServerSupport.kt`];
     expect(support).toContain("\ninternal class ServerError internal constructor(");
@@ -225,7 +243,15 @@ internal fun BadRequestException.problemDetail(): String? {
     val cause: Throwable,
 )`);
       expect(support).toContain("\nenum class ServerErrorKind {\n");
-      for (const kind of ["MissingParameter", "InvalidParameter", "MalformedBody", "FailedCheck", "PayloadTooLarge", "UnsupportedMediaType", "ApiException"]) {
+      for (const kind of [
+        "MissingParameter",
+        "InvalidParameter",
+        "MalformedBody",
+        "FailedCheck",
+        "PayloadTooLarge",
+        "UnsupportedMediaType",
+        "ApiException",
+      ]) {
         expect(support).toContain(`    ${kind},\n`);
       }
       expect(support).toContain("\ntypealias ServerErrorResponder = suspend ApplicationCall.(ServerError) -> Unit\n");
@@ -233,10 +259,17 @@ internal fun BadRequestException.problemDetail(): String? {
       expect(support).toContain(
         "        is ApiException ->\n            ServerError(HttpStatusCode.fromValue(cause.status), cause.message, ServerErrorKind.ApiException, cause)\n",
       );
-      expect(support).toContain("\nsuspend fun ApplicationCall.respondProblem(status: HttpStatusCode, detail: String?) {");
+      expect(support).toContain(
+        "\nsuspend fun ApplicationCall.respondProblem(status: HttpStatusCode, detail: String?) {",
+      );
       expect(support).toContain("\ninternal fun BadRequestException.problemDetail(): String? {");
       expect(support).not.toContain("data class ServerError");
-      for (const i of ["com.acme.api.ApiException", "io.ktor.server.plugins.PayloadTooLargeException", "io.ktor.server.plugins.ContentTransformationException", "io.ktor.server.request.contentType"]) {
+      for (const i of [
+        "com.acme.api.ApiException",
+        "io.ktor.server.plugins.PayloadTooLargeException",
+        "io.ktor.server.plugins.ContentTransformationException",
+        "io.ktor.server.request.contentType",
+      ]) {
         expect(support).toContain(`import ${i}\n`);
       }
     }

@@ -1,6 +1,6 @@
+import { resolve } from "node:path";
 import { resolvePath } from "@typespec/compiler";
 import { createTester } from "@typespec/compiler/testing";
-import { resolve } from "node:path";
 
 export const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
   libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-typescript"],
@@ -11,7 +11,10 @@ export const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
 export const TARGET = resolve(import.meta.dirname, "../dist/index.js");
 
 export function express(targetOptions: Record<string, unknown> = {}, emitterOptions: Record<string, unknown> = {}) {
-  return Tester.emit("@abhigyakrishna/tspgen-typescript", { targets: [{ [TARGET]: targetOptions }], ...emitterOptions });
+  return Tester.emit("@abhigyakrishna/tspgen-typescript", {
+    targets: [{ [TARGET]: targetOptions }],
+    ...emitterOptions,
+  });
 }
 
 /** Tester with the optional stream libraries (`@typespec/streams`, `@typespec/events`, `@typespec/sse`). */
@@ -28,19 +31,36 @@ export const StreamTester = createTester(resolvePath(import.meta.dirname, ".."),
   .importLibraries()
   .using("Http", "SSE", "Events");
 
-export function streamExpress(targetOptions: Record<string, unknown> = {}, emitterOptions: Record<string, unknown> = {}) {
-  return StreamTester.emit("@abhigyakrishna/tspgen-typescript", { targets: [{ [TARGET]: targetOptions }], ...emitterOptions });
+export function streamExpress(
+  targetOptions: Record<string, unknown> = {},
+  emitterOptions: Record<string, unknown> = {},
+) {
+  return StreamTester.emit("@abhigyakrishna/tspgen-typescript", {
+    targets: [{ [TARGET]: targetOptions }],
+    ...emitterOptions,
+  });
 }
 
 /** Tester with the optional `@typespec/versioning` library. */
 export const VersionedTester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@typespec/versioning", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-typescript"],
+  libraries: [
+    "@typespec/http",
+    "@typespec/versioning",
+    "@abhigyakrishna/tspgen-core",
+    "@abhigyakrishna/tspgen-typescript",
+  ],
 })
   .importLibraries()
   .using("Http", "Versioning");
 
-export function versionedExpress(targetOptions: Record<string, unknown> = {}, emitterOptions: Record<string, unknown> = {}) {
-  return VersionedTester.emit("@abhigyakrishna/tspgen-typescript", { targets: [{ [TARGET]: targetOptions }], ...emitterOptions });
+export function versionedExpress(
+  targetOptions: Record<string, unknown> = {},
+  emitterOptions: Record<string, unknown> = {},
+) {
+  return VersionedTester.emit("@abhigyakrishna/tspgen-typescript", {
+    targets: [{ [TARGET]: targetOptions }],
+    ...emitterOptions,
+  });
 }
 
 export const petSpec = `

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { camel, identifier, typeName, upperSnake } from "../src/naming.js";
 import { kotlinString } from "../src/kotlin-string.js";
+import { camel, identifier, typeName, upperSnake } from "../src/naming.js";
 
 describe("kotlin naming", () => {
   it("camel-cases property and parameter names", () => {

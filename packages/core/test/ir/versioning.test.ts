@@ -1,7 +1,15 @@
 import { resolvePath, type Program } from "@typespec/compiler";
 import { createTester, expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
-import { apiVersionConstants, buildApiIR, loadVersioning, resolveServices, type ApiIR, type EnumIR, type ModelIR } from "../../src/index.js";
+import {
+  apiVersionConstants,
+  buildApiIR,
+  loadVersioning,
+  resolveServices,
+  type ApiIR,
+  type EnumIR,
+  type ModelIR,
+} from "../../src/index.js";
 import { Tester } from "../tester.js";
 
 const VersionedTester = createTester(resolvePath(import.meta.dirname, "../.."), {
@@ -12,13 +20,17 @@ const VersionedTester = createTester(resolvePath(import.meta.dirname, "../.."), 
 
 async function build(code: string, version?: string): Promise<{ program: Program; ir: ApiIR }> {
   const program = (await VersionedTester.compile(code)).program;
-  const ir = buildApiIR(program, { versioning: (await loadVersioning(program)).versioning, ...(version ? { version } : {}) });
+  const ir = buildApiIR(program, {
+    versioning: (await loadVersioning(program)).versioning,
+    ...(version ? { version } : {}),
+  });
   return { program, ir };
 }
 
 const model = (ir: ApiIR, id: string) => ir.types.find((t) => t.id === id) as ModelIR | undefined;
 const props = (ir: ApiIR, id: string) => model(ir, id)?.properties.map((p) => `${p.name}${p.optional ? "?" : ""}`);
-const ops = (ir: ApiIR) => ir.services.flatMap((s) => s.groups.flatMap((g) => g.operations.map((o) => `${o.verb} ${o.path}`)));
+const ops = (ir: ApiIR) =>
+  ir.services.flatMap((s) => s.groups.flatMap((g) => g.operations.map((o) => `${o.verb} ${o.path}`)));
 
 const petStore = `
   /** The pet store. */
@@ -74,7 +86,13 @@ describe("versioning", () => {
       "cat",
       "bird",
     ]);
-    expect(ir.types.map((t) => t.id)).toEqual(["PetStore.Keeper", "PetStore.Kind", "PetStore.Leash", "PetStore.Pet", "PetStore.Toy"]);
+    expect(ir.types.map((t) => t.id)).toEqual([
+      "PetStore.Keeper",
+      "PetStore.Kind",
+      "PetStore.Leash",
+      "PetStore.Pet",
+      "PetStore.Toy",
+    ]);
     expect(ops(ir)).toEqual(["get /pets", "post /pets", "get /pets/keeper"]);
     const list = service.groups[0].operations[0];
     expect(list.params.map((p) => p.name)).toEqual(["filter"]);
@@ -91,8 +109,17 @@ describe("versioning", () => {
       kind: "scalar",
       name: "string",
     });
-    expect((ir.types.find((t) => t.id === "PetStore.Kind") as EnumIR).members.map((m) => m.name)).toEqual(["dog", "cat"]);
-    expect(ir.types.map((t) => t.id)).toEqual(["PetStore.Kind", "PetStore.Leash", "PetStore.OldToy", "PetStore.Owner", "PetStore.Pet"]);
+    expect((ir.types.find((t) => t.id === "PetStore.Kind") as EnumIR).members.map((m) => m.name)).toEqual([
+      "dog",
+      "cat",
+    ]);
+    expect(ir.types.map((t) => t.id)).toEqual([
+      "PetStore.Kind",
+      "PetStore.Leash",
+      "PetStore.OldToy",
+      "PetStore.Owner",
+      "PetStore.Pet",
+    ]);
     expect(ops(ir)).toEqual(["get /pets", "delete /pets/{id}", "get /pets/keeper"]);
     const [list, , keeper] = ir.services[0].groups[0].operations;
     expect(list.params.map((p) => p.name)).toEqual(["legacy"]);
@@ -275,7 +302,9 @@ describe("versioning", () => {
       @route("/m") op m(): M;
     `);
     expect(ir.types.map((t) => t.id)).toEqual(["S.M", "S.Versions"]);
-    const unused = await build(`@service @versioned(Versions) namespace S; enum Versions { v1 } @route("/m") op m(): void;`);
+    const unused = await build(
+      `@service @versioned(Versions) namespace S; enum Versions { v1 } @route("/m") op m(): void;`,
+    );
     expect(unused.ir.types).toEqual([]);
   });
 
@@ -331,7 +360,11 @@ describe("versioning", () => {
       expect(props(ir, "S.Page<T>")).toEqual(["items", "next?"]);
       expect(props(ir, "S.Meta")).toEqual(["a", "b?"]);
       const box = ir.services[0].groups[0].operations[1];
-      expect(box.responses[0].body?.type).toEqual({ kind: "named", id: "S.Box<T>", args: [{ kind: "named", id: "S.Pet" }] });
+      expect(box.responses[0].body?.type).toEqual({
+        kind: "named",
+        id: "S.Box<T>",
+        args: [{ kind: "named", id: "S.Pet" }],
+      });
     });
 
     it("become one model per instance where the version removes declared properties", async () => {
@@ -352,7 +385,11 @@ describe("versioning", () => {
 });
 
 describe("apiVersionConstants", () => {
-  const svc = (id: string, value?: string) => ({ id, name: id.split(".").pop()!, ...(value ? { version: { value } } : {}) });
+  const svc = (id: string, value?: string) => ({
+    id,
+    name: id.split(".").pop()!,
+    ...(value ? { version: { value } } : {}),
+  });
 
   it("names one versioned service's constant API_VERSION", () => {
     expect(apiVersionConstants({ services: [svc("PetStore", "2024-01-01"), svc("Other")] })).toEqual([
@@ -362,7 +399,9 @@ describe("apiVersionConstants", () => {
 
   it("prefixes the service name when several services are versioned", () => {
     expect(
-      apiVersionConstants({ services: [svc("PetStore", "1"), svc("myAPI.Store", "2"), svc("Other.Store", "3")] }).map((c) => c.name),
+      apiVersionConstants({ services: [svc("PetStore", "1"), svc("myAPI.Store", "2"), svc("Other.Store", "3")] }).map(
+        (c) => c.name,
+      ),
     ).toEqual(["PET_STORE_API_VERSION", "MY_API_STORE_API_VERSION", "OTHER_STORE_API_VERSION"]);
   });
 });

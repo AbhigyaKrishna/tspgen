@@ -97,43 +97,38 @@ export class GenericAnalyzer {
 
   private genericSafe(type: Type): boolean {
     if (!this.mentionsTemplateParameter(type)) return true;
-    switch (type.kind) {
-      case "TemplateParameter":
-        return true;
-      case "Model": {
-        const [element] = this.ctx.stdCollectionArgs(type);
-        if (element) return this.genericSafe(element);
-        if (isArrayModelType(type) || isRecordModelType(type)) return this.genericSafe(type.indexer!.value);
-        const generic = this.genericTemplate(type);
-        return generic !== undefined && generic.args.every((arg) => this.genericSafe(arg));
-      }
-      case "Union": {
-        const variants = [...type.variants.values()].filter((v) => !isNullType(v.type));
-        return !type.name && variants.length === 1 && this.genericSafe(variants[0].type);
-      }
-      default:
-        return false;
+    if (type.kind === "TemplateParameter") return true;
+    if (type.kind === "Model") {
+      const [element] = this.ctx.stdCollectionArgs(type);
+      if (element) return this.genericSafe(element);
+      if (isArrayModelType(type) || isRecordModelType(type)) return this.genericSafe(type.indexer.value);
+      const generic = this.genericTemplate(type);
+      return generic?.args.every((arg) => this.genericSafe(arg)) ?? false;
     }
+    if (type.kind === "Union") {
+      const variants = [...type.variants.values()].filter((v) => !isNullType(v.type));
+      return !type.name && variants.length === 1 && this.genericSafe(variants[0].type);
+    }
+    return false;
   }
 
   mentionsTemplateParameter(type: Type, seen = new Set<Type>()): boolean {
     if (seen.has(type)) return false;
     seen.add(type);
-    switch (type.kind) {
-      case "TemplateParameter":
+    if (type.kind === "TemplateParameter") return true;
+    if (type.kind === "ModelProperty") return this.mentionsTemplateParameter(type.type, seen);
+    if (type.kind === "Model") {
+      if ((type.templateMapper?.args ?? []).some((a) => isType(a) && this.mentionsTemplateParameter(a, seen)))
         return true;
-      case "ModelProperty":
-        return this.mentionsTemplateParameter(type.type, seen);
-      case "Model":
-        if ((type.templateMapper?.args ?? []).some((a) => isType(a) && this.mentionsTemplateParameter(a, seen))) return true;
-        if (type.indexer && this.mentionsTemplateParameter(type.indexer.value, seen)) return true;
-        return !type.name && [...type.properties.values()].some((p) => this.mentionsTemplateParameter(p.type, seen));
-      case "Union":
-        return [...type.variants.values()].some((v) => this.mentionsTemplateParameter(v.type, seen));
-      case "Tuple":
-        return type.values.some((value) => this.mentionsTemplateParameter(value, seen));
-      default:
-        return false;
+      if (type.indexer && this.mentionsTemplateParameter(type.indexer.value, seen)) return true;
+      return !type.name && [...type.properties.values()].some((p) => this.mentionsTemplateParameter(p.type, seen));
     }
+    if (type.kind === "Union") {
+      return [...type.variants.values()].some((v) => this.mentionsTemplateParameter(v.type, seen));
+    }
+    if (type.kind === "Tuple") {
+      return type.values.some((value) => this.mentionsTemplateParameter(value, seen));
+    }
+    return false;
   }
 }

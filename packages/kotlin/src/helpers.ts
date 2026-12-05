@@ -1,8 +1,8 @@
 import { lineComments } from "@abhigyakrishna/tspgen-core";
 import { kotlinString } from "./kotlin-string.js";
-import { jsonSerializer, serializerExpr } from "./transform/type-map.js";
 import { needsSerialName } from "./serialization/kotlinx.js";
 import type { KtEvent, KtResultVariant } from "./transform/model.js";
+import { jsonSerializer, serializerExpr } from "./transform/type-map.js";
 
 /** Helpers exposed to templates as `it.h`. */
 export const kotlinHelpers = {
@@ -12,7 +12,10 @@ export const kotlinHelpers = {
   },
   kdoc(docs: string | undefined, indent = ""): string {
     if (!docs) return "";
-    const lines = docs.replace(/\*\//g, "* /").replace(/\/\*/g, "/ *").split(/\r\n|\r|\n/);
+    const lines = docs
+      .replaceAll("*/", "* /")
+      .replaceAll("/*", "/ *")
+      .split(/\r\n|\r|\n/);
     return `${indent}/**\n${lines.map((l) => `${indent} *${l ? ` ${l}` : ""}`).join("\n")}\n${indent} */\n`;
   },
   annotations(list: readonly string[] = [], indent = ""): string {
@@ -48,7 +51,9 @@ export const kotlinHelpers = {
   /** KDoc of an event class: its docs, the event name and data it travels as, and whether it ends the stream. */
   eventDoc(e: KtEvent): string {
     const wire = e.literal !== undefined ? `\`event: ${e.event}\`, \`data: ${e.literal}\`` : `\`event: ${e.event}\``;
-    return [e.docs, `${e.docs ? "\n" : ""}Sent as ${wire}${e.terminal ? "; ends the stream" : ""}.`].filter(Boolean).join("\n");
+    return [e.docs, `${e.docs ? "\n" : ""}Sent as ${wire}${e.terminal ? "; ends the stream" : ""}.`]
+      .filter(Boolean)
+      .join("\n");
   },
   serializerExpr,
   jsonSerializer,

@@ -1,6 +1,6 @@
+import { NoTarget, type Program } from "@typespec/compiler";
 import { pathTemplateSegments, reportDiagnostic, type PathPiece } from "@abhigyakrishna/tspgen-core";
 import { listElement, type KtOperation, type KtParam } from "@abhigyakrishna/tspgen-kotlin";
-import { NoTarget, type Program } from "@typespec/compiler";
 
 /** A path parameter read from a Ktor tailcard (`{name...}`): its segments joined with "/". */
 export type TailcardParam = KtParam & { tailcard?: true; expansion?: PathExpansion };
@@ -40,15 +40,22 @@ export function withRoute(program: Program, op: KtOperation, style: "dsl" | "res
   // Ktor's {name?} only matches at the end of a route: earlier optional segments get one route with and one without.
   const skippable = new Map<number, string>();
   const expansions = new Map<string, PathExpansion>();
-  const multiple = (p: KtParam | undefined) => p !== undefined && !p.type.encodedParam && (listElement(p.type) ?? p.type.value) !== undefined;
+  const multiple = (p: KtParam | undefined) =>
+    p !== undefined && !p.type.encodedParam && (listElement(p.type) ?? p.type.value) !== undefined;
   /** `.{name}` / `;name={name}`; undefined when reported. */
   const prefixed = (piece: PathPiece & { kind: "param" }, alone: boolean, index: number): string | undefined => {
     const p = param(piece.name);
-    if (piece.operator === "#" || piece.operator === "+" || !p) return unsupported(piece, "Ktor routes have no fragment or inner reserved parameters");
-    if (!alone || piece.continued) return unsupported(piece, "a label or matrix parameter must be the only one of its path segment");
+    if (piece.operator === "#" || piece.operator === "+" || !p)
+      return unsupported(piece, "Ktor routes have no fragment or inner reserved parameters");
+    if (!alone || piece.continued)
+      return unsupported(piece, "a label or matrix parameter must be the only one of its path segment");
     if (p.optional) {
-      const rest = segments[index]!.map((x) => (x.kind === "literal" ? x.text : "")).join("");
-      if (rest === "" && index < segments.length - 1) return unsupported(piece, "an optional label or matrix segment before the last one expands to an empty segment");
+      const rest = segments[index].map((x) => (x.kind === "literal" ? x.text : "")).join("");
+      if (rest === "" && index < segments.length - 1)
+        return unsupported(
+          piece,
+          "an optional label or matrix segment before the last one expands to an empty segment",
+        );
       // A last segment left empty keeps its slash.
       skippable.set(index, rest === "" ? "/" : rest);
     }
@@ -59,8 +66,8 @@ export function withRoute(program: Program, op: KtOperation, style: "dsl" | "res
     return `${piece.operator}${named ? `${piece.name}=` : ""}{${piece.name}}`;
   };
   const route = segments.map((pieces, index) => {
-    if (pieces.length === 1 && pieces[0]!.kind === "param") {
-      const piece = pieces[0]!;
+    if (pieces.length === 1 && pieces[0].kind === "param") {
+      const piece = pieces[0];
       const p = param(piece.name);
       const last = index === segments.length - 1;
       if (p && p.explode && piece.operator === "/" && multiple(p)) {
@@ -69,46 +76,62 @@ export function withRoute(program: Program, op: KtOperation, style: "dsl" | "res
         expansions.set(piece.name, { operator: "/", explode: true });
         return `{${piece.name}...}`;
       }
-      if (p && p.type.value && multiple(p) && piece.operator !== "." && piece.operator !== ";") {
+      if (p?.type?.value && multiple(p) && piece.operator !== "." && piece.operator !== ";") {
         expansions.set(piece.name, { operator: piece.operator, explode: p.explode });
       }
       if (p?.optional && !last) {
-        if (piece.operator !== "/") return unsupported(piece, "an optional simple parameter before the last segment expands to an empty segment; use {/name}");
+        if (piece.operator !== "/")
+          return unsupported(
+            piece,
+            "an optional simple parameter before the last segment expands to an empty segment; use {/name}",
+          );
         skippable.set(index, "");
         return `{${piece.name}}`;
       }
       if (piece.operator === "" || piece.operator === "/") return p?.optional ? `{${piece.name}?}` : `{${piece.name}}`;
       if (piece.operator === "+") {
-        if (index !== segments.length - 1) return unsupported(piece, "a reserved (slash-preserving) parameter must be the last path segment");
+        if (index !== segments.length - 1)
+          return unsupported(piece, "a reserved (slash-preserving) parameter must be the last path segment");
         tailcards.add(piece.name);
         return p?.optional ? `{${piece.name}...}` : `{${piece.name}...}`;
       }
       return prefixed(piece, true, index);
     }
-    return pieces.map((piece) => {
-      if (piece.kind === "literal") return piece.text;
-      if (piece.operator !== "") return prefixed(piece, pieces.filter((x) => x.kind === "param").length === 1, index) ?? expression(piece);
-      if (param(piece.name)?.optional) return unsupported(piece, "an optional parameter must occupy a whole path segment") ?? `{${piece.name}}`;
-      const p = param(piece.name);
-      if (p?.type.value && multiple(p)) expansions.set(piece.name, { operator: "", explode: p.explode });
-      return `{${piece.name}}`;
-    }).join("");
+    return pieces
+      .map((piece) => {
+        if (piece.kind === "literal") return piece.text;
+        if (piece.operator !== "")
+          return prefixed(piece, pieces.filter((x) => x.kind === "param").length === 1, index) ?? expression(piece);
+        if (param(piece.name)?.optional)
+          return unsupported(piece, "an optional parameter must occupy a whole path segment") ?? `{${piece.name}}`;
+        const p = param(piece.name);
+        if (p?.type.value && multiple(p)) expansions.set(piece.name, { operator: "", explode: p.explode });
+        return `{${piece.name}}`;
+      })
+      .join("");
   });
   if (route.some((segment) => segment === undefined)) return op;
   const path = `/${route.join("/")}`;
   if (path === op.path && tailcards.size === 0 && skippable.size === 0 && expansions.size === 0) return op;
   // Every combination of present and absent skippable segments, the full route first.
   let routes: string[][] = [route as string[]];
-  for (const [index, without] of skippable) routes = routes.flatMap((r) => [r, r.map((segment, i) => (i === index ? without : segment))]);
+  for (const [index, without] of skippable)
+    routes = routes.flatMap((r) => [r, r.map((segment, i) => (i === index ? without : segment))]);
   const routePaths = routes.map((r) => `/${r.filter((segment) => segment !== "").join("/")}`.replace(/\/+$/, "/"));
   return {
     ...op,
     path,
-    ...(style === "resources" && (tailcards.size > 0 || skippable.size > 0 || expansions.size > 0) ? { dslRoute: true } : {}),
+    ...(style === "resources" && (tailcards.size > 0 || skippable.size > 0 || expansions.size > 0)
+      ? { dslRoute: true }
+      : {}),
     ...(routePaths.length > 1 ? { routePaths } : {}),
     params: op.params.map((p): TailcardParam => {
       const expansion = p.location === "path" ? expansions.get(p.wireName) : undefined;
-      return { ...p, ...(p.location === "path" && tailcards.has(p.wireName) ? { tailcard: true as const } : {}), ...(expansion ? { expansion } : {}) };
+      return {
+        ...p,
+        ...(p.location === "path" && tailcards.has(p.wireName) ? { tailcard: true as const } : {}),
+        ...(expansion ? { expansion } : {}),
+      };
     }),
   };
 }

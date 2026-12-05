@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ApiErrorError, NotFoundError } from "../generated/upload-edges/api/errors";
 import { createPetStoreClient } from "../generated/upload-edges/client";
 import type { PetStoreApiClient } from "../generated/upload-edges/client";
-import type { PetEvents } from "../generated/upload-edges/models/PetEvents";
 import type { Pet } from "../generated/upload-edges/models/Pet";
+import type { PetEvents } from "../generated/upload-edges/models/PetEvents";
 import { createPetStoreRouter } from "../generated/upload-edges/server";
 import type { PetStoreApiHandlers } from "../generated/upload-edges/server";
 import { serve } from "./harness";
@@ -13,7 +13,14 @@ let running: Running;
 let api: PetStoreApiClient;
 const seen: Record<string, any> = {};
 
-const pet: Pet = { id: 5, name: "Rex", species: "parrot", tags: ["a", "b"], born_at: "2024-01-02T03:04:05.000Z", weight: 2.5 };
+const pet: Pet = {
+  id: 5,
+  name: "Rex",
+  species: "parrot",
+  tags: ["a", "b"],
+  born_at: "2024-01-02T03:04:05.000Z",
+  weight: 2.5,
+};
 
 async function text(blob: Blob): Promise<string> {
   return new TextDecoder().decode(await blob.arrayBuffer());
@@ -21,10 +28,16 @@ async function text(blob: Blob): Promise<string> {
 
 async function receipt(body: { caption: string; rating?: number; pet: Pet; photo: Blob; extras?: Blob[] }) {
   const files = [] as string[];
-  const describe = async (part: string, blob: Blob) => files.push(`${part}:${(blob as File).name ?? ""}:${blob.type}:${await text(blob)}`);
-  await describe("photo", body.photo);
-  for (const extra of body.extras ?? []) await describe("extras", extra);
-  return { caption: body.caption, ...(body.rating === undefined ? {} : { rating: body.rating }), petName: body.pet.name, files };
+  const describePart = async (part: string, blob: Blob) =>
+    files.push(`${part}:${(blob as File).name ?? ""}:${blob.type}:${await text(blob)}`);
+  await describePart("photo", body.photo);
+  for (const extra of body.extras ?? []) await describePart("extras", extra);
+  return {
+    caption: body.caption,
+    ...(body.rating === undefined ? {} : { rating: body.rating }),
+    petName: body.pet.name,
+    files,
+  };
 }
 
 const handlers: PetStoreApiHandlers = {
@@ -40,21 +53,30 @@ const handlers: PetStoreApiHandlers = {
       if (petId === 500) throw new ApiErrorError(503, { code: "down", message: "unavailable" });
       return { ...pet, id: petId };
     },
-    create: ({ pet }) =>
-      pet.id === 0 ? { status: 200, body: pet } : { status: 201, body: pet, headers: { location: "/pets/" + pet.id } },
+    create: ({ pet: body }) =>
+      body.id === 0 ? { status: 200, body } : { status: 201, body, headers: { location: `/pets/${body.id}` } },
     remove: ({ petId }) => {
       if (petId === 404) throw new NotFoundError(404, { message: "gone" });
     },
-    latest: ({ dates }) => dates.slice().sort().at(-1) ?? "",
+    latest: ({ dates }) => dates.toSorted().at(-1) ?? "",
   },
   toys: {
-    list: () => [{ kind: "ball", name: "b", diameter: 1.5 }, { kind: "rope", name: "r", length: 3 }],
+    list: () => [
+      { kind: "ball", name: "b", diameter: 1.5 },
+      { kind: "rope", name: "r", length: 3 },
+    ],
     add: ({ toy }) => {
       seen.toy = toy;
     },
   },
   accessories: {
-    page: ({ offset }) => ({ items: [{ type: "collar", size: 3, material: "nylon", rings: offset ?? 1 }, { type: "tag", text: "hi" }], total: 2 }),
+    page: ({ offset }) => ({
+      items: [
+        { type: "collar", size: 3, material: "nylon", rings: offset ?? 1 },
+        { type: "tag", text: "hi" },
+      ],
+      total: 2,
+    }),
     add: ({ accessory }) => {
       seen.accessory = accessory;
     },
@@ -63,20 +85,47 @@ const handlers: PetStoreApiHandlers = {
     buffered: ({ body }) => receipt(body),
     streaming: ({ body }) => receipt(body),
     raw: ({ body }) => receipt(body),
-    file: async ({ file }) => ({ filename: (file as File).name || undefined, contentType: file.type || undefined, text: await text(file) }),
-    fileStream: async ({ file }) => ({ filename: (file as File).name || undefined, contentType: file.type || undefined, text: await text(file) }),
+    file: async ({ file }) => ({
+      filename: (file as File).name || undefined,
+      contentType: file.type || undefined,
+      text: await text(file),
+    }),
+    fileStream: async ({ file }) => ({
+      filename: (file as File).name || undefined,
+      contentType: file.type || undefined,
+      text: await text(file),
+    }),
   },
   extras: {
     notes: ({ body }) => {
       seen.notes = body;
-      return { title: body.title, tags: body.tags ?? [], times: body.times ?? [], ...(body.pet ? { petName: body.pet.name } : {}) };
+      return {
+        title: body.title,
+        tags: body.tags ?? [],
+        times: body.times ?? [],
+        ...(body.pet ? { petName: body.pet.name } : {}),
+      };
     },
-    notesStream: ({ body }) => ({ title: body.title, tags: body.tags ?? [], times: body.times ?? [], ...(body.pet ? { petName: body.pet.name } : {}) }),
-    notesRaw: ({ body }) => ({ title: body.title, tags: body.tags ?? [], times: body.times ?? [], ...(body.pet ? { petName: body.pet.name } : {}) }),
+    notesStream: ({ body }) => ({
+      title: body.title,
+      tags: body.tags ?? [],
+      times: body.times ?? [],
+      ...(body.pet ? { petName: body.pet.name } : {}),
+    }),
+    notesRaw: ({ body }) => ({
+      title: body.title,
+      tags: body.tags ?? [],
+      times: body.times ?? [],
+      ...(body.pet ? { petName: body.pet.name } : {}),
+    }),
     small: ({ body }) => receipt(body),
     smallStream: ({ body }) => receipt(body),
     smallRaw: ({ body }) => receipt(body),
-    smallFile: async ({ file }) => ({ filename: (file as File).name || undefined, contentType: file.type || undefined, text: await text(file) }),
+    smallFile: async ({ file }) => ({
+      filename: (file as File).name || undefined,
+      contentType: file.type || undefined,
+      text: await text(file),
+    }),
     envelope: ({ body }) => ({ title: "env", tags: [], times: [], petName: body.pet.name }),
     envelopeRaw: ({ body }) => ({ title: "env", tags: [], times: [], petName: body.pet.name }),
     blob: async ({ body }) => ({ contentType: body.blob.type || undefined, text: await text(body.blob) }),
@@ -105,12 +154,12 @@ const handlers: PetStoreApiHandlers = {
     },
     watchPlugin: ({ filter }) =>
       (async function* () {
-        yield { event: "note", data: "species=" + String(filter.species) } as const;
+        yield { event: "note", data: `species=${String(filter.species)}` } as const;
         yield { event: "message", data: "[done]" } as const;
       })(),
     raw: ({ count }) =>
       (async function* () {
-        for (let i = 0; i < count; i++) yield { id: String(i), event: "tick", data: "n" + i };
+        for (let i = 0; i < count; i++) yield { id: String(i), event: "tick", data: `n${i}` };
       })(),
   },
 };
@@ -130,7 +179,9 @@ async function collect<T>(iterable: AsyncIterable<T>): Promise<T[]> {
 
 describe("upload-edges.tsp (pet store): JSON operations", () => {
   it("lists with scalar, exploded array, enum and date query parameters", async () => {
-    expect(await api.pets.list({ limit: 2, tags: ["x", "y"], species: "parrot", bornAfter: "2024-01-01T00:00:00.000Z" })).toEqual([pet]);
+    expect(
+      await api.pets.list({ limit: 2, tags: ["x", "y"], species: "parrot", bornAfter: "2024-01-01T00:00:00.000Z" }),
+    ).toEqual([pet]);
     expect(seen.list).toEqual({ limit: 2, tags: ["x", "y"], species: "parrot", bornAfter: "2024-01-01T00:00:00.000Z" });
     await api.pets.list();
     expect(seen.list).toEqual({});
@@ -163,15 +214,26 @@ describe("upload-edges.tsp (pet store): JSON operations", () => {
   });
 
   it("round-trips bare date arrays and scalar responses", async () => {
-    expect(await api.pets.latest({ dates: ["2024-01-01T00:00:00.000Z", "2025-01-01T00:00:00.000Z"] })).toBe("2025-01-01T00:00:00.000Z");
+    expect(await api.pets.latest({ dates: ["2024-01-01T00:00:00.000Z", "2025-01-01T00:00:00.000Z"] })).toBe(
+      "2025-01-01T00:00:00.000Z",
+    );
   });
 
   it("round-trips discriminated models and discriminated unions", async () => {
-    expect(await api.toys.list()).toEqual([{ kind: "ball", name: "b", diameter: 1.5 }, { kind: "rope", name: "r", length: 3 }]);
+    expect(await api.toys.list()).toEqual([
+      { kind: "ball", name: "b", diameter: 1.5 },
+      { kind: "rope", name: "r", length: 3 },
+    ]);
     await api.toys.add({ toy: { kind: "rope", name: "r2", length: 9 } });
     expect(seen.toy).toEqual({ kind: "rope", name: "r2", length: 9 });
     const page = await api.accessories.page({ offset: 4 });
-    expect(page).toEqual({ items: [{ type: "collar", size: 3, material: "nylon", rings: 4 }, { type: "tag", text: "hi" }], total: 2 });
+    expect(page).toEqual({
+      items: [
+        { type: "collar", size: 3, material: "nylon", rings: 4 },
+        { type: "tag", text: "hi" },
+      ],
+      total: 2,
+    });
     await api.accessories.add({ accessory: { type: "tag", text: "yo" } });
     expect(seen.accessory).toEqual({ type: "tag", text: "yo" });
   });
@@ -183,13 +245,20 @@ describe("upload-edges.tsp: multipart and file uploads", () => {
     rating: 4,
     pet,
     photo: new File(["PHOTO"], "cat.jpg", { type: "image/jpeg" }),
-    extras: [new File(["E1"], "e1.txt", { type: "text/plain" }), new File(["E2"], "e2.bin", { type: "application/octet-stream" })],
+    extras: [
+      new File(["E1"], "e1.txt", { type: "text/plain" }),
+      new File(["E2"], "e2.bin", { type: "application/octet-stream" }),
+    ],
   });
   const expected = {
     caption: "cap",
     rating: 4,
     petName: "Rex",
-    files: ["photo:cat.jpg:image/jpeg:PHOTO", "extras:e1.txt:text/plain:E1", "extras:e2.bin:application/octet-stream:E2"],
+    files: [
+      "photo:cat.jpg:image/jpeg:PHOTO",
+      "extras:e1.txt:text/plain:E1",
+      "extras:e2.bin:application/octet-stream:E2",
+    ],
   };
 
   it("uploads text, JSON and file parts (buffered, streaming and raw modes)", async () => {
@@ -199,7 +268,9 @@ describe("upload-edges.tsp: multipart and file uploads", () => {
   });
 
   it("omits optional parts", async () => {
-    const out = await api.uploads.buffered({ body: { caption: "c", pet, photo: new File(["P"], "p.png", { type: "image/png" }) } });
+    const out = await api.uploads.buffered({
+      body: { caption: "c", pet, photo: new File(["P"], "p.png", { type: "image/png" }) },
+    });
     expect(out).toEqual({ caption: "c", petName: "Rex", files: ["photo:p.png:image/png:P"] });
   });
 
@@ -241,13 +312,13 @@ describe("upload-edges.tsp: multipart and file uploads", () => {
   it("rejects an invalid multipart request with 400", async () => {
     const missing = new FormData();
     missing.append("caption", "c");
-    const res = await fetch(running.base + "/uploads/buffered", { method: "POST", body: missing });
+    const res = await fetch(`${running.base}/uploads/buffered`, { method: "POST", body: missing });
     expect(res.status).toBe(400);
     const badJson = new FormData();
     badJson.append("caption", "c");
     badJson.append("pet", new Blob([JSON.stringify({ id: "x" })], { type: "application/json" }));
     badJson.append("photo", new File(["p"], "p.png"));
-    expect((await fetch(running.base + "/uploads/buffered", { method: "POST", body: badJson })).status).toBe(400);
+    expect((await fetch(`${running.base}/uploads/buffered`, { method: "POST", body: badJson })).status).toBe(400);
   });
 });
 
@@ -273,13 +344,15 @@ describe("upload-edges.tsp: server-sent events", () => {
   it("stops an endless stream when the client aborts", async () => {
     const controller = new AbortController();
     const got: PetEvents[] = [];
-    await collect((async function* () {
-      for await (const event of api.feed.watch({ endless: true }, { signal: controller.signal })) {
-        got.push(event);
-        if (got.length === 6) controller.abort();
-        yield event;
-      }
-    })()).catch(() => undefined);
+    await collect(
+      (async function* () {
+        for await (const event of api.feed.watch({ endless: true }, { signal: controller.signal })) {
+          got.push(event);
+          if (got.length === 6) controller.abort();
+          yield event;
+        }
+      })(),
+    ).catch(() => undefined);
     expect(got.length).toBeGreaterThanOrEqual(6);
     await vi_waitFor(() => seen.endlessStopped === true);
   });
@@ -293,7 +366,11 @@ describe("upload-edges.tsp: server-sent events", () => {
 
   it("streams untyped events with ids", async () => {
     const messages = await collect(api.feed.raw({ count: 3 }));
-    expect(messages.map((m) => [m.id, m.event, m.data])).toEqual([["0", "tick", "n0"], ["1", "tick", "n1"], ["2", "tick", "n2"]]);
+    expect(messages.map((m) => [m.id, m.event, m.data])).toEqual([
+      ["0", "tick", "n0"],
+      ["1", "tick", "n1"],
+      ["2", "tick", "n2"],
+    ]);
   });
 });
 

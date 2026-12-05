@@ -62,8 +62,12 @@ const flat: Create = async (config) => {
 };
 
 type Init = RequestInit & { next?: unknown };
-const json = () => vi.fn(async (_url: URL | string, _init?: Init) => new Response("[]", { status: 200, headers: { "content-type": "application/json" } }));
-const initOf = (fetch: { mock: { calls: unknown[][] } }, i = 0): Init => fetch.mock.calls[i]![1] as Init;
+const json = () =>
+  vi.fn(
+    async (_url: URL | string, _init?: Init) =>
+      new Response("[]", { status: 200, headers: { "content-type": "application/json" } }),
+  );
+const initOf = (fetch: { mock: { calls: unknown[][] } }, i = 0): Init => fetch.mock.calls[i][1] as Init;
 
 const STYLES: [string, Create][] = [
   ["grouped", grouped],
@@ -105,7 +109,7 @@ describe.each(STYLES)("%s client RequestInit passthrough (runtime)", (_style, cr
     // RequestOptions excludes method/body/window at the type level; a caller outside the type system
     // (plain JS, or an `as` cast) can still put them on the object passed at runtime.
     await api.list({ method: "DELETE", body: "smuggled", window: "smuggled", cache: "no-store" });
-    const init = initOf(fetch) as Init & { window?: unknown };
+    const init = initOf(fetch);
     expect(init.method).toBe("GET");
     expect(init.body).toBeUndefined();
     expect(init.window).toBeUndefined();
@@ -114,7 +118,10 @@ describe.each(STYLES)("%s client RequestInit passthrough (runtime)", (_style, cr
 
   it("applies client-wide init under each call's options, deep-merging next", async () => {
     const fetch = json();
-    const api = await create({ fetch, init: { credentials: "include", cache: "force-cache", next: { revalidate: 60 } } });
+    const api = await create({
+      fetch,
+      init: { credentials: "include", cache: "force-cache", next: { revalidate: 60 } },
+    });
     await api.list();
     await api.list({ cache: "no-store", next: { tags: ["b"] } });
     expect(initOf(fetch, 0)).toMatchObject({ credentials: "include", cache: "force-cache", next: { revalidate: 60 } });
@@ -143,7 +150,8 @@ describe.each(STYLES)("%s client RequestInit passthrough (runtime)", (_style, cr
     const api = await create({ fetch });
     const controller = new AbortController();
     const events: unknown[] = [];
-    for await (const event of api.watch({ signal: controller.signal, cache: "no-store", headers: { "x-a": "1" } })) events.push(event);
+    for await (const event of api.watch({ signal: controller.signal, cache: "no-store", headers: { "x-a": "1" } }))
+      events.push(event);
     expect(events).toEqual([{ event: "tick", data: 1 }]);
     const init = initOf(fetch);
     expect(init.signal).toBe(controller.signal);

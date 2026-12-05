@@ -1,3 +1,4 @@
+import { createTypeSpecLibrary, paramMessage, type JSONSchemaType } from "@typespec/compiler";
 import {
   coreEmitterOptionsSchemaProperties,
   coreFeatures,
@@ -7,7 +8,6 @@ import {
   type LanguageEmitterOptions,
   type MovedOptions,
 } from "@abhigyakrishna/tspgen-core";
-import { createTypeSpecLibrary, paramMessage, type JSONSchemaType } from "@typespec/compiler";
 
 export interface TypeScriptEmitterOptions extends LanguageEmitterOptions {
   /** Moved to `features.zod` in 0.2.0. */
@@ -29,7 +29,8 @@ export const typescriptFeatures = defineFeatures({
   ...coreFeatures,
   zod: {
     default: false,
-    description: "zod schemas (<Name>Schema) next to the types, constraint decorators as refinements; needs zod >= 4.3.",
+    description:
+      "zod schemas (<Name>Schema) next to the types, constraint decorators as refinements; needs zod >= 4.3.",
   },
   effect: {
     default: false,
@@ -37,11 +38,13 @@ export const typescriptFeatures = defineFeatures({
   },
   "raw-streams": {
     default: false,
-    description: "Custom declared HTTP streams (HttpStream) as AsyncIterables of Uint8Array or text chunks; application code owns record framing.",
+    description:
+      "Custom declared HTTP streams (HttpStream) as AsyncIterables of Uint8Array or text chunks; application code owns record framing.",
   },
   "lifecycle-models": {
     default: false,
-    description: "Lifecycle-specific request/read payload models (HTTP visibility, PATCH optionality); templates are specialized per instance.",
+    description:
+      "Lifecycle-specific request/read payload models (HTTP visibility, PATCH optionality); templates are specialized per instance.",
   },
   defaults: {
     default: false,
@@ -51,7 +54,8 @@ export const typescriptFeatures = defineFeatures({
   "enum-unknown": {
     default: false,
     override: "declaration",
-    description: "Enums and closed literal unions also accept unknown values (types widened with (string & {}) / (number & {}), schemas pass them through); not for enum-style enum.",
+    description:
+      "Enums and closed literal unions also accept unknown values (types widened with (string & {}) / (number & {}), schemas pass them through); not for enum-style enum.",
   },
   "format-checks": {
     default: false,
@@ -224,4 +228,4 @@ export const $lib = createTypeSpecLibrary({
   emitter: { options: optionsSchema as unknown as JSONSchemaType<TypeScriptEmitterOptions> },
 });
 
-export const { reportDiagnostic } = $lib;
+export const reportDiagnostic: typeof $lib.reportDiagnostic = (...args) => $lib.reportDiagnostic(...args);

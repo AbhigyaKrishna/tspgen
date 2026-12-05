@@ -73,7 +73,10 @@ describe("URI template paths and optional path parameters", () => {
   });
 
   it("takes optional path parameters positionally in the flat client", async () => {
-    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": false } }, { layout: "single-file" }).compile(spec);
+    const { outputs } = await nextjs(
+      { "client-style": "flat", features: { "react-query": false } },
+      { layout: "single-file" },
+    ).compile(spec);
     const module = await import(pathToFileURL(join(write("flat", outputs), "client.ts")).href);
     const { urls, fetch } = stub();
     const api = new module.SClient({ baseUrl: "http://x", fetch });

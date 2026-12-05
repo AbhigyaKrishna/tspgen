@@ -39,7 +39,9 @@ describe("documentation and deprecation metadata", () => {
     const group = outputs["client/items.ts"];
     expect(group).toMatch(/The item id\.\s+\*\/\s+id: string;/);
     expect(group).toMatch(/@deprecated unused\s+\*\/\s+verbose\?: boolean;/);
-    expect(outputs["client/react-query/hooks.ts"]).toMatch(/@deprecated use find\s+\*\/\s+export function useItemsReadQuery/);
+    expect(outputs["client/react-query/hooks.ts"]).toMatch(
+      /@deprecated use find\s+\*\/\s+export function useItemsReadQuery/,
+    );
     expect(outputs["client/index.ts"]).toContain("/**\n * The shop.\n */\nexport class ShopApiClient");
     expect(typecheck(outputs, { types: ["node"] })).toBe("");
   });

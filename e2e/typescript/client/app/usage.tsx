@@ -1,6 +1,6 @@
 "use client";
 
-import { QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { createPetStoreClient } from "../generated/client";
 import { petsCreateAction, petsRemoveAction } from "../generated/client/actions/pets";
 import { usePetsCreateMutation, usePetsGetQuery, usePetsListQuery } from "../generated/client/react-query/hooks";

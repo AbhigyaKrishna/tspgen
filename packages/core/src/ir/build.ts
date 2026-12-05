@@ -2,9 +2,9 @@ import type { Model, Program } from "@typespec/compiler";
 import { buildServices } from "./services.js";
 import type { SseLibraries } from "./sse.js";
 import { TypeCollector } from "./type-collector.js";
-import type { XmlLibrary } from "./xml.js";
 import type { ApiIR } from "./types.js";
 import { resolveServices, type ResolvedService, type VersioningApi } from "./versioning.js";
+import type { XmlLibrary } from "./xml.js";
 
 export interface BuildOptions {
   /** Preserve the standard date/time and duration wire encodings. */
@@ -62,8 +62,12 @@ export interface BuildOptions {
 
 export function buildApiIR(program: Program, options: BuildOptions = {}): ApiIR {
   const collector = new TypeCollector(program, {
-    generics: options.generics ?? true, sse: options.sse, tuples: options.tuples,
-    fileResponses: options.fileResponses, jsonLines: options.jsonLines, exactLiterals: options.exactLiterals,
+    generics: options.generics ?? true,
+    sse: options.sse,
+    tuples: options.tuples,
+    fileResponses: options.fileResponses,
+    jsonLines: options.jsonLines,
+    exactLiterals: options.exactLiterals,
     payloadVisibility: options.payloadVisibility,
     wireEncodings: options.wireEncodings,
     stringEncodings: options.stringEncodings,
@@ -71,7 +75,8 @@ export function buildApiIR(program: Program, options: BuildOptions = {}): ApiIR 
     streamingResponses: options.streamingResponses,
     rawStreams: options.rawStreams,
     uniqueGroups: options.uniqueGroups,
-    xml: options.xml, xmlLibrary: options.xmlLibrary,
+    xml: options.xml,
+    xmlLibrary: options.xmlLibrary,
   });
   const resolved = options.services ?? resolveServices(program, options.versioning, options.version).services;
   const services = buildServices(program, collector, resolved, options.sse);

@@ -7,17 +7,23 @@ const DIR = "client/com/acme/client";
 
 describe("XML bodies", () => {
   it("encodes and decodes XML and asks for it", async () => {
-    const code = (await client().compile(`
+    const code = (
+      await client().compile(`
   @service namespace S;
   @encodedName("application/xml", "pet") model Pet { @encodedName("application/xml", "Id") id: int32; name?: string; tags: string[] }
   @route("/pet") interface Pets {
     @get read(): { @header contentType: "application/xml"; @body pet: Pet };
     @put save(@header contentType: "application/xml", @body pet: Pet): void;
   }
-`)).outputs[`${DIR}/PetsClient.kt`];
+`)
+    ).outputs[`${DIR}/PetsClient.kt`];
     expect(code).toContain('header("Accept", "application/xml")');
-    expect(code).toContain('decodeXml(XmlBody(XmlName("pet"), XmlShapes.pet), response.body<ByteArray>(), response.xmlCharset())');
-    expect(code).toContain('setBody(TextContent(encodeXml(XmlBody(XmlName("pet"), XmlShapes.pet), pet), ContentType.parse("application/xml")))');
+    expect(code).toContain(
+      'decodeXml(XmlBody(XmlName("pet"), XmlShapes.pet), response.body<ByteArray>(), response.xmlCharset())',
+    );
+    expect(code).toContain(
+      'setBody(TextContent(encodeXml(XmlBody(XmlName("pet"), XmlShapes.pet), pet), ContentType.parse("application/xml")))',
+    );
   });
 });
 
@@ -31,7 +37,9 @@ describe("features.retry", () => {
 
   it("adds a trailing constructor parameter and retries in executeApiRequest", async () => {
     const { outputs } = await client({ features: { retry: true } }).compile(spec);
-    expect(outputs[`${DIR}/SApiClient.kt`]).toContain("class SApiClient(http: HttpClient, baseUrl: String, retry: RetryPolicy? = RetryPolicy()) {");
+    expect(outputs[`${DIR}/SApiClient.kt`]).toContain(
+      "class SApiClient(http: HttpClient, baseUrl: String, retry: RetryPolicy? = RetryPolicy()) {",
+    );
     expect(outputs[`${DIR}/SClient.kt`]).toContain("}, this@SClient.retry)");
     const support = outputs[`${DIR}/ClientSupport.kt`];
     expect(support).toContain("data class RetryPolicy(");
@@ -42,10 +50,13 @@ describe("features.retry", () => {
 
 describe("features.server-url", () => {
   const spec = (server: string) => `@service @server(${server}) namespace S; @get op read(): string;`;
-  const api = async (server: string, features = {}) => (await client({ features }).compile(spec(server))).outputs[`${DIR}/SApiClient.kt`];
+  const api = async (server: string, features = {}) =>
+    (await client({ features }).compile(spec(server))).outputs[`${DIR}/SApiClient.kt`];
 
   it("defaults baseUrl to a server needing no argument", async () => {
-    const code = await api('"https://{region}.example.com/{tier}", "Main", { region: "eu" | "us" = "eu", tier?: string = "free" }');
+    const code = await api(
+      '"https://{region}.example.com/{tier}", "Main", { region: "eu" | "us" = "eu", tier?: string = "free" }',
+    );
     expect(code).toContain("class SApiClient(http: HttpClient, baseUrl: String = SServers.url()) {");
     expect(code).toContain('    enum class Region(val value: String) {\n        EU("eu"),\n        US("us"),\n    }\n');
     expect(code).toContain('fun url(region: Region = Region.EU, tier: String = "free"): String {');
@@ -89,7 +100,8 @@ describe("paging", () => {
 
   it("adds link helpers with features.page-links only", async () => {
     const on = (await client({ features: { "page-links": true } }).compile(links)).outputs[`${DIR}/SClient.kt`];
-    for (const name of ["listPrevPage", "listFirstPage", "listLastPage"]) expect(on).toContain(`suspend fun ${name}(page: Page): Page?`);
+    for (const name of ["listPrevPage", "listFirstPage", "listLastPage"])
+      expect(on).toContain(`suspend fun ${name}(page: Page): Page?`);
     const off = (await client().compile(links)).outputs[`${DIR}/SClient.kt`];
     expect(off).not.toContain("PrevPage");
   });
@@ -112,13 +124,15 @@ describe("features.head-as-boolean", () => {
 
 describe("path lists and maps", () => {
   it("expands them per RFC 6570 rather than as JSON", async () => {
-    const code = (await client().compile(`
+    const code = (
+      await client().compile(`
       @service namespace S;
       @get @route("/a{.p*}") op label(@path p: string[]): void;
       @get @route("/b{;p*}") op matrix(@path p: Record<int32>): void;
       @get @route("/c/{p}") op simple(@path p: int32[]): void;
       @get @route("/d{/p*}") op segments(@path p: string[]): void;
-    `)).outputs[`${DIR}/SClient.kt`];
+    `)
+    ).outputs[`${DIR}/SClient.kt`];
     expect(code).toContain('"." + p.joinToString(".")');
     expect(code).toContain('";" + p.entries.joinToString(";") { it.key + "=" + it.value.toString() }');
     expect(code).toContain('p.joinToString(",") { it.toString() }');
@@ -129,10 +143,21 @@ describe("path lists and maps", () => {
 describe("version: all", () => {
   it("gives every version its own packages", async () => {
     const Versioned = createTester(resolvePath(import.meta.dirname, ".."), {
-      libraries: ["@typespec/http", "@typespec/versioning", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-kotlin"],
-    }).importLibraries().using("Http", "Versioning");
+      libraries: [
+        "@typespec/http",
+        "@typespec/versioning",
+        "@abhigyakrishna/tspgen-core",
+        "@abhigyakrishna/tspgen-kotlin",
+      ],
+    })
+      .importLibraries()
+      .using("Http", "Versioning");
     for (const pkg of [undefined, "org.other"]) {
-      const { outputs } = await Versioned.emit("@abhigyakrishna/tspgen-kotlin", { package: "com.acme", version: "all", targets: [{ [TARGET]: pkg ? { package: pkg } : {} }] }).compile(`
+      const { outputs } = await Versioned.emit("@abhigyakrishna/tspgen-kotlin", {
+        package: "com.acme",
+        version: "all",
+        targets: [{ [TARGET]: pkg ? { package: pkg } : {} }],
+      }).compile(`
         @service @versioned(Versions) namespace S;
         enum Versions { v1, v2 }
         @get op read(): string;
@@ -158,7 +183,9 @@ describe("features.request-helpers", () => {
     const { outputs } = await client({ features: { "request-helpers": true } }).compile(spec);
     const code = outputs[`${DIR}/SClient.kt`];
     expect(code).toContain("suspend fun save(conditions: RequestConditions, pet: Pet) {");
-    expect(code).toContain("return save(ifMatch = conditions.ifMatch, ifUnmodifiedSince = conditions.ifUnmodifiedSince, pet = pet)");
+    expect(code).toContain(
+      "return save(ifMatch = conditions.ifMatch, ifUnmodifiedSince = conditions.ifUnmodifiedSince, pet = pet)",
+    );
     expect(code).toContain('require(conditions.ifNoneMatch == null) { "save does not take ifNoneMatch" }');
     expect(code).toContain("suspend fun send(id: String? = null, sent: Instant? = null) {");
     expect(code).toContain("val id = id ?: java.util.UUID.randomUUID().toString()");
@@ -177,7 +204,7 @@ describe("features.request-helpers", () => {
 describe("features.request-helpers on streams, sockets and pages", () => {
   const COND = '@header ifMatch?: string, @header("Repeatability-Request-ID") rid: string';
   const on = { features: { "request-helpers": true, streaming: true, "page-links": true } };
-  const FILL = 'val rid = rid ?: java.util.UUID.randomUUID().toString()';
+  const FILL = "val rid = rid ?: java.util.UUID.randomUUID().toString()";
 
   it("covers streams, raw streams and scoped streams", async () => {
     const { outputs } = await sseClient(on).compile(`
@@ -199,7 +226,9 @@ describe("features.request-helpers on streams, sockets and pages", () => {
     expect(code).toContain("fun lines(conditions: RequestConditions, rid: String? = null): Flow<Pet> {");
     expect(code).toContain("return blobStream(ifMatch = conditions.ifMatch, rid = rid, consume)");
     expect(code).toContain("return scoped(ifMatch = conditions.ifMatch, rid = rid, consume)");
-    expect(code).toContain("fun patch(contentType: String, pet: Pet, nullProperties: Set<String> = emptySet()): Flow<Ev> = flow {");
+    expect(code).toContain(
+      "fun patch(contentType: String, pet: Pet, nullProperties: Set<String> = emptySet()): Flow<Ev> = flow {",
+    );
   });
 
   it("sends conditions with the WebSocket handshake", async () => {
@@ -223,14 +252,21 @@ describe("features.request-helpers on streams, sockets and pages", () => {
     const code = outputs[`${DIR}/SClient.kt`];
     expect(code).toContain("linkNextPage(nextLink, null, rid)");
     expect(code).toContain("tok(ifMatch = if (firstPage) ifMatch else null, rid = rid, token = pageCursor)");
-    expect(code).toContain("private suspend fun linkNextPage(link: String, ifMatch: String?, rid: String?): Link {\n        @Suppress");
+    expect(code).toContain(
+      "private suspend fun linkNextPage(link: String, ifMatch: String?, rid: String?): Link {\n        @Suppress",
+    );
     expect(code).toContain("fun linkPages(conditions: RequestConditions, rid: String? = null)");
     expect(code).toContain("fun tokItems(conditions: RequestConditions, rid: String? = null, token: String? = null)");
-    expect(code).toContain("suspend fun linkPrevPage(page: Link, conditions: RequestConditions, rid: String? = null): Link? {");
+    expect(code).toContain(
+      "suspend fun linkPrevPage(page: Link, conditions: RequestConditions, rid: String? = null): Link? {",
+    );
     expect(code).toContain("apply to the first page only: an ETag or date identifies one page.");
   });
 
-  it.each([["value-class", "conditions.ifMatch?.let { ETag(it) }"], ["typealias", "ifMatch = conditions.ifMatch,"]])("takes custom scalars (%s)", async (style, expected) => {
+  it.each([
+    ["value-class", "conditions.ifMatch?.let { ETag(it) }"],
+    ["typealias", "ifMatch = conditions.ifMatch,"],
+  ])("takes custom scalars (%s)", async (style, expected) => {
     const { outputs } = await client(on, { "scalar-style": style }).compile(`
       @service namespace S;
       scalar ETag extends string;
@@ -250,8 +286,12 @@ describe("features.request-helpers on streams, sockets and pages", () => {
       @list @get @route("/c") op c(@header ifMatch: string): Page;
       @patch @route("/d") op d(@header contentType: "application/merge-patch+json", @body body: bytes): void;
     `);
-    expectDiagnostics(diagnostics, ["S.a", "S.b", "S.d", "S.c"].map((id) => ({
-      code: "@abhigyakrishna/tspgen-core/unsupported-feature", message: new RegExp(`'${id}'`),
-    })));
+    expectDiagnostics(
+      diagnostics,
+      ["S.a", "S.b", "S.d", "S.c"].map((id) => ({
+        code: "@abhigyakrishna/tspgen-core/unsupported-feature",
+        message: new RegExp(`'${id}'`),
+      })),
+    );
   });
 });

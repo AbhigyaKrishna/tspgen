@@ -1,14 +1,27 @@
-import { isXmlBody, type ApiIR, type ModelIR, type PropertyIR, type TypeRef, type XmlIR, type XmlPropertyIR } from "@abhigyakrishna/tspgen-core";
+import {
+  isXmlBody,
+  type ApiIR,
+  type ModelIR,
+  type PropertyIR,
+  type TypeRef,
+  type XmlIR,
+  type XmlPropertyIR,
+} from "@abhigyakrishna/tspgen-core";
 import type { GoIR } from "./model.js";
 import { delimitedType, isEnumUnion, typeIndex } from "./type-map.js";
 
-const XML_NAME = /^[\p{L}_][\p{L}\p{N}_.\-]*$/u;
+const XML_NAME = /^[\p{L}_][\p{L}\p{N}_.-]*$/u;
 
 function bodyTypes(api: ApiIR): TypeRef[] {
-  return api.services.flatMap((service) => service.groups).flatMap((group) => group.operations).flatMap((op) => [
-    ...(op.body?.kind === "single" && isXmlBody(op.body.contentTypes) ? [op.body.type] : []),
-    ...op.responses.flatMap((response) => response.body && isXmlBody(response.body.contentTypes) ? [response.body.type] : []),
-  ]);
+  return api.services
+    .flatMap((service) => service.groups)
+    .flatMap((group) => group.operations)
+    .flatMap((op) => [
+      ...(op.body?.kind === "single" && isXmlBody(op.body.contentTypes) ? [op.body.type] : []),
+      ...op.responses.flatMap((response) =>
+        response.body && isXmlBody(response.body.contentTypes) ? [response.body.type] : [],
+      ),
+    ]);
 }
 
 /** Ids of the models XML bodies reach; empty without XML bodies. */
@@ -31,9 +44,19 @@ export function xmlModels(api: ApiIR): Set<string> {
 
 /** Whether an HTTP parameter, header or XML body carries bytes as base64 text. */
 export function usesBytesText(api: ApiIR): boolean {
-  const bytes = (ref: TypeRef): boolean => ref.kind === "scalar" ? ref.name === "bytes" : ref.kind === "array" && bytes(ref.of);
-  return xmlModels(api).size > 0 || api.services.flatMap((service) => service.groups).flatMap((group) => group.operations).some((op) =>
-    op.params.some((param) => bytes(param.type)) || op.responses.some((response) => response.headers.some((header) => bytes(header.type))));
+  const bytes = (ref: TypeRef): boolean =>
+    ref.kind === "scalar" ? ref.name === "bytes" : ref.kind === "array" && bytes(ref.of);
+  return (
+    xmlModels(api).size > 0 ||
+    api.services
+      .flatMap((service) => service.groups)
+      .flatMap((group) => group.operations)
+      .some(
+        (op) =>
+          op.params.some((param) => bytes(param.type)) ||
+          op.responses.some((response) => response.headers.some((header) => bytes(header.type))),
+      )
+  );
 }
 
 function qualified(xml: XmlIR): string {
@@ -51,8 +74,10 @@ export function xmlTag(xml: XmlPropertyIR, ref: TypeRef): string {
 function nameReason(xml: XmlIR, where: string): string | undefined {
   if (!XML_NAME.test(xml.name)) return `${where} has the invalid XML name ${JSON.stringify(xml.name)}`;
   if (!xml.ns) return undefined;
-  if (xml.ns.prefix && (!XML_NAME.test(xml.ns.prefix) || /^xml/i.test(xml.ns.prefix))) return `${where} has the invalid XML namespace prefix ${JSON.stringify(xml.ns.prefix)}`;
-  if (!xml.ns.namespace || /[|"`\\]/.test(xml.ns.namespace)) return `${where} has the invalid XML namespace ${JSON.stringify(xml.ns.namespace)}`;
+  if (xml.ns.prefix && (!XML_NAME.test(xml.ns.prefix) || /^xml/i.test(xml.ns.prefix)))
+    return `${where} has the invalid XML namespace prefix ${JSON.stringify(xml.ns.prefix)}`;
+  if (!xml.ns.namespace || /[|"`\\]/.test(xml.ns.namespace))
+    return `${where} has the invalid XML namespace ${JSON.stringify(xml.ns.namespace)}`;
   return undefined;
 }
 
@@ -82,7 +107,8 @@ class XmlCheck {
     }
     const model = typeIndex(this.ir.api).get(ref.id);
     const decl = this.ir.declarations.find((item) => item.id === ref.id);
-    if (model?.kind !== "model" || decl?.kind !== "struct") return `${where} is a union or discriminated model, which has no XML form`;
+    if (model?.kind !== "model" || decl?.kind !== "struct")
+      return `${where} is a union or discriminated model, which has no XML form`;
     if (decl.tags.length) return `${where} is a discriminated variant, which has no XML form`;
     return this.model(model);
   }
@@ -99,7 +125,8 @@ class XmlCheck {
       return this.text(ref) ? undefined : `attribute ${where} must be a scalar, enum or delimited list`;
     }
     if (ref.kind === "array" && !delimitedType(ref.delimiter)) {
-      if (ref.of.kind === "typeParam") return `${where} is an array of a template parameter, whose XML item name is unknown`;
+      if (ref.of.kind === "typeParam")
+        return `${where} is an array of a template parameter, whose XML item name is unknown`;
       const itemReason = !xml.unwrapped && xml.item ? nameReason(xml.item, `an item of ${where}`) : undefined;
       return itemReason ?? this.content(ref.of, `an item of ${where}`);
     }
@@ -113,14 +140,20 @@ class XmlCheck {
     this.seen.add(model.id);
     const types = typeIndex(this.ir.api);
     const chain: ModelIR[] = [];
-    for (let current: ModelIR | undefined = model; current; ) {
+    for (let current: ModelIR | undefined = model; current;) {
       chain.unshift(current);
       const base: unknown = current.baseId ? types.get(current.baseId) : undefined;
-      current = (base as ModelIR | undefined)?.kind === "model" && !chain.includes(base as ModelIR) ? base as ModelIR : undefined;
+      current =
+        (base as ModelIR | undefined)?.kind === "model" && !chain.includes(base as ModelIR)
+          ? (base as ModelIR)
+          : undefined;
     }
     if (model.tuple) return `tuple ${model.name} has no XML form`;
-    if (chain.some((item) => item.additionalProperties)) return `${model.name} has additional properties, which have no XML form`;
-    const properties = [...new Map(chain.flatMap((item) => item.properties).map((property) => [property.name, property])).values()];
+    if (chain.some((item) => item.additionalProperties))
+      return `${model.name} has additional properties, which have no XML form`;
+    const properties = [
+      ...new Map(chain.flatMap((item) => item.properties).map((property) => [property.name, property])).values(),
+    ];
     const names = new Set<string>();
     for (const property of properties) {
       const reason = this.property(model, property);

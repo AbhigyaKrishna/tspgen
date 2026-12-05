@@ -1,4 +1,12 @@
-export { $lib, reportDiagnostic, KOTLIN_EMITTER, kotlinFeatures, kotlinMovedOptions, type KotlinEmitterOptions, type EnumMemberNaming } from "./lib.js";
+export {
+  $lib,
+  reportDiagnostic,
+  KOTLIN_EMITTER,
+  kotlinFeatures,
+  kotlinMovedOptions,
+  type KotlinEmitterOptions,
+  type EnumMemberNaming,
+} from "./lib.js";
 export { $onEmit } from "./emitter.js";
 export { camel, identifier, typeName, upperSnake } from "./naming.js";
 export { kotlinString } from "./kotlin-string.js";

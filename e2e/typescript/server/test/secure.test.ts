@@ -21,7 +21,7 @@ beforeAll(async () => {
     items: { list: greet, create: greet, purge: greet },
     signed: { either: greet, only: greet },
     stream: {
-      ticks: async function* (): AsyncGenerator<Ticks> {
+      async *ticks(): AsyncGenerator<Ticks> {
         yield { event: "tick", data: 1 };
         yield { event: "tick", data: 2 };
       },
@@ -32,13 +32,13 @@ beforeAll(async () => {
     createSecureStoreRouter(handlers, {
       auth: {
         BearerAuth: (token, { res }) => {
-          verified.push("bearer:" + token);
+          verified.push(`bearer:${token}`);
           if (token !== "tok") return false;
           if (res) res.locals.who = [...((res.locals.who as string[] | undefined) ?? []), "bearer"];
           return true;
         },
         PartnerKey: (key, { res }) => {
-          verified.push("key:" + key);
+          verified.push(`key:${key}`);
           if (key !== "pk") return false;
           if (res) res.locals.who = [...((res.locals.who as string[] | undefined) ?? []), "key"];
           return true;
@@ -47,7 +47,7 @@ beforeAll(async () => {
         SignatureAuth: ({ req, res }) => {
           const signature = req.headers["x-signature"];
           if (signature === undefined) return undefined;
-          verified.push("signature:" + String(signature));
+          verified.push(`signature:${String(signature)}`);
           if (signature !== "sig") return false;
           if (res) res.locals.who = [...((res.locals.who as string[] | undefined) ?? []), "signature"];
           return true;
@@ -100,12 +100,12 @@ describe("secure.tsp: @useAuth through generated client and server", () => {
   });
 
   it("answers 401 with the bearer challenge", async () => {
-    const res = await fetch(running.base + "/secure/secret");
+    const res = await fetch(`${running.base}/secure/secret`);
     expect(res.status).toBe(401);
     expect(res.headers.get("www-authenticate")).toBe("Bearer");
     expect(await res.json()).toEqual({ message: "Unauthorized" });
     verified.length = 0;
-    await fetch(running.base + "/secure/secret", { headers: { authorization: "Bearer abc" } });
+    await fetch(`${running.base}/secure/secret`, { headers: { authorization: "Bearer abc" } });
     expect(verified).toEqual(["bearer:abc"]);
   });
 
@@ -162,15 +162,20 @@ describe("secure.tsp: @useAuth through generated client and server", () => {
     expect(await status(api({ signature: "bad" }).signed.only())).toBe(401);
     expect(await status(api(good).signed.only())).toBe(401);
     expect(await status(api().signed.either())).toBe(401);
-    const res = await fetch(running.base + "/signed/only");
+    const res = await fetch(`${running.base}/signed/only`);
     expect(res.status).toBe(401);
     expect(res.headers.get("www-authenticate")).toBe("Signature");
   });
 
   it("takes static credentials and calls providers per request", async () => {
-    expect(await who(createSecureStoreClient({ baseUrl: running.base, auth: { BearerAuth: "tok" } }).secure.secret())).toEqual(["bearer"]);
+    expect(
+      await who(createSecureStoreClient({ baseUrl: running.base, auth: { BearerAuth: "tok" } }).secure.secret()),
+    ).toEqual(["bearer"]);
     let calls = 0;
-    const client = createSecureStoreClient({ baseUrl: running.base, auth: { BearerAuth: async () => (++calls, "tok") } });
+    const client = createSecureStoreClient({
+      baseUrl: running.base,
+      auth: { BearerAuth: async () => (++calls, "tok") },
+    });
     await client.secure.secret();
     await client.secure.secret();
     expect(calls).toBe(2);
@@ -198,7 +203,7 @@ describe("secure.tsp: @useAuth through generated client and server", () => {
     let attempts = 0;
     const hopeless = createSecureStoreClient({
       baseUrl: running.base,
-      auth: { BearerAuth: () => "wrong" + ++attempts },
+      auth: { BearerAuth: () => `wrong${++attempts}` },
       onUnauthorized: () => true,
     });
     expect(await status(hopeless.secure.secret())).toBe(401);
@@ -211,7 +216,10 @@ describe("secure.tsp: @useAuth through generated client and server", () => {
       for await (const tick of iterable) out.push(tick);
       return out;
     };
-    expect(await collect(api(good).stream.ticks())).toEqual([{ event: "tick", data: 1 }, { event: "tick", data: 2 }]);
+    expect(await collect(api(good).stream.ticks())).toEqual([
+      { event: "tick", data: 1 },
+      { event: "tick", data: 2 },
+    ]);
     expect(await collect(api(good).stream.ticksPlugin())).toEqual([{ event: "tick", data: 3 }]);
     expect(await status(collect(api().stream.ticks()))).toBe(401);
     expect(await status(collect(api({ bearer: "wrong" }).stream.ticksPlugin()))).toBe(401);

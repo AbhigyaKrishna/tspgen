@@ -32,9 +32,9 @@ function walkNamespaces(ns: Namespace, visit: (ns: Namespace) => void): void {
  * has no effect there. Only a target that resolves its own `@meta` (with its name as the target) and calls
  * `ctx.features.at()` (`TargetContext.features`, per-target-merged) itself sees a `language:target` scope's values.
  */
-export function checkMetaFeatures(program: Program, api: ApiIR, features: ResolvedFeatures<string>, language: string): void {
+export function checkMetaFeatures(program: Program, api: ApiIR, features: ResolvedFeatures, language: string): void {
   const reported = new Set<string>();
-  const known = Object.keys(features.defs).sort().join(", ");
+  const known = Object.keys(features.defs).toSorted().join(", ");
   const check = (decorators: DecoratorData, where: string, kind: FeatureNodeKind): void => {
     const scopes = metaScopes(decorators);
     const report = (key: string, expected: string): void => {
@@ -66,7 +66,9 @@ export function checkMetaFeatures(program: Program, api: ApiIR, features: Resolv
       }
     }
   };
-  walkNamespaces(program.getGlobalNamespaceType(), (ns) => check(collectDecorators(ns), getNamespaceFullName(ns), "namespace"));
+  walkNamespaces(program.getGlobalNamespaceType(), (ns) =>
+    check(collectDecorators(ns), getNamespaceFullName(ns), "namespace"),
+  );
   for (const type of api.types) check(type.decorators, type.id, type.kind);
   for (const scalar of api.customScalars) check(scalar.decorators, scalar.id, "scalar");
   // An operation declared directly in a namespace (no interface) gets a group whose `id`/`decorators` are that
@@ -100,7 +102,7 @@ export function checkMetaFeatures(program: Program, api: ApiIR, features: Resolv
  * this would need the collector to stamp an anonymous type with its owner's scopes (or an `owner` id) at collection
  * time; until then, an inline body/property type's docs are only reliably gated by a namespace-level override.
  */
-export function stripDocs(api: ApiIR, features: ResolvedFeatures<string>, language: string): void {
+export function stripDocs(api: ApiIR, features: ResolvedFeatures, language: string): void {
   const on = (scopes: MetaScopes, kind: FeatureNodeKind) => features.at("docs", resolveMeta(scopes, language), kind);
   for (const type of api.types) {
     if (on(declarationScopes(type.decorators, type.namespaceDecorators), type.kind)) continue;

@@ -5,13 +5,23 @@ import { typecheck } from "./typecheck.js";
 describe("Express server target", () => {
   it("emits handler interfaces and a router per service", async () => {
     const { outputs } = await express().compile(petSpec);
-    expect(Object.keys(outputs).filter((k) => k.startsWith("server/")).sort()).toEqual(["server/index.ts", "server/petStore.ts", "server/runtime.ts"]);
-    const service = outputs["server/petStore.ts"]!;
+    expect(
+      Object.keys(outputs)
+        .filter((k) => k.startsWith("server/"))
+        .toSorted(),
+    ).toEqual(["server/index.ts", "server/petStore.ts", "server/runtime.ts"]);
+    const service = outputs["server/petStore.ts"];
     expect(service).toContain("export interface PetsHandlers {");
     expect(service).toContain("get(params: PetsGetParams, ctx: HandlerContext): Promise<Pet> | Pet;");
-    expect(service).toContain("create(params: PetsCreateParams, ctx: HandlerContext): Promise<CreateResult> | CreateResult;");
-    expect(service).toContain("export interface PetStoreApiHandlers {\n  petStore: PetStoreHandlers;\n  pets: PetsHandlers;\n}");
-    expect(service).toContain("export function createPetStoreRouter(handlers: PetStoreApiHandlers, options: PetStoreRouterOptions = {}): Router {");
+    expect(service).toContain(
+      "create(params: PetsCreateParams, ctx: HandlerContext): Promise<CreateResult> | CreateResult;",
+    );
+    expect(service).toContain(
+      "export interface PetStoreApiHandlers {\n  petStore: PetStoreHandlers;\n  pets: PetsHandlers;\n}",
+    );
+    expect(service).toContain(
+      "export function createPetStoreRouter(handlers: PetStoreApiHandlers, options: PetStoreRouterOptions = {}): Router {",
+    );
     // Literal segments are registered before parameters.
     expect(service.indexOf('router.get("/pets/search"')).toBeLessThan(service.indexOf('router.get("/pets/:petId"'));
     expect(outputs["server/index.ts"]).toContain('export * from "./petStore";');
@@ -26,8 +36,10 @@ describe("Express server target", () => {
   it("typechecks with zod validation and date codecs", async () => {
     const { outputs } = await express({}, { features: { zod: true }, "date-type": "date" }).compile(petSpec);
     expect(outputs["server/petStore.ts"]).toContain("const PetsGetParamsSchema = z.object({");
-    expect(outputs["server/petStore.ts"]).toContain('const _schema3 = z.lazy(() => PetSchema);');
-    expect(outputs["server/petStore.ts"]).toContain('encodeWith(_schema3, result, true, validateResponses, "PetStore.Pets.get")');
+    expect(outputs["server/petStore.ts"]).toContain("const _schema3 = z.lazy(() => PetSchema);");
+    expect(outputs["server/petStore.ts"]).toContain(
+      'encodeWith(_schema3, result, true, validateResponses, "PetStore.Pets.get")',
+    );
     expect(typecheck(outputs)).toBe("");
   });
 
@@ -46,7 +58,7 @@ describe("Express server target", () => {
         @get @route("/(raw)/{pet-id}") raw(@path("pet-id") petId: string): void;
       }
     `);
-    const service = outputs["server/files.ts"]!;
+    const service = outputs["server/files.ts"];
     expect(service).toContain('router.get("/files/*path"');
     expect(service).toContain('router.get("/files/v:version/items{/:id}"');
     expect(service).toContain('router.get("/files/\\\\(raw\\\\)/:\\"pet-id\\""');
@@ -54,16 +66,20 @@ describe("Express server target", () => {
   });
 
   it("serves every path operator with RegExp routes, but not required fragments", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-typescript", { targets: [{ [TARGET]: {} }] }).compileAndDiagnose(`
+    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-typescript", {
+      targets: [{ [TARGET]: {} }],
+    })
+      .compileAndDiagnose(`
       @service namespace Paths;
       @route("/p") interface Paths {
         @get @route("/x{.ext}") label(@path ext: string): void;
         @get @route("/m{;color}") matrix(@path color: string): void;
         @get @route("/f{#frag}") fragment(@path frag: string): void;
       }
-    `).then(([r, d]) => [r as { outputs: Record<string, string> }, d] as const);
+    `)
+      .then(([r, d]) => [r as { outputs: Record<string, string> }, d] as const);
     expect(diagnostics.map((d) => d.code)).toEqual(["@abhigyakrishna/tspgen-core/unsupported-path-expression"]);
-    const service = outputs["server/paths.ts"]!;
+    const service = outputs["server/paths.ts"];
     expect(service).toContain("router.get(/^\\/p\\/x\\.(?<p0>[^/]*?)\\/?$/");
     expect(service).toContain("router.get(/^\\/p\\/m;color=(?<p0>[^/;]*)\\/?$/");
     expect(service).not.toContain("fragment(");
@@ -90,7 +106,10 @@ describe("Express server target", () => {
   });
 
   it("typechecks with the single-file layout and .js imports", async () => {
-    const { outputs } = await express({}, { features: { zod: true }, layout: "single-file", "import-extension": ".js" }).compile(petSpec);
+    const { outputs } = await express(
+      {},
+      { features: { zod: true }, layout: "single-file", "import-extension": ".js" },
+    ).compile(petSpec);
     expect(outputs["server/petStore.ts"]).toContain('from "../types.js"');
     expect(typecheck(outputs, { module: "nodenext", moduleResolution: "nodenext" })).toBe("");
   });
@@ -117,19 +136,25 @@ describe("Express server target", () => {
         @get @route("/x{.ext}{;v}/{a,b}") odd(@path ext: string, @path v?: string, @path a: string, @path b: string): void;
       }
     `);
-    const media = outputs["server/media.ts"]!;
+    const media = outputs["server/media.ts"];
     expect(media).toBeDefined();
     // Event streams see the client's Last-Event-ID and may yield events with id / retry.
-    expect(media).toContain('router.get("/media/events", async (req, res) => {\n    const ctx: HandlerContext = { req, res, lastEventId: req.get("last-event-id") };');
+    expect(media).toContain(
+      'router.get("/media/events", async (req, res) => {\n    const ctx: HandlerContext = { req, res, lastEventId: req.get("last-event-id") };',
+    );
     expect(media).toContain("AsyncIterable<(Feed) & SseFields>");
     expect(media).toContain("AsyncIterable<(SseMessage) & SseFields>");
     expect(media).toContain("AsyncIterable<Pet> | Iterable<Pet>");
-    expect(media).toContain('router.get("/media/lines", async (req, res) => {\n    const ctx: HandlerContext = { req, res };');
+    expect(media).toContain(
+      'router.get("/media/lines", async (req, res) => {\n    const ctx: HandlerContext = { req, res };',
+    );
     expect(typecheck(outputs)).toBe("");
   });
 
   it("reports auth schemes it cannot check and lets a custom verifier check them", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-typescript", { targets: [{ [TARGET]: {} }] }).compileAndDiagnose(`
+    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-typescript", {
+      targets: [{ [TARGET]: {} }],
+    }).compileAndDiagnose(`
       @service @useAuth(Digest | BearerAuth) namespace Sec {
         model Digest { type: AuthType.http; scheme: "Digest" }
         @route("/s") op s(): void;
@@ -139,8 +164,12 @@ describe("Express server target", () => {
     expect(diagnostics[0]?.message).toBe(
       "Auth scheme 'Digest' (http Digest) has no built-in support in the Express server; alternatives needing it are only used through a custom verifier (auth.Digest).",
     );
-    const service = Object.entries(outputs).find(([path]) => path.startsWith("server/") && path.endsWith("sec.ts"))?.[1] ?? Object.values(outputs).join("\n");
-    expect(service).toContain('await authorize(ctx, [[{ id: "Digest", kind: "custom", challenge: "Digest" }], [{ id: "BearerAuth", kind: "bearer" }]], options.auth);');
+    const service =
+      Object.entries(outputs).find(([path]) => path.startsWith("server/") && path.endsWith("sec.ts"))?.[1] ??
+      Object.values(outputs).join("\n");
+    expect(service).toContain(
+      'await authorize(ctx, [[{ id: "Digest", kind: "custom", challenge: "Digest" }], [{ id: "BearerAuth", kind: "bearer" }]], options.auth);',
+    );
     expect(service).toContain("  Digest?: CustomAuthVerifier;");
     expect(service).toContain("  BearerAuth: AuthVerifier<string>;");
     expect(service).toContain("& { auth: SecAuth }");
@@ -148,14 +177,19 @@ describe("Express server target", () => {
   });
 
   it("fails closed for custom-only operations without a verifier; auth is then optional", async () => {
-    const [{ outputs }] = await Tester.emit("@abhigyakrishna/tspgen-typescript", { targets: [{ [TARGET]: {} }] }).compileAndDiagnose(`
+    const [{ outputs }] = await Tester.emit("@abhigyakrishna/tspgen-typescript", { targets: [{ [TARGET]: {} }] })
+      .compileAndDiagnose(`
       @service @useAuth(Sig) namespace Sec {
         model Sig { type: AuthType.http; scheme: "Signature" }
         @route("/s") op s(): void;
       }
     `);
-    const service = Object.entries(outputs).find(([path]) => path.startsWith("server/") && path.endsWith("sec.ts"))?.[1] ?? Object.values(outputs).join("\n");
-    expect(service).toContain('await authorize(ctx, [[{ id: "Sig", kind: "custom", challenge: "Signature" }]], options.auth);');
+    const service =
+      Object.entries(outputs).find(([path]) => path.startsWith("server/") && path.endsWith("sec.ts"))?.[1] ??
+      Object.values(outputs).join("\n");
+    expect(service).toContain(
+      'await authorize(ctx, [[{ id: "Sig", kind: "custom", challenge: "Signature" }]], options.auth);',
+    );
     expect(service).toContain("& { auth?: SecAuth }");
     expect(service).toContain(": SecRouterOptions = {}): Router {");
     expect(typecheck(outputs)).toBe("");

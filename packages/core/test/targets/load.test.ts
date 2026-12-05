@@ -1,7 +1,7 @@
-import { expectDiagnostics } from "@typespec/compiler/testing";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { loadTargets, resolveOutputDir } from "../../src/index.js";
 import { Tester } from "../tester.js";
@@ -92,7 +92,12 @@ describe("loadTargets", () => {
 
   it("takes output-dir out of the target's options", async () => {
     const { program } = await Tester.compile(`model M {}`);
-    const targets = await loadTargets(program, [{ "./target.mjs": { style: "b", "output-dir": "gen/server" } }], dir, "kotlin");
+    const targets = await loadTargets(
+      program,
+      [{ "./target.mjs": { style: "b", "output-dir": "gen/server" } }],
+      dir,
+      "kotlin",
+    );
     expect(targets?.map((t) => [t.options, t.outputDir])).toEqual([[{ style: "b" }, "gen/server"]]);
   });
 

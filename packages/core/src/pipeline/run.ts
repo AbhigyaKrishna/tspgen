@@ -1,14 +1,14 @@
-import { NoTarget, resolvePath, type Program } from "@typespec/compiler";
 import { fileURLToPath } from "node:url";
+import { NoTarget, resolvePath, type Program } from "@typespec/compiler";
 import { mergeFeatures, type ResolvedFeatures } from "../features.js";
 import { loadSseLibraries, usesSseLibraries } from "../ir/sse.js";
-import { loadXmlLibrary, usesXmlLibrary } from "../ir/xml.js";
 import { loadVersioning, resolveServices } from "../ir/versioning.js";
+import { loadXmlLibrary, usesXmlLibrary } from "../ir/xml.js";
 import { errorMessage, reportDiagnostic } from "../lib.js";
+import { resolveMeta, type MetaScopes } from "../meta.js";
 import { isSafeRelative, normalizeDir, writeOutputs, type OutputFile } from "../output/manifest.js";
 import { relativeOutputPath } from "../output/paths.js";
 import type { PluginContext, TspGenPlugin } from "../plugins/plugin.js";
-import { resolveMeta, type MetaScopes } from "../meta.js";
 import { ExtensionRegistry } from "../plugins/registry.js";
 import type { FileSpec, LanguageModule, Target } from "../targets/target.js";
 import { TemplateEngine, TemplateNotFoundError, type TemplateLayer } from "../templates/engine.js";
@@ -20,7 +20,7 @@ export interface PipelineTarget<L> {
   /** Absolute directory for this target's files; the pipeline's `outputDir` when absent. */
   outputDir?: string;
   /** This target's own features, resolved from its `features` option (see `loadTargets`). */
-  features?: ResolvedFeatures<string>;
+  features?: ResolvedFeatures;
 }
 
 export interface PipelineOptions<L> {
@@ -73,7 +73,16 @@ export async function runPipeline<L>(input: PipelineOptions<L>): Promise<void> {
   // Without the SSE libraries, event streams are untyped (the operations report sse-libraries-missing).
   const sse = usesSseLibraries(program) ? await loadSseLibraries() : undefined;
   const xml = language.ir?.xml && usesXmlLibrary(program) ? await loadXmlLibrary() : undefined;
-  const api = buildFeaturedApiIR(program, features, language.name, language.ir ?? {}, resolution.services, sse, emitterOptions, xml);
+  const api = buildFeaturedApiIR(
+    program,
+    features,
+    language.name,
+    language.ir ?? {},
+    resolution.services,
+    sse,
+    emitterOptions,
+    xml,
+  );
   if (program.diagnostics.some((diagnostic) => diagnostic.severity === "error")) return;
   let ir = language.transform(api, { program, options: emitterOptions, features });
   for (const plugin of plugins) {
@@ -132,7 +141,11 @@ export async function runPipeline<L>(input: PipelineOptions<L>): Promise<void> {
     if (!isSafeRelative(file.path)) {
       reportDiagnostic(program, {
         code: "template-error",
-        format: { template: file.template, file: file.path, message: `Unsafe output path '${file.path}' escapes the output directory.` },
+        format: {
+          template: file.template,
+          file: file.path,
+          message: `Unsafe output path '${file.path}' escapes the output directory.`,
+        },
         target: NoTarget,
       });
       return;
@@ -145,12 +158,13 @@ export async function runPipeline<L>(input: PipelineOptions<L>): Promise<void> {
     seen.add(absolute);
   }
 
-  const engine = new TemplateEngine(layers, {
+  const helpers: Record<string, unknown> = {
     meta: (item: { meta?: MetaScopes } | undefined, target?: string) => resolveMeta(item?.meta, language.name, target),
     ...language.helpers,
-    ...Object.assign({}, ...opts.targets.map((t) => t.target.helpers ?? {})),
-    ...Object.assign({}, ...plugins.map((p) => p.helpers ?? {})),
-  });
+  };
+  for (const { target } of opts.targets) Object.assign(helpers, target.helpers);
+  for (const plugin of plugins) Object.assign(helpers, plugin.helpers);
+  const engine = new TemplateEngine(layers, helpers);
   const headerText = resolveHeaderText(features, emitterOptions, language.emitter ?? language.name);
   const outputs = new Map<string, OutputFile[]>([[opts.outputDir, []]]);
   let failed = false;
@@ -199,14 +213,14 @@ export async function runPipeline<L>(input: PipelineOptions<L>): Promise<void> {
   }
   const previous = await writeOutputs(program, opts.outputDir, outputs.get(opts.outputDir) ?? [], {
     owner,
-    outputDirs: others.map((dir) => relativeOutputPath(opts.outputDir, dir) || ".").sort(),
+    outputDirs: others.map((dir) => relativeOutputPath(opts.outputDir, dir) || ".").toSorted(),
   });
   const projectRoot = program.projectRoot ? normalizeDir(program.projectRoot) : undefined;
   const outputInRoot = projectRoot !== undefined && isWithinDir(opts.outputDir, projectRoot);
   for (const rel of previous.outputDirs ?? []) {
     if (!rel || rel.includes("\0") || rel.startsWith("/") || rel.startsWith("\\") || /^[A-Za-z]:/.test(rel)) continue;
     const dir = normalizeDir(resolvePath(opts.outputDir, rel));
-    if (outputInRoot && !isWithinDir(dir, projectRoot!)) continue;
+    if (outputInRoot && !isWithinDir(dir, projectRoot)) continue;
     if (!outputs.has(dir)) await writeOutputs(program, dir, [], { owner });
   }
 }

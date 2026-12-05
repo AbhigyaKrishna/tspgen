@@ -1,3 +1,4 @@
+import { NoTarget, type Program } from "@typespec/compiler";
 import {
   compareRoutes,
   groupRouteSets,
@@ -6,9 +7,8 @@ import {
   type FileSpec,
   type RoutePiece,
 } from "@abhigyakrishna/tspgen-core";
-import { pyString, validPackage, versionedPackage } from "./naming.js";
-import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic } from "./lib.js";
+import { pyString, validPackage, versionedPackage } from "./naming.js";
 import type { PyGroup, PyIR, PyOperation, PyParam } from "./transform/index.js";
 
 /** JSON-schema property of a Python target's `package` option. */
@@ -30,7 +30,12 @@ export function targetPackage(ir: PyIR, value: unknown, fallback: string): { nam
 
 /** Imports every target module starts with: typing helpers plus the models package's modules. */
 export function targetImports(ir: PyIR): string[] {
-  const modules = ["_runtime as _rt", "api as _api", "models as _m", ...(ir.hasOperations ? ["operations as _ops"] : [])];
+  const modules = [
+    "_runtime as _rt",
+    "api as _api",
+    "models as _m",
+    ...(ir.hasOperations ? ["operations as _ops"] : []),
+  ];
   return [
     "import datetime as _dt",
     "import decimal as _decimal",
@@ -58,15 +63,18 @@ export function serviceArguments(op: PyOperation): string[] {
 /** Service argument annotation of the request body (a stream of elements for streamed bodies). */
 function bodyArgument(op: PyOperation): string {
   const body = op.body!;
-  const type = body.kind === "jsonl" || body.kind === "raw-bytes" || body.kind === "raw-text"
-    ? `_t.Iterator[${body.annotation}] | _t.AsyncIterator[${body.annotation}]` : body.annotation;
+  const type =
+    body.kind === "jsonl" || body.kind === "raw-bytes" || body.kind === "raw-text"
+      ? `_t.Iterator[${body.annotation}] | _t.AsyncIterator[${body.annotation}]`
+      : body.annotation;
   return body.optional ? `${type} | None = None` : type;
 }
 
 /** Return annotation of a service method: the success value, or a `Reply` choosing status and headers. */
 export function serviceReturn(op: PyOperation): string {
   if (op.webSocket) return "None";
-  if (op.stream) return `_t.Iterable[${op.successAnnotation}] | _t.AsyncIterable[${op.successAnnotation}] | _api.Reply[_t.Any]`;
+  if (op.stream)
+    return `_t.Iterable[${op.successAnnotation}] | _t.AsyncIterable[${op.successAnnotation}] | _api.Reply[_t.Any]`;
   return `${op.successAnnotation} | _api.Reply[_t.Any]`;
 }
 
@@ -85,9 +93,18 @@ export function serviceFile(ir: PyIR, pkgPath: string, asyncMethods: boolean): F
 }
 
 /** `__init__.py` and `py.typed` of a target package (parents of a dotted package stay namespace packages). */
-export function packageFiles(pkg: { name: string; path: string }, title: string, exports: string[], pyTyped: boolean): FileSpec[] {
+export function packageFiles(
+  pkg: { name: string; path: string },
+  title: string,
+  exports: string[],
+  pyTyped: boolean,
+): FileSpec[] {
   return [
-    { path: `${pkg.path}/__init__.py`, template: "python/file", data: { body: "python/init", title, imports: exports } },
+    {
+      path: `${pkg.path}/__init__.py`,
+      template: "python/file",
+      data: { body: "python/init", title, imports: exports },
+    },
     ...(pyTyped ? [{ path: `${pkg.path}/py.typed`, template: "python/empty", data: {} }] : []),
   ];
 }
@@ -96,7 +113,6 @@ export function packageFiles(pkg: { name: string; path: string }, title: string,
 export function groupsOf(ir: PyIR) {
   return ir.services.flatMap((s) => s.groups);
 }
-
 
 export { compareRoutes, type RoutePiece };
 
@@ -142,7 +158,11 @@ export function orderedRoutes(
         const variants = safeVariants(op);
         const reason = typeof variants === "string" ? variants : skip(op);
         if (reason !== undefined || typeof variants === "string") {
-          reportDiagnostic(program, { code: "unsupported-server-route", format: { target, id: op.id, reason: reason ?? "" }, target: NoTarget });
+          reportDiagnostic(program, {
+            code: "unsupported-server-route",
+            format: { target, id: op.id, reason: reason ?? "" },
+            target: NoTarget,
+          });
           continue;
         }
         variants.forEach((route, variant) => all.push({ group, op, authTable: service.authTable, route, variant }));
@@ -163,7 +183,11 @@ export function routeSets(routes: ServerRoute[], program: Program, target: strin
   return groupRouteSets(routes, (entry, clash) => {
     reportDiagnostic(program, {
       code: "unsupported-server-route",
-      format: { target, id: entry.op.id, reason: `it shares its method and path with '${clash.op.id}' and no Accept or Content-Type tells them apart` },
+      format: {
+        target,
+        id: entry.op.id,
+        reason: `it shares its method and path with '${clash.op.id}' and no Accept or Content-Type tells them apart`,
+      },
       target: NoTarget,
     });
   });
@@ -171,7 +195,8 @@ export function routeSets(routes: ServerRoute[], program: Program, target: strin
 
 /** Python tuple expressions of the media types `_api.negotiate` chooses by. */
 export function negotiated(op: PyOperation): { consumes: string; produces: string } {
-  const tuple = (values: (string | null)[]) => `(${values.map((v) => `${v === null ? "None" : pyString(v)},`).join(" ")})`;
+  const tuple = (values: (string | null)[]) =>
+    `(${values.map((v) => `${v === null ? "None" : pyString(v)},`).join(" ")})`;
   return { consumes: tuple(op.consumes ?? [null]), produces: tuple(op.produces) };
 }
 

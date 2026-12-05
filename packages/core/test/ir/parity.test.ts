@@ -1,13 +1,24 @@
 import { resolvePath, type EmitContext } from "@typespec/compiler";
 import { createTester, resolveVirtualPath } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
-import { emitLanguage, type LanguageEmitterOptions, type LanguageModule, buildApiIR, isXmlBody, loadXmlLibrary, loadVersioning, type ModelIR } from "../../src/index.js";
+import {
+  emitLanguage,
+  type LanguageEmitterOptions,
+  type LanguageModule,
+  buildApiIR,
+  isXmlBody,
+  loadXmlLibrary,
+  loadVersioning,
+  type ModelIR,
+} from "../../src/index.js";
 import { serviceVersions } from "../../src/ir/versioning.js";
 import { Tester } from "../tester.js";
 
 const XmlTester = createTester(resolvePath(import.meta.dirname, "../.."), {
   libraries: ["@typespec/http", "@typespec/xml", "@typespec/versioning"],
-}).importLibraries().using("Http", "Versioning");
+})
+  .importLibraries()
+  .using("Http", "Versioning");
 
 describe("group names", () => {
   const spec = `
@@ -18,7 +29,9 @@ describe("group names", () => {
   `;
   const names = async (uniqueGroups: boolean) => {
     const { program } = await Tester.compile(spec);
-    return buildApiIR(program, { uniqueGroups }).services[0].groups.map((g) => g.name).sort();
+    return buildApiIR(program, { uniqueGroups })
+      .services[0].groups.map((g) => g.name)
+      .toSorted();
   };
   it("takes enclosing namespaces until unique, only when asked to", async () => {
     expect(await names(true)).toEqual(["AXThings", "BXThings", "Others"]);
@@ -62,7 +75,9 @@ it("lists servers in declaration order and encodes header dates as rfc7231", asy
   `);
   const [service] = buildApiIR(program, { wireEncodings: true }).services;
   expect(service.servers.map((s) => s.url)).toEqual(["https://a.example.com", "https://b.example.com"]);
-  const encodings = service.groups[0].operations[0].params.map((p) => (p.type.kind === "scalar" ? p.type.wireEncoding?.name : undefined));
+  const encodings = service.groups[0].operations[0].params.map((p) =>
+    p.type.kind === "scalar" ? p.type.wireEncoding?.name : undefined,
+  );
   expect(encodings).toEqual(["rfc7231", "rfc3339", undefined]);
 });
 
@@ -94,7 +109,9 @@ describe("XML", () => {
       }
       @get op read(): { @header contentType: "application/xml"; @body pet: Pet };
     `);
-    const pet = buildApiIR(program, { xml: true, xmlLibrary: await loadXmlLibrary() }).types.find((t) => t.id === "Api.Pet") as ModelIR;
+    const pet = buildApiIR(program, { xml: true, xmlLibrary: await loadXmlLibrary() }).types.find(
+      (t) => t.id === "Api.Pet",
+    ) as ModelIR;
     expect(pet.xml).toEqual({ name: "pet" });
     expect(pet.properties.map((p) => p.xml)).toEqual([
       { name: "id", attribute: true },
@@ -103,7 +120,9 @@ describe("XML", () => {
     ]);
   });
   it("leaves specs without XML bodies alone", async () => {
-    const { program } = await XmlTester.compile("@service namespace Api; model Pet { id: string } @get op read(): Pet;");
+    const { program } = await XmlTester.compile(
+      "@service namespace Api; model Pet { id: string } @get op read(): Pet;",
+    );
     expect((buildApiIR(program, { xml: true }).types[0] as ModelIR).xml).toBeUndefined();
   });
   it("treats a body also offering JSON as JSON", () => {
@@ -116,9 +135,11 @@ describe("XML", () => {
 
 describe("version: all", () => {
   const emit = async (members: string) => {
-    const { program } = await XmlTester.compile(`@service @versioned(V) namespace Api; enum V { ${members} } @get op read(): string;`);
+    const { program } = await XmlTester.compile(
+      `@service @versioned(V) namespace Api; enum V { ${members} } @get op read(): string;`,
+    );
     const seen: unknown[] = [];
-    const language: LanguageModule<unknown> = {
+    const language: LanguageModule = {
       name: "fake",
       templates: resolveVirtualPath("templates"),
       transform: (ir, ctx) => seen.push([ir.services[0].version?.name, ctx.options["all-versions"]]),
@@ -128,7 +149,13 @@ describe("version: all", () => {
     return { seen, codes: program.diagnostics.map((d) => d.code) };
   };
   it("runs once per version", async () => {
-    expect(await emit("v1, v2")).toEqual({ seen: [["v1", "v1"], ["v2", "v2"]], codes: [] });
+    expect(await emit("v1, v2")).toEqual({
+      seen: [
+        ["v1", "v1"],
+        ["v2", "v2"],
+      ],
+      codes: [],
+    });
   });
   it("rejects versions whose names clash", async () => {
     expect(await emit("`1.0`, `1_0`")).toEqual({ seen: [], codes: ["@abhigyakrishna/tspgen-core/version-name-clash"] });
@@ -136,12 +163,16 @@ describe("version: all", () => {
 });
 
 it("leaves out never properties", async () => {
-  const { program } = await Tester.compile("@service namespace Api; model Pet { id: string; gone: never } @get op read(): Pet;");
+  const { program } = await Tester.compile(
+    "@service namespace Api; model Pet { id: string; gone: never } @get op read(): Pet;",
+  );
   const pet = buildApiIR(program).types.find((t) => t.id === "Api.Pet") as ModelIR;
   expect(pet.properties.map((p) => p.name)).toEqual(["id"]);
 });
 
 it("lists the versions of versioned services", async () => {
-  const { program } = await XmlTester.compile("@service @versioned(V) namespace Api; enum V { v1, v2 } @get op read(): string;");
+  const { program } = await XmlTester.compile(
+    "@service @versioned(V) namespace Api; enum V { v1, v2 } @get op read(): string;",
+  );
   expect(serviceVersions(program, (await loadVersioning(program)).versioning)).toEqual(["v1", "v2"]);
 });

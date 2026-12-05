@@ -27,7 +27,11 @@ export class XmlBuilder {
   private readonly names = new Set<string>();
   used = false;
 
-  constructor(api: ApiIR, modelsPackage: string, private readonly preciseNumbers: boolean) {
+  constructor(
+    api: ApiIR,
+    modelsPackage: string,
+    private readonly preciseNumbers: boolean,
+  ) {
     this.package = `${modelsPackage}.xml`;
     this.types = new Map(api.types.map((t) => [t.id, t]));
   }
@@ -73,7 +77,8 @@ export class XmlBuilder {
         return `XmlScalar.${literalKind(ref.value, where)}`;
       case "named":
         return this.named(ref, env, where);
-      default:
+      case "file":
+      case "unknown":
         throw new Unsupported(`${where} has the type ${ref.kind}, which has no XML form`);
     }
   }
@@ -82,20 +87,35 @@ export class XmlBuilder {
     if (ref.name === "boolean") return ref.wireEncoding?.type === "string" ? "TEXT" : "BOOLEAN";
     const numeric = ref.wireEncoding
       ? ref.wireEncoding.type !== "string"
-      : ref.encoding !== "string" && (/^(u?int|integer|safeint|float|numeric)/.test(ref.name) || (this.preciseNumbers && /^decimal/.test(ref.name)));
+      : ref.encoding !== "string" &&
+        (/^(u?int|integer|safeint|float|numeric)/.test(ref.name) ||
+          (this.preciseNumbers && ref.name.startsWith("decimal")));
     if (numeric) return "NUMBER";
     return ref.name === "string" || ref.name === "url" ? "TEXT" : "TOKEN";
   }
 
   private named(ref: Extract<TypeRef, { kind: "named" }>, env: Env, where: string): string {
     const type = this.types.get(ref.id);
-    if (type?.kind === "enum") return `XmlScalar.${oneKind(type.members.map((m) => literalKind(m.value, where)), where)}`;
+    if (type?.kind === "enum")
+      return `XmlScalar.${oneKind(
+        type.members.map((m) => literalKind(m.value, where)),
+        where,
+      )}`;
     if (type?.kind === "union") {
       if (type.discriminator || type.variants.some((v) => v.type.kind !== "literal" && v.type.kind !== "scalar")) {
         throw new Unsupported(`${where} is the union ${type.name}, which has no XML form`);
       }
       // String unions are enums (or open enums); other scalar unions are read by their JSON kind, which XML text lacks.
-      return `XmlScalar.${oneKind(type.variants.map((v) => (v.type.kind === "literal" ? literalKind(v.type.value, where) : v.type.kind === "scalar" ? this.scalar(v.type) : "TEXT")), where)}`;
+      return `XmlScalar.${oneKind(
+        type.variants.map((v) =>
+          v.type.kind === "literal"
+            ? literalKind(v.type.value, where)
+            : v.type.kind === "scalar"
+              ? this.scalar(v.type)
+              : "TEXT",
+        ),
+        where,
+      )}`;
     }
     if (type?.kind !== "model") throw new Unsupported(`${where} has an unknown type`);
     const args = ref.args?.map((arg) => substitute(arg, env));
@@ -108,20 +128,26 @@ export class XmlBuilder {
     this.names.add(name);
     const decl: XmlShapeDecl = { name: identifier(name), properties: [] };
     this.shapes.set(key, decl);
-    const inner: Env = Object.fromEntries((type.typeParameters ?? []).map((p, i) => [p, args?.[i] ?? { kind: "unknown" as const }]));
+    const inner: Env = Object.fromEntries(
+      (type.typeParameters ?? []).map((p, i) => [p, args?.[i] ?? { kind: "unknown" as const }]),
+    );
     decl.properties = this.properties(type, inner);
     return `XmlShapes.${decl.name}`;
   }
 
   private properties(model: ModelIR, env: Env): string[] {
     const chain: ModelIR[] = [];
-    for (let m: ModelIR | undefined = model; m; ) {
+    for (let m: ModelIR | undefined = model; m;) {
       chain.unshift(m);
       const parent: TypeIR | undefined = m.baseId ? this.types.get(m.baseId) : undefined;
       m = parent?.kind === "model" ? parent : undefined;
     }
-    if (chain.some((m) => m.discriminator)) throw new Unsupported(`${model.name} is polymorphic (@discriminator), which has no XML form`);
-    if (chain.some((m) => m.additionalProperties)) throw new Unsupported(`${model.name} has additional properties next to its own; declare a Record property instead`);
+    if (chain.some((m) => m.discriminator))
+      throw new Unsupported(`${model.name} is polymorphic (@discriminator), which has no XML form`);
+    if (chain.some((m) => m.additionalProperties))
+      throw new Unsupported(
+        `${model.name} has additional properties next to its own; declare a Record property instead`,
+      );
     if (model.tuple) throw new Unsupported(`${model.name} is a tuple, which has no XML form`);
     const byName = new Map<string, PropertyIR>();
     for (const m of chain) for (const p of m.properties) byName.set(p.name, p);
@@ -147,8 +173,10 @@ export class XmlBuilder {
     const shape = this.shape(p.type, env, where, p.xml?.item);
     const scalar = shape.startsWith("XmlScalar.");
     if (p.xml?.attribute && !scalar) throw new Unsupported(`${where} is an attribute but not a scalar`);
-    if (p.xml?.unwrapped && !array && !scalar) throw new Unsupported(`${where} is unwrapped but neither a list nor a scalar`);
-    if (p.xml?.unwrapped && array && type.kind === "array" && type.of.kind === "array") throw new Unsupported(`${where} is an unwrapped list of lists`);
+    if (p.xml?.unwrapped && !array && !scalar)
+      throw new Unsupported(`${where} is unwrapped but neither a list nor a scalar`);
+    if (p.xml?.unwrapped && array && type.kind === "array" && type.of.kind === "array")
+      throw new Unsupported(`${where} is an unwrapped list of lists`);
     const flags = [
       ...(p.xml?.attribute ? ["attribute = true"] : []),
       ...(p.xml?.unwrapped ? ["unwrapped = true"] : []),
@@ -173,13 +201,15 @@ function literalKind(value: unknown, where: string): string {
 
 function oneKind(kinds: string[], where: string): string {
   const [first, ...others] = new Set(kinds);
-  if (!first || others.length > 0) throw new Unsupported(`${where} mixes text, numbers or booleans, which XML text does not tell apart`);
+  if (!first || others.length > 0)
+    throw new Unsupported(`${where} mixes text, numbers or booleans, which XML text does not tell apart`);
   return first;
 }
 
 function substitute(ref: TypeRef, env: Env): TypeRef {
   if (ref.kind === "typeParam") return env[ref.name] ?? ref;
-  if (ref.kind === "array" || ref.kind === "map" || ref.kind === "nullable") return { ...ref, of: substitute(ref.of, env) };
+  if (ref.kind === "array" || ref.kind === "map" || ref.kind === "nullable")
+    return { ...ref, of: substitute(ref.of, env) };
   if (ref.kind === "named" && ref.args) return { ...ref, args: ref.args.map((arg) => substitute(arg, env)) };
   return ref;
 }

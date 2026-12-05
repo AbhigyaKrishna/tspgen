@@ -30,7 +30,9 @@ describe("Ktor server URI-template routes", () => {
       @get @route("/m{#color}") op matrix(@path color: string): void;
       @get @route("/f/{+path}/tail") op inner(@path path: string): void;
     `);
-    const messages = diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-core/unsupported-path-expression").map((d) => d.message);
+    const messages = diagnostics
+      .filter((d) => d.code === "@abhigyakrishna/tspgen-core/unsupported-path-expression")
+      .map((d) => d.message);
     expect(messages.some((m) => m.includes("'{#color}'"))).toBe(true);
     expect(messages.some((m) => m.includes("'{+path}'") && m.includes("last path segment"))).toBe(true);
   });
@@ -56,7 +58,8 @@ describe("Ktor server URI-template routes", () => {
     `);
     expect(diagnostics).toEqual([]);
     const routes = Object.entries(outputs).find(([k]) => k.endsWith("SRoutes.kt"))![1];
-    for (const path of ["/a.{ext}", "/a", "/b;color={color}/x", "/b/x", "/c/.{ext}", "/c/", "/d;{p}", "/d", "/e.{p}"]) expect(routes).toContain(`get("${path}")`);
+    for (const path of ["/a.{ext}", "/a", "/b;color={color}/x", "/b/x", "/c/.{ext}", "/c/", "/d;{p}", "/d", "/e.{p}"])
+      expect(routes).toContain(`get("${path}")`);
     expect(routes).toContain('val ext = call.parameters["ext"]?.takeIf { it.isNotEmpty() }');
     expect(routes).toContain('?.split(";")?.map { it.removePrefix("p=") }');
   });

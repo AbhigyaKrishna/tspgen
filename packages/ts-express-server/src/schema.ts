@@ -27,11 +27,11 @@ export const ZOD: SchemaDialect = {
   base: Z,
   schema: (t) => t.schema,
   imports: (t) => t.schemaImports,
-  optional: (expr) => expr + ".optional()",
-  object: (props) => "z.object({\n" + props.map((p) => "  " + p + ",").join("\n") + "\n})",
-  decode: (schema, ref) => schema + ".parse(" + ref + ")",
-  passthrough: (t) => "z.custom<" + t.text + ">()",
-  encode: (schema, ref) => "z.encode(" + schema + ", " + ref + ")",
+  optional: (expr) => `${expr}.optional()`,
+  object: (props) => `z.object({\n${props.map((p) => `  ${p},`).join("\n")}\n})`,
+  decode: (schema, ref) => `${schema}.parse(${ref})`,
+  passthrough: (t) => `z.custom<${t.text}>()`,
+  encode: (schema, ref) => `z.encode(${schema}, ${ref})`,
 };
 
 export const EFFECT: SchemaDialect = {
@@ -39,11 +39,11 @@ export const EFFECT: SchemaDialect = {
   base: SCHEMA,
   schema: (t) => t.effectSchema ?? "Schema.Unknown",
   imports: (t) => t.effectImports ?? [],
-  optional: (expr) => "Schema.optional(" + expr + ")",
-  object: (props) => "Schema.Struct({\n" + props.map((p) => "  " + p + ",").join("\n") + "\n})",
-  decode: (schema, ref) => "Schema.decodeUnknownSync(" + schema + ")(" + ref + ")",
-  passthrough: (t) => "Schema.declare((_: unknown): _ is " + t.text + " => true)",
-  encode: (schema, ref) => "Schema.encodeUnknownSync(" + schema + ")(" + ref + ")",
+  optional: (expr) => `Schema.optional(${expr})`,
+  object: (props) => `Schema.Struct({\n${props.map((p) => `  ${p},`).join("\n")}\n})`,
+  decode: (schema, ref) => `Schema.decodeUnknownSync(${schema})(${ref})`,
+  passthrough: (t) => `Schema.declare((_: unknown): _ is ${t.text} => true)`,
+  encode: (schema, ref) => `Schema.encodeUnknownSync(${schema})(${ref})`,
 };
 
 /** Declarations a parameter's type text may name (aliases, enums), for `paramKind`. */
@@ -60,7 +60,7 @@ function splitUnion(text: string): string[] {
   let start = 0;
   let quote: string | undefined;
   for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
+    const ch = text[i];
     if (quote) {
       if (ch === "\\") i++;
       else if (ch === quote) quote = undefined;
@@ -88,7 +88,8 @@ function scalarKinds(text: string, seen = new Set<string>()): Set<string> {
       const decl = seen.has(member) ? undefined : declarations.find((d) => d.name === member);
       seen.add(member);
       if (decl?.kind === "alias") for (const k of scalarKinds(decl.type.text, seen)) kinds.add(k);
-      else if (decl?.kind === "enum") for (const m of decl.members) kinds.add(typeof m.value === "number" ? "number" : "string");
+      else if (decl?.kind === "enum")
+        for (const m of decl.members) kinds.add(typeof m.value === "number" ? "number" : "string");
       else kinds.add("string");
     }
   }
@@ -123,7 +124,7 @@ export function itemText(p: TsParam): string | undefined {
   if (p.json) return undefined;
   const text = p.type.text.replace(/ \| null$/, "");
   const match = /^(?:\((.*)\)|(.*))\[\]$/.exec(text) ?? /^(?:readonly )?Array<(.*)>$/.exec(text);
-  return match ? (match[1] ?? match[2])! : undefined;
+  return match ? (match[1] ?? match[2]) : undefined;
 }
 
 export function isDateParam(p: TsParam): boolean {
@@ -135,15 +136,18 @@ export function isDateParam(p: TsParam): boolean {
 
 export function isBigIntStringParam(p: TsParam): boolean {
   if (p.json) return false;
-  return /\bbigIntString\b|\bBigIntStringEffect\b/.test(p.type.schema + " " + (p.type.effectSchema ?? ""));
+  return /\bbigIntString\b|\bBigIntStringEffect\b/.test(`${p.type.schema} ${p.type.effectSchema ?? ""}`);
 }
 
 export function dateParamSchema(p: TsParam, d: SchemaDialect): string {
   const raw = d.schema(p.type);
   if (d.lib === "zod") {
-    return raw.replace(/\b(dateTimeCodec|httpDateCodec|unixTimestampCodec)\b/g, "z.instanceof(globalThis.Date)");
+    return raw.replaceAll(/\b(dateTimeCodec|httpDateCodec|unixTimestampCodec)\b/g, "z.instanceof(globalThis.Date)");
   }
   return raw
-    .replace(/Schema\.DateFromString/g, "Schema.Date")
-    .replace(/Schema\.(?:String|Number)\.pipe\(Schema\.decodeTo\(Schema\.Date, SchemaTransformation\.transform\(\{[^}]*\}\)\)\)/g, "Schema.Date");
+    .replaceAll("Schema.DateFromString", "Schema.Date")
+    .replaceAll(
+      /Schema\.(?:String|Number)\.pipe\(Schema\.decodeTo\(Schema\.Date, SchemaTransformation\.transform\(\{[^}]*\}\)\)\)/g,
+      "Schema.Date",
+    );
 }

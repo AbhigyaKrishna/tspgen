@@ -19,7 +19,11 @@ describe("TypeScript emitter audit regression tests", () => {
     expect(Object.keys(outputs).some((p) => p.includes(".."))).toBe(false);
     expect(outputs["models/Safe.ts"]).toBeDefined();
 
-    const lines = renderImports("models/A", [{ name: "X", from: 'evil"; console.log(1); //', typeOnly: true, external: true }], "");
+    const lines = renderImports(
+      "models/A",
+      [{ name: "X", from: 'evil"; console.log(1); //', typeOnly: true, external: true }],
+      "",
+    );
     expect(lines).toEqual(['import type { X } from "evil\\"; console.log(1); //";']);
   });
 
@@ -48,7 +52,7 @@ describe("TypeScript emitter audit regression tests", () => {
     // Sec 4.5: simulate fallback runtime without JSON.rawJSON.
     const fallbackOutputs = {
       ...outputs,
-      "types.ts": outputs["types.ts"]!.replace(
+      "types.ts": outputs["types.ts"].replace(
         "const nativeRawJson = (JSON as { rawJSON?: (text: string) => unknown }).rawJSON;",
         "const nativeRawJson: ((text: string) => unknown) | undefined = undefined;",
       ),
@@ -70,7 +74,12 @@ describe("TypeScript emitter audit regression tests", () => {
   it("Sec 4.9: escapes */ and newlines in jsdoc deprecated/defaultDoc/extra and banner", () => {
     const doc = tsHelpers.jsdoc("hello */ world", "", "old */ \n break", '"x */ \n y"', ["@see */ \n z"]);
     expect(doc).not.toMatch(/\*\/(?!\n$)/);
-    expect(doc.split("\n").slice(1, -2).every((l) => l.startsWith(" *"))).toBe(true);
+    expect(
+      doc
+        .split("\n")
+        .slice(1, -2)
+        .every((l) => l.startsWith(" *")),
+    ).toBe(true);
 
     const b = tsHelpers.banner("Title\nconsole.log(1)\u2028bad");
     expect(b).not.toMatch(/[\r\n\u2028\u2029]/);
@@ -98,7 +107,9 @@ describe("TypeScript emitter audit regression tests", () => {
     // exactKeys(z.array(...)) keeps @minItems/@maxItems
     const arr = constrain(arrayOf(bigUse("bigIntNumber", "models/codecs", false)), { minItems: 1, maxItems: 5 });
     expect(arr.schema).toBe('exactKeys(z.array(bigIntNumber).min(1).max(5), "*")');
-    expect(arr.effectSchema).toBe('exactKeysEffect(Schema.mutable(Schema.Array(BigIntNumberEffect)).check(Schema.isMinLength(1), Schema.isMaxLength(5)), "*")');
+    expect(arr.effectSchema).toBe(
+      'exactKeysEffect(Schema.mutable(Schema.Array(BigIntNumberEffect)).check(Schema.isMinLength(1), Schema.isMaxLength(5)), "*")',
+    );
 
     // Runtime check: non-numeric string fails cleanly without SyntaxError, exclusive & exactKeys array bounds enforced
     const { outputs } = await emitter({
@@ -146,7 +157,7 @@ describe("TypeScript emitter audit regression tests", () => {
       enum Empty {}
       union Colliding { "a-b", "a_b", "a b" }
     `);
-    const types = outputs["types.ts"]!;
+    const types = outputs["types.ts"];
     expect(types).toContain("export type Empty = never;");
     expect(types).toContain("z.never()");
     expect(types).toContain("Schema.Never");

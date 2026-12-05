@@ -44,7 +44,11 @@ describe("errors.tsp: error responses", () => {
   it("round-trips nullable and decimal fields", async () => {
     expect(await api.items.get({ id: 1 })).toEqual({ name: "one", note: null, price: "9.99" });
     expect(await api.items.create({ item: { name: "n", note: null } })).toEqual({ name: "n", note: null });
-    expect(await api.items.create({ item: { name: "n", note: "x", price: "1.5" } })).toEqual({ name: "n", note: "x", price: "1.5" });
+    expect(await api.items.create({ item: { name: "n", note: "x", price: "1.5" } })).toEqual({
+      name: "n",
+      note: "x",
+      price: "1.5",
+    });
   });
 
   it("throws the generated typed error for a declared error model", async () => {
@@ -71,33 +75,42 @@ describe("errors.tsp: error responses", () => {
   });
 
   it("rejects a missing required query parameter with 400", async () => {
-    const res = await fetch(running.base + "/items");
+    const res = await fetch(`${running.base}/items`);
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ message: "query parameter 'q' is required" });
     expect(await api.items.search({ q: "ok" })).toEqual([{ name: "ok", note: "n" }]);
   });
 
   it("rejects malformed and invalid JSON bodies and bad path parameters with 400", async () => {
-    const post = (body: string) => fetch(running.base + "/items", { method: "POST", headers: { "content-type": "application/json" }, body });
+    const post = (body: string) =>
+      fetch(`${running.base}/items`, { method: "POST", headers: { "content-type": "application/json" }, body });
     expect((await post("{")).status).toBe(400);
     const invalid = await post(JSON.stringify({ name: 1 }));
     expect(invalid.status).toBe(400);
     expect((await invalid.json()).message).toBe("request body is invalid");
-    expect((await fetch(running.base + "/items/abc")).status).toBe(400);
-    expect((await fetch(running.base + "/items", { method: "POST" })).status).toBe(400);
+    expect((await fetch(`${running.base}/items/abc`)).status).toBe(400);
+    expect((await fetch(`${running.base}/items`, { method: "POST" })).status).toBe(400);
   });
 
   it("rejects an oversized body with 413 and an unknown route with 404", async () => {
     const big = JSON.stringify({ name: "x".repeat(2 * 1024 * 1024), note: null });
-    const res = await fetch(running.base + "/items", { method: "POST", headers: { "content-type": "application/json" }, body: big });
+    const res = await fetch(`${running.base}/items`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: big,
+    });
     expect(res.status).toBe(413);
-    expect((await fetch(running.base + "/nowhere")).status).toBe(404);
+    expect((await fetch(`${running.base}/nowhere`)).status).toBe(404);
   });
 
   it("serves multipart forms and rejects non-multipart or empty bodies with 400", async () => {
     expect(await api.items.note({ body: { title: "t" } })).toEqual({ name: "t", note: null });
-    const json = await fetch(running.base + "/items/notes", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    const json = await fetch(`${running.base}/items/notes`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
     expect(json.status).toBe(400);
-    expect((await fetch(running.base + "/items/notes", { method: "POST" })).status).toBe(400);
+    expect((await fetch(`${running.base}/items/notes`, { method: "POST" })).status).toBe(400);
   });
 });

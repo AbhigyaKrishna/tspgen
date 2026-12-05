@@ -1,7 +1,7 @@
-import { expectDiagnostics } from "@typespec/compiler/testing";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { HEADER, petSpec, server } from "./tester.js";
 
@@ -119,7 +119,9 @@ fun Route.petsRoutes(service: PetsService) {
   });
 
   it("supports request objects and call access", async () => {
-    const { outputs } = await server({ "handler-shape": "request-object", features: { "call-access": true } }).compile(petSpec);
+    const { outputs } = await server({ "handler-shape": "request-object", features: { "call-access": true } }).compile(
+      petSpec,
+    );
     const service = outputs[`${DIR}/PetsService.kt`];
     expect(service).toContain("import io.ktor.server.application.ApplicationCall\n");
     expect(service).toContain("    suspend fun get(call: ApplicationCall, request: GetRequest): Pet\n");
@@ -144,10 +146,11 @@ fun Route.petsRoutes(service: PetsService) {
       @route("/orders") interface Orders { @get orders(): string[]; }
     `;
     const perNamespace = (await server({ grouping: "per-namespace" }).compile(spec)).outputs;
-    expect(Object.keys(perNamespace).filter((k) => k.endsWith("Service.kt")).sort()).toEqual([
-      `${DIR}/CatalogService.kt`,
-      `${DIR}/ShopService.kt`,
-    ]);
+    expect(
+      Object.keys(perNamespace)
+        .filter((k) => k.endsWith("Service.kt"))
+        .toSorted(),
+    ).toEqual([`${DIR}/CatalogService.kt`, `${DIR}/ShopService.kt`]);
     expect(perNamespace[`${DIR}/CatalogService.kt`]).toContain("suspend fun tags(): List<String>");
 
     const single = (await server({ grouping: "single-file" }).compile(spec)).outputs;
@@ -171,7 +174,9 @@ fun Route.petsRoutes(service: PetsService) {
           },
         };`,
     });
-    const { outputs } = await server({ "routing-style": "custom" }, { plugins: [join(dir, "plugin.mjs")] }).compile(petSpec);
+    const { outputs } = await server({ "routing-style": "custom" }, { plugins: [join(dir, "plugin.mjs")] }).compile(
+      petSpec,
+    );
     expect(outputs[`${DIR}/PetsRoutes.kt`]).toContain("fun Route.petsRoutes(service: PetsService) = TODO()");
   });
 
@@ -200,10 +205,14 @@ fun Route.petsRoutes(service: PetsService) {
     const module = outputs[`${DIR}/PetStoreModule.kt`];
     expect(module).toContain("\ninternal fun Application.petStoreModule(");
     expect(module).toContain("\ninternal fun Route.petStoreApiRoutes(");
-    expect(outputs[`${DIR}/PetStoreErrors.kt`]).toMatch(/\ninternal fun StatusPagesConfig\.\w+\(responder: ServerErrorResponder = \{ [^\n]* \}\) \{/);
+    expect(outputs[`${DIR}/PetStoreErrors.kt`]).toMatch(
+      /\ninternal fun StatusPagesConfig\.\w+\(responder: ServerErrorResponder = \{ [^\n]* \}\) \{/,
+    );
     const resources = await server({ "routing-style": "resources" }, { visibility: "internal" }).compile(petSpec);
     expect(resources.outputs[`${DIR}/PetsRoutes.kt`]).toMatch(/\ninternal object \w+ \{/);
-    expect(resources.outputs[`${DIR}/PetsRoutes.kt`]).toContain("\ninternal fun Route.petsRoutes(service: PetsService) {");
+    expect(resources.outputs[`${DIR}/PetsRoutes.kt`]).toContain(
+      "\ninternal fun Route.petsRoutes(service: PetsService) {",
+    );
     const streaming = await server({ multipart: "streaming" }, { visibility: "internal" }).compile(`
       @service namespace S;
       model Upload { name: HttpPart<string>; file: HttpPart<File> }
@@ -225,7 +234,9 @@ fun Route.petsRoutes(service: PetsService) {
   });
 
   it("rejects sse-headers the event-stream writer owns and emits no server code", async () => {
-    const [{ outputs }, diagnostics] = await server({ "sse-headers": { "content-type": "text/plain" } }).compileAndDiagnose(petSpec);
+    const [{ outputs }, diagnostics] = await server({
+      "sse-headers": { "content-type": "text/plain" },
+    }).compileAndDiagnose(petSpec);
     expectDiagnostics(diagnostics, {
       code: "@abhigyakrishna/tspgen-core/invalid-target-options",
       message: /sse-headers\.content-type is set by the event-stream writer/,
@@ -234,7 +245,9 @@ fun Route.petsRoutes(service: PetsService) {
   });
 
   it("warns that status-pages needs the module only when it is set explicitly", async () => {
-    const [, explicit] = await server({ features: { module: false, "status-pages": true } }).compileAndDiagnose(petSpec);
+    const [, explicit] = await server({ features: { module: false, "status-pages": true } }).compileAndDiagnose(
+      petSpec,
+    );
     expectDiagnostics(explicit, {
       code: "@abhigyakrishna/tspgen-core/unsupported-feature",
       message: /`features\.status-pages` has no effect with features\.module: false/,
@@ -244,7 +257,9 @@ fun Route.petsRoutes(service: PetsService) {
   });
 
   it("warns that status-pages needs features.errors only when it is set explicitly", async () => {
-    const [, explicit] = await server({ features: { errors: false, "status-pages": true } }).compileAndDiagnose(petSpec);
+    const [, explicit] = await server({ features: { errors: false, "status-pages": true } }).compileAndDiagnose(
+      petSpec,
+    );
     expectDiagnostics(explicit, {
       code: "@abhigyakrishna/tspgen-core/unsupported-feature",
       message: /`features\.status-pages` has no effect with features\.errors: false/,
@@ -252,13 +267,21 @@ fun Route.petsRoutes(service: PetsService) {
     const [, defaulted] = await server({ features: { errors: false } }).compileAndDiagnose(petSpec);
     expect(defaulted.filter((d) => d.code.endsWith("unsupported-feature"))).toEqual([]);
     // module: false already explains it: one diagnostic, not two.
-    const [, both] = await server({ features: { module: false, errors: false, "status-pages": true } }).compileAndDiagnose(petSpec);
+    const [, both] = await server({
+      features: { module: false, errors: false, "status-pages": true },
+    }).compileAndDiagnose(petSpec);
     expect(both.filter((d) => d.code.endsWith("unsupported-feature"))).toHaveLength(1);
   });
 
   it("accepts the runtime features", async () => {
     const [, diagnostics] = await server({
-      features: { "status-pages": false, "ignore-unknown-keys": true, "encode-defaults": true, errors: true, "explicit-nulls": false },
+      features: {
+        "status-pages": false,
+        "ignore-unknown-keys": true,
+        "encode-defaults": true,
+        errors: true,
+        "explicit-nulls": false,
+      },
     }).compileAndDiagnose(petSpec);
     expect(diagnostics).toEqual([]);
   });

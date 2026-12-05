@@ -37,7 +37,10 @@ function load(style: "grouped" | "flat", where: "header" | "query"): Promise<any
         writeFileSync(join(dir, key, path), content);
       }
       const url = (file: string) => pathToFileURL(join(dir, key, file)).href;
-      return { client: await import(url(style === "grouped" ? "client/index.ts" : "client.ts")), effect: await import(url(style === "grouped" ? "client/effect.ts" : "effect.ts")) };
+      return {
+        client: await import(url(style === "grouped" ? "client/index.ts" : "client.ts")),
+        effect: await import(url(style === "grouped" ? "client/effect.ts" : "effect.ts")),
+      };
     })();
     modules.set(key, found);
   }
@@ -45,10 +48,19 @@ function load(style: "grouped" | "flat", where: "header" | "query"): Promise<any
 }
 
 beforeAll(async () => {
-  await Promise.all([load("grouped", "header"), load("grouped", "query"), load("flat", "header"), load("flat", "query")]);
+  await Promise.all([
+    load("grouped", "header"),
+    load("grouped", "query"),
+    load("flat", "header"),
+    load("flat", "query"),
+  ]);
 }, 600000);
 
-const ok = () => vi.fn(async (_url: URL | string, _init?: RequestInit) => new Response("[]", { status: 200, headers: { "content-type": "application/json" } }));
+const ok = () =>
+  vi.fn(
+    async (_url: URL | string, _init?: RequestInit) =>
+      new Response("[]", { status: 200, headers: { "content-type": "application/json" } }),
+  );
 const call = (fetch: { mock: { calls: unknown[][] } }, i = 0) => {
   const [url, init] = fetch.mock.calls[i] as [URL | string, RequestInit];
   return { url: new URL(String(url)), headers: new Headers(init.headers) };
@@ -63,14 +75,31 @@ type Create = (config: object) => Promise<Api>;
 
 function creators(where: "header" | "query"): [string, Create][] {
   return [
-    ["grouped", async (config) => {
-      const books = (await load("grouped", where)).client.createLibraryClient({ baseUrl: "http://x", ...config }).books;
-      return { list: () => books.list({}), get: (id, version) => books.get({ id, version }), byVersion: (version) => books.byVersion({ version }) };
-    }],
-    ["flat", async (config) => {
-      const client = new (await load("flat", where)).client.LibraryClient({ baseUrl: "http://x", ...config });
-      return { list: () => client.list(), get: (id, version) => client.get(id, version === undefined ? {} : { "x-api-version": version }), byVersion: (version) => client.byVersion(version === undefined ? {} : { "api-version": version }) };
-    }],
+    [
+      "grouped",
+      async (config) => {
+        const books = (await load("grouped", where)).client.createLibraryClient({
+          baseUrl: "http://x",
+          ...config,
+        }).books;
+        return {
+          list: () => books.list({}),
+          get: (id, version) => books.get({ id, version }),
+          byVersion: (version) => books.byVersion({ version }),
+        };
+      },
+    ],
+    [
+      "flat",
+      async (config) => {
+        const client = new (await load("flat", where)).client.LibraryClient({ baseUrl: "http://x", ...config });
+        return {
+          list: () => client.list(),
+          get: (id, version) => client.get(id, version === undefined ? {} : { "x-api-version": version }),
+          byVersion: (version) => client.byVersion(version === undefined ? {} : { "api-version": version }),
+        };
+      },
+    ],
   ];
 }
 

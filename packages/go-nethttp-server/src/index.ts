@@ -1,6 +1,6 @@
+import { resolve } from "node:path";
 import type { Target } from "@abhigyakrishna/tspgen-core";
 import { goServerFeatures, goServerOptionsSchema, planServerFiles, type GoIR } from "@abhigyakrishna/tspgen-go";
-import { resolve } from "node:path";
 import { serveMuxTransport } from "./transport.js";
 
 export const goNethttpServerTarget: Target<GoIR> = {

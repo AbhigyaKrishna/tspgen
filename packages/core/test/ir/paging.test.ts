@@ -1,12 +1,16 @@
+import type { Diagnostic } from "@typespec/compiler";
 import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { buildApiIR, type OperationIR } from "../../src/index.js";
 import { Tester } from "../tester.js";
 
-async function operations(code: string): Promise<{ ops: OperationIR[]; diagnostics: readonly import("@typespec/compiler").Diagnostic[] }> {
+async function operations(code: string): Promise<{ ops: OperationIR[]; diagnostics: readonly Diagnostic[] }> {
   const [{ program }, diagnostics] = await Tester.compileAndDiagnose(code);
   const ir = buildApiIR(program);
-  return { ops: ir.services[0].groups.flatMap((g) => g.operations), diagnostics: [...diagnostics, ...program.diagnostics.filter((d) => !diagnostics.includes(d))] };
+  return {
+    ops: ir.services[0].groups.flatMap((g) => g.operations),
+    diagnostics: [...diagnostics, ...program.diagnostics.filter((d) => !diagnostics.includes(d))],
+  };
 }
 
 describe("paging", { timeout: 120_000 }, () => {
@@ -47,7 +51,10 @@ describe("paging", { timeout: 120_000 }, () => {
     expect(paging.itemType).toEqual({ kind: "named", id: "S.Pet" });
     expect(paging.nextLink).toEqual({
       location: "body",
-      path: [{ name: "links", wireName: "links", model: "S.Page<T>" }, { name: "next", wireName: "next", model: "S.Links" }],
+      path: [
+        { name: "links", wireName: "links", model: "S.Page<T>" },
+        { name: "next", wireName: "next", model: "S.Links" },
+      ],
     });
     expect(paging.prevLink?.path.map((s) => s.name)).toEqual(["links", "prev"]);
     expect(paging.firstLink?.path.map((s) => s.name)).toEqual(["links", "first"]);
@@ -86,10 +93,13 @@ describe("paging", { timeout: 120_000 }, () => {
     `);
     const ir = buildApiIR(program);
     expect(ir.services[0].groups[0].operations[0].paging).toBeUndefined();
-    expectDiagnostics(program.diagnostics.filter((d) => d.code.endsWith("unsupported-paging")), {
-      code: "@abhigyakrishna/tspgen-core/unsupported-paging",
-      message: /noRequestToken.*no @continuationToken parameter/,
-      severity: "warning",
-    });
+    expectDiagnostics(
+      program.diagnostics.filter((d) => d.code.endsWith("unsupported-paging")),
+      {
+        code: "@abhigyakrishna/tspgen-core/unsupported-paging",
+        message: /noRequestToken.*no @continuationToken parameter/,
+        severity: "warning",
+      },
+    );
   });
 });

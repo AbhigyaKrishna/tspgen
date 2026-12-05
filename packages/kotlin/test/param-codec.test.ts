@@ -19,7 +19,11 @@ describe("parameter codecs", () => {
 
   it("find list elements from listOf, else from the text", () => {
     expect(listElement(nullable(listOf(scalarTypeUse("int32"))))).toMatchObject({ text: "Int", nullable: false });
-    expect(listElement({ text: "List<Foo>", imports: ["a.Foo"], nullable: false })).toEqual({ text: "Foo", imports: ["a.Foo"], nullable: false });
+    expect(listElement({ text: "List<Foo>", imports: ["a.Foo"], nullable: false })).toEqual({
+      text: "Foo",
+      imports: ["a.Foo"],
+      nullable: false,
+    });
     expect(listElement(scalarTypeUse("string"))).toBeUndefined();
   });
 });

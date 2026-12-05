@@ -37,7 +37,11 @@ function write(sub: string, outputs: Record<string, string>): string {
 
 class FakeSocket {
   closed = false;
-  constructor(readonly url: string, readonly headers: Record<string, string>, readonly protocols?: string | string[]) {}
+  constructor(
+    readonly url: string,
+    readonly headers: Record<string, string>,
+    readonly protocols?: string | string[],
+  ) {}
   close() {
     this.closed = true;
   }
@@ -55,10 +59,16 @@ function factory() {
 
 describe("WebSocket operations (@meta webSocket)", () => {
   it("type-check in both styles and skip hooks, actions and Effect", async () => {
-    for (const [target, source] of [[{ features: { effect: true } }, spec], [{ "client-style": "flat", features: { effect: true } }, flatSpec]] as const) {
+    for (const [target, source] of [
+      [{ features: { effect: true } }, spec],
+      [{ "client-style": "flat", features: { effect: true } }, flatSpec],
+    ] as const) {
       const { outputs } = await nextjs(target, { features: { zod: true } }).compile(source);
       expect(typecheck(outputs, { exactOptionalPropertyTypes: true, types: ["node"] })).toBe("");
-      const all = Object.entries(outputs).filter(([p]) => /hooks|actions|effect/.test(p)).map(([, c]) => c).join("\n");
+      const all = Object.entries(outputs)
+        .filter(([p]) => /hooks|actions|effect/.test(p))
+        .map(([, c]) => c)
+        .join("\n");
       expect(all).not.toMatch(/connect|closing/i);
     }
   });
@@ -67,27 +77,37 @@ describe("WebSocket operations (@meta webSocket)", () => {
     const { outputs } = await nextjs({ features: { "react-query": false, "server-actions": false } }).compile(spec);
     const module = await import(pathToFileURL(join(write("grouped", outputs), "client/index.ts")).href);
     const { sockets, webSocket } = factory();
-    const api = module.createSocketClient({ baseUrl: "https://api.test/v1", webSocket, auth: { BearerAuth: () => "tok" } });
+    const api = module.createSocketClient({
+      baseUrl: "https://api.test/v1",
+      webSocket,
+      auth: { BearerAuth: () => "tok" },
+    });
     const controller = new AbortController();
-    await api.sockets.connect({ room: "a b", target: "x", trace: "t1", sid: "s", labels: ["p", "q"] }, { protocols: ["chat"], signal: controller.signal });
+    await api.sockets.connect(
+      { room: "a b", target: "x", trace: "t1", sid: "s", labels: ["p", "q"] },
+      { protocols: ["chat"], signal: controller.signal },
+    );
     const [socket] = sockets;
-    expect(socket!.url).toBe("wss://api.test/v1/rooms/a%20b?target%5Btype%5D=x&labels%5B%5D=p&labels%5B%5D=q");
-    expect(socket!.headers).toMatchObject({ authorization: "Bearer tok", "x-trace": "t1", cookie: "sid=s" });
-    expect(socket!.protocols).toEqual(["chat"]);
+    expect(socket.url).toBe("wss://api.test/v1/rooms/a%20b?target%5Btype%5D=x&labels%5B%5D=p&labels%5B%5D=q");
+    expect(socket.headers).toMatchObject({ authorization: "Bearer tok", "x-trace": "t1", cookie: "sid=s" });
+    expect(socket.protocols).toEqual(["chat"]);
     controller.abort();
-    expect(socket!.closed).toBe(true);
+    expect(socket.closed).toBe(true);
     await api.sockets.closing();
-    expect(sockets[1]!.headers.authorization).toBeUndefined();
+    expect(sockets[1].headers.authorization).toBeUndefined();
   });
 
   it("opens flat-client sockets", async () => {
-    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": false } }, { layout: "single-file" }).compile(flatSpec);
+    const { outputs } = await nextjs(
+      { "client-style": "flat", features: { "react-query": false } },
+      { layout: "single-file" },
+    ).compile(flatSpec);
     const module = await import(pathToFileURL(join(write("flat", outputs), "client.ts")).href);
     const { sockets, webSocket } = factory();
     const api = new module.SocketClient({ baseUrl: "http://api.test", webSocket, auth: { BearerAuth: () => "tok" } });
     await api.connect("r", { "target[type]": "x" }, { headers: { "x-extra": "1" } });
-    expect(sockets[0]!.url).toBe("ws://api.test/rooms/r?target%5Btype%5D=x");
-    expect(sockets[0]!.headers).toMatchObject({ authorization: "Bearer tok", "x-extra": "1" });
+    expect(sockets[0].url).toBe("ws://api.test/rooms/r?target%5Btype%5D=x");
+    expect(sockets[0].headers).toMatchObject({ authorization: "Bearer tok", "x-extra": "1" });
   });
 
   it("rejects WebSocket metadata on operations with payloads", async () => {

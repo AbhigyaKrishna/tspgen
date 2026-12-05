@@ -49,18 +49,26 @@ describe("ktor server api-version", () => {
     const routes = outputs[`${DIR}/BooksRoutes.kt`];
     expect(routes.match(/call\.requireLibraryApiVersion\(\)/g)).toHaveLength(1);
     const module = outputs[`${DIR}/LibraryModule.kt`];
-    expect(module).toContain("fun Application.libraryModule(booksService: BooksService, validateApiVersion: Boolean = true) {");
+    expect(module).toContain(
+      "fun Application.libraryModule(booksService: BooksService, validateApiVersion: Boolean = true) {",
+    );
     expect(module).toContain("attributes.put(LibraryApiVersionValidation, validateApiVersion)");
   });
 
   it("validates a query parameter, with the resources routing style", async () => {
-    const { outputs } = await versioned({ "api-version": { in: "query", name: "api-version" }, "routing-style": "resources" }).compile(spec);
+    const { outputs } = await versioned({
+      "api-version": { in: "query", name: "api-version" },
+      "routing-style": "resources",
+    }).compile(spec);
     expect(outputs[`${DIR}/LibraryApiVersion.kt`]).toContain('request.queryParameters["api-version"]');
     expect(outputs[`${DIR}/BooksRoutes.kt`]).toContain("call.requireLibraryApiVersion()");
   });
 
   it("checks the version the option selects", async () => {
-    const { outputs } = await versioned({ "api-version": { in: "header", name: "X-Api-Version" } }, { version: "v1" }).compile(spec);
+    const { outputs } = await versioned(
+      { "api-version": { in: "header", name: "X-Api-Version" } },
+      { version: "v1" },
+    ).compile(spec);
     expect(outputs[`${DIR}/LibraryApiVersion.kt`]).toContain('"2024-01-01"');
   });
 

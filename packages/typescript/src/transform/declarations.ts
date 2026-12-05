@@ -1,3 +1,4 @@
+import { NoTarget, type Program } from "@typespec/compiler";
 import {
   declarationScopes,
   decoratorArg,
@@ -20,11 +21,19 @@ import {
   type TypeRef,
   type UnionIR,
 } from "@abhigyakrishna/tspgen-core";
-import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic } from "../lib.js";
 import { memberName, propertyKey, RESERVED_WORDS, typeName } from "../naming.js";
 import { constrain } from "./constraints.js";
-import type { EnumStyle, TsDecl, TsEnumMember, TsEvent, TsInterface, TsProperty, TsStream, TsTypeUse } from "./model.js";
+import type {
+  EnumStyle,
+  TsDecl,
+  TsEnumMember,
+  TsEvent,
+  TsInterface,
+  TsProperty,
+  TsStream,
+  TsTypeUse,
+} from "./model.js";
 import {
   arrayOf,
   dateUse,
@@ -62,12 +71,15 @@ function defaultJson(value: unknown): string {
 /** Whether a collected default is plain JSON a schema can return as is (no exact-number placeholders). */
 function plainDefault(value: unknown): boolean {
   if (value instanceof ExactNumericDefault) return false;
-  if (typeof value === "number" && (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))) return false;
+  if (
+    typeof value === "number" &&
+    (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))
+  )
+    return false;
   if (Array.isArray(value)) return value.every(plainDefault);
   if (value !== null && typeof value === "object") return Object.values(value).every(plainDefault);
   return ["string", "number", "boolean"].includes(typeof value) || value === null;
 }
-
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 /** `@TS.type(name, module?)` override, if applied. */
@@ -84,7 +96,7 @@ export interface DeclarationOptions {
   effect?: boolean;
   enumStyle?: EnumStyle;
   declaration?: "interface" | "type";
-  features?: ResolvedFeatures<string>;
+  features?: ResolvedFeatures;
   dateType?: "string" | "date";
   /** `big-numbers`: int64 & co. as `bigint`/exact text, decoded from (and encoded to) exact JSON numbers. */
   bigNumbers?: BigNumbers;
@@ -124,7 +136,8 @@ export class DeclarationBuilder {
     for (const t of this.api.types) {
       const override = typeOverride(t.decorators);
       if (!override) continue;
-      if (t.kind === "model" && t.templateArgs?.length) this.generic.set(t.id, { base: override, args: t.templateArgs });
+      if (t.kind === "model" && t.templateArgs?.length)
+        this.generic.set(t.id, { base: override, args: t.templateArgs });
       else this.mapped.set(t.id, override);
     }
     const own = this.api.types.filter((t) => !this.mapped.has(t.id) && !this.generic.has(t.id));
@@ -147,7 +160,11 @@ export class DeclarationBuilder {
     const raw = decoratorArg(decorators, "TS.name");
     if (raw === undefined) return fallback;
     if (!IDENTIFIER.test(raw)) {
-      reportDiagnostic(this.program, { code: "invalid-name", format: { name: raw, where, fallback }, target: NoTarget });
+      reportDiagnostic(this.program, {
+        code: "invalid-name",
+        format: { name: raw, where, fallback },
+        target: NoTarget,
+      });
       return fallback;
     }
     return raw;
@@ -175,7 +192,10 @@ export class DeclarationBuilder {
 
   /** The date codecs used so far, in declaration order. */
   get codecs(): string[] {
-    return [...Object.values(DATE_CODECS).filter((c) => this.datesUsed.has(c)), ...BIG_CODECS.filter((c) => this.bigUsed.has(c))];
+    return [
+      ...Object.values(DATE_CODECS).filter((c) => this.datesUsed.has(c)),
+      ...BIG_CODECS.filter((c) => this.bigUsed.has(c)),
+    ];
   }
 
   /** The TypeScript side of a response stream whose body type is `ref`: its events union, else `SseMessage`. */
@@ -188,12 +208,20 @@ export class DeclarationBuilder {
         events: union.events.map((e): TsEvent => {
           const json = /[/+]json(;|$)/.test(e.contentType);
           const payload = this.typeUse(e.payload);
-          const data = json ? "json" : payload.text === "number" ? "number" : payload.text === "boolean" ? "boolean" : "text";
+          const data = json
+            ? "json"
+            : payload.text === "number"
+              ? "number"
+              : payload.text === "boolean"
+                ? "boolean"
+                : "text";
           const literal = e.payload.kind === "literal" ? e.payload.value : undefined;
           return {
             event: e.name,
             data,
-            ...(literal !== undefined ? { literal: json ? JSON.stringify(literal) : String(literal), value: literal } : {}),
+            ...(literal !== undefined
+              ? { literal: json ? JSON.stringify(literal) : String(literal), value: literal }
+              : {}),
             terminal: e.terminal,
           };
         }),
@@ -211,10 +239,46 @@ export class DeclarationBuilder {
       jsdoc: [],
       extends: [],
       properties: [
-        { key: "event", wireName: "event", type: scalarUse("string"), optional: true, docs: 'The `event:` name; absent for the default "message" type.', meta: {}, readonly: false, jsdoc: [] },
-        { key: "data", wireName: "data", type: scalarUse("string"), optional: false, docs: 'The `data:` lines, joined with "\\n".', meta: {}, readonly: false, jsdoc: [] },
-        { key: "id", wireName: "id", type: scalarUse("string"), optional: true, docs: "The last `id:`.", meta: {}, readonly: false, jsdoc: [] },
-        { key: "retry", wireName: "retry", type: scalarUse("int64"), optional: true, docs: "The event's `retry:` reconnection delay in milliseconds.", meta: {}, readonly: false, jsdoc: [] },
+        {
+          key: "event",
+          wireName: "event",
+          type: scalarUse("string"),
+          optional: true,
+          docs: 'The `event:` name; absent for the default "message" type.',
+          meta: {},
+          readonly: false,
+          jsdoc: [],
+        },
+        {
+          key: "data",
+          wireName: "data",
+          type: scalarUse("string"),
+          optional: false,
+          docs: 'The `data:` lines, joined with "\\n".',
+          meta: {},
+          readonly: false,
+          jsdoc: [],
+        },
+        {
+          key: "id",
+          wireName: "id",
+          type: scalarUse("string"),
+          optional: true,
+          docs: "The last `id:`.",
+          meta: {},
+          readonly: false,
+          jsdoc: [],
+        },
+        {
+          key: "retry",
+          wireName: "retry",
+          type: scalarUse("int64"),
+          optional: true,
+          docs: "The event's `retry:` reconnection delay in milliseconds.",
+          meta: {},
+          readonly: false,
+          jsdoc: [],
+        },
       ],
     };
     return { type: declUse("SseMessage", this.sseMessageDecl.file) };
@@ -252,7 +316,11 @@ export class DeclarationBuilder {
         }
         return false;
       }
-      default:
+      case "file":
+      case "literal":
+      case "scalar":
+      case "typeParam":
+      case "unknown":
         return false;
     }
   }
@@ -279,7 +347,7 @@ export class DeclarationBuilder {
       }
     };
     const entries = own.map((t) => ({ id: t.id, refs: refs(t) }));
-    for (let changed = true; changed; ) {
+    for (let changed = true; changed;) {
       changed = false;
       for (const entry of entries) {
         if (this.codecIds.has(entry.id) || !entry.refs.some((r) => this.refHasCodec(r))) continue;
@@ -302,7 +370,10 @@ export class DeclarationBuilder {
       case "named":
         if (this.mapped.has(ref.id) || this.generic.has(ref.id)) return false;
         return this.codecIds.has(ref.id) || (ref.args ?? []).some((arg) => this.refHasCodec(arg));
-      default:
+      case "file":
+      case "literal":
+      case "typeParam":
+      case "unknown":
         return false;
     }
   }
@@ -325,7 +396,11 @@ export class DeclarationBuilder {
   private refIsExact(ref: TypeRef, seen = new Set<string>()): boolean {
     switch (ref.kind) {
       case "scalar":
-        return !typeOverride(ref.custom?.decorators) && this.bigCodec(ref) !== undefined && this.bigCodec(ref) !== "bigIntString";
+        return (
+          !typeOverride(ref.custom?.decorators) &&
+          this.bigCodec(ref) !== undefined &&
+          this.bigCodec(ref) !== "bigIntString"
+        );
       case "nullable":
         return this.refIsExact(ref.of, seen);
       case "named": {
@@ -335,7 +410,12 @@ export class DeclarationBuilder {
         seen.add(ref.id);
         return type.variants.some((v) => this.refIsExact(v.type, seen));
       }
-      default:
+      case "array":
+      case "file":
+      case "literal":
+      case "map":
+      case "typeParam":
+      case "unknown":
         return false;
     }
   }
@@ -344,7 +424,11 @@ export class DeclarationBuilder {
     switch (ref.kind) {
       case "named": {
         const generic = this.generic.get(ref.id);
-        if (generic) return genericOf(generic.base, generic.args.map((arg) => this.typeUse(arg)));
+        if (generic)
+          return genericOf(
+            generic.base,
+            generic.args.map((arg) => this.typeUse(arg)),
+          );
         const args = ref.args?.map((arg) => this.typeUse(arg)) ?? [];
         const mapped = this.mapped.get(ref.id);
         if (mapped) return args.length > 0 ? genericOf(mapped, args) : mapped;
@@ -352,7 +436,9 @@ export class DeclarationBuilder {
         if (!decl) return UNKNOWN;
         const codec = this.codecIds.has(ref.id);
         if (args.length === 0 && this.refIsExact(ref)) return { ...declUse(decl.name, decl.file, codec), exact: true };
-        return args.length > 0 ? genericDeclUse(decl.name, decl.file, args, codec) : declUse(decl.name, decl.file, codec);
+        return args.length > 0
+          ? genericDeclUse(decl.name, decl.file, args, codec)
+          : declUse(decl.name, decl.file, codec);
       }
       case "typeParam":
         return typeParamUse(ref.name);
@@ -413,7 +499,7 @@ export class DeclarationBuilder {
       for (let k = 1; k <= depth; k++) {
         const qualified = open.map((t) => typeName([...t.namespace.slice(-k), t.name].join("_")));
         if (new Set(qualified).size < qualified.length || qualified.some((n) => taken.has(n))) continue;
-        open.forEach((t, i) => names.set(t.id, qualified[i]!));
+        open.forEach((t, i) => names.set(t.id, qualified[i]));
         for (const n of qualified) taken.add(n);
         break;
       }
@@ -423,7 +509,7 @@ export class DeclarationBuilder {
 
   private shell(t: TypeIR): TsDecl {
     const name = this.names.get(t.id)!;
-    const safeFile = name.replace(/[/\\]+/g, "_").replace(/\.\./g, "_");
+    const safeFile = name.replaceAll(/[/\\]+/g, "_").replaceAll("..", "_");
     const scopes = metaScopes(t.decorators);
     const meta = resolveMeta(scopes, "typescript");
     const base = {
@@ -443,7 +529,11 @@ export class DeclarationBuilder {
       if (values && !validValues) {
         reportCoreDiagnostic(this.program, {
           code: "invalid-meta",
-          format: { key: "values", where: t.id, expected: "an identifier different from the enum name or a reserved word" },
+          format: {
+            key: "values",
+            where: t.id,
+            expected: "an identifier different from the enum name or a reserved word",
+          },
           target: NoTarget,
         });
       }
@@ -451,7 +541,14 @@ export class DeclarationBuilder {
       const tuple = validValues ?? (style === "const-array" ? `${name}Values` : undefined);
       const featureMeta = resolveMeta(declarationScopes(t.decorators, t.namespaceDecorators), "typescript");
       const open = style !== "enum" && (this.options.features?.at("enum-unknown", featureMeta, t.kind) ?? false);
-      return { ...base, kind: "enum", members: [], style, ...(tuple ? { values: tuple } : {}), ...(open ? { open: true } : {}) };
+      return {
+        ...base,
+        kind: "enum",
+        members: [],
+        style,
+        ...(tuple ? { values: tuple } : {}),
+        ...(open ? { open: true } : {}),
+      };
     }
     if (t.kind === "model" && !t.tuple && !(t.discriminator && Object.keys(t.discriminator.mapping).length > 0)) {
       return {
@@ -511,15 +608,13 @@ export class DeclarationBuilder {
     const decl = this.decls.get(e.id)!;
     if (decl.kind !== "enum") return;
     decl.members = this.dedupeMemberNames(
-      e.members.map(
-        (m): TsEnumMember => ({
-          name: this.resolveName(m.decorators, memberName(m.name), `${e.id}.${m.name}`),
-          value: m.value,
-          ...(m.docs ? { docs: m.docs } : {}),
-          ...(m.deprecated ? { deprecated: m.deprecated } : {}),
-          meta: metaScopes(m.decorators),
-        }),
-      ),
+      e.members.map((m): TsEnumMember => ({
+        name: this.resolveName(m.decorators, memberName(m.name), `${e.id}.${m.name}`),
+        value: m.value,
+        ...(m.docs ? { docs: m.docs } : {}),
+        ...(m.deprecated ? { deprecated: m.deprecated } : {}),
+        meta: metaScopes(m.decorators),
+      })),
     );
   }
 
@@ -549,7 +644,9 @@ export class DeclarationBuilder {
     const featureMeta = resolveMeta(declarationScopes(model.decorators, model.namespaceDecorators), "typescript");
     const readonly = this.options.features?.at("readonly", featureMeta, "model") ?? false;
     decl.properties = [...byName.values()].map((p) => this.property(p, readonly, model.id));
-    const additional = this.chain(model).reverse().find((m) => m.additionalProperties)?.additionalProperties;
+    const additional = this.chain(model)
+      .toReversed()
+      .find((m) => m.additionalProperties)?.additionalProperties;
     if (additional) decl.additional = this.itemUse(additional);
     for (const base of this.chain(model).slice(0, -1)) {
       if (!base.discriminator) continue;
@@ -568,22 +665,38 @@ export class DeclarationBuilder {
       decl.members = this.dedupeMemberNames(
         u.variants.map((v) => {
           const value = v.type.kind === "literal" ? String(v.type.value) : "";
-          return { name: memberName(v.name ?? value), value, ...(v.docs ? { docs: v.docs } : {}), ...(v.deprecated ? { deprecated: v.deprecated } : {}), meta: {} };
+          return {
+            name: memberName(v.name ?? value),
+            value,
+            ...(v.docs ? { docs: v.docs } : {}),
+            ...(v.deprecated ? { deprecated: v.deprecated } : {}),
+            meta: {},
+          };
         }),
       );
       return;
     }
     if (decl.kind !== "alias") return;
     // TypeScript cannot document union members: their metadata is listed on the union.
-    const documented = u.variants.filter((v) => v.docs || v.deprecated);
+    const documented = u.variants.filter((v) => Boolean(v.docs) || Boolean(v.deprecated));
     if (documented.length > 0) {
-      decl.jsdoc = [...decl.jsdoc, ...documented.map((v) => `- \`${v.name ?? `variant ${u.variants.indexOf(v) + 1}`}\`: ${[v.docs, v.deprecated ? `(deprecated: ${v.deprecated})` : ""].filter(Boolean).join(" ")}`)];
+      decl.jsdoc = [
+        ...decl.jsdoc,
+        ...documented.map(
+          (v) =>
+            `- \`${v.name ?? `variant ${u.variants.indexOf(v) + 1}`}\`: ${[v.docs, v.deprecated ? `(deprecated: ${v.deprecated})` : ""].filter(Boolean).join(" ")}`,
+        ),
+      ];
     }
     const types = u.variants.map((v) => v.type);
     const literals = types.filter((t) => t.kind === "literal" && typeof t.value === "string");
     const strings = types.filter((t) => t.kind === "scalar" && t.name === "string");
     if (literals.length > 0 && literals.length + strings.length === types.length) {
-      decl.type = simple(`${literals.map((t) => this.typeUse(t).text).join(" | ")} | (string & {})`, "z.string()", "Schema.String");
+      decl.type = simple(
+        `${literals.map((t) => this.typeUse(t).text).join(" | ")} | (string & {})`,
+        "z.string()",
+        "Schema.String",
+      );
       return;
     }
     const disc = u.discriminator;
@@ -698,7 +811,12 @@ export class DeclarationBuilder {
    */
   private defaultValue(p: PropertyIR): { defaultValue?: string } {
     if (!this.options.defaults || p.default === undefined || typeOverride(p.decorators)) return {};
-    if (!plainDefault(p.default) || this.refHasCodec(p.type) || (p.type.kind === "scalar" && p.type.name === "utcDateTime" && this.options.dateType === "date")) return {};
+    if (
+      !plainDefault(p.default) ||
+      this.refHasCodec(p.type) ||
+      (p.type.kind === "scalar" && p.type.name === "utcDateTime" && this.options.dateType === "date")
+    )
+      return {};
     const json = JSON.stringify(p.default);
     // Primitives `as const`, so a default of an enum or literal type keeps its literal type.
     if (typeof p.default !== "object" || p.default === null) return { defaultValue: `${json} as const` };
@@ -727,9 +845,15 @@ export class DeclarationBuilder {
         if (type.kind === "union") return this.isStringLiteralUnion(type);
         if (type.discriminator || type.typeParameters?.length || ref.args?.length) return false;
         seen.add(ref.id);
-        return this.chain(type).every((m) => !m.discriminator && m.properties.every((x) => this.objectDefaultable(x.type, seen)));
+        return this.chain(type).every(
+          (m) => !m.discriminator && m.properties.every((x) => this.objectDefaultable(x.type, seen)),
+        );
       }
-      default:
+      case "file":
+      case "literal":
+      case "scalar":
+      case "typeParam":
+      case "unknown":
         return true;
     }
   }
@@ -739,7 +863,13 @@ export class DeclarationBuilder {
     const use = this.typeUse(ref);
     const custom = ref.kind === "scalar" ? ref.custom : undefined;
     if (!custom?.constraints || typeOverride(custom.decorators)) return use;
-    return constrain(use, custom.constraints, false, (pattern) => this.invalidPattern(pattern, custom.id), () => this.unsupportedBounds(custom.id));
+    return constrain(
+      use,
+      custom.constraints,
+      false,
+      (pattern) => this.invalidPattern(pattern, custom.id),
+      () => this.unsupportedBounds(custom.id),
+    );
   }
 
   /** Warns that a `@pattern` is not a JavaScript regular expression (so runtime schemas do not check it). */

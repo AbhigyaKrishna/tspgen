@@ -48,11 +48,14 @@ const SseMetaTester = createTester(resolvePath(import.meta.dirname, "../.."), {
 const features = (configured: Record<string, unknown> = {}) => defineFeatures(coreFeatures).resolve(configured);
 
 /** A `generics` callback (for `buildApiIR`) resolving `features.generics` for the "kotlin" scope. */
-function genericsFor(f: ResolvedFeatures<string>) {
+function genericsFor(f: ResolvedFeatures) {
   return (declaration: Model) =>
     f.at(
       "generics",
-      resolveMeta(declarationScopes(collectDecorators(declaration), enclosingNamespaceDecorators(declaration)), "kotlin"),
+      resolveMeta(
+        declarationScopes(collectDecorators(declaration), enclosingNamespaceDecorators(declaration)),
+        "kotlin",
+      ),
       "model",
     );
 }
@@ -158,7 +161,7 @@ describe("stripDocs", () => {
     expect(find(ts, "S.Off").docs).toBe("Off");
   });
 
-  it("honours the \"*\" meta scope", async () => {
+  it('honours the "*" meta scope', async () => {
     const { program } = await MetaTester.compile(`
       @service namespace S;
       /** Off */ @meta("*", #{ features: #{ docs: false } }) model Off { id: int32 }

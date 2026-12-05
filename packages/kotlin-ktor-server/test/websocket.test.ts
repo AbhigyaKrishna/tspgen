@@ -1,6 +1,6 @@
+import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { server } from "./tester.js";
-import { expectDiagnostics } from "@typespec/compiler/testing";
 
 describe("Ktor server WebSocket contracts", () => {
   it.each(["dsl", "resources"])("generates scoped service sessions with %s routing", async (style) => {
@@ -13,7 +13,9 @@ describe("Ktor server WebSocket contracts", () => {
       }
     `);
     const directory = "server/com/acme/server";
-    expect(outputs[`${directory}/EventsService.kt`]).toContain("session: io.ktor.server.websocket.DefaultWebSocketServerSession");
+    expect(outputs[`${directory}/EventsService.kt`]).toContain(
+      "session: io.ktor.server.websocket.DefaultWebSocketServerSession",
+    );
     const routes = outputs[`${directory}/EventsRoutes.kt`];
     expect(routes).toContain('route("/events")');
     expect(routes).toContain("install(WebSocketHandshakeValidation)");
@@ -31,7 +33,11 @@ describe("Ktor server WebSocket contracts", () => {
     ['@TspGen.meta("kotlin:ktor-server", #{ webSocket: true }) @get op connect(): string;', "must be a GET operation"],
   ])("rejects invalid handshake contracts without output", async (operation, message) => {
     const [{ outputs }, diagnostics] = await server().compileAndDiagnose(`@service namespace S; ${operation}`);
-    expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-core/target-failed", severity: "error", message: new RegExp(message) });
+    expectDiagnostics(diagnostics, {
+      code: "@abhigyakrishna/tspgen-core/target-failed",
+      severity: "error",
+      message: new RegExp(message),
+    });
     expect(Object.keys(outputs)).toHaveLength(0);
   });
 });

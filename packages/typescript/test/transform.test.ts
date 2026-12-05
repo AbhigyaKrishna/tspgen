@@ -1,5 +1,5 @@
-import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { describe, expect, it } from "vitest";
+import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { transformToTs, type TsDecl, type TsIR } from "../src/transform/index.js";
 import { Tester } from "./tester.js";
 
@@ -41,8 +41,12 @@ describe("transformToTs", () => {
       [`"x-meta"`, true, "Record<string, unknown>", "z.record(z.string(), z.unknown())", undefined],
       ["weight", true, "number", "z.number()", "1.5"],
     ]);
-    expect(pet.properties[4].type.imports).toEqual([{ name: "Owner", from: "models/Owner", typeOnly: true, root: "models" }]);
-    expect(pet.properties[4].type.schemaImports).toEqual([{ name: "OwnerSchema", from: "models/Owner", typeOnly: false, root: "models" }]);
+    expect(pet.properties[4].type.imports).toEqual([
+      { name: "Owner", from: "models/Owner", typeOnly: true, root: "models" },
+    ]);
+    expect(pet.properties[4].type.schemaImports).toEqual([
+      { name: "OwnerSchema", from: "models/Owner", typeOnly: false, root: "models" },
+    ]);
   });
 
   it("maps enums and string-literal unions to enum declarations", async () => {
@@ -61,9 +65,24 @@ describe("transformToTs", () => {
         { name: "Bird", value: "parrot" },
       ],
     });
-    expect(decl(ir, "Level")).toMatchObject({ kind: "enum", members: [{ name: "Low", value: 1 }, { name: "High", value: 2 }] });
-    expect(decl(ir, "Status")).toMatchObject({ kind: "enum", members: [{ name: "Active", value: "active" }, { name: "Inactive", value: "inactive" }] });
-    expect(decl(ir, "Loose")).toMatchObject({ kind: "alias", type: { text: `"a" | (string & {})`, schema: "z.string()" } });
+    expect(decl(ir, "Level")).toMatchObject({
+      kind: "enum",
+      members: [
+        { name: "Low", value: 1 },
+        { name: "High", value: 2 },
+      ],
+    });
+    expect(decl(ir, "Status")).toMatchObject({
+      kind: "enum",
+      members: [
+        { name: "Active", value: "active" },
+        { name: "Inactive", value: "inactive" },
+      ],
+    });
+    expect(decl(ir, "Loose")).toMatchObject({
+      kind: "alias",
+      type: { text: `"a" | (string & {})`, schema: "z.string()" },
+    });
   });
 
   it("maps discriminated models and unions to TS discriminated unions", async () => {

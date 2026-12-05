@@ -1,5 +1,5 @@
-import type { FileSpec, TargetContext } from "@abhigyakrishna/tspgen-core";
 import { NoTarget } from "@typespec/compiler";
+import type { FileSpec, TargetContext } from "@abhigyakrishna/tspgen-core";
 import { reportDiagnostic } from "./lib.js";
 import type { TsIR } from "./transform/model.js";
 
@@ -32,7 +32,8 @@ interface TargetUse {
 function targetsOf(options: Record<string, unknown>): TargetUse[] {
   const list = Array.isArray(options.targets) ? (options.targets as unknown[]) : [];
   return list.map((entry) => {
-    const [name, raw] = typeof entry === "string" ? [entry, {}] : (Object.entries(entry as Record<string, unknown>)[0] ?? ["", {}]);
+    const [name, raw] =
+      typeof entry === "string" ? [entry, {}] : (Object.entries(entry as Record<string, unknown>)[0] ?? ["", {}]);
     const opts = (raw ?? {}) as Record<string, unknown>;
     return { name, options: opts, features: (opts.features ?? {}) as Record<string, unknown> };
   });
@@ -40,19 +41,23 @@ function targetsOf(options: Record<string, unknown>): TargetUse[] {
 
 /** Whether a target entry is a package of this repository: by name, or by a path to it. */
 function is(target: TargetUse, name: string): boolean {
-  const path = target.name.replaceAll("\\", "/") + "/";
-  return target.name === name || path.includes(`/${name}/`) || path.includes(name.replace("@abhigyakrishna/tspgen-", "/packages/") + "/");
+  const path = `${target.name.replaceAll("\\", "/")}/`;
+  return (
+    target.name === name ||
+    path.includes(`/${name}/`) ||
+    path.includes(`${name.replace("@abhigyakrishna/tspgen-", "/packages/")}/`)
+  );
 }
 
 function pick(names: Iterable<string>): Record<string, string> {
-  return Object.fromEntries([...new Set(names)].sort().map((n) => [n, VERSIONS[n]!]));
+  return Object.fromEntries([...new Set(names)].toSorted().map((n) => [n, VERSIONS[n]]));
 }
 
 /** `features.package-files`: package.json, tsconfig.json and README.md of the generated package. */
 export function packageFiles(ir: TsIR, ctx: TargetContext): FileSpec[] {
   const options = ctx.emitterOptions;
   const title = ir.api.services[0]?.title ?? ir.api.services[0]?.name ?? "models";
-  const fallback = (ir.api.services[0]?.name ?? "models").replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+  const fallback = (ir.api.services[0]?.name ?? "models").replaceAll(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
   let name = typeof options["package-name"] === "string" ? options["package-name"] : fallback;
   if (!/^(@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/.test(name)) {
     reportDiagnostic(ctx.program, { code: "invalid-package-name", format: { name, fallback }, target: NoTarget });
@@ -60,7 +65,8 @@ export function packageFiles(ir: TsIR, ctx: TargetContext): FileSpec[] {
   }
   // Every version of a `version: all` build is its own package.
   const allVersions = options["all-versions"];
-  if (typeof allVersions === "string") name += "-" + (allVersions.toLowerCase().replace(/[^a-z0-9._~-]+/g, "-") || "version");
+  if (typeof allVersions === "string")
+    name += `-${allVersions.toLowerCase().replaceAll(/[^a-z0-9._~-]+/g, "-") || "version"}`;
   const version = typeof options["package-version"] === "string" ? options["package-version"] : "0.1.0";
   const targets = targetsOf(options);
   const client = targets.find((t) => is(t, CLIENT));
@@ -85,12 +91,17 @@ export function packageFiles(ir: TsIR, ctx: TargetContext): FileSpec[] {
   if (server) {
     dependencies.add("express");
     dev.add("@types/express").add("@types/node");
-    if (ir.services.some((s) => s.groups.some((g) => g.operations.some((op) => JSON.stringify(op.meta).includes("webSocket"))))) {
+    if (
+      ir.services.some((s) =>
+        s.groups.some((g) => g.operations.some((op) => JSON.stringify(op.meta).includes("webSocket"))),
+      )
+    ) {
       dependencies.add("ws");
       dev.add("@types/ws");
     }
   }
-  if (client?.features.opentelemetry === true || server?.features.opentelemetry === true) dependencies.add("@opentelemetry/api");
+  if (client?.features.opentelemetry === true || server?.features.opentelemetry === true)
+    dependencies.add("@opentelemetry/api");
   for (const peer of peers) dev.add(peer);
   const models = ir.layout === "single-file" ? "types" : "models/index";
   const main = client ? (flat ? "index" : "client/index") : server ? "server/index" : models;
@@ -131,7 +142,14 @@ export function packageFiles(ir: TsIR, ctx: TargetContext): FileSpec[] {
     {
       path: "README.md",
       template: "ts/readme",
-      data: { name, title, docs: ir.api.services[0]?.docs, client: Boolean(client), server: Boolean(server), node: ir.importExtension === ".js" },
+      data: {
+        name,
+        title,
+        docs: ir.api.services[0]?.docs,
+        client: Boolean(client),
+        server: Boolean(server),
+        node: ir.importExtension === ".js",
+      },
     },
   ];
 }

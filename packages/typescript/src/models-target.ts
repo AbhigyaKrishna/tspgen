@@ -1,6 +1,11 @@
-import { reportUnsupportedFeature, type ApiVersionConstant, type FileSpec, type Target } from "@abhigyakrishna/tspgen-core";
-import { relativeSpecifier, renderImports, type TsImport } from "./imports.js";
+import {
+  reportUnsupportedFeature,
+  type ApiVersionConstant,
+  type FileSpec,
+  type Target,
+} from "@abhigyakrishna/tspgen-core";
 import { tsHelpers } from "./helpers.js";
+import { relativeSpecifier, renderImports, type TsImport } from "./imports.js";
 import { packageFiles } from "./package-files.js";
 import type { TsDecl, TsIR } from "./transform/model.js";
 import { codecsHelperImports } from "./transform/type-map.js";
@@ -19,14 +24,29 @@ function declImports(decl: TsDecl, zod: boolean, effect = false): TsImport[] {
   return [
     ...uses.flatMap((u) => u.imports),
     ...extendsImports,
-    ...(zod ? [Z, ...uses.flatMap((u) => u.schemaImports), ...(exact ? codecsHelperImports(uses, "exactKeys") : [])] : []),
-    ...(effect ? [{ name: "Schema", from: "effect", typeOnly: false, external: true }, ...uses.flatMap((u) => u.effectImports ?? []), ...(exact ? codecsHelperImports(uses, "exactKeysEffect") : [])] : []),
-    ...(effect && decl.kind === "interface" && decl.properties.some((p) => p.defaultValue) ? [{ name: "Effect", from: "effect", typeOnly: false, external: true }] : []),
+    ...(zod
+      ? [Z, ...uses.flatMap((u) => u.schemaImports), ...(exact ? codecsHelperImports(uses, "exactKeys") : [])]
+      : []),
+    ...(effect
+      ? [
+          { name: "Schema", from: "effect", typeOnly: false, external: true },
+          ...uses.flatMap((u) => u.effectImports ?? []),
+          ...(exact ? codecsHelperImports(uses, "exactKeysEffect") : []),
+        ]
+      : []),
+    ...(effect && decl.kind === "interface" && decl.properties.some((p) => p.defaultValue)
+      ? [{ name: "Effect", from: "effect", typeOnly: false, external: true }]
+      : []),
   ];
 }
 
 const EFFECT_SCHEMA: TsImport = { name: "Schema", from: "effect", typeOnly: false, external: true };
-const EFFECT_TRANSFORMATION: TsImport = { name: "SchemaTransformation", from: "effect", typeOnly: false, external: true };
+const EFFECT_TRANSFORMATION: TsImport = {
+  name: "SchemaTransformation",
+  from: "effect",
+  typeOnly: false,
+  external: true,
+};
 
 /** Imports of the codecs file: zod for the date/big-number codecs, Effect for the big-number Effect schemas. */
 function codecsImports(ir: TsIR): TsImport[] {
@@ -41,7 +61,7 @@ function barrel(file: string, members: string[], ext: string, constants: ApiVers
     data: {
       imports: [],
       body: "ts/barrel",
-      exports: members.map((m) => relativeSpecifier(file, m, ext)).sort(),
+      exports: members.map((m) => relativeSpecifier(file, m, ext)).toSorted(),
       constants,
     },
   };
@@ -80,7 +100,14 @@ export const tsModelsTarget: Target<TsIR> = {
           path: "types.ts",
           template: "ts/file",
           data: {
-            imports: renderImports("types", [...ir.declarations.flatMap((d) => declImports(d, ir.zod, ir.effect)), ...(ir.codecsFile === "types" ? codecsImports(ir) : [])], ext),
+            imports: renderImports(
+              "types",
+              [
+                ...ir.declarations.flatMap((d) => declImports(d, ir.zod, ir.effect)),
+                ...(ir.codecsFile === "types" ? codecsImports(ir) : []),
+              ],
+              ext,
+            ),
             body: "ts/types",
             sections: sections(ir.declarations),
             constants: ir.apiVersions,
@@ -108,7 +135,13 @@ export const tsModelsTarget: Target<TsIR> = {
         files.push({
           path: "models/codecs.ts",
           template: "ts/file",
-          data: { imports: renderImports("models/codecs", codecsImports(ir), ext), body: "ts/codecs", codecs: ir.codecs, zod: ir.zod, effect: ir.effect },
+          data: {
+            imports: renderImports("models/codecs", codecsImports(ir), ext),
+            body: "ts/codecs",
+            codecs: ir.codecs,
+            zod: ir.zod,
+            effect: ir.effect,
+          },
         });
       }
       if (!ir.barrel) {
@@ -120,16 +153,32 @@ export const tsModelsTarget: Target<TsIR> = {
           });
         }
       } else if (ir.declarations.length > 0 || ir.apiVersions.length > 0) {
-        files.push(barrel("models/index", ir.declarations.map((d) => d.file), ext, ir.apiVersions));
+        files.push(
+          barrel(
+            "models/index",
+            ir.declarations.map((d) => d.file),
+            ext,
+            ir.apiVersions,
+          ),
+        );
       }
     }
-    if (ir.xml) files.push({ path: `${ir.xml.file}.ts`, template: "ts/file", data: { imports: [], body: "ts/xml-codec", xml: ir.xml } });
+    if (ir.xml)
+      files.push({
+        path: `${ir.xml.file}.ts`,
+        template: "ts/file",
+        data: { imports: [], body: "ts/xml-codec", xml: ir.xml },
+      });
     if (!ir.apiActive) return files;
     files.push({
       path: "api/errors.ts",
       template: "ts/file",
       data: {
-        imports: renderImports("api/errors", ir.errorClasses.flatMap((e) => e.body.imports), ext),
+        imports: renderImports(
+          "api/errors",
+          ir.errorClasses.flatMap((e) => e.body.imports),
+          ext,
+        ),
         body: "ts/api/errors",
         errors: ir.errorClasses,
       },

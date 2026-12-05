@@ -7,6 +7,9 @@ options:
     uuid: uuid
     email: email-validator
     targets:
-      - "@abhigyakrishna/tspgen-python-httpx-client": { package: libraries.client, features: { opentelemetry: true, http2: true } }
-      - "@abhigyakrishna/tspgen-python-fastapi-server": { package: libraries.fastapi_server, features: { opentelemetry: true } }
-      - "@abhigyakrishna/tspgen-python-django-server": { package: libraries.django_server, features: { opentelemetry: true } }
+      - "@abhigyakrishna/tspgen-python-httpx-client":
+          { package: libraries.client, features: { opentelemetry: true, http2: true } }
+      - "@abhigyakrishna/tspgen-python-fastapi-server":
+          { package: libraries.fastapi_server, features: { opentelemetry: true } }
+      - "@abhigyakrishna/tspgen-python-django-server":
+          { package: libraries.django_server, features: { opentelemetry: true } }

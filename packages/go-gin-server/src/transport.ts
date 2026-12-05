@@ -8,7 +8,7 @@ function catchAllConflict(first: GoServerRoute, second: GoServerRoute): boolean 
   const [a, b] = [first.path.split("/"), second.path.split("/")];
   const length = Math.min(a.length, b.length);
   for (let index = 0; index < length; index++) {
-    if (a[index]!.startsWith("*") || b[index]!.startsWith("*")) return true;
+    if (a[index].startsWith("*") || b[index].startsWith("*")) return true;
     if (a[index] !== b[index]) return false;
   }
   return false;
@@ -26,7 +26,15 @@ export const ginTransport: GoServerTransport = {
   runtimeTemplate: "gin/runtime",
   moduleTemplate: "gin/mod",
   imports: ["net/url", GIN_MODULE],
-  reservedNames: ["escapedRoute", "pathValue", "pathRest", "pathSegment", "openTelemetry", "ginContextKey", "otelGinWriter"],
+  reservedNames: [
+    "escapedRoute",
+    "pathValue",
+    "pathRest",
+    "pathSegment",
+    "openTelemetry",
+    "ginContextKey",
+    "otelGinWriter",
+  ],
   registerComment: "Configure the engine with UseEscapedPath = true before mounting these routes.",
   prelude: ["w, r := http.ResponseWriter(c.Writer), c.Request"],
   syncRequest: ["c.Request = r"],
@@ -34,7 +42,10 @@ export const ginTransport: GoServerTransport = {
   record: (error) => [`_ = c.Error(${error})`, "c.Abort()"],
   routeParam: (key, rest) => `${rest ? "*" : ":"}${key}`,
   finishRoute: (path) => path,
-  pathValue: (key, rest) => ({ expression: `${rest ? "pathRest" : "pathValue"}(c, ${JSON.stringify(key)})`, fallible: true }),
+  pathValue: (key, rest) => ({
+    expression: `${rest ? "pathRest" : "pathValue"}(c, ${JSON.stringify(key)})`,
+    fallible: true,
+  }),
   pathSegment: (key, rest) => `pathSegment(c, ${JSON.stringify(key)}, ${rest})`,
   conflicts: catchAllConflict,
 };

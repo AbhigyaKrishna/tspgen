@@ -1,3 +1,4 @@
+import { NoTarget, type Program } from "@typespec/compiler";
 import {
   apiVersionOptionSchema,
   compareRoutes,
@@ -8,7 +9,6 @@ import {
   type FileSpec,
   type RoutePiece,
 } from "@abhigyakrishna/tspgen-core";
-import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic } from "./lib.js";
 import { javaString, packagePath, validPackage, versionedPackage } from "./naming.js";
 import { swaggerOptionSchemas } from "./swagger.js";
@@ -35,7 +35,8 @@ export const javaServerFeatures = defineFeatures({
   },
   opentelemetry: {
     default: false,
-    description: "Record an OpenTelemetry server span per request using the global OpenTelemetry tracer and propagators (requires io.opentelemetry:opentelemetry-api).",
+    description:
+      "Record an OpenTelemetry server span per request using the global OpenTelemetry tracer and propagators (requires io.opentelemetry:opentelemetry-api).",
   },
 });
 
@@ -73,7 +74,11 @@ export function targetPackage(ir: JavaIR, value: unknown, defaultSuffix: string)
 }
 
 /** Parameter list for a Java service method (after `RequestContext ctx`). */
-export function serviceMethodParams(op: JavaOperation, ir: JavaIR, wsSessionType = "java.lang.Object"): { type: string; name: string }[] {
+export function serviceMethodParams(
+  op: JavaOperation,
+  ir: JavaIR,
+  wsSessionType = "java.lang.Object",
+): { type: string; name: string }[] {
   const out: { type: string; name: string }[] = [{ type: `${ir.runtimePackage}.RequestContext`, name: "ctx" }];
   if (op.webSocket) out.push({ type: wsSessionType, name: "session" });
   for (const p of op.params) {
@@ -100,7 +105,11 @@ export function serviceMethodReturn(op: JavaOperation, ir: JavaIR): string {
 }
 
 /** Generates one `<Group>Service.java` interface file per operation group. */
-export function serviceFiles(ir: JavaIR, pkg: { name: string; path: string }, wsSessionType = "java.lang.Object"): FileSpec[] {
+export function serviceFiles(
+  ir: JavaIR,
+  pkg: { name: string; path: string },
+  wsSessionType = "java.lang.Object",
+): FileSpec[] {
   return ir.services.flatMap((service) =>
     service.groups.map((group): FileSpec => ({
       path: `${pkg.path}/${group.name}Service.java`,
@@ -192,7 +201,11 @@ export function routeSets(routes: ServerRoute[], program: Program, target: strin
   return groupRouteSets(routes, (entry, clash) => {
     reportDiagnostic(program, {
       code: "unsupported-server-route",
-      format: { target, id: entry.op.id, reason: `it shares its method and path with '${clash.op.id}' and no Accept or Content-Type tells them apart` },
+      format: {
+        target,
+        id: entry.op.id,
+        reason: `it shares its method and path with '${clash.op.id}' and no Accept or Content-Type tells them apart`,
+      },
       target: NoTarget,
     });
   });
@@ -205,7 +218,7 @@ export function routeRegex(route: RoutePiece[]): { regex: string; paramNames: st
   let displayPath = "";
   for (const piece of route) {
     if (piece.kind === "literal") {
-      regex += piece.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      regex += piece.text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
       displayPath += piece.text;
     } else {
       paramNames.push(piece.text);

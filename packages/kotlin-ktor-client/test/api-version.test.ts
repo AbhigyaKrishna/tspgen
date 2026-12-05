@@ -66,7 +66,10 @@ describe("ktor client api-version", () => {
   });
 
   it("sends the version of the version option's selection", async () => {
-    const { outputs } = await versioned({ "api-version": { in: "header", name: "X-Api-Version" } }, { version: "v1" }).compile(spec);
+    const { outputs } = await versioned(
+      { "api-version": { in: "header", name: "X-Api-Version" } },
+      { version: "v1" },
+    ).compile(spec);
     expect(outputs[`${DIR}/BooksClient.kt`]).toContain('"2024-01-01"');
   });
 

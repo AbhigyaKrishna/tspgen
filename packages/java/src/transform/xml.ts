@@ -1,6 +1,6 @@
 import type { ModelIR, TypeIR, TypeRef } from "@abhigyakrishna/tspgen-core";
-import type { JavaXmlBody, JavaXmlModel, JavaXmlProp } from "./model.js";
 import type { DeclarationBuilder } from "./declarations.js";
+import type { JavaXmlBody, JavaXmlModel, JavaXmlProp } from "./model.js";
 import { Unsupported } from "./unsupported.js";
 
 /** Collects XML descriptors for models used in XML request/response bodies. */
@@ -29,13 +29,19 @@ export class XmlBuilder {
       const item = inner.of.kind === "nullable" ? inner.of.of : inner.of;
       if (inner.of.kind === "nullable") throw new Unsupported("nullable array items in XML");
       const child = this.body(item);
-      return { rootName: `${child.rootName}List`, ...(child.rootNs ? { rootNs: child.rootNs } : {}), modelKey: child.modelKey, isArray: true, itemName: child.rootName };
+      return {
+        rootName: `${child.rootName}List`,
+        ...(child.rootNs ? { rootNs: child.rootNs } : {}),
+        modelKey: child.modelKey,
+        isArray: true,
+        itemName: child.rootName,
+      };
     }
     if (inner.kind !== "named") {
       throw new Unsupported(`non-model XML body '${inner.kind}'`);
     }
     const t = this.types.typesById.get(inner.id);
-    if (!t || t.kind !== "model") {
+    if (t?.kind !== "model") {
       throw new Unsupported(`XML body '${inner.id}' is not a model`);
     }
     if (t.tuple) throw new Unsupported(`tuple model '${t.id}' in XML`);
@@ -74,7 +80,7 @@ export class XmlBuilder {
 
     // Flatten inherited properties
     const chain: ModelIR[] = [];
-    for (let cur: ModelIR | undefined = m; cur && !chain.includes(cur); ) {
+    for (let cur: ModelIR | undefined = m; cur && !chain.includes(cur);) {
       chain.unshift(cur);
       const base: TypeIR | undefined = cur.baseId ? this.types.typesById.get(cur.baseId) : undefined;
       cur = base?.kind === "model" ? base : undefined;
@@ -136,7 +142,8 @@ export class XmlBuilder {
 
       const scalarRef = isArray ? inner.of : inner;
       const jk = this.types.mapper.jsonKind(scalarRef);
-      const wireKind: "string" | "number" | "boolean" = jk === "number" ? "number" : jk === "boolean" ? "boolean" : "string";
+      const wireKind: "string" | "number" | "boolean" =
+        jk === "number" ? "number" : jk === "boolean" ? "boolean" : "string";
       const prop: JavaXmlProp = {
         wireName: p.wireName,
         xmlName,

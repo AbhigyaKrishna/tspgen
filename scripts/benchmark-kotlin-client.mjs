@@ -16,7 +16,10 @@ const declarations = Array.from(
   }
 `,
 ).join("\n");
-const variants = Array.from({ length: resources }, (_, index) => `get${index}: { type: "Get${index}"; params: Get${index}; }`).join(",\n");
+const variants = Array.from(
+  { length: resources },
+  (_, index) => `get${index}: { type: "Get${index}"; params: Get${index}; }`,
+).join(",\n");
 const spec = `@service @useAuth(BearerAuth) namespace Benchmark;
 ${declarations}
 @discriminated(#{envelope: "none"}) union Request { ${variants} }

@@ -48,7 +48,9 @@ enum class PetKind {
     }
 }`);
     expect(outputs["models/com/acme/models/PetKind.kt"]).not.toContain("@SerialName");
-    expect(outputs["models/com/acme/models/PetKind.kt"]).toContain("import kotlinx.serialization.SerializationException\n");
+    expect(outputs["models/com/acme/models/PetKind.kt"]).toContain(
+      "import kotlinx.serialization.SerializationException\n",
+    );
     expect(outputs["models/com/acme/models/Size.kt"]).toContain("    UNKNOWN;");
     expect(outputs["models/com/acme/models/Pet.kt"]).toContain("    val kind: PetKind = PetKind.DOG,");
   });
@@ -74,11 +76,15 @@ enum class PetKind {
   });
 
   it("follows PascalCase member naming and avoids a clash with a real member", async () => {
-    const pascal = await emitter({ ...on, naming: { "enum-members": "PascalCase" } }).compile(`@service namespace S; enum PetKind { dog }`);
+    const pascal = await emitter({ ...on, naming: { "enum-members": "PascalCase" } }).compile(
+      `@service namespace S; enum PetKind { dog }`,
+    );
     expect(pascal.outputs["models/com/acme/models/PetKind.kt"]).toContain("    Unknown;");
     const clash = await emitter(on).compile("@service namespace S; enum Status { `unknown`, ok }");
     expect(clash.outputs["models/com/acme/models/Status.kt"]).toContain("    UNKNOWN_;");
-    expect(clash.outputs["models/com/acme/models/Status.kt"]).toContain('                "unknown" -> Status.UNKNOWN\n');
+    expect(clash.outputs["models/com/acme/models/Status.kt"]).toContain(
+      '                "unknown" -> Status.UNKNOWN\n',
+    );
   });
 
   it("renames the nested Serializer object when a member is itself named Serializer", async () => {

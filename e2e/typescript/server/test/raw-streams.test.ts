@@ -28,13 +28,13 @@ function concat(chunks: Uint8Array[]): Uint8Array {
   return out;
 }
 
-const TEXT = "héllo € wörld " + String.fromCodePoint(0x1f600);
+const TEXT = `héllo € wörld ${String.fromCodePoint(0x1f600)}`;
 
 beforeAll(async () => {
   running = await serve(
     createRawStreamsRouter({
       streams: {
-        binary: async function* () {
+        async *binary() {
           yield new Uint8Array([1, 2, 3]);
           yield new Uint8Array([4, 5]);
           yield new Uint8Array([255]);
@@ -70,7 +70,16 @@ beforeAll(async () => {
           return all.length;
         },
         withHeaders: ({ empty }) =>
-          empty ? { status: 204 } : { status: 206, body: (async function* () { yield new Uint8Array([9, 8]); yield new Uint8Array([7]); })(), headers: { trace: "tr-1" } },
+          empty
+            ? { status: 204 }
+            : {
+                status: 206,
+                body: (async function* () {
+                  yield new Uint8Array([9, 8]);
+                  yield new Uint8Array([7]);
+                })(),
+                headers: { trace: "tr-1" },
+              },
         events: ({ message }) => [{ event: "echo", data: message.prefix, id: "1" }, { data: "second\nline" }],
       },
     }),
@@ -84,23 +93,23 @@ describe("raw-streams.tsp: raw byte and text streams", () => {
   it("streams binary responses", async () => {
     const bytes = concat(await collect(api.streams.binary()));
     expect([...bytes]).toEqual([1, 2, 3, 4, 5, 255]);
-    const res = await fetch(running.base + "/raw/bytes");
+    const res = await fetch(`${running.base}/raw/bytes`);
     expect(res.headers.get("content-type")).toBe("application/octet-stream");
   });
 
   it("streams text responses (utf-8)", async () => {
-    expect((await collect(api.streams.text())).join("")).toBe("plain text " + TEXT);
-    const res = await fetch(running.base + "/raw/text");
+    expect((await collect(api.streams.text())).join("")).toBe(`plain text ${TEXT}`);
+    const res = await fetch(`${running.base}/raw/text`);
     expect(res.headers.get("content-type")).toMatch(/^text\/plain/);
   });
 
   // Plain UTF-16 is written big-endian after a byte order mark, as the client and the request reader expect.
   it("encodes text responses with the declared utf-16 charset", async () => {
-    expect((await collect(api.streams.utf16())).join("")).toBe("utf " + TEXT);
-    const res = await fetch(running.base + "/raw/utf16");
+    expect((await collect(api.streams.utf16())).join("")).toBe(`utf ${TEXT}`);
+    const res = await fetch(`${running.base}/raw/utf16`);
     expect(res.headers.get("content-type")?.toLowerCase()).toContain("utf-16");
     const decoded = new TextDecoder("utf-16be").decode(await res.arrayBuffer());
-    expect(decoded.replace(String.fromCharCode(0xfeff), "")).toBe("utf " + TEXT);
+    expect(decoded.replace(String.fromCharCode(0xfeff), "")).toBe(`utf ${TEXT}`);
   });
 
   it("stops an endless stream when the client cancels", async () => {

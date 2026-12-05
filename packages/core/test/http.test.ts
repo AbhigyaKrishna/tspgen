@@ -4,16 +4,24 @@ import { isDefaultStatus, isFixedStatus, statusRank, type StatusCodes } from "..
 describe("HTTP status dispatch", () => {
   it("orders fixed statuses before ranges and fallbacks, retaining declaration order within each kind", () => {
     const codes: StatusCodes[] = ["default", { start: 500, end: 599 }, 409, { start: 400, end: 499 }, 404];
-    expect([...codes].sort((a, b) => statusRank(a) - statusRank(b))).toEqual([
-      409, 404, { start: 500, end: 599 }, { start: 400, end: 499 }, "default",
+    expect(codes.toSorted((a, b) => statusRank(a) - statusRank(b))).toEqual([
+      409,
+      404,
+      { start: 500, end: 599 },
+      { start: 400, end: 499 },
+      "default",
     ]);
     expect(codes[0]).toBe("default");
   });
 
   it("can move only the default last while preserving declared fixed/range order", () => {
     const codes: StatusCodes[] = [{ start: 400, end: 499 }, "default", 404, { start: 500, end: 599 }, 503];
-    expect([...codes].sort((a, b) => Number(isDefaultStatus(a)) - Number(isDefaultStatus(b)))).toEqual([
-      { start: 400, end: 499 }, 404, { start: 500, end: 599 }, 503, "default",
+    expect(codes.toSorted((a, b) => Number(isDefaultStatus(a)) - Number(isDefaultStatus(b)))).toEqual([
+      { start: 400, end: 499 },
+      404,
+      { start: 500, end: 599 },
+      503,
+      "default",
     ]);
   });
 

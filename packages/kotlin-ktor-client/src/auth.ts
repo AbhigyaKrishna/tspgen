@@ -1,3 +1,4 @@
+import type { Program } from "@typespec/compiler";
 import {
   authDocs,
   authHeader,
@@ -10,8 +11,13 @@ import {
   type AuthIR,
   type AuthKind,
 } from "@abhigyakrishna/tspgen-core";
-import { camel, identifier, kotlinString as str, type KtOperation, type KtService } from "@abhigyakrishna/tspgen-kotlin";
-import type { Program } from "@typespec/compiler";
+import {
+  camel,
+  identifier,
+  kotlinString as str,
+  type KtOperation,
+  type KtService,
+} from "@abhigyakrishna/tspgen-kotlin";
 
 const TARGET = "the Ktor client";
 
@@ -37,7 +43,10 @@ export interface ServiceAuth {
    * `<groupClass>`; undefined when it sends no credentials (no `@useAuth`, NoAuth only). `onUnauthorized` is `null`
    * for streamed request bodies, which cannot be sent twice.
    */
-  op(op: KtOperation, groupClass: string): { variable: string; alternatives: string; customAuth: string; onUnauthorized: string } | undefined;
+  op(
+    op: KtOperation,
+    groupClass: string,
+  ): { variable: string; alternatives: string; customAuth: string; onUnauthorized: string } | undefined;
 }
 
 function placement(auth: AuthIR, kind: AuthKind): string {
@@ -142,14 +151,12 @@ export function serviceAuth(program: Program, service: KtService): ServiceAuth |
     {
       property: customHook,
       type: "(suspend (scheme: String) -> (HttpRequestBuilder.() -> Unit)?)?",
-      docs:
-        "Credentials of schemes the client cannot send itself (e.g. http Digest), by scheme id: returns what to apply to the request (headers, query parameters), or null when it has none.",
+      docs: "Credentials of schemes the client cannot send itself (e.g. http Digest), by scheme id: returns what to apply to the request (headers, query parameters), or null when it has none.",
     },
     {
       property: unauthorizedHook,
       type: "(suspend (schemes: List<String>, response: HttpResponse) -> Boolean)?",
-      docs:
-        "Called once per request answered 401 (`schemes`: the ids sent), e.g. to refresh a token; true sends it once more with credentials resolved again. Streamed request bodies and WebSockets are not retried.",
+      docs: "Called once per request answered 401 (`schemes`: the ids sent), e.g. to refresh a token; true sends it once more with credentials resolved again. Streamed request bodies and WebSockets are not retried.",
     },
   ];
   return {
@@ -159,9 +166,14 @@ export function serviceAuth(program: Program, service: KtService): ServiceAuth |
     custom: custom.size > 0,
     op(op, groupClass) {
       // An empty (NoAuth) alternative sends nothing; it is what remains when no other one is satisfied.
-      const alternatives = (op.auth?.options ?? []).filter((o) => o.length > 0 && o.every((id) => supported.has(id) || custom.has(id)));
+      const alternatives = (op.auth?.options ?? []).filter(
+        (o) => o.length > 0 && o.every((id) => supported.has(id) || custom.has(id)),
+      );
       if (alternatives.length === 0) return undefined;
-      const names = new Set([...op.params.map((p) => p.name.replace(/`/g, "")), ...(op.body ? [op.body.name.replace(/`/g, "")] : [])]);
+      const names = new Set([
+        ...op.params.map((p) => p.name.replaceAll("`", "")),
+        ...(op.body ? [op.body.name.replaceAll("`", "")] : []),
+      ]);
       const receiver = names.has("auth") ? `this@${groupClass}.auth` : "auth";
       const scheme = (id: string): string => {
         const found = supported.get(id);
@@ -171,7 +183,7 @@ export function serviceAuth(program: Program, service: KtService): ServiceAuth |
         return `AuthScheme(${str(id)}, AuthPlacement.${placement(auth, kind)}, ${str(name)}, ${receiver}?.${property.get(id)})`;
       };
       const list = alternatives.map((o) => `listOf(${[...new Set(o)].map(scheme).join(", ")})`);
-      const streamed = Boolean(op.body?.jsonLines || op.body?.rawStream);
+      const streamed = op.body?.jsonLines !== undefined || op.body?.rawStream !== undefined;
       return {
         variable: names.has("credentials") ? "authCredentials" : "credentials",
         alternatives: `listOf(${list.join(", ")})`,

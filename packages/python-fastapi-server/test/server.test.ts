@@ -93,9 +93,11 @@ const edges = Tester.import("@typespec/http/streams").emit("@abhigyakrishna/tspg
 describe("FastAPI server", () => {
   it("emits services, routes most specific first, and the app factory", async () => {
     const { outputs } = await app("fastapi").compile(features);
-    const routes = outputs["app/server/routes.py"]!;
+    const routes = outputs["app/server/routes.py"];
     expect(outputs["app/server/service.py"]).toContain("class PetsService(_abc.ABC):");
-    expect(outputs["app/server/service.py"]).toMatch(/async def read\(\n\s+self,\n\s+ctx: _api.RequestContext,\n\s+\*,\n\s+id: /);
+    expect(outputs["app/server/service.py"]).toMatch(
+      /async def read\(\n\s+self,\n\s+ctx: _api.RequestContext,\n\s+\*,\n\s+id: /,
+    );
     expect(routes).toContain("def create_router(");
     expect(routes).toContain("def create_app(**services: _t.Any) -> fastapi.FastAPI:");
     expect(routes.indexOf('"/pets/failure"')).toBeLessThan(routes.indexOf('"/pets/{id}"'));
@@ -112,7 +114,7 @@ describe("FastAPI server", () => {
       @get @route("/files/{+path}") op reserved(@path path: string): E;
       @get @route("/label{#ext}") op label(@path ext: string): E;
     `);
-    const routes = outputs["server/routes.py"]!;
+    const routes = outputs["server/routes.py"];
     expect(routes).toContain('"/opt/{id}"');
     expect(routes).toContain('"/opt/"');
     expect(routes).toContain('"/files/{path:path}"');
@@ -121,7 +123,10 @@ describe("FastAPI server", () => {
   });
 
   it("serves WebSockets and validates the API version", async () => {
-    const { outputs } = await emitter({ version: "v1", targets: [{ [TARGETS.fastapi]: { "api-version": { in: "header", name: "X-Api-Version" } } }] }).compile(`
+    const { outputs } = await emitter({
+      version: "v1",
+      targets: [{ [TARGETS.fastapi]: { "api-version": { in: "header", name: "X-Api-Version" } } }],
+    }).compile(`
       @TypeSpec.Versioning.versioned(Versions) @service namespace S;
       enum Versions { v1 }
       @TspGen.meta("python", #{ webSocket: true }) @get @route("/ws") op chat(): void;
@@ -131,32 +136,46 @@ describe("FastAPI server", () => {
 
   it("validates its options", async () => {
     for (const options of [{ package: "bad name" }, { package: "models" }, { unknown: true }]) {
-      const [, diagnostics] = await emitter({ targets: [{ [TARGETS.fastapi]: options }] }).compileAndDiagnose("@service namespace S; model A { a: string; }");
+      const [, diagnostics] = await emitter({ targets: [{ [TARGETS.fastapi]: options }] }).compileAndDiagnose(
+        "@service namespace S; model A { a: string; }",
+      );
       expect(diagnostics.length).toBeGreaterThan(0);
     }
   });
 
   it("decodes every parameter after authentication, answers 400, serves HEAD and limits request bodies", async () => {
     const { outputs } = await edges.compile(EDGES);
-    const routes = outputs["app/server/routes.py"]!;
+    const routes = outputs["app/server/routes.py"];
     expect(routes).toContain("_MAX_BODY_SIZE = 64");
     expect(routes).toContain('methods=["HEAD"]');
     expect(routes).not.toContain("fastapi.Query(");
     expect(routes).not.toContain("RequestValidationError");
   });
 
-  it.skipIf(!pythonInterpreter())("authenticates before decoding, answers 400, serves HEAD, limits bodies and keeps duplex request streams", async () => {
-    const { outputs } = await edges.compile(EDGES);
-    expect(runPython({ ...outputs, "edges_check.py": EDGES_CHECK }, "edges_check.py")).toContain("PASS");
-  }, 180000);
+  it.skipIf(!pythonInterpreter())(
+    "authenticates before decoding, answers 400, serves HEAD, limits bodies and keeps duplex request streams",
+    async () => {
+      const { outputs } = await edges.compile(EDGES);
+      expect(runPython({ ...outputs, "edges_check.py": EDGES_CHECK }, "edges_check.py")).toContain("PASS");
+    },
+    180000,
+  );
 
-  it.skipIf(!pythonInterpreter())("serves the shared features contract to the generated clients", async () => {
-    const { outputs } = await app("fastapi").compile(features);
-    expect(runPython(outputs, "features_roundtrip.py", ["fastapi"])).toContain("PASS");
-  }, 180000);
+  it.skipIf(!pythonInterpreter())(
+    "serves the shared features contract to the generated clients",
+    async () => {
+      const { outputs } = await app("fastapi").compile(features);
+      expect(runPython(outputs, "features_roundtrip.py", ["fastapi"])).toContain("PASS");
+    },
+    180000,
+  );
 
-  it.skipIf(!pythonInterpreter())("serves auth, encodings, text/bytes bodies, replies and delimited arrays", async () => {
-    const { outputs } = await app("fastapi").compile(http);
-    expect(runPython(outputs, "http_roundtrip.py", ["fastapi"])).toContain("PASS");
-  }, 180000);
+  it.skipIf(!pythonInterpreter())(
+    "serves auth, encodings, text/bytes bodies, replies and delimited arrays",
+    async () => {
+      const { outputs } = await app("fastapi").compile(http);
+      expect(runPython(outputs, "http_roundtrip.py", ["fastapi"])).toContain("PASS");
+    },
+    180000,
+  );
 });

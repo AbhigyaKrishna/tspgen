@@ -8,14 +8,12 @@ export type UnionShape = "enum" | "string-alias" | "open-enum" | "sealed-interfa
 
 export function needsGenericCodec(type: KtTypeUse): boolean {
   if (type.generic && serializerExpr(type)) return true;
-  return Boolean((type.element && needsGenericCodec(type.element)) || (type.value && needsGenericCodec(type.value)));
+  return (
+    Boolean(type.element && needsGenericCodec(type.element)) || Boolean(type.value && needsGenericCodec(type.value))
+  );
 }
 
-export function unionShapeOf(
-  u: UnionIR,
-  types: ReadonlyMap<string, TypeIR>,
-  features?: ResolvedFeatures<string>,
-): UnionShape {
+export function unionShapeOf(u: UnionIR, types: ReadonlyMap<string, TypeIR>, features?: ResolvedFeatures): UnionShape {
   const variantTypes = u.variants.map((v) => v.type);
   const stringLiterals = variantTypes.filter((t) => t.kind === "literal" && typeof t.value === "string").length;
   if (stringLiterals === variantTypes.length) return "enum";
@@ -32,7 +30,9 @@ export function unionShapeOf(
   ) {
     return "sealed-interface";
   }
-  return u.jsonLines || u.discriminator?.envelope === "object" || features?.values["untagged-unions"] ? "untagged" : "json";
+  return u.jsonLines || u.discriminator?.envelope === "object" || features?.values["untagged-unions"]
+    ? "untagged"
+    : "json";
 }
 
 export function enumMemberName(name: string, naming: EnumMemberNaming): string {
@@ -58,12 +58,18 @@ export function countNamedUses(api: ApiIR): Map<string, number> {
       case "named":
         count(ref.id);
         ref.args?.forEach(visit);
-        return;
+        break;
       case "array":
       case "map":
       case "nullable":
         visit(ref.of);
-        return;
+        break;
+      case "file":
+      case "literal":
+      case "scalar":
+      case "typeParam":
+      case "unknown":
+        break;
     }
   };
   for (const t of api.types) {

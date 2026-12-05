@@ -3,9 +3,9 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Effect, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PagingClient } from "../generated/paging-flat/client";
 import { createPagingClient } from "../generated/paging/client";
 import { createPagingEffectClient } from "../generated/paging/client/effect";
-import { PagingClient } from "../generated/paging-flat/client";
 
 const all = [1, 2, 3, 4, 5].map((id) => ({ id, name: `pet${id}` }));
 

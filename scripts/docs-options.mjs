@@ -9,7 +9,7 @@ const START = "<!-- options:start -->";
 const END = "<!-- options:end -->";
 
 const load = (pkg) => import(pathToFileURL(resolve(ROOT, "packages", pkg, "dist/index.js")).href);
-const cell = (text) => String(text).replaceAll("|", "\\|").replace(/\r?\n/g, " ");
+const cell = (text) => String(text).replaceAll("|", "\\|").replaceAll(/\r?\n/g, " ");
 const code = (value) => {
   const text = typeof value === "string" ? value : JSON.stringify(value);
   return text.includes("`") ? `\`\` ${text} \`\`` : `\`${text}\``;
@@ -24,7 +24,13 @@ function kind(schema) {
 function optionRows(schema, skip) {
   return Object.entries(schema.properties ?? {})
     .filter(([key]) => !skip.has(key))
-    .map(([key, s]) => [code(key), kind(s), s.default === undefined ? "—" : code(s.default), "—", cell(s.description ?? "")]);
+    .map(([key, s]) => [
+      code(key),
+      kind(s),
+      s.default === undefined ? "—" : code(s.default),
+      "—",
+      cell(s.description ?? ""),
+    ]);
 }
 
 function featureRows(defs) {
@@ -32,7 +38,7 @@ function featureRows(defs) {
     code(`features.${key}`),
     "feature",
     code(def.default),
-    def.override ? def.override : "—",
+    typeof def.override === "string" && def.override.length > 0 ? def.override : "—",
     cell(def.description),
   ]);
 }
@@ -76,12 +82,18 @@ export async function optionsReference() {
     ),
     ...featureRows(features.defs),
   ];
-  const target = (t) => [...optionRows(t.optionsSchema ?? {}, new Set(["features"])), ...(t.features ? featureRows(t.features.defs) : [])];
+  const target = (t) => [
+    ...optionRows(t.optionsSchema ?? {}, new Set(["features"])),
+    ...(t.features ? featureRows(t.features.defs) : []),
+  ];
   return [
     table("`@abhigyakrishna/tspgen-kotlin`", language(kotlin.$lib, kotlin.kotlinFeatures, kotlin.kotlinMovedOptions)),
     table("`@abhigyakrishna/tspgen-kotlin-ktor-server` (target)", target(server)),
     table("`@abhigyakrishna/tspgen-kotlin-ktor-client` (target)", target(client)),
-    table("`@abhigyakrishna/tspgen-typescript`", language(typescript.$lib, typescript.typescriptFeatures, typescript.typescriptMovedOptions)),
+    table(
+      "`@abhigyakrishna/tspgen-typescript`",
+      language(typescript.$lib, typescript.typescriptFeatures, typescript.typescriptMovedOptions),
+    ),
     table("`@abhigyakrishna/tspgen-ts-nextjs-client` (target)", target(next)),
     table("`@abhigyakrishna/tspgen-ts-express-server` (target)", target(expressServer)),
     table("`@abhigyakrishna/tspgen-go`", language(go.$lib, go.goFeatures, {})),

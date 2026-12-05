@@ -1,11 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import expressApp from "express";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { afterAll, describe, expect, it } from "vitest";
-import WebSocket from "ws";
+import { WebSocket } from "ws";
 import { express, streamExpress, versionedExpress } from "./tester.js";
 import { typecheck } from "./typecheck.js";
 
@@ -38,7 +38,8 @@ async function listen(...routers: expressApp.Router[]): Promise<{ base: string; 
 }
 
 describe("swagger-ui", () => {
-  const spec = '@service(#{ title: "Pets & <Co>" }) namespace S; @route("/things") interface Things { @get get(): string; }';
+  const spec =
+    '@service(#{ title: "Pets & <Co>" }) namespace S; @route("/things") interface Things { @get get(): string; }';
 
   it("is off by default", async () => {
     const { outputs } = await express().compile(spec);
@@ -47,43 +48,57 @@ describe("swagger-ui", () => {
   });
 
   it("serves the document and an escaped page, and no other file", async () => {
-    const { outputs } = await express({ features: { "swagger-ui": true, mocks: true }, "openapi-path": "nowhere.json" }).compile(spec);
+    const { outputs } = await express({
+      features: { "swagger-ui": true, mocks: true },
+      "openapi-path": "nowhere.json",
+    }).compile(spec);
     expect(typecheck(outputs)).toBe("");
     const { createDocsRouter } = await load(outputs, "server/index.ts");
     const document = join(dir, "openapi.json");
     writeFileSync(document, '{"openapi":"3.1.0"}');
     const { base } = await listen(createDocsRouter({ document }));
-    const doc = await fetch(base + "/openapi");
+    const doc = await fetch(`${base}/openapi`);
     expect(await doc.text()).toBe('{"openapi":"3.1.0"}');
     expect(doc.headers.get("content-type")).toContain("application/json");
-    const html = await (await fetch(base + "/docs")).text();
+    const html = await (await fetch(`${base}/docs`)).text();
     expect(html).toContain("<title>Pets &amp; &lt;Co&gt;</title>");
     expect(html).toContain('data-url="/openapi"');
     expect(html.match(/swagger-ui-dist@\d+\.\d+\.\d+\//g)).toHaveLength(2);
     expect(html.match(/integrity="sha384-/g)).toHaveLength(2);
-    for (const path of ["/openapi/../package.json", "/openapi/%2e%2e/package.json", "/docs/package.json", "/openapi?path=/etc/passwd"]) {
+    for (const path of [
+      "/openapi/../package.json",
+      "/openapi/%2e%2e/package.json",
+      "/docs/package.json",
+      "/openapi?path=/etc/passwd",
+    ]) {
       const res = await fetch(base + path);
-      if (res.ok) expect(await res.text()).toBe('{"openapi":"3.1.0"}');
-      else expect(res.status).toBe(404);
+      expect(res.ok ? await res.text() : res.status).toBe(res.ok ? '{"openapi":"3.1.0"}' : 404);
     }
-    const missing = await fetch((await listen(createDocsRouter())).base + "/openapi");
+    const missing = await fetch(`${(await listen(createDocsRouter())).base}/openapi`);
     expect(missing.status).toBe(404);
     expect(await missing.text()).not.toContain("nowhere");
   });
 
   it("reads a URL, never serving HTML, under other paths and mount points", async () => {
-    const { outputs } = await express({ features: { "swagger-ui": true }, "docs-path": "/ui", "openapi-route": "/spec" }).compile(spec);
+    const { outputs } = await express({
+      features: { "swagger-ui": true },
+      "docs-path": "/ui",
+      "openapi-route": "/spec",
+    }).compile(spec);
     expect(typecheck(outputs)).toBe("");
     const { createDocsRouter } = await load(outputs, "server/index.ts");
     const upstream = expressApp.Router();
     upstream.get("/doc", (_req, res) => void res.type("html").send("openapi: 3.1.0"));
     const source = await listen(upstream);
     const mount = expressApp.Router();
-    mount.use("/:tenant", createDocsRouter({ document: source.base + "/doc", title: '"><script>' }));
+    mount.use("/:tenant", createDocsRouter({ document: `${source.base}/doc`, title: '"><script>' }));
     const { base } = await listen(mount);
-    const doc = await fetch(base + "/a/spec");
-    expect([await doc.text(), doc.headers.get("content-type")]).toEqual(["openapi: 3.1.0", expect.stringContaining("application/yaml")]);
-    const html = await (await fetch(base + "/a'%22%3E/ui")).text();
+    const doc = await fetch(`${base}/a/spec`);
+    expect([await doc.text(), doc.headers.get("content-type")]).toEqual([
+      "openapi: 3.1.0",
+      expect.stringContaining("application/yaml"),
+    ]);
+    const html = await (await fetch(`${base}/a'%22%3E/ui`)).text();
     expect(html).not.toContain('"><script>');
     expect(html).toContain("&quot;&gt;&lt;script&gt;");
     expect(html).toContain("a&#39;%22%3E/spec");
@@ -107,28 +122,36 @@ describe("version: all", () => {
     expect(Object.keys(outputs)).toEqual(expect.arrayContaining(["v1/server/index.ts", "v2/server/index.ts"]));
     outputs["all.ts"] = 'export * as v1 from "./v1/server/index"; export * as v2 from "./v2/server/index";';
     expect(typecheck(outputs)).toBe("");
-    const { v1, v2 } = await load(outputs, "all.ts") as any;
+    const { v1, v2 } = (await load(outputs, "all.ts")) as any;
     const handlers = (pet: object, name: string) => {
-      const property = /  (\w+): \w*Handlers;/.exec(outputs["v1/server/s.ts"]!.split("ApiHandlers {")[1]!)![1]!;
-      const chat = (socket: WebSocket) => void socket.send(name);
+      const property = /  (\w+): \w*Handlers;/.exec(outputs["v1/server/s.ts"].split("ApiHandlers {")[1])![1];
+      const chat = (socket: WebSocket) => socket.send(name);
       return new Proxy({}, { get: (_t, g) => ({ get: () => pet, chat, group: [g, property] }) });
     };
     const h1 = handlers({ name: "a" }, "one");
     const h2 = handlers({ name: "a", age: 2 }, "two");
-    const { base, server } = await listen(v1.createSRouter(h1), v2.createSRouter(h2), v1.createDocsRouter({ document: "x" }), v2.createDocsRouter({ document: "x" }));
+    const { base, server } = await listen(
+      v1.createSRouter(h1),
+      v2.createSRouter(h2),
+      v1.createDocsRouter({ document: "x" }),
+      v2.createDocsRouter({ document: "x" }),
+    );
     const get = async (version?: string) => {
-      const res = await fetch(base + "/things", version ? { headers: { "x-version": version } } : {});
-      return res.ok ? await res.json() : res.status;
+      const res = await fetch(`${base}/things`, version ? { headers: { "x-version": version } } : {});
+      return res.ok ? res.json() : res.status;
     };
     expect(await get("1.0")).toEqual({ name: "a" });
     expect(await get("2.0")).toEqual({ name: "a", age: 2 });
     expect(await get("3.0")).toBe(404);
     expect(await get()).toBe(400);
-    expect(await (await fetch(base + "/docs/v2")).text()).toContain('data-url="/openapi/v2"');
+    expect(await (await fetch(`${base}/docs/v2`)).text()).toContain('data-url="/openapi/v2"');
     v1.attachSWebSockets(server, h1);
     v2.attachSWebSockets(server, h2);
-    for (const [version, name] of [["1.0", "one"], ["2.0", "two"]] as const) {
-      const socket = new WebSocket(base.replace("http", "ws") + "/ws", { headers: { "x-version": version } });
+    for (const [version, name] of [
+      ["1.0", "one"],
+      ["2.0", "two"],
+    ] as const) {
+      const socket = new WebSocket(`${base.replace("http", "ws")}/ws`, { headers: { "x-version": version } });
       expect(String(await new Promise((r, j) => socket.once("message", r).once("error", j)))).toBe(name);
       socket.close();
     }
@@ -173,10 +196,10 @@ describe("declared Content-Type literals", () => {
       ["/xml", "application/xml", "<Pet><name>a</name></Pet>"],
     ] as const) {
       expect([path, await post(path, type, body)]).toEqual([path, type]);
-      expect([path, await post(path, type + ";charset=utf-8", body)]).toEqual([path, type]);
-      expect([path, await post(path, type.toUpperCase() + "; Charset=UTF-8", body)]).toEqual([path, type]);
+      expect([path, await post(path, `${type};charset=utf-8`, body)]).toEqual([path, type]);
+      expect([path, await post(path, `${type.toUpperCase()}; Charset=UTF-8`, body)]).toEqual([path, type]);
     }
-    if (Object.keys(features).length > 0) expect(await post("/image", "image/gif", "hi")).toBe(400);
+    expect(Object.keys(features).length > 0 ? await post("/image", "image/gif", "hi") : 400).toBe(400);
   });
 });
 
@@ -210,15 +233,24 @@ it("reads and writes dates of multipart parts and JSON lines in their declared f
   form.append("http", http);
   form.append("unix", "1");
   form.append("iso", "2024-01-01T00:00:00.000Z");
-  const res = await fetch(base + "/form", { method: "POST", body: form });
+  const res = await fetch(`${base}/form`, { method: "POST", body: form });
   const text = await res.text();
   expect([res.status, text]).toEqual([200, expect.any(String)]);
-  expect(seen[0]).toEqual({ when: { http: new Date(http), unix: new Date(1000) }, http: new Date(http), unix: new Date(1000), iso: new Date("2024-01-01T00:00:00Z") });
+  expect(seen[0]).toEqual({
+    when: { http: new Date(http), unix: new Date(1000) },
+    http: new Date(http),
+    unix: new Date(1000),
+    iso: new Date("2024-01-01T00:00:00Z"),
+  });
   expect(text).toContain(JSON.stringify({ http, unix: 1 }));
-  expect(text).toMatch(new RegExp('name="http"[^]*?' + http));
+  expect(text).toMatch(new RegExp(`name="http"[^]*?${http}`));
   expect(text).toMatch(/name="unix"[^]*?\r\n\r\n1\r\n/);
   expect(text).toContain("2024-01-01T00:00:00.000Z");
-  const lines = await fetch(base + "/lines", { method: "POST", headers: { "content-type": "application/jsonl" }, body: JSON.stringify({ http, unix: 1 }) + "\n" });
-  expect(await lines.text()).toBe(JSON.stringify({ http, unix: 1 }) + "\n");
+  const lines = await fetch(`${base}/lines`, {
+    method: "POST",
+    headers: { "content-type": "application/jsonl" },
+    body: `${JSON.stringify({ http, unix: 1 })}\n`,
+  });
+  expect(await lines.text()).toBe(`${JSON.stringify({ http, unix: 1 })}\n`);
   expect(seen[1]).toEqual({ http: new Date(http), unix: new Date(1000) });
 });

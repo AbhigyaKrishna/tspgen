@@ -1,12 +1,14 @@
-import { createTester } from "@typespec/compiler/testing";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
   libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
-}).importLibraries().using("Http");
+})
+  .importLibraries()
+  .using("Http");
 const module = "example.com/additional/models";
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
 
@@ -19,7 +21,9 @@ describe("Go additional properties", () => {
     expect(models).toContain('AdditionalProperties map[string]any `json:"-" tsp:"additional,m?_"`');
     expect(models).toMatch(/type Child struct \{[^}]*AdditionalProperties map\[string\]string/);
     expect(models).toContain("return marshalObject(plain(value), nil, value.AdditionalProperties)");
-    expect(models).toContain("return unmarshalObject(data, (*plain)(value), unionTagsCat, &value.AdditionalProperties)");
+    expect(models).toContain(
+      "return unmarshalObject(data, (*plain)(value), unionTagsCat, &value.AdditionalProperties)",
+    );
     runGo(outputs, {});
   }, 180000);
 

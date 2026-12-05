@@ -1,4 +1,12 @@
-import { getNamespaceFullName, resolveEncodedName, type Model, type ModelProperty, type Program, type Scalar, type Type } from "@typespec/compiler";
+import {
+  getNamespaceFullName,
+  resolveEncodedName,
+  type Model,
+  type ModelProperty,
+  type Program,
+  type Scalar,
+  type Type,
+} from "@typespec/compiler";
 import type { HttpOperation } from "@typespec/http";
 import type { XmlIR, XmlNamespaceIR, XmlPropertyIR } from "./types.js";
 
@@ -57,15 +65,26 @@ export function xmlProperty(program: Program, library: XmlLibrary | undefined, p
 }
 
 function xmlName(program: Program, type: Type & { name?: unknown }): string {
-  if (type.kind === "ModelProperty" || ((type.kind === "Model" || type.kind === "Scalar" || type.kind === "Enum" || type.kind === "Union") && type.name)) {
+  if (
+    type.kind === "ModelProperty" ||
+    ((type.kind === "Model" || type.kind === "Scalar" || type.kind === "Enum" || type.kind === "Union") && type.name)
+  ) {
     return resolveEncodedName(program, type as ModelProperty & { name: string }, "application/xml");
   }
-  return type.kind === "String" ? "string" : type.kind === "Boolean" ? "boolean" : type.kind === "Number" ? "numeric" : "item";
+  return type.kind === "String"
+    ? "string"
+    : type.kind === "Boolean"
+      ? "boolean"
+      : type.kind === "Number"
+        ? "numeric"
+        : "item";
 }
 
 function arrayElement(type: Type): Type | undefined {
   if (type.kind === "Union") {
-    const variants = [...type.variants.values()].filter((v) => !(v.type.kind === "Intrinsic" && v.type.name === "null"));
+    const variants = [...type.variants.values()].filter(
+      (v) => !(v.type.kind === "Intrinsic" && v.type.name === "null"),
+    );
     return variants.length === 1 ? arrayElement(variants[0].type) : undefined;
   }
   return type.kind === "Model" && isArray(type) ? type.indexer!.value : undefined;

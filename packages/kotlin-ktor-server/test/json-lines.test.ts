@@ -11,10 +11,12 @@ const spec = `
 
 describe("Kotlin JSON-lines contracts", () => {
   it("generates cold response flows and streaming request bodies on both sides", async () => {
-    const { outputs } = await SseTester.import("@typespec/http/streams").emit("@abhigyakrishna/tspgen-kotlin", {
-      package: "com.acme",
-      targets: [TARGET, resolve(import.meta.dirname, "../../kotlin-ktor-client/dist/index.js")],
-    }).compile(spec);
+    const { outputs } = await SseTester.import("@typespec/http/streams")
+      .emit("@abhigyakrishna/tspgen-kotlin", {
+        package: "com.acme",
+        targets: [TARGET, resolve(import.meta.dirname, "../../kotlin-ktor-client/dist/index.js")],
+      })
+      .compile(spec);
     const service = outputs["server/com/acme/server/SService.kt"];
     expect(service).toContain("suspend fun lines(): Flow<Pet>");
     expect(service).toContain("body: Flow<Pet>");

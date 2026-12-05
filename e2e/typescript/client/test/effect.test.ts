@@ -1,5 +1,5 @@
-import { Effect, Fiber, Schema, Stream } from "effect";
 import type { Server } from "node:http";
+import { Effect, Fiber, Schema, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NotFoundError } from "../generated/api/errors";
 import { createPetStoreEffectClient, EffectClientError, type PetStoreEffectClient } from "../generated/client";

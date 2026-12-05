@@ -31,20 +31,22 @@ async function write(sub: string, outputs: Record<string, string>): Promise<stri
   return join(dir, sub);
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let grouped: any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let flat: any;
 
 beforeAll(async () => {
-  const g = await sseNextjs({ features: { "react-query": false, "server-actions": false, effect: true } }, { features: { zod: true } }).compile(spec);
+  const g = await sseNextjs(
+    { features: { "react-query": false, "server-actions": false, effect: true } },
+    { features: { zod: true } },
+  ).compile(spec);
   grouped = await import(pathToFileURL(join(await write("grouped", g.outputs), "client/index.ts")).href);
   const f = await sseNextjs({ "client-style": "flat" }, { layout: "single-file" }).compile(spec);
   flat = await import(pathToFileURL(join(await write("flat", f.outputs), "client.ts")).href);
 }, 120_000);
 
 const encoder = new TextEncoder();
-const sse = (text: string, status = 200) => new Response(text, { status, headers: { "content-type": "text/event-stream" } });
+const sse = (text: string, status = 200) =>
+  new Response(text, { status, headers: { "content-type": "text/event-stream" } });
 
 /** A body that sends `text` and then fails like a dropped connection. */
 function dropping(text: string): Response {
@@ -67,7 +69,9 @@ async function collect<T>(iterable: AsyncIterable<T>): Promise<T[]> {
 }
 
 const lastEventIds = (fetch: ReturnType<typeof vi.fn>) =>
-  (fetch.mock.calls as unknown as [unknown, RequestInit][]).map(([, init]) => new Headers(init.headers).get("last-event-id"));
+  (fetch.mock.calls as unknown as [unknown, RequestInit][]).map(([, init]) =>
+    new Headers(init.headers).get("last-event-id"),
+  );
 
 // A server retry of 1 ms against a 60 s backoff: a test that ignored retry: would time out.
 const FAST = { initialDelayMs: 60_000, maxDelayMs: 60_000 };
@@ -88,8 +92,11 @@ describe.each([
   });
 
   it("reconnects a stream that ends before its terminal event with Last-Event-ID, after the server's retry", async () => {
-    const fetch = vi.fn()
-      .mockResolvedValueOnce(sse("retry: 1\nid: 5\nevent: count\ndata: 1\n\n: an id-only event moves the last id\nid: 6\n\n"))
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        sse("retry: 1\nid: 5\nevent: count\ndata: 1\n\n: an id-only event moves the last id\nid: 6\n\n"),
+      )
       .mockResolvedValueOnce(dropping("id: 7\nevent: count\ndata: 2\n\nid: 8\nevent: count\ndata: 99"))
       .mockResolvedValueOnce(sse("event: count\ndata: 3\n\ndata: [done]\n\nevent: count\ndata: 4\n\n"));
     const events = await collect(client({ fetch, sseReconnect: FAST }).watch({ room: "a" }));
@@ -104,7 +111,8 @@ describe.each([
   });
 
   it("keeps a caller's Last-Event-ID on the first request and replaces it on reconnects", async () => {
-    const fetch = vi.fn()
+    const fetch = vi
+      .fn()
       .mockResolvedValueOnce(sse("retry: 1\nid: 2\nevent: count\ndata: 2\n\n"))
       .mockResolvedValueOnce(sse("data: [done]\n\n"));
     await collect(client({ fetch, sseReconnect: FAST }).watch({ room: "a" }, { headers: { "last-event-id": "1" } }));
@@ -121,11 +129,22 @@ describe.each([
   });
 
   it("retries 5xx responses and network failures, but throws a 4xx at once", async () => {
-    const fetch = vi.fn()
+    const fetch = vi
+      .fn()
       .mockResolvedValueOnce(sse("retry: 1\nid: 1\nevent: count\ndata: 1\n\n"))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "busy" }), { status: 503, headers: { "content-type": "application/json" } }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "busy" }), {
+          status: 503,
+          headers: { "content-type": "application/json" },
+        }),
+      )
       .mockRejectedValueOnce(new TypeError("fetch failed"))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "gone" }), { status: 404, headers: { "content-type": "application/json" } }));
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "gone" }), {
+          status: 404,
+          headers: { "content-type": "application/json" },
+        }),
+      );
     const error = await collect(client({ fetch, sseReconnect: FAST }).watch({ room: "a" })).catch((e: unknown) => e);
     expect(error).toMatchObject({ status: 404 });
     expect(fetch).toHaveBeenCalledTimes(4);
@@ -133,12 +152,14 @@ describe.each([
   });
 
   it("gives up after maxAttempts consecutive failures, rethrowing the last one", async () => {
-    const fetch = vi.fn()
+    const fetch = vi
+      .fn()
       .mockResolvedValueOnce(sse("retry: 1\nevent: count\ndata: 1\n\n"))
       .mockRejectedValue(new TypeError("fetch failed"));
     const seen: unknown[] = [];
     const run = (async () => {
-      for await (const event of client({ fetch, sseReconnect: { ...FAST, maxAttempts: 2 } }).watch({ room: "a" })) seen.push(event);
+      for await (const event of client({ fetch, sseReconnect: { ...FAST, maxAttempts: 2 } }).watch({ room: "a" }))
+        seen.push(event);
     })();
     await expect(run).rejects.toThrow("fetch failed");
     expect(seen).toEqual([{ event: "count", data: 1 }]);
@@ -146,7 +167,8 @@ describe.each([
   });
 
   it("backs off from initialDelayMs without a server retry", async () => {
-    const fetch = vi.fn()
+    const fetch = vi
+      .fn()
       .mockResolvedValueOnce(sse("event: count\ndata: 1\n\n"))
       .mockResolvedValueOnce(sse("data: [done]\n\n"));
     const started = Date.now();
@@ -156,14 +178,18 @@ describe.each([
   });
 
   it("reconnects POST streams only with allowUnsafeMethods", async () => {
-    const once = () => vi.fn()
-      .mockResolvedValueOnce(sse("retry: 1\nid: 1\nevent: count\ndata: 1\n\n"))
-      .mockResolvedValueOnce(sse("data: [done]\n\n"));
+    const once = () =>
+      vi
+        .fn()
+        .mockResolvedValueOnce(sse("retry: 1\nid: 1\nevent: count\ndata: 1\n\n"))
+        .mockResolvedValueOnce(sse("data: [done]\n\n"));
     const safe = once();
     expect(await collect(client({ fetch: safe, sseReconnect: FAST }).publish())).toHaveLength(1);
     expect(safe).toHaveBeenCalledTimes(1);
     const unsafe = once();
-    expect(await collect(client({ fetch: unsafe, sseReconnect: { ...FAST, allowUnsafeMethods: true } }).publish())).toHaveLength(2);
+    expect(
+      await collect(client({ fetch: unsafe, sseReconnect: { ...FAST, allowUnsafeMethods: true } }).publish()),
+    ).toHaveLength(2);
     expect(unsafe).toHaveBeenCalledTimes(2);
     expect(lastEventIds(unsafe)).toEqual([null, "1"]);
   });
@@ -172,7 +198,10 @@ describe.each([
     const fetch = vi.fn(async () => sse("event: count\ndata: 1\n\n"));
     const controller = new AbortController();
     const run = (async () => {
-      for await (const _ of client({ fetch, sseReconnect: { initialDelayMs: 60_000 } }).watch({ room: "a" }, { signal: controller.signal })) {
+      for await (const _ of client({ fetch, sseReconnect: { initialDelayMs: 60_000 } }).watch(
+        { room: "a" },
+        { signal: controller.signal },
+      )) {
         setTimeout(() => controller.abort(new Error("stop")), 10);
       }
     })();
@@ -182,19 +211,27 @@ describe.each([
 
   it("reports untyped messages' retry and id", async () => {
     const fetch = vi.fn(async () => sse("retry: 250\nid: 9\ndata: a\n\ndata: b\n\nretry: x\ndata: c\n\n"));
-    expect(await collect(client({ fetch }).raw())).toEqual([{ data: "a", id: "9", retry: 250 }, { data: "b", id: "9" }, { data: "c", id: "9" }]);
+    expect(await collect(client({ fetch }).raw())).toEqual([
+      { data: "a", id: "9", retry: 250 },
+      { data: "b", id: "9" },
+      { data: "c", id: "9" },
+    ]);
   });
 });
 
 describe("Effect Streams reconnect through the fetch client (runtime)", () => {
   it("re-opens the stream with Last-Event-ID", async () => {
     const { Effect, Stream } = await import("effect");
-    const fetch = vi.fn()
+    const fetch = vi
+      .fn()
       .mockResolvedValueOnce(dropping("retry: 1\nid: 3\nevent: count\ndata: 1\n\n"))
       .mockResolvedValueOnce(sse("data: [done]\n\n"));
     const client = grouped.createChatEffectClient({ baseUrl: "http://x", fetch, sseReconnect: FAST });
     const events = await Effect.runPromise(Effect.scoped(Stream.runCollect(client.feed.watch({ room: "a" }))));
-    expect([...events]).toEqual([{ event: "count", data: 1 }, { event: "message", data: "[done]" }]);
+    expect([...events]).toEqual([
+      { event: "count", data: 1 },
+      { event: "message", data: "[done]" },
+    ]);
     expect(lastEventIds(fetch)).toEqual([null, "3"]);
   });
 });
@@ -217,7 +254,7 @@ describe("reconnecting to a real server that drops the connection (runtime)", ()
     server.listen(0, "127.0.0.1");
     await new Promise((r) => server.once("listening", r));
     try {
-      const baseUrl = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
       const api = grouped.createChatClient({ baseUrl, sseReconnect: FAST });
       expect(await collect(api.feed.watch({ room: "a" }))).toEqual([
         { event: "count", data: 1 },

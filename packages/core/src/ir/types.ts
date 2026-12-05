@@ -412,7 +412,15 @@ export interface ResponseIR {
    * `stream`: a server-sent event success response (`text/event-stream`). Its `type` is the `@events` union of a
    * typed stream, the declared body type (string) otherwise. Other protocols use `jsonLines` or `rawStream`.
    */
-  body?: { type: TypeRef; contentTypes: string[]; stream?: StreamIR; file?: FileBodyIR; jsonLines?: TypeRef; rawStream?: "bytes" | "text"; multipart?: { parts: PartIR[]; tuple: boolean } };
+  body?: {
+    type: TypeRef;
+    contentTypes: string[];
+    stream?: StreamIR;
+    file?: FileBodyIR;
+    jsonLines?: TypeRef;
+    rawStream?: "bytes" | "text";
+    multipart?: { parts: PartIR[]; tuple: boolean };
+  };
 }
 
 export interface HeaderIR {

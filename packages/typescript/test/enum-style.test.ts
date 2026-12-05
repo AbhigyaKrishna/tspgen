@@ -28,7 +28,9 @@ export const PetKind = {
 } as const;
 
 export const PetKindSchema: z.ZodType<PetKind> = z.enum(["dog", "cat"]);`);
-    expect(outputs["models/Level.ts"]).toContain(`export const LevelSchema: z.ZodType<Level> = z.union([z.literal(1), z.literal(2)]);`);
+    expect(outputs["models/Level.ts"]).toContain(
+      `export const LevelSchema: z.ZodType<Level> = z.union([z.literal(1), z.literal(2)]);`,
+    );
   });
 
   it("union emits the type only", async () => {

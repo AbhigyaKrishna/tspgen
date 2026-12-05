@@ -1,12 +1,22 @@
-import { createTester } from "@typespec/compiler/testing";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@typespec/streams", "@typespec/events", "@typespec/sse", "@typespec/versioning", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
-}).importLibraries().using("Http");
+  libraries: [
+    "@typespec/http",
+    "@typespec/streams",
+    "@typespec/events",
+    "@typespec/sse",
+    "@typespec/versioning",
+    "@abhigyakrishna/tspgen-core",
+    "@abhigyakrishna/tspgen-go",
+  ],
+})
+  .importLibraries()
+  .using("Http");
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
 const target = (name: string) => resolve(import.meta.dirname, `../../${name}/dist/index.js`);
@@ -21,9 +31,27 @@ describe("Go HTTP features", () => {
       "models-output-dir": "{emitter-output-dir}/shared",
       features: { "raw-streams": true },
       targets: [
-        { [target("go-nethttp-client")]: { module: "example.com/shop/client", errors: "typed", "output-dir": "{emitter-output-dir}/http" } },
-        { [target("go-nethttp-server")]: { module: "example.com/shop/server", errors: "typed", "output-dir": "{emitter-output-dir}/http" } },
-        { [target("go-gin-server")]: { module: "example.com/shop/gin", errors: "typed", "output-dir": "{emitter-output-dir}/gin" } },
+        {
+          [target("go-nethttp-client")]: {
+            module: "example.com/shop/client",
+            errors: "typed",
+            "output-dir": "{emitter-output-dir}/http",
+          },
+        },
+        {
+          [target("go-nethttp-server")]: {
+            module: "example.com/shop/server",
+            errors: "typed",
+            "output-dir": "{emitter-output-dir}/http",
+          },
+        },
+        {
+          [target("go-gin-server")]: {
+            module: "example.com/shop/gin",
+            errors: "typed",
+            "output-dir": "{emitter-output-dir}/gin",
+          },
+        },
       ],
     }).compileAndDiagnose(fixture("http-features.tsp"));
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
@@ -36,23 +64,41 @@ describe("Go HTTP features", () => {
     });
   }, 240000);
 
-  it.each([["net/http", "go-nethttp-server"], ["Gin", "go-gin-server"]])("sends and validates the API version with the %s server", async (_name, server) => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module: "example.com/v/models",
-      "go-version": "1.25",
-      "models-output-dir": "{emitter-output-dir}/shared",
-      targets: [
-        { [target("go-nethttp-client")]: { module: "example.com/v/client", "output-dir": "{emitter-output-dir}/http", "api-version": { in: "header", name: "X-Api-Version" } } },
-        { [target(server)]: { module: "example.com/v/server", "output-dir": "{emitter-output-dir}/http", "api-version": { in: "header", name: "X-Api-Version" } } },
-      ],
-    }).compileAndDiagnose(`
+  it.each([
+    ["net/http", "go-nethttp-server"],
+    ["Gin", "go-gin-server"],
+  ])(
+    "sends and validates the API version with the %s server",
+    async (_name, server) => {
+      const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+        module: "example.com/v/models",
+        "go-version": "1.25",
+        "models-output-dir": "{emitter-output-dir}/shared",
+        targets: [
+          {
+            [target("go-nethttp-client")]: {
+              module: "example.com/v/client",
+              "output-dir": "{emitter-output-dir}/http",
+              "api-version": { in: "header", name: "X-Api-Version" },
+            },
+          },
+          {
+            [target(server)]: {
+              module: "example.com/v/server",
+              "output-dir": "{emitter-output-dir}/http",
+              "api-version": { in: "header", name: "X-Api-Version" },
+            },
+          },
+        ],
+      }).compileAndDiagnose(`
       @TypeSpec.Versioning.versioned(Versions)
       @service namespace V;
       enum Versions { v1: "2024-01-01", v2: "2025-06-01" }
       @route("/ping") op ping(): { version: string };
     `);
-    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    runGo(outputs, { "http/client/version_test.go": `package client_test
+      expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+      runGo(outputs, {
+        "http/client/version_test.go": `package client_test
 
 import (
   "context"
@@ -100,28 +146,42 @@ func TestVersion(t *testing.T) {
     t.Fatalf("raw request: %v %v", response, err)
   }
 }
-` });
-  }, 240000);
+`,
+      });
+    },
+    240000,
+  );
 
-  it.each([["net/http", "go-nethttp-server"], ["Gin", "go-gin-server"]])("opens authenticated WebSockets with the %s server", async (_name, server) => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module: "example.com/ws/models",
-      "models-output-dir": "{emitter-output-dir}/shared",
-      targets: [
-        { [target("go-nethttp-client")]: { module: "example.com/ws/client", "output-dir": "{emitter-output-dir}/http" } },
-        { [target(server)]: { module: "example.com/ws/server", "output-dir": "{emitter-output-dir}/http" } },
-      ],
-    }).compileAndDiagnose(`
+  it.each([
+    ["net/http", "go-nethttp-server"],
+    ["Gin", "go-gin-server"],
+  ])(
+    "opens authenticated WebSockets with the %s server",
+    async (_name, server) => {
+      const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+        module: "example.com/ws/models",
+        "models-output-dir": "{emitter-output-dir}/shared",
+        targets: [
+          {
+            [target("go-nethttp-client")]: {
+              module: "example.com/ws/client",
+              "output-dir": "{emitter-output-dir}/http",
+            },
+          },
+          { [target(server)]: { module: "example.com/ws/server", "output-dir": "{emitter-output-dir}/http" } },
+        ],
+      }).compileAndDiagnose(`
       @service namespace Chat;
       @TspGen.meta("go", #{ webSocket: true })
       @route("/ws") interface Sockets {
         @useAuth(BearerAuth) @get @route("/rooms/{room}") connect(@path room: string, @query n?: int32): { @statusCode status: 101 };
       }
     `);
-    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    expect(outputs["http/client/go.mod"]).toContain("github.com/coder/websocket v1.8.15");
-    expect(outputs["http/client/go.mod"]).toMatch(/^go 1\.2[3-9]/m);
-    runGo(outputs, { "http/client/ws_test.go": `package client_test
+      expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+      expect(outputs["http/client/go.mod"]).toContain("github.com/coder/websocket v1.8.15");
+      expect(outputs["http/client/go.mod"]).toMatch(/^go 1\.2[3-9]/m);
+      runGo(outputs, {
+        "http/client/ws_test.go": `package client_test
 
 import (
   "context"
@@ -184,6 +244,9 @@ func TestWebSocket(t *testing.T) {
     t.Fatalf("reply %q %v", reply, err)
   }
 }
-` });
-  }, 240000);
+`,
+      });
+    },
+    240000,
+  );
 });

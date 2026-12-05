@@ -11,6 +11,7 @@ export class ExtensionRegistry {
     byName.set(name, impl);
   }
 
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- public typed lookup API
   get<T>(kind: string, name: string): T | undefined {
     return this.entries.get(kind)?.get(name) as T | undefined;
   }

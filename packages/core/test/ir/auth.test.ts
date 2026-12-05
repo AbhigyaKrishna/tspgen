@@ -139,7 +139,9 @@ describe("operation auth", () => {
       @route("/f") @useAuth(OpenIdConnectAuth<"https://other.example.com/.well-known/openid-configuration">) op f(): void;
     `);
     const [service] = buildApiIR(program).services;
-    const byName = Object.fromEntries(service.groups.flatMap((g) => g.operations).map((op) => [op.name, op.auth?.options]));
+    const byName = Object.fromEntries(
+      service.groups.flatMap((g) => g.operations).map((op) => [op.name, op.auth?.options]),
+    );
     expect(byName).toEqual({
       a: [["OAuth2Auth"]],
       b: [["OAuth2Auth"]],

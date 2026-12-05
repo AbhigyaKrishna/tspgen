@@ -1,18 +1,17 @@
-import type {
-  ApiIR,
-  CustomScalarIR,
-  DecoratorData,
-  EnumIR,
-  ModelIR,
-  PropertyIR,
-  ParamIR,
-  OperationIR,
-  StreamIR,
-  TypeIR,
-  TypeRef,
-  UnionIR,
-} from "@abhigyakrishna/tspgen-core";
+import { NoTarget, type Program } from "@typespec/compiler";
 import {
+  type ApiIR,
+  type CustomScalarIR,
+  type DecoratorData,
+  type EnumIR,
+  type ModelIR,
+  type PropertyIR,
+  type ParamIR,
+  type OperationIR,
+  type StreamIR,
+  type TypeIR,
+  type TypeRef,
+  type UnionIR,
   metaScopes,
   metaStrings,
   reportDiagnostic as reportCoreDiagnostic,
@@ -20,7 +19,6 @@ import {
   type MetaScopes,
   type ResolvedFeatures,
 } from "@abhigyakrishna/tspgen-core";
-import { NoTarget, type Program } from "@typespec/compiler";
 import { kotlinString } from "../kotlin-string.js";
 import { reportDiagnostic, type EnumMemberNaming } from "../lib.js";
 import { camel, identifier, typeName } from "../naming.js";
@@ -74,7 +72,7 @@ export interface DeclarationOptions {
   packages?: Record<string, string>;
   versionSegment?: string;
   validation?: boolean;
-  features?: ResolvedFeatures<string>;
+  features?: ResolvedFeatures;
   scalarStyle?: ScalarStyle;
 }
 
@@ -105,7 +103,9 @@ export class DeclarationBuilder {
   readonly numberSerializers = new Set<string>();
   readonly encodings: EncodingBuilder;
 
-  get presenceUsed(): boolean { return this.usesPresence; }
+  get presenceUsed(): boolean {
+    return this.usesPresence;
+  }
   /** Value-class scalars used with a property's own `@encode(string)`: their generated `<Name>AsStringSerializer`. */
   private readonly usedValueClassAsString = new Map<string, { name: string; fqn: string; wraps: "Long" | "ULong" }>();
 
@@ -120,7 +120,9 @@ export class DeclarationBuilder {
       ...api.types.flatMap((t) => (t.kind === "model" && t.multipart ? [t.id] : [])),
       ...api.services.flatMap((s) =>
         s.groups.flatMap((g) =>
-          g.operations.flatMap((op) => (op.body?.kind === "multipart" && op.body.type.kind === "named" ? [op.body.type.id] : [])),
+          g.operations.flatMap((op) =>
+            op.body?.kind === "multipart" && op.body.type.kind === "named" ? [op.body.type.id] : [],
+          ),
         ),
       ),
     ]);
@@ -191,7 +193,9 @@ export class DeclarationBuilder {
     const prop = model?.kind === "model" ? model.properties.find((p) => p.name === name) : undefined;
     if (!prop?.optional) return undefined;
     const features = this.options.features?.values;
-    const presence = features?.["strict-optionals"] || (prop.type.kind === "nullable" && features?.["optional-presence"]);
+    const presence =
+      Boolean(features?.["strict-optionals"]) ||
+      (prop.type.kind === "nullable" && Boolean(features?.["optional-presence"]));
     return presence ? `${this.options.modelsPackage}.OptionalValue` : undefined;
   }
 
@@ -238,7 +242,8 @@ export class DeclarationBuilder {
     for (const t of own) if (t.kind === "union" && this.unionShape(t) === "sealed-interface") this.fillUnion(t);
     if (this.options.unionVariants !== "top-level") {
       const uses = countNamedUses(this.api);
-      for (const t of own) if (t.kind === "union" && this.unionShape(t) === "sealed-interface") this.nestVariants(t, uses);
+      for (const t of own)
+        if (t.kind === "union" && this.unionShape(t) === "sealed-interface") this.nestVariants(t, uses);
     }
     this.fillDefaults();
     this.fillChecks();
@@ -250,9 +255,18 @@ export class DeclarationBuilder {
     switch (ref.kind) {
       case "named": {
         const generic = this.generic.get(ref.id);
-        if (generic) return genericOf(fqnTypeUse(generic.fqn), generic.args.map((arg) => this.typeUse(arg)));
+        if (generic)
+          return genericOf(
+            fqnTypeUse(generic.fqn),
+            generic.args.map((arg) => this.typeUse(arg)),
+          );
         const base = this.namedTypeUse(ref.id);
-        return ref.args?.length && base !== JSON_ELEMENT ? genericOf(base, ref.args.map((arg) => this.typeUse(arg))) : base;
+        return ref.args?.length && base !== JSON_ELEMENT
+          ? genericOf(
+              base,
+              ref.args.map((arg) => this.typeUse(arg)),
+            )
+          : base;
       }
       case "typeParam":
         return { text: ref.name, imports: [], nullable: false };
@@ -264,11 +278,21 @@ export class DeclarationBuilder {
         const fqn = decoratorArg(ref.custom?.decorators, "Kotlin.type");
         if (fqn) return fqnTypeUse(fqn);
         const std = this.stdScalarUse(ref.name, ref.custom?.format);
-        const base = this.encodings.typeUse(ref.encoding === "string" ? this.stringEncoded(std) : std, ref.name, ref.wireEncoding);
+        const base = this.encodings.typeUse(
+          ref.encoding === "string" ? this.stringEncoded(std) : std,
+          ref.name,
+          ref.wireEncoding,
+        );
         const decl = ref.custom ? this.decls.get(ref.custom.id) : undefined;
         if (decl?.kind === "typealias") {
           const needs = serializedIn(base);
-          return { ...base, text: decl.name, imports: [decl.fqn], underlying: base, ...(needs.length ? { needs } : {}) };
+          return {
+            ...base,
+            text: decl.name,
+            imports: [decl.fqn],
+            underlying: base,
+            ...(needs.length ? { needs } : {}),
+          };
         }
         if (decl?.kind === "value-class") {
           // A value class has one wire encoding, fixed by the scalar's own @encode (`stringEncoded` above, on
@@ -278,13 +302,20 @@ export class DeclarationBuilder {
             const wrapped = this.valueClassAsString(decl);
             if (wrapped) return wrapped;
           }
-          const wrapped: KtTypeUse = { text: decl.name, imports: [decl.fqn], nullable: false, underlying: base, wrapper: "value-class" };
+          const wrapped: KtTypeUse = {
+            text: decl.name,
+            imports: [decl.fqn],
+            nullable: false,
+            underlying: base,
+            wrapper: "value-class",
+          };
           return base.serializer !== decl.value.serializer ? this.encodings.wrap(wrapped, base) : wrapped;
         }
         return base;
       }
       case "literal":
-        if (ref.value === null) return { text: "JsonNull", imports: ["kotlinx.serialization.json.JsonNull"], nullable: false };
+        if (ref.value === null)
+          return { text: "JsonNull", imports: ["kotlinx.serialization.json.JsonNull"], nullable: false };
         return this.literalType(ref);
       case "nullable":
         return nullable(this.typeUse(ref.of));
@@ -302,7 +333,7 @@ export class DeclarationBuilder {
     if (typeof ref.value === "boolean") return scalarTypeUse("boolean");
     if (ref.numericText && !/^-?\d+$/.test(ref.numericText)) return this.exactNumberUse("numeric");
     const value = ref.numericText ? BigInt(ref.numericText) : undefined;
-    if (value !== undefined && (value < -(1n << 63n) || value >= (1n << 63n))) return this.exactNumberUse("integer");
+    if (value !== undefined && (value < -(1n << 63n) || value >= 1n << 63n)) return this.exactNumberUse("integer");
     if (typeof ref.value === "number" && Number.isInteger(ref.value)) {
       return scalarTypeUse(ref.value >= -2147483648 && ref.value <= 2147483647 ? "int32" : "int64");
     }
@@ -316,13 +347,20 @@ export class DeclarationBuilder {
       const [text, fqn] = UUID_TYPES[uuid];
       // java.util.UUID has no kotlinx serializer: `needs` asks for the generated UUIDSerializer (see serializedIn).
       const extra = { uuid, ...(uuid === "java" ? { needs: [fqn] } : {}) } as const;
-      return this.hasName(text) || text === ownName ? { text: fqn, imports: [], nullable: false, ...extra } : { text, imports: [fqn], nullable: false, ...extra };
+      return this.hasName(text) || text === ownName
+        ? { text: fqn, imports: [], nullable: false, ...extra }
+        : { text, imports: [fqn], nullable: false, ...extra };
     }
     if (this.options.features?.values["precise-numbers"] && (name === "decimal" || name === "decimal128")) {
       if (this.options.decimal === "string") {
         this.numberSerializers.add("DecimalTextSerializer");
-        return { text: "String", imports: [], nullable: false, serializer: "DecimalTextSerializer",
-          serialImports: ["kotlinx.serialization.Serializable", `${this.options.modelsPackage}.DecimalTextSerializer`] };
+        return {
+          text: "String",
+          imports: [],
+          nullable: false,
+          serializer: "DecimalTextSerializer",
+          serialImports: ["kotlinx.serialization.Serializable", `${this.options.modelsPackage}.DecimalTextSerializer`],
+        };
       }
       return this.exactNumberUse("numeric");
     }
@@ -330,7 +368,7 @@ export class DeclarationBuilder {
       return this.exactNumberUse(name);
     }
     const scalar = scalarTypeUse(name, this.options.dateTime, this.options.decimal);
-    const [fqn] = scalar.imports.filter((i) => i.startsWith("java.time.") || i.startsWith("java.math."));
+    const fqn = scalar.imports.find((i) => i.startsWith("java.time.") || i.startsWith("java.math."));
     return fqn && this.hasName(scalar.text) ? { text: fqn, imports: [], nullable: false } : scalar;
   }
 
@@ -338,8 +376,13 @@ export class DeclarationBuilder {
     const type = name === "integer" ? "BigInteger" : "BigDecimal";
     const serializer = name === "integer" ? "BigIntegerSerializer" : "NumericSerializer";
     this.numberSerializers.add(serializer);
-    return { text: this.hasName(type) ? `java.math.${type}` : type, imports: [`java.math.${type}`], nullable: false,
-      serializer, serialImports: [`${this.options.modelsPackage}.${serializer}`, "kotlinx.serialization.Serializable"] };
+    return {
+      text: this.hasName(type) ? `java.math.${type}` : type,
+      imports: [`java.math.${type}`],
+      nullable: false,
+      serializer,
+      serialImports: [`${this.options.modelsPackage}.${serializer}`, "kotlinx.serialization.Serializable"],
+    };
   }
 
   /**
@@ -349,21 +392,36 @@ export class DeclarationBuilder {
   private stringEncoded(type: KtTypeUse): KtTypeUse {
     if (type.serializer === "DecimalTextSerializer") {
       this.numberSerializers.add("DecimalTextAsStringSerializer");
-      return { ...type, serializer: "DecimalTextAsStringSerializer", serialImports: [
-        "kotlinx.serialization.Serializable", `${this.options.modelsPackage}.DecimalTextAsStringSerializer`,
-      ] };
+      return {
+        ...type,
+        serializer: "DecimalTextAsStringSerializer",
+        serialImports: [
+          "kotlinx.serialization.Serializable",
+          `${this.options.modelsPackage}.DecimalTextAsStringSerializer`,
+        ],
+      };
     }
     if (type.serializer === "NumericSerializer") {
       this.numberSerializers.add("BigDecimalAsStringSerializer");
-      return { ...type, serializer: "BigDecimalAsStringSerializer", serialImports: [
-        "kotlinx.serialization.Serializable", `${this.options.modelsPackage}.BigDecimalAsStringSerializer`,
-      ] };
+      return {
+        ...type,
+        serializer: "BigDecimalAsStringSerializer",
+        serialImports: [
+          "kotlinx.serialization.Serializable",
+          `${this.options.modelsPackage}.BigDecimalAsStringSerializer`,
+        ],
+      };
     }
     if (type.text === "BigInteger" || type.text === "java.math.BigInteger") {
       this.numberSerializers.add("BigIntegerAsStringSerializer");
-      return { ...type, serializer: "BigIntegerAsStringSerializer", serialImports: [
-        "kotlinx.serialization.Serializable", `${this.options.modelsPackage}.BigIntegerAsStringSerializer`,
-      ] };
+      return {
+        ...type,
+        serializer: "BigIntegerAsStringSerializer",
+        serialImports: [
+          "kotlinx.serialization.Serializable",
+          `${this.options.modelsPackage}.BigIntegerAsStringSerializer`,
+        ],
+      };
     }
     if (type.text === "Long") {
       return {
@@ -413,14 +471,24 @@ export class DeclarationBuilder {
     const mapped = this.mapped.get(id);
     if (mapped) return mapped;
     const nested = this.nested.get(id);
-    if (nested) return { text: `${nested.parent.name}.${nested.decl.name}`, imports: [nested.parent.fqn], nullable: false, structuredParam: true };
+    if (nested)
+      return {
+        text: `${nested.parent.name}.${nested.decl.name}`,
+        imports: [nested.parent.fqn],
+        nullable: false,
+        structuredParam: true,
+      };
     const decl = this.decls.get(id);
     if (!decl) return JSON_ELEMENT;
     return {
-      text: decl.name, imports: [decl.fqn], nullable: false,
+      text: decl.name,
+      imports: [decl.fqn],
+      nullable: false,
       ...(["data-class", "sealed-interface", "untagged-union"].includes(decl.kind) ? { structuredParam: true } : {}),
       ...(decl.kind === "enum" && decl.jsonValues ? { enumWire: true } : {}),
-      ...(decl.kind === "value-class" && decl.constants ? { underlying: decl.value, wrapper: "value-class" as const } : {}),
+      ...(decl.kind === "value-class" && decl.constants
+        ? { underlying: decl.value, wrapper: "value-class" as const }
+        : {}),
     };
   }
 
@@ -444,13 +512,24 @@ export class DeclarationBuilder {
   }
 
   operationDocs(operation: OperationIR, scopes: MetaScopes): string | undefined {
-    if (this.options.features && !this.options.features.at("docs", resolveMeta(scopes, "kotlin"), "operation")) return undefined;
+    if (this.options.features && !this.options.features.at("docs", resolveMeta(scopes, "kotlin"), "operation"))
+      return undefined;
     const parameters = operation.params.flatMap((parameter) => {
-      const text = [parameter.docs, parameter.deprecated !== undefined ? `Deprecated: ${parameter.deprecated}` : undefined].filter(Boolean).join(" ");
+      const text = [
+        parameter.docs,
+        parameter.deprecated !== undefined ? `Deprecated: ${parameter.deprecated}` : undefined,
+      ]
+        .filter(Boolean)
+        .join(" ");
       return text ? [`@param ${identifier(camel(parameter.name))} ${text}`] : [];
     });
     if (operation.body) {
-      const text = [operation.body.docs, operation.body.deprecated !== undefined ? `Deprecated: ${operation.body.deprecated}` : undefined].filter(Boolean).join(" ");
+      const text = [
+        operation.body.docs,
+        operation.body.deprecated !== undefined ? `Deprecated: ${operation.body.deprecated}` : undefined,
+      ]
+        .filter(Boolean)
+        .join(" ");
       if (text) parameters.push(`@param ${identifier(camel(operation.body.name ?? "body"))} ${text}`);
     }
     return [operation.docs, ...parameters].filter(Boolean).join("\n") || undefined;
@@ -473,7 +552,8 @@ export class DeclarationBuilder {
       const kept = depths.filter((d) => d === outermost).length === 1 ? depths.indexOf(outermost) : -1;
       if (group.length < 2 || new Set(group.map((t) => t.namespace.join("."))).size < group.length) continue;
       for (const [i, t] of group.entries()) {
-        if (i !== kept && !decoratorArg(t.decorators, "Kotlin.name")) names.set(t.id, typeName(`${t.namespace.at(-1)}_${t.name}`));
+        if (i !== kept && !decoratorArg(t.decorators, "Kotlin.name"))
+          names.set(t.id, typeName(`${t.namespace.at(-1)}_${t.name}`));
       }
     }
     return names;
@@ -514,7 +594,14 @@ export class DeclarationBuilder {
     switch (t.kind) {
       case "model":
         return t.discriminator
-          ? { ...base, kind: "sealed-interface", discriminator: t.discriminator.property, properties: [], implements: [...implementsMeta], variants: [] }
+          ? {
+              ...base,
+              kind: "sealed-interface",
+              discriminator: t.discriminator.property,
+              properties: [],
+              implements: [...implementsMeta],
+              variants: [],
+            }
           : {
               ...base,
               kind: "data-class",
@@ -534,12 +621,20 @@ export class DeclarationBuilder {
           case "enum":
             return { ...base, kind: "enum", members: [] };
           case "sealed-interface":
-            return { ...base, kind: "sealed-interface", discriminator: t.discriminator!.property, properties: [], implements: [...implementsMeta], variants: [] };
+            return {
+              ...base,
+              kind: "sealed-interface",
+              discriminator: t.discriminator!.property,
+              properties: [],
+              implements: [...implementsMeta],
+              variants: [],
+            };
           case "untagged":
             return { ...base, kind: "untagged-union", variants: [] };
           case "open-enum":
             return { ...base, kind: "value-class", value: scalarTypeUse("string"), checks: [], constants: [] };
-          default:
+          case "json":
+          case "string-alias":
             return { ...base, kind: "typealias", target: JSON_ELEMENT };
         }
     }
@@ -571,7 +666,11 @@ export class DeclarationBuilder {
       this.options.modelsPackage;
     const scopes = metaScopes(s.decorators);
     const std = this.stdScalarUse(s.root, s.format, name);
-    const value = this.encodings.typeUse(s.encoding === "string" ? this.stringEncoded(std) : std, s.root, s.wireEncoding);
+    const value = this.encodings.typeUse(
+      s.encoding === "string" ? this.stringEncoded(std) : std,
+      s.root,
+      s.wireEncoding,
+    );
     const base = {
       id: s.id,
       name,
@@ -643,7 +742,9 @@ export class DeclarationBuilder {
     if (decl.kind !== "data-class") return;
     const chain = this.chain(model);
     const discriminators = new Set(chain.flatMap((m) => (m.discriminator ? [m.discriminator.property] : [])));
-    const sealedBases = chain.slice(0, -1).filter((m) => m.discriminator && this.decls.get(m.id)?.kind === "sealed-interface");
+    const sealedBases = chain
+      .slice(0, -1)
+      .filter((m) => m.discriminator && this.decls.get(m.id)?.kind === "sealed-interface");
     const abstractNames = new Set(sealedBases.flatMap((m) => m.properties.map((p) => p.name)));
     const byName = new Map<string, PropertyIR>();
     for (const m of chain) for (const p of m.properties) if (!discriminators.has(p.name)) byName.set(p.name, p);
@@ -655,10 +756,13 @@ export class DeclarationBuilder {
       for (const base of sealedBases) decl.implements.push(this.decls.get(base.id)!.fqn);
       return;
     }
-    if (decl.properties.some((property) => {
-      const type = property.presence ?? property.type;
-      return needsGenericCodec(type);
-    })) decl.jsonCodec = true;
+    if (
+      decl.properties.some((property) => {
+        const type = property.presence ?? property.type;
+        return needsGenericCodec(type);
+      })
+    )
+      decl.jsonCodec = true;
     this.modelProps.set(model.id, new Map(props.map((p) => [p.wireName, p])));
     this.fillSealedParents(model, decl, sealedBases);
   }
@@ -669,7 +773,9 @@ export class DeclarationBuilder {
     const chain = this.chain(model);
     const additional = chain.findLast((item) => item.additionalProperties)?.additionalProperties;
     if (additional) {
-      const names = new Set(chain.flatMap((item) => item.properties.map((property) => this.kotlinName(property).replace(/`/g, ""))));
+      const names = new Set(
+        chain.flatMap((item) => item.properties.map((property) => this.kotlinName(property).replaceAll("`", ""))),
+      );
       let name = "additionalProperties";
       while (names.has(name)) name += "_";
       declaration.additional = { name, type: mapOf(this.typeUse(additional)) };
@@ -704,8 +810,20 @@ export class DeclarationBuilder {
       });
       if (decl.additional && this.options.validation !== false) {
         const model = this.types.get(id);
-        const ref = model?.kind === "model" ? this.chain(model).findLast((item) => item.additionalProperties)?.additionalProperties : undefined;
-        if (ref) generated.push(...collectionChecks(this.checkContext(), { kind: "map", of: ref }, decl.additional.type, decl.additional.name, decl.additional.name));
+        const ref =
+          model?.kind === "model"
+            ? this.chain(model).findLast((item) => item.additionalProperties)?.additionalProperties
+            : undefined;
+        if (ref)
+          generated.push(
+            ...collectionChecks(
+              this.checkContext(),
+              { kind: "map", of: ref },
+              decl.additional.type,
+              decl.additional.name,
+              decl.additional.name,
+            ),
+          );
       }
       const meta = metaStrings(this.program, resolveMeta(decl.meta, "kotlin"), "checks", id);
       this.throwsModelCheck(decl, [...generated, ...meta.filter((line) => /\bModelCheckException\b/.test(line))]);
@@ -735,7 +853,11 @@ export class DeclarationBuilder {
     for (const t of this.types.values()) {
       if (t.kind !== "model" || !t.discriminator) continue;
       const chain = this.chain(t);
-      if (chain[0] === root && new Set(chain.flatMap((m) => (m.discriminator ? [m.discriminator.property] : []))).size > 1) return true;
+      if (
+        chain[0] === root &&
+        new Set(chain.flatMap((m) => (m.discriminator ? [m.discriminator.property] : []))).size > 1
+      )
+        return true;
     }
     return false;
   }
@@ -755,7 +877,11 @@ export class DeclarationBuilder {
       const source = chain.flatMap((m) => m.properties).findLast((p) => p.name === name && p.type.kind === "literal");
       if (!source) return [];
       const prop = this.property(source, false, owner);
-      const value = this.defaultLiteral((source.type as Extract<TypeRef, { kind: "literal" }>).value, source.type, prop.type);
+      const value = this.defaultLiteral(
+        (source.type as Extract<TypeRef, { kind: "literal" }>).value,
+        source.type,
+        prop.type,
+      );
       return [{ ...prop, default: value, encodeDefault: true }];
     });
   }
@@ -786,7 +912,7 @@ export class DeclarationBuilder {
       annotations: this.annotations(p, `${owner}.${p.name}`),
       meta: metaScopes(p.decorators),
     };
-    if (name.replace(/`/g, "") !== p.wireName && !this.multipartModels.has(owner)) prop.serialName = p.wireName;
+    if (name.replaceAll("`", "") !== p.wireName && !this.multipartModels.has(owner)) prop.serialName = p.wireName;
     // Multipart request classes are not @Serializable: no serializer annotations there.
     if (!this.multipartModels.has(owner)) {
       if (type.serializer) prop.annotations = [`@Serializable(with = ${type.serializer}::class)`, ...prop.annotations];
@@ -797,13 +923,16 @@ export class DeclarationBuilder {
       prop.default = defaultValue;
       if (!p.optional && !this.multipartModels.has(owner)) prop.encodeDefault = true;
     } else if (p.optional) prop.default = "null";
-    const presence = this.options.features?.values["strict-optionals"] ||
-      p.type.kind === "nullable" && this.options.features?.values["optional-presence"];
+    const presence =
+      Boolean(this.options.features?.values["strict-optionals"]) ||
+      (p.type.kind === "nullable" && Boolean(this.options.features?.values["optional-presence"]));
     if (p.optional && !this.multipartModels.has(owner) && presence) {
       this.usesPresence = true;
       const present = fqn ? fqnTypeUse(fqn) : this.typeUse(p.type);
       prop.presence = present;
-      const inner = present.serialText ?? (present.serializer ? `@Serializable(with = ${present.serializer}::class) ${present.text}` : present.text);
+      const inner =
+        present.serialText ??
+        (present.serializer ? `@Serializable(with = ${present.serializer}::class) ${present.text}` : present.text);
       prop.annotations = prop.annotations.filter((a) => a !== `@Serializable(with = ${type.serializer}::class)`);
       prop.serialType = `OptionalValue<${inner}>`;
       prop.type = {
@@ -839,7 +968,8 @@ export class DeclarationBuilder {
       propertyName: (id, name) => this.propertyName(id, name),
       enumMemberName: (name) => this.memberName(name),
       ...(this.options.features?.values["optional-presence"] || this.options.features?.values["strict-optionals"]
-        ? { optionalValue: `${this.options.modelsPackage}.OptionalValue` } : {}),
+        ? { optionalValue: `${this.options.modelsPackage}.OptionalValue` }
+        : {}),
       ...(this.options.features?.values["strict-optionals"] ? { strictOptionals: true } : {}),
     });
   }

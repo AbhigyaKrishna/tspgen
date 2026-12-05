@@ -1,16 +1,19 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { QueryClient } from "@tanstack/react-query";
+import * as TanStackReactQuery from "@tanstack/react-query";
+import type * as React from "react";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextjs } from "./tester.js";
+
+const { QueryClient } = TanStackReactQuery;
 
 // hooks.ts runs outside React here: the context hands out the current client and the TanStack hooks return
 // their options, so a hook's mutationFn / query options can be called directly.
 const current = vi.hoisted(() => ({ client: undefined as unknown }));
-vi.mock("react", async (original) => ({ ...(await original<typeof import("react")>()), useContext: () => current.client }));
+vi.mock("react", async (original) => ({ ...(await original<typeof React>()), useContext: () => current.client }));
 vi.mock("@tanstack/react-query", async (original) => ({
-  ...(await original<typeof import("@tanstack/react-query")>()),
+  ...(await original<typeof TanStackReactQuery>()),
   useQuery: (options: unknown) => options,
   useMutation: (options: unknown) => options,
 }));
@@ -47,9 +50,16 @@ async function write(sub: string, outputs: Record<string, string>): Promise<(fil
 let loaded: Promise<{ client: any; queries: any; hooks: any }> | undefined;
 function load() {
   loaded ??= (async () => {
-    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": true } }, { layout: "single-file" }).compile(spec);
+    const { outputs } = await nextjs(
+      { "client-style": "flat", features: { "react-query": true } },
+      { layout: "single-file" },
+    ).compile(spec);
     const importFile = await write("flat", outputs);
-    return { client: await importFile("client.ts"), queries: await importFile("queries.ts"), hooks: await importFile("hooks.ts") };
+    return {
+      client: await importFile("client.ts"),
+      queries: await importFile("queries.ts"),
+      hooks: await importFile("hooks.ts"),
+    };
   })();
   return loaded;
 }
@@ -91,7 +101,9 @@ describe("flat client react-query (runtime)", () => {
       (_url: string, init: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           seen = init.signal ?? undefined;
-          seen?.addEventListener("abort", () => reject(seen?.reason));
+          seen?.addEventListener("abort", () =>
+            reject(seen?.reason instanceof Error ? seen.reason : new Error(String(seen?.reason))),
+          );
         }),
     );
     const api = new client.ShopClient({ baseUrl: "http://x", fetch });
@@ -105,7 +117,9 @@ describe("flat client react-query (runtime)", () => {
 
   it("maps mutation variables to the method's positional arguments", async () => {
     const { client, hooks } = await load();
-    const fetch = vi.fn(async (_url: string, init: RequestInit) => (init.method === "PUT" || init.method === "PATCH" ? json(node) : new Response(null, { status: 204 })));
+    const fetch = vi.fn(async (_url: string, init: RequestInit) =>
+      init.method === "PUT" || init.method === "PATCH" ? json(node) : new Response(null, { status: 204 }),
+    );
     current.client = new client.ShopClient({ baseUrl: "http://x", fetch });
 
     const update = hooks.useUpdateMutation();
@@ -153,12 +167,20 @@ describe("flat client react-query (runtime)", () => {
         @get @route("/{id}") read(@path id: string, @query expand?: boolean): Node;
         @put @route("/{id}") @useAuth(NoAuth) update(@path id: string, @body body: Node): Node;
       }`;
-    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": true } }, { layout: "single-file" }).compile(authSpec);
+    const { outputs } = await nextjs(
+      { "client-style": "flat", features: { "react-query": true } },
+      { layout: "single-file" },
+    ).compile(authSpec);
     const importFile = await write("flat-auth", outputs);
     const [{ ShopClient }, hooks] = await Promise.all([importFile("client.ts"), importFile("hooks.ts")]);
     const fetch = vi.fn(async () => json(node));
     const token = vi.fn(async () => "t0k");
-    current.client = new ShopClient({ baseUrl: "http://x", fetch, headers: { authorization: "Bearer stale" }, auth: { BearerAuth: token } });
+    current.client = new ShopClient({
+      baseUrl: "http://x",
+      fetch,
+      headers: { authorization: "Bearer stale" },
+      auth: { BearerAuth: token },
+    });
 
     const options = hooks.useReadQuery({ id: "a b", query: { expand: true } });
     await expect(new QueryClient().fetchQuery(options)).resolves.toEqual(node);
@@ -177,14 +199,16 @@ describe("flat client react-query (runtime)", () => {
 
 describe("grouped client react-query (runtime)", () => {
   it("resolves a void HEAD query to null", async () => {
-    const { outputs } = await nextjs({ features: { "server-actions": false } }, { layout: "single-file" }).compile(spec);
+    const { outputs } = await nextjs({ features: { "server-actions": false } }, { layout: "single-file" }).compile(
+      spec,
+    );
     const importFile = await write("grouped", outputs);
     const { createShopClient } = await importFile("client/index.ts");
     const { shopQueries } = await importFile("client/react-query/queries.ts");
     const fetch = vi.fn(async () => new Response(null, { status: 204 }));
     const api = createShopClient({ baseUrl: "http://x", fetch });
     await expect(new QueryClient().fetchQuery(shopQueries.nodes.exists(api, { id: "1" }))).resolves.toBeNull();
-    const [url, init] = fetch.mock.calls[0] as unknown as Call;
-    expect([init.method, String(url)]).toEqual(["HEAD", "http://x/nodes/1"]);
+    const [url, init] = fetch.mock.calls[0] as unknown as [URL, RequestInit];
+    expect([init.method, url.href]).toEqual(["HEAD", "http://x/nodes/1"]);
   });
 });

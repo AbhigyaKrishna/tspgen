@@ -23,7 +23,9 @@ async function readBytes(req: IncomingMessage): Promise<Buffer> {
 /** Parses a multipart/form-data request with the platform's FormData parser (fails without a boundary). */
 async function readForm(req: IncomingMessage): Promise<FormData> {
   const body = await readBytes(req);
-  return new Response(new Uint8Array(body), { headers: { "content-type": req.headers["content-type"] ?? "" } }).formData();
+  return new Response(new Uint8Array(body), {
+    headers: { "content-type": req.headers["content-type"] ?? "" },
+  }).formData();
 }
 
 async function text(value: FormDataEntryValue | null): Promise<string | undefined> {
@@ -33,7 +35,11 @@ async function text(value: FormDataEntryValue | null): Promise<string | undefine
 
 /** `<part>:<filename>:<content type>:<text>` for every file of a part, like the Kotlin e2e service. */
 async function describeFiles(form: FormData, name: string): Promise<string[]> {
-  return Promise.all(form.getAll(name).map(async (f) => (typeof f === "string" ? `${name}:::${f}` : `${name}:${f.name}:${f.type}:${await f.text()}`)));
+  return Promise.all(
+    form
+      .getAll(name)
+      .map(async (f) => (typeof f === "string" ? `${name}:::${f}` : `${name}:${f.name}:${f.type}:${await f.text()}`)),
+  );
 }
 
 /** The pet feed as written: CRLF, CR and LF line ends, a comment, retry, an unknown event and one after the end. */
@@ -70,7 +76,8 @@ export async function startStubServer(): Promise<{ url: string; server: Server; 
     const id = /^\/pets\/(\d+)$/.exec(url.pathname)?.[1];
     if (url.pathname === "/pets" && req.method === "GET") {
       const limit = url.searchParams.get("limit");
-      if (limit !== null && Number(limit) < 0) return send(res, 400, { code: "bad_limit", message: "limit must be >= 0" });
+      if (limit !== null && Number(limit) < 0)
+        return send(res, 400, { code: "bad_limit", message: "limit must be >= 0" });
       const tags = url.searchParams.getAll("tags");
       const species = url.searchParams.get("species");
       const found = [...pets.values()]
@@ -116,7 +123,9 @@ export async function startStubServer(): Promise<{ url: string; server: Server; 
       return req.headers.authorization === "Bearer secret" ? send(res, 200, { message: "secret" }) : send(res, 401);
     }
     if (url.pathname === "/secure/key") {
-      return url.searchParams.get("api_key") === "k" ? send(res, 200, { message: `key ${url.searchParams.get("q")}` }) : send(res, 401);
+      return url.searchParams.get("api_key") === "k"
+        ? send(res, 200, { message: `key ${url.searchParams.get("q")}` })
+        : send(res, 401);
     }
     if (url.pathname === "/secure/public") return send(res, 200, { message: req.headers.authorization ?? "anonymous" });
     if (url.pathname === "/feed" && req.method === "GET") {

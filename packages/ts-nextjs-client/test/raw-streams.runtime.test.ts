@@ -41,16 +41,28 @@ function stub(respond: (url: URL, init: RequestInit & { duplex?: string }) => Re
 }
 
 function chunked(parts: Uint8Array[]): ReadableStream<Uint8Array> {
-  return new ReadableStream({ start(c) { for (const p of parts) c.enqueue(p); c.close(); } });
+  return new ReadableStream({
+    start(c) {
+      for (const p of parts) c.enqueue(p);
+      c.close();
+    },
+  });
 }
 
 const responder = async (url: URL, init: RequestInit) => {
-  if (url.pathname === "/raw/bytes" && init.method === "GET") return new Response(chunked([new Uint8Array([1, 2]), new Uint8Array([3])]));
+  if (url.pathname === "/raw/bytes" && init.method === "GET")
+    return new Response(chunked([new Uint8Array([1, 2]), new Uint8Array([3])]));
   // "hé" as UTF-16BE with a BOM, split inside a code unit
-  if (url.pathname === "/raw/utf16") return new Response(chunked([new Uint8Array([0xfe, 0xff, 0x00]), new Uint8Array([0x68, 0x00, 0xe9])]), { headers: { "content-type": "text/plain; charset=UTF-16" } });
-  if (url.pathname === "/raw/metadata") return new Response(chunked([new Uint8Array([9])]), { status: 206, headers: { trace: "t" } });
+  if (url.pathname === "/raw/utf16")
+    return new Response(chunked([new Uint8Array([0xfe, 0xff, 0x00]), new Uint8Array([0x68, 0x00, 0xe9])]), {
+      headers: { "content-type": "text/plain; charset=UTF-16" },
+    });
+  if (url.pathname === "/raw/metadata")
+    return new Response(chunked([new Uint8Array([9])]), { status: 206, headers: { trace: "t" } });
   const bytes = new Uint8Array(await new Response(init.body as ReadableStream).arrayBuffer());
-  return Response.json({ count: url.pathname.endsWith("/text") ? new TextDecoder("utf-16le").decode(bytes).length : bytes.length });
+  return Response.json({
+    count: url.pathname.endsWith("/text") ? new TextDecoder("utf-16le").decode(bytes).length : bytes.length,
+  });
 };
 
 async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
@@ -61,19 +73,30 @@ async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
 
 describe("raw streams (features.raw-streams)", () => {
   it("are opt-in", async () => {
-    const [{ outputs }] = await sseNextjs({ features: { "react-query": false, "server-actions": false } }).compileAndDiagnose(spec);
+    const [{ outputs }] = await sseNextjs({
+      features: { "react-query": false, "server-actions": false },
+    }).compileAndDiagnose(spec);
     expect(outputs["client/streams.ts"]).not.toContain("streamBytes");
   });
 
   it("type-check in both styles", async () => {
-    for (const [target, source] of [[{}, spec], [{ "client-style": "flat" }, flatSpec]] as const) {
-      const { outputs } = await sseNextjs({ ...target, features: { effect: true } }, { features: { "raw-streams": true, zod: true } }).compile(source);
+    for (const [target, source] of [
+      [{}, spec],
+      [{ "client-style": "flat" }, flatSpec],
+    ] as const) {
+      const { outputs } = await sseNextjs(
+        { ...target, features: { effect: true } },
+        { features: { "raw-streams": true, zod: true } },
+      ).compile(source);
       expect(typecheck(outputs, { exactOptionalPropertyTypes: true, types: ["node"] })).toBe("");
     }
   });
 
   it("streams chunks both ways in the grouped client", async () => {
-    const { outputs } = await sseNextjs({ features: { "react-query": false, "server-actions": false } }, { features: { "raw-streams": true } }).compile(spec);
+    const { outputs } = await sseNextjs(
+      { features: { "react-query": false, "server-actions": false } },
+      { features: { "raw-streams": true } },
+    ).compile(spec);
     const module = await import(pathToFileURL(join(write("grouped", outputs), "client/index.ts")).href);
     const { calls, fetch } = stub(responder);
     const api = module.createRawClient({ baseUrl: "http://x", fetch });
@@ -81,7 +104,10 @@ describe("raw streams (features.raw-streams)", () => {
     expect((await collect(api.streams.utf16())).join("")).toBe("hé");
     expect(await api.streams.upload({ body: [new Uint8Array([1]), new Uint8Array([2, 3])] })).toEqual({ count: 3 });
     expect(calls.at(-1)!.init.duplex).toBe("half");
-    async function* text() { yield "ab"; yield "c"; }
+    async function* text() {
+      yield "ab";
+      yield "c";
+    }
     expect(await api.streams.uploadText({ body: text() })).toEqual({ count: 3 });
     expect(new Headers(calls.at(-1)!.init.headers).get("content-type")).toBe("text/plain; charset=UTF-16LE");
     const meta = await api.streams.withHeaders();
@@ -91,12 +117,24 @@ describe("raw streams (features.raw-streams)", () => {
   });
 
   it("streams chunks in the flat client", async () => {
-    const { outputs } = await sseNextjs({ "client-style": "flat", features: { "react-query": false } }, { features: { "raw-streams": true }, layout: "single-file" }).compile(flatSpec);
+    const { outputs } = await sseNextjs(
+      { "client-style": "flat", features: { "react-query": false } },
+      { features: { "raw-streams": true }, layout: "single-file" },
+    ).compile(flatSpec);
     const module = await import(pathToFileURL(join(write("flat", outputs), "client.ts")).href);
     const { fetch } = stub(responder);
     const api = new module.RawClient({ baseUrl: "http://x", fetch });
     expect(await collect(api.binary())).toEqual([new Uint8Array([1, 2]), new Uint8Array([3])]);
     expect((await collect(api.utf16())).join("")).toBe("hé");
-    expect(await api.upload(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([5])); c.close(); } }))).toEqual({ count: 1 });
+    expect(
+      await api.upload(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(new Uint8Array([5]));
+            c.close();
+          },
+        }),
+      ),
+    ).toEqual({ count: 1 });
   });
 });

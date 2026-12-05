@@ -1,6 +1,5 @@
 import type { KtTypeUse } from "./model.js";
-import { javaTimeCodec } from "./type-map.js";
-import { serializerImports } from "./type-map.js";
+import { javaTimeCodec, serializerImports } from "./type-map.js";
 
 /** Parse calls of primitive parameter types, applied to the wire string. */
 const PARSE: Record<string, string> = {
@@ -62,7 +61,8 @@ export function paramDecode(expr: string, type: KtTypeUse): string {
   if (javaTimeCodec(t.text, t.imports)) return `${t.text}.parse(${expr})`;
   // UUID.fromString accepts short groups ("1-2-3-4-5"): only the canonical 36-character form is a UUID.
   if (uuidKind(t) === "java") {
-    const check = (text: string) => `${t.text}.fromString(${text}).also { uuid -> require(uuid.toString().equals(${text}, ignoreCase = true)) { "Invalid UUID: $${text}" } }`;
+    const check = (text: string) =>
+      `${t.text}.fromString(${text}).also { uuid -> require(uuid.toString().equals(${text}, ignoreCase = true)) { "Invalid UUID: $${text}" } }`;
     return /^[A-Za-z_]\w*$/.test(expr) ? check(expr) : `${expr}.let { text -> ${check("text")} }`;
   }
   if (uuidKind(t) === "kotlin") return `${t.text}.parse(${expr})`;

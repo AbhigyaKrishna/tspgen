@@ -36,14 +36,10 @@ function toPlain(value: unknown): unknown {
 }
 
 function typeToPlain(type: Type): unknown {
-  switch (type.kind) {
-    case "String":
-    case "Number":
-    case "Boolean":
-      return type.value;
-    default:
-      return { type: getTypeName(type) };
+  if (type.kind === "String" || type.kind === "Number" || type.kind === "Boolean") {
+    return type.value;
   }
+  return { type: getTypeName(type) };
 }
 
 /** First argument of the last application of `key`, if it is a string. */
@@ -78,7 +74,7 @@ function namespaceChain(ns: Namespace): DecoratorData[] {
  * plugin — cannot corrupt another IR node's `namespaceDecorators`.
  */
 export function enclosingNamespaceDecorators(type: Type): DecoratorData[] {
-  const ns = "namespace" in type ? (type.namespace as Namespace | undefined) : undefined;
+  const ns = "namespace" in type ? type.namespace : undefined;
   return ns && ns.name !== "" ? [...namespaceChain(ns)] : [];
 }
 

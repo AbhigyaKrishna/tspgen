@@ -1,13 +1,27 @@
-import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { describe, expect, it } from "vitest";
-import { isJsonContentType, listOf, mapOf, nullable, scalarTypeUse, serializerExpr, serializerImports, type KtTypeUse } from "../src/index.js";
+import { buildApiIR } from "@abhigyakrishna/tspgen-core";
+import {
+  isJsonContentType,
+  listOf,
+  mapOf,
+  nullable,
+  scalarTypeUse,
+  serializerExpr,
+  serializerImports,
+  type KtTypeUse,
+} from "../src/index.js";
 import { transformToKotlin, type KtOperation } from "../src/transform/index.js";
 import { Tester } from "./tester.js";
 
-async function ops(code: string, scalarStyle: "inline" | "typealias" | "value-class" = "inline"): Promise<Record<string, KtOperation>> {
+async function ops(
+  code: string,
+  scalarStyle: "inline" | "typealias" | "value-class" = "inline",
+): Promise<Record<string, KtOperation>> {
   const [{ program }] = await Tester.compileAndDiagnose(code);
   const ir = transformToKotlin(program, buildApiIR(program), { package: "com.acme", scalarStyle } as never);
-  return Object.fromEntries(ir.services.flatMap((s) => s.groups.flatMap((g) => g.operations)).map((op) => [op.name, op]));
+  return Object.fromEntries(
+    ir.services.flatMap((s) => s.groups.flatMap((g) => g.operations)).map((op) => [op.name, op]),
+  );
 }
 
 const BIG_ID = `
@@ -46,12 +60,12 @@ describe("serializerExpr", () => {
       expect(ser("pets")).toBeUndefined();
       expect(ser("plain")).toBeUndefined();
       expect(serializerExpr(o.take.body!.type)).toBe("ListSerializer(LongAsStringSerializer)");
-      expect(serializerImports(o.map.result.type).sort()).toEqual([
+      expect(serializerImports(o.map.result.type).toSorted()).toEqual([
         "kotlinx.serialization.builtins.LongAsStringSerializer",
         "kotlinx.serialization.builtins.MapSerializer",
         "kotlinx.serialization.builtins.serializer",
       ]);
-      expect(serializerImports(o.maybe.body!.type).sort()).toEqual([
+      expect(serializerImports(o.maybe.body!.type).toSorted()).toEqual([
         "kotlinx.serialization.builtins.LongAsStringSerializer",
         "kotlinx.serialization.builtins.nullable",
       ]);
@@ -68,13 +82,16 @@ describe("serializerExpr", () => {
   });
 
   it("uses the generated ULong and value-class serializers", async () => {
-    const o = await ops(`
+    const o = await ops(
+      `
       @service namespace S;
       @encode(string) scalar Big extends uint64;
       scalar Count extends int64;
       @route("/big") op big(): Big[];
       @route("/raw") op raw(): Count[];
-    `, "value-class");
+    `,
+      "value-class",
+    );
     expect(serializerExpr(o.big.result.type)).toBeUndefined();
     expect(serializerExpr(o.raw.result.type)).toBeUndefined();
     const inline = await ops(`

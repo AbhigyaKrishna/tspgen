@@ -43,7 +43,9 @@ describe("uploads (grouped client)", () => {
     expect(group).toContain(`        body: params.file,
         file: true,
       },`);
-    expect(outputs["client/core.ts"]).toContain("export function toFormData(value: object, parts: readonly PartSpec[]): FormData {");
+    expect(outputs["client/core.ts"]).toContain(
+      "export function toFormData(value: object, parts: readonly PartSpec[]): FormData {",
+    );
   });
 
   it("gives JSON parts their declared JSON content type, when not application/json", async () => {
@@ -54,12 +56,19 @@ describe("uploads (grouped client)", () => {
   model Receipt`,
     );
     const expected = `[{ name: "vendor", kind: "json", multi: false, contentType: "application/vnd.meta+json" }, { name: "plain", kind: "json", multi: false }]`;
-    const grouped = await nextjs({ features: { "react-query": false, "server-actions": false } }, { features: { zod: true } }).compile(spec);
+    const grouped = await nextjs(
+      { features: { "react-query": false, "server-actions": false } },
+      { features: { zod: true } },
+    ).compile(spec);
     expect(grouped.outputs["client/media.ts"]).toContain(`multipart: ${expected},`);
-    expect(grouped.outputs["client/core.ts"]).toContain(`new Blob([JSON.stringify(item)], { type: part.contentType ?? "application/json" })`);
+    expect(grouped.outputs["client/core.ts"]).toContain(
+      `new Blob([JSON.stringify(item)], { type: part.contentType ?? "application/json" })`,
+    );
     const flat = await nextjs({ "client-style": "flat" }, { layout: "single-file" }).compile(spec);
     expect(flat.outputs["client.ts"]).toContain(`new RawBody(toFormData(body, ${expected}))`);
-    expect(flat.outputs["client.ts"]).toContain(`new globalThis.Blob([JSON.stringify(item)], { type: part.contentType ?? "application/json" })`);
+    expect(flat.outputs["client.ts"]).toContain(
+      `new globalThis.Blob([JSON.stringify(item)], { type: part.contentType ?? "application/json" })`,
+    );
   });
 
   it("does not warn about upload bodies and still skips them in hooks and actions", async () => {
@@ -87,14 +96,19 @@ describe("uploads (grouped client)", () => {
   it("keeps file fields DOM Blobs next to a generated type named Blob", async () => {
     const spec = `${uploadSpec}\nmodel Blob { id: string }\n@get @route("/blob") op blob(): Blob;`;
     for (const layout of ["single-file", "per-type"]) {
-      const { outputs } = await nextjs({ features: { "server-actions": false } }, { features: { zod: true }, layout }).compile(spec);
+      const { outputs } = await nextjs(
+        { features: { "server-actions": false } },
+        { features: { zod: true }, layout },
+      ).compile(spec);
       expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
     }
   });
 
   it("type-checks under shipyard's compiler flags", async () => {
     // Without the Server Actions (they read process.env, which needs @types/node).
-    const { outputs } = await nextjs({ features: { "server-actions": false } }, { features: { zod: true } }).compile(uploadSpec);
+    const { outputs } = await nextjs({ features: { "server-actions": false } }, { features: { zod: true } }).compile(
+      uploadSpec,
+    );
     expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
   });
 });
@@ -108,35 +122,50 @@ describe("uploads (flat client)", () => {
     expect(client).toContain(
       `    return this.send("POST", "/uploads", new RawBody(toFormData(body, [{ name: "name", kind: "text", multi: false }, { name: "count", kind: "text", multi: false }, { name: "meta", kind: "json", multi: false }, { name: "avatar", kind: "file", multi: false }, { name: "photos", kind: "file", multi: true, contentType: "image/png" }, { name: "label", key: "display_name", kind: "text", multi: false }])), init);`,
     );
-    expect(client).toContain(`    await this.request("PUT", "/uploads/file", new RawBody(file, file.type || "image/png"), init);`);
-    expect(client).toContain(`    await this.request("PUT", "/uploads/any", new RawBody(file, file.type || "application/octet-stream"), init);`);
+    expect(client).toContain(
+      `    await this.request("PUT", "/uploads/file", new RawBody(file, file.type || "image/png"), init);`,
+    );
+    expect(client).toContain(
+      `    await this.request("PUT", "/uploads/any", new RawBody(file, file.type || "application/octet-stream"), init);`,
+    );
     expect(client).toContain("class RawBody {");
-    const plain = await nextjs(flat, { layout: "single-file" }).compile(`@service namespace S; model P { a: string } @post op make(@body p: P): P;`);
+    const plain = await nextjs(flat, { layout: "single-file" }).compile(
+      `@service namespace S; model P { a: string } @post op make(@body p: P): P;`,
+    );
     expect(plain.outputs["client.ts"]).not.toContain("RawBody");
   });
 
   it("type-checks under shipyard's compiler flags, with and without validate", async () => {
-    for (const options of [{ ...flat, features: { validate: false } }, { ...flat, features: { validate: true } }]) {
+    for (const options of [
+      { ...flat, features: { validate: false } },
+      { ...flat, features: { validate: true } },
+    ]) {
       const { outputs } = await nextjs(options, { layout: "single-file", features: { zod: true } }).compile(uploadSpec);
       expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
     }
   });
 
-  it.each(["Blob", "FormData"])("works with a generated type named %s (globals are read through globalThis)", async (name) => {
-    const spec = `${uploadSpec}\nmodel ${name} { x: string }\n@route("/named") @get op readNamed(): ${name};`;
-    const { outputs } = await nextjs(flat, { layout: "single-file", features: { zod: true } }).compile(spec);
-    expect(outputs["client.ts"]).toContain(`import type { ${name}, `);
-    expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
-  });
+  it.each(["Blob", "FormData"])(
+    "works with a generated type named %s (globals are read through globalThis)",
+    async (name) => {
+      const spec = `${uploadSpec}\nmodel ${name} { x: string }\n@route("/named") @get op readNamed(): ${name};`;
+      const { outputs } = await nextjs(flat, { layout: "single-file", features: { zod: true } }).compile(spec);
+      expect(outputs["client.ts"]).toContain(`import type { ${name}, `);
+      expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
+    },
+  );
 
-  it.each(["BodyInit", "PartSpec", "RawBody", "toFormData"])("reports a generated type named like the upload global %s", async (name) => {
-    const [result, diagnostics] = await nextjs(flat, { layout: "single-file" }).compileAndDiagnose(
-      `using TspGen;\n${uploadSpec}\n@TS.name("${name}") model Clash { x: string }`,
-    );
-    expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash",
-      message: `Generated type '${name}' clashes with a name the flat client uses internally ('${name}'); rename it with @TS.name.`,
-    });
-    expect(result.outputs["client.ts"]).toBeUndefined();
-  });
+  it.each(["BodyInit", "PartSpec", "RawBody", "toFormData"])(
+    "reports a generated type named like the upload global %s",
+    async (name) => {
+      const [result, diagnostics] = await nextjs(flat, { layout: "single-file" }).compileAndDiagnose(
+        `using TspGen;\n${uploadSpec}\n@TS.name("${name}") model Clash { x: string }`,
+      );
+      expectDiagnostics(diagnostics, {
+        code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash",
+        message: `Generated type '${name}' clashes with a name the flat client uses internally ('${name}'); rename it with @TS.name.`,
+      });
+      expect(result.outputs["client.ts"]).toBeUndefined();
+    },
+  );
 });

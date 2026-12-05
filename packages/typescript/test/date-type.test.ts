@@ -1,6 +1,6 @@
-import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { expectDiagnostics } from "@typespec/compiler/testing";
 import { afterAll, describe, expect, it } from "vitest";
+import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { transformToTs, type TsDecl, type TsIR } from "../src/transform/index.js";
 import { emitter, Tester } from "./tester.js";
 import { cleanup, load, tsc } from "./tsc.js";
@@ -126,7 +126,12 @@ export const dateTimeCodec = z.codec(z.iso.datetime({ offset: true }), z.date(),
       ["raw", false],
     ]);
     const [op] = ir.services[0].groups[0].operations;
-    expect(op.params[0].type).toMatchObject({ text: "globalThis.Date", schema: "dateTimeCodec", codec: true, date: true });
+    expect(op.params[0].type).toMatchObject({
+      text: "globalThis.Date",
+      schema: "dateTimeCodec",
+      codec: true,
+      date: true,
+    });
     expect(op.result.type.codec).toBe(true);
     expect(ir.dateType).toBe("date");
     expect(ir.codecsFile).toBe("models/codecs");

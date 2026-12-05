@@ -1,7 +1,7 @@
 import { lineComments } from "@abhigyakrishna/tspgen-core";
+import { conditionParams, isHeadBoolean, repeatabilityParams } from "./client.js";
 import { javaString, javadoc, javaTypeName, javaFieldName, javaConstName } from "./naming.js";
 import { javaNullableStringArray, paramsAt, routeRegex, serviceMethodParams, serviceMethodReturn } from "./server.js";
-import { conditionParams, isHeadBoolean, repeatabilityParams } from "./client.js";
 import type { JavaIR, JavaOperation, JavaResponse } from "./transform/index.js";
 
 /** Status-matching Java expression (`status == 200`, `status >= 400 && status <= 499`, `true`). */
@@ -42,9 +42,13 @@ export const javaServerHelpers = {
   routeRegex,
   nullableStringArray: javaNullableStringArray,
   paramSignature: (op: JavaOperation, ir: JavaIR, wsSessionType = "java.lang.Object") =>
-    serviceMethodParams(op, ir, wsSessionType).map((p) => `${p.type} ${p.name}`).join(", "),
+    serviceMethodParams(op, ir, wsSessionType)
+      .map((p) => `${p.type} ${p.name}`)
+      .join(", "),
   paramNames: (op: JavaOperation, ir: JavaIR, wsSessionType = "java.lang.Object") =>
-    serviceMethodParams(op, ir, wsSessionType).map((p) => p.name).join(", "),
+    serviceMethodParams(op, ir, wsSessionType)
+      .map((p) => p.name)
+      .join(", "),
 };
 
 export const javaClientHelpers = {

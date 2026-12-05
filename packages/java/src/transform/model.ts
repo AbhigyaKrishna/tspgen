@@ -296,7 +296,17 @@ export interface JavaForm {
   tuple: boolean;
 }
 
-export type JavaBodyKind = "json" | "xml" | "text" | "bytes" | "file" | "multipart" | "sse" | "jsonl" | "raw-bytes" | "raw-text";
+export type JavaBodyKind =
+  | "json"
+  | "xml"
+  | "text"
+  | "bytes"
+  | "file"
+  | "multipart"
+  | "sse"
+  | "jsonl"
+  | "raw-bytes"
+  | "raw-text";
 
 export interface JavaEvent {
   name: string;

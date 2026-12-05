@@ -1,7 +1,7 @@
-import { expectDiagnostics } from "@typespec/compiler/testing";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { petSpec, server } from "./tester.js";
 
@@ -54,13 +54,15 @@ const legacyStyle = () =>
   });
 
 const route = (name: string, indent = "        ") =>
-  `${indent}get("/secure/${name}") {\n${indent}    service.${name.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())}()\n${indent}    call.respond(HttpStatusCode.NoContent)\n${indent}}`;
+  `${indent}get("/secure/${name}") {\n${indent}    service.${name.replaceAll(/-(\w)/g, (_, c: string) => c.toUpperCase())}()\n${indent}    call.respond(HttpStatusCode.NoContent)\n${indent}}`;
 
 describe("ktor-server generated auth", () => {
   it("wraps each operation per its @useAuth requirement, grouping equal wrappers", async () => {
     const { outputs } = await server().compile(spec);
     const routes = outputs[ROUTES];
-    expect(routes).toContain("import io.ktor.server.auth.AuthenticationStrategy\nimport io.ktor.server.auth.authenticate\n");
+    expect(routes).toContain(
+      "import io.ktor.server.auth.AuthenticationStrategy\nimport io.ktor.server.auth.authenticate\n",
+    );
     expect(routes).toContain(`fun Route.secureRoutes(service: SecureService) {
     authenticate("BearerAuth") {
 ${route("a")}
@@ -100,7 +102,8 @@ ${route("optional-either")}
   });
 
   it("warns about auth-providers keys naming no scheme, pointing at renamed ids", async () => {
-    const [result, diagnostics] = await server({ "auth-providers": { Bearer: "JWT", Key: "KEY", ApiKeyAuth: "A" } }).compileAndDiagnose(`
+    const [result, diagnostics] = await server({ "auth-providers": { Bearer: "JWT", Key: "KEY", ApiKeyAuth: "A" } })
+      .compileAndDiagnose(`
       @service @useAuth(BearerAuth) namespace S;
       model Key is ApiKeyAuth<ApiKeyLocation.header, "X-Key">;
       @route("/a") @useAuth(ApiKeyAuth<ApiKeyLocation.header, "X-A"> | ApiKeyAuth<ApiKeyLocation.query, "b"> | Key) op a(): void;
@@ -178,8 +181,8 @@ ${route("b", "            ")}
     expect(outputs[ROUTES]).toContain('authenticate("BearerAuth", "Key", optional = true)');
     const support = outputs["server/com/acme/server/AuthenticationSupport.kt"];
     expect(support).toContain('listOf("BearerAuth", "Key")');
-    expect(support).toContain('listOf(),');
-    expect(support).toContain('alternative.all');
+    expect(support).toContain("listOf(),");
+    expect(support).toContain("alternative.all");
   });
 
   it("does not warn about an approximated combination the authenticate meta key replaces", async () => {
@@ -218,7 +221,8 @@ ${route("b", "            ")}
 
   it("keeps ServerOpExtras.authenticate the effective provider names, with the details in new fields", async () => {
     const dir = legacyStyle();
-    const [result, diagnostics] = await server({ "routing-style": "legacy" }, { plugins: [join(dir, "plugin.mjs")] }).compileAndDiagnose(`using TspGen;\n${spec}
+    const [result, diagnostics] = await server({ "routing-style": "legacy" }, { plugins: [join(dir, "plugin.mjs")] })
+      .compileAndDiagnose(`using TspGen;\n${spec}
       @@meta(S.Secure.b, "kotlin:ktor-server", #{ authenticate: "jwt" });
     `);
     const routes = result.outputs[ROUTES];
@@ -229,8 +233,16 @@ ${route("b", "            ")}
     // Names alone cannot say "both required" or "optional": those operations are warned about.
     expect(routes).toContain(`    // both: authenticate("BearerAuth", "Key")`);
     expectDiagnostics(diagnostics, [
-      { code: "@abhigyakrishna/tspgen-core/auth-wrapper-not-rendered", severity: "warning", message: /S\.Secure\.both.*strategy = AuthenticationStrategy\.Required.*routing style 'legacy'.*ServerOpExtras\.auth/ },
-      { code: "@abhigyakrishna/tspgen-core/auth-wrapper-not-rendered", message: /S\.Secure\.optional\b.*optional = true/ },
+      {
+        code: "@abhigyakrishna/tspgen-core/auth-wrapper-not-rendered",
+        severity: "warning",
+        message:
+          /S\.Secure\.both.*strategy = AuthenticationStrategy\.Required.*routing style 'legacy'.*ServerOpExtras\.auth/,
+      },
+      {
+        code: "@abhigyakrishna/tspgen-core/auth-wrapper-not-rendered",
+        message: /S\.Secure\.optional\b.*optional = true/,
+      },
       { code: "@abhigyakrishna/tspgen-core/auth-wrapper-not-rendered", message: /S\.Secure\.optionalEither/ },
     ]);
   });
@@ -245,7 +257,10 @@ ${route("b", "            ")}
       @route("/secure") interface Secure { @get @route("/a") a(): void; }
     `);
     expectDiagnostics(diagnostics, [
-      { code: "@abhigyakrishna/tspgen-core/auth-wrapper-not-rendered", message: /S\.Secure\.a.*authenticate\(JWT_AUTH\)/ },
+      {
+        code: "@abhigyakrishna/tspgen-core/auth-wrapper-not-rendered",
+        message: /S\.Secure\.a.*authenticate\(JWT_AUTH\)/,
+      },
     ]);
   });
 
@@ -260,7 +275,10 @@ ${route("b", "            ")}
       }
     `);
     expectDiagnostics(diagnostics, [
-      { code: "@abhigyakrishna/tspgen-core/auth-wrapper-not-rendered", message: /S\.Secure\.both.*template 'ktor-server\/routes\/dsl-nodes'/ },
+      {
+        code: "@abhigyakrishna/tspgen-core/auth-wrapper-not-rendered",
+        message: /S\.Secure\.both.*template 'ktor-server\/routes\/dsl-nodes'/,
+      },
     ]);
     // Overriding a template that does not render wrappers is fine.
     const other = dirWith({ "ktor-server/routes/dsl-route.eta": "// custom\n" });
@@ -279,8 +297,8 @@ ${route("b", "            ")}
 
   it("leaves output without @useAuth unchanged: no auth imports or wrappers", async () => {
     const { outputs } = await server().compile(petSpec);
-    for (const [path, content] of Object.entries(outputs)) {
-      if (path.endsWith(".kt")) expect(content, path).not.toMatch(/authenticate|AuthenticationStrategy/);
+    for (const [path, content] of Object.entries(outputs).filter(([p]) => p.endsWith(".kt"))) {
+      expect(content, path).not.toMatch(/authenticate|AuthenticationStrategy/);
     }
   });
 });

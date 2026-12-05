@@ -169,7 +169,9 @@ describe("generated Next.js client against a stub server", () => {
     expect(missing).toBeInstanceOf(NotFoundError);
     expect((missing as NotFoundError).error.message).toBe("no feed");
     await expect(collect(api.feed.watch({ fail: 400 }))).rejects.toBeInstanceOf(ApiErrorError);
-    await expect(collect(api.feed.watchPlugin({ filter: { species: "parrot" } }))).rejects.toBeInstanceOf(NotFoundError);
+    await expect(collect(api.feed.watchPlugin({ filter: { species: "parrot" } }))).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
 
     // Stopping early closes the connection; so does aborting.
     const counts: unknown[] = [];
@@ -194,6 +196,10 @@ describe("generated Next.js client against a stub server", () => {
     });
     const invalid = await petsCreateAction({ pet: { id: 8, species: "cat" } as unknown as Pet });
     expect(invalid).toMatchObject({ ok: false, status: 400 });
-    expect(await petsRemoveAction({ petId: 999 })).toEqual({ ok: false, status: 404, error: { message: "pet 999 not found" } });
+    expect(await petsRemoveAction({ petId: 999 })).toEqual({
+      ok: false,
+      status: 404,
+      error: { message: "pet 999 not found" },
+    });
   });
 });

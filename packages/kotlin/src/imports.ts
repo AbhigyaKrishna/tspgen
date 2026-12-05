@@ -1,10 +1,10 @@
-import { serializerImports } from "./transform/type-map.js";
 import { kotlinxImports } from "./serialization/kotlinx.js";
 import type { KtApiDecl, KtDataClass, KtDecl, KtTypeUse } from "./transform/model.js";
+import { serializerImports } from "./transform/type-map.js";
 
 /** Dedupe, drop same-package imports, sort. */
 export function organizeImports(imports: readonly string[], pkg: string): string[] {
-  return [...new Set(imports)].filter((i) => i.slice(0, i.lastIndexOf(".")) !== pkg).sort();
+  return [...new Set(imports)].filter((i) => i.slice(0, i.lastIndexOf(".")) !== pkg).toSorted();
 }
 
 function simpleName(fqn: string): string {
@@ -23,7 +23,7 @@ export function resolveImports(
   const unique = organizeImports(candidates, pkg);
   // Preferred imports first, then in order of first use, so the first-used type keeps its short name.
   const firstUse = (fqn: string) => candidates.indexOf(fqn);
-  const ordered = [...unique].sort(
+  const ordered = unique.toSorted(
     (a, b) => Number(preferred.includes(b)) - Number(preferred.includes(a)) || firstUse(a) - firstUse(b),
   );
   const taken = new Set<string>();
@@ -38,14 +38,20 @@ export function resolveImports(
 
 /** Replace simple names of `fqns` in a Kotlin type expression with the fully-qualified names. */
 export function qualifyText(text: string, fqns: readonly string[]): string {
-  return fqns.reduce(
-    (acc, fqn) => acc.replace(new RegExp(`(?<![\\w.])${simpleName(fqn)}\\b`, "g"), fqn),
-    text,
-  );
+  return fqns.reduce((acc, fqn) => acc.replaceAll(new RegExp(`(?<![\\w.])${simpleName(fqn)}\\b`, "g"), fqn), text);
 }
 
 function declImportCandidates(decl: KtDecl): string[] {
-  if (decl.kind === "untagged-union") return [...decl.variants.flatMap((v) => [...v.type.imports, ...(v.type.serialImports ?? []), ...serializerImports(v.type)]), ...decl.imports, ...kotlinxImports(decl)];
+  if (decl.kind === "untagged-union")
+    return [
+      ...decl.variants.flatMap((v) => [
+        ...v.type.imports,
+        ...(v.type.serialImports ?? []),
+        ...serializerImports(v.type),
+      ]),
+      ...decl.imports,
+      ...kotlinxImports(decl),
+    ];
   if (decl.kind === "value-class") {
     return [...decl.value.imports, ...(decl.value.serialImports ?? []), ...decl.imports, ...kotlinxImports(decl)];
   }
@@ -57,8 +63,18 @@ function declImportCandidates(decl: KtDecl): string[] {
         : decl.kind === "events"
           ? decl.events.flatMap((e) => e.data?.imports ?? [])
           : [
-              ...decl.properties.flatMap((p) => [...p.type.imports, ...(p.serialImports ?? []), ...serializerImports(p.presence ?? p.type)]),
-              ...(decl.kind === "data-class" && decl.additional ? [...decl.additional.type.imports, ...(decl.additional.type.serialImports ?? []), ...serializerImports(decl.additional.type)] : []),
+              ...decl.properties.flatMap((p) => [
+                ...p.type.imports,
+                ...(p.serialImports ?? []),
+                ...serializerImports(p.presence ?? p.type),
+              ]),
+              ...(decl.kind === "data-class" && decl.additional
+                ? [
+                    ...decl.additional.type.imports,
+                    ...(decl.additional.type.serialImports ?? []),
+                    ...serializerImports(decl.additional.type),
+                  ]
+                : []),
               ...(decl.kind === "data-class" ? decl.properties.flatMap((p) => p.serialImports ?? []) : []),
               ...decl.implements,
             ];
@@ -108,8 +124,12 @@ export function qualifyDecl(decl: KtDecl, qualified: readonly string[]): KtDecl 
       };
     case "value-class":
       return { ...decl, value: fix(decl.value) };
-    default:
-      return { ...decl, properties: decl.properties.map(fixProp), ...(decl.additional ? { additional: { ...decl.additional, type: fix(decl.additional.type) } } : {}) } as KtDecl;
+    case "data-class":
+      return {
+        ...decl,
+        properties: decl.properties.map(fixProp),
+        ...(decl.additional ? { additional: { ...decl.additional, type: fix(decl.additional.type) } } : {}),
+      };
   }
 }
 

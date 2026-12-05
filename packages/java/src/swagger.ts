@@ -13,8 +13,18 @@ export const swaggerOptionSchemas = {
     type: "string",
     description: "OpenAPI document of features.swagger-ui: a file path (read on each request) or an http(s) URL.",
   },
-  "docs-route": { type: "string", pattern: SWAGGER_ROUTE_PATTERN, default: "/docs", description: "Path of the Swagger UI page (features.swagger-ui)." },
-  "openapi-route": { type: "string", pattern: SWAGGER_ROUTE_PATTERN, default: "/openapi", description: "Path of the OpenAPI document (features.swagger-ui)." },
+  "docs-route": {
+    type: "string",
+    pattern: SWAGGER_ROUTE_PATTERN,
+    default: "/docs",
+    description: "Path of the Swagger UI page (features.swagger-ui).",
+  },
+  "openapi-route": {
+    type: "string",
+    pattern: SWAGGER_ROUTE_PATTERN,
+    default: "/openapi",
+    description: "Path of the OpenAPI document (features.swagger-ui).",
+  },
 } as const;
 
 export function validateSwaggerOptions(

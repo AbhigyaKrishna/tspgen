@@ -4,7 +4,12 @@ import { describe, expect, it } from "vitest";
 import { emitter, HEADER } from "./tester.js";
 
 const VersionedTester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@typespec/versioning", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-typescript"],
+  libraries: [
+    "@typespec/http",
+    "@typespec/versioning",
+    "@abhigyakrishna/tspgen-core",
+    "@abhigyakrishna/tspgen-typescript",
+  ],
 })
   .importLibraries()
   .using("Http", "Versioning");
@@ -12,7 +17,6 @@ const VersionedTester = createTester(resolvePath(import.meta.dirname, ".."), {
 function versioned(options: Record<string, unknown> = {}) {
   return VersionedTester.emit("@abhigyakrishna/tspgen-typescript", options);
 }
-
 
 const spec = `
   @service @versioned(Versions) namespace PetStore;

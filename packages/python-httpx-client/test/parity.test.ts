@@ -18,7 +18,8 @@ const SPEC = `
   @list @post @route("/search") op search(@body filter: Filter): Links;
 `;
 
-const build = (features: Record<string, boolean>) => emitter({ package: "app.models", targets: [{ [TARGETS.client]: { package: "app.client", features } }] });
+const build = (features: Record<string, boolean>) =>
+  emitter({ package: "app.models", targets: [{ [TARGETS.client]: { package: "app.client", features } }] });
 const ALL = { retry: true, "page-links": true, "head-as-boolean": true };
 
 const CHECK = `
@@ -160,27 +161,37 @@ describe("httpx client options", () => {
     expect(off["app/client/client.py"]).not.toMatch(/RetryPolicy|_prev_page/);
     expect(off["app/client/client.py"]).toContain("def has(self, id: str) -> _api.Reply[None]:");
     const { outputs } = await build(ALL).compile(SPEC);
-    const client = outputs["app/client/client.py"]!;
+    const client = outputs["app/client/client.py"];
     expect(client).toContain("        retry: RetryPolicy | None = None,");
     expect(client).toContain("def has(self, id: str) -> bool:");
-    expect(client).toContain("def links_prev_page(self, current_page: _m.Links, *, page: _rt.Int32 | None = None) -> _m.Links | None:");
-    expect(client).toContain('def tok_pages(self, *, token: str | None = None) -> _t.Iterator[_api.Reply[_m.TokResponse]]:');
+    expect(client).toContain(
+      "def links_prev_page(self, current_page: _m.Links, *, page: _rt.Int32 | None = None) -> _m.Links | None:",
+    );
+    expect(client).toContain(
+      "def tok_pages(self, *, token: str | None = None) -> _t.Iterator[_api.Reply[_m.TokResponse]]:",
+    );
     expect(outputs["app/client/__init__.py"]).toContain("from ._retry import RetryPolicy");
   });
 
   it("takes the server URL variables unless a base URL is given", async () => {
     const { outputs } = await build({}).compile(SPEC);
-    const client = outputs["app/client/client.py"]!;
-    expect(client).toContain("        base_url: str | None = None,\n        *,\n        region: str | None = None,\n        stage: _t.Literal[\"v1\", \"v2\"] = \"v2\",");
+    const client = outputs["app/client/client.py"];
+    expect(client).toContain(
+      '        base_url: str | None = None,\n        *,\n        region: str | None = None,\n        stage: _t.Literal["v1", "v2"] = "v2",',
+    );
     const plain = await build({}).compile('@service @server("https://x.example", "x") namespace S; op read(): string;');
     expect(plain.outputs["app/client/client.py"]).toContain('        base_url: str = "https://x.example",');
     expect(plain.outputs["app/client/client.py"]).not.toContain("_server_url");
   });
 
-  it.skipIf(!pythonInterpreter())("retries, pages, answers HEAD and fills in server URLs", async () => {
-    const { outputs } = await build(ALL).compile(SPEC);
-    expect(runPython({ ...outputs, "options_check.py": CHECK }, "options_check.py")).toContain("PASS");
-  }, 240000);
+  it.skipIf(!pythonInterpreter())(
+    "retries, pages, answers HEAD and fills in server URLs",
+    async () => {
+      const { outputs } = await build(ALL).compile(SPEC);
+      expect(runPython({ ...outputs, "options_check.py": CHECK }, "options_check.py")).toContain("PASS");
+    },
+    240000,
+  );
 });
 
 const HELPED = `
@@ -253,17 +264,25 @@ describe("request helpers", () => {
   it("are emitted on request only", async () => {
     const off = (await build({}).compile(HELPED)).outputs;
     expect(off["app/client/_helpers.py"]).toBeUndefined();
-    expect(off["app/client/client.py"]).toContain("def make(self, id: str, doc: _m.Doc, *, sent: _rt.HttpDate | None = None)");
+    expect(off["app/client/client.py"]).toContain(
+      "def make(self, id: str, doc: _m.Doc, *, sent: _rt.HttpDate | None = None)",
+    );
     expect(off["app/client/client.py"]).not.toContain("_helpers");
     const on = (await build({ "request-helpers": true }).compile(HELPED)).outputs;
-    expect(on["app/client/client.py"]).toContain("def save(self, doc: _m.Doc, *, if_match: str | None = None, if_unmodified_since: _rt.HttpDate | None = None, conditions: _helpers.RequestConditions | None = None)");
+    expect(on["app/client/client.py"]).toContain(
+      "def save(self, doc: _m.Doc, *, if_match: str | None = None, if_unmodified_since: _rt.HttpDate | None = None, conditions: _helpers.RequestConditions | None = None)",
+    );
     expect(on["app/client/client.py"]).toContain("def plain(self, *, other: str | None = None)");
     const bare = (await build({ "request-helpers": true }).compile("@service namespace S; op read(): string;")).outputs;
     expect(bare["app/client/_helpers.py"]).not.toContain("with_null");
   });
 
-  it.skipIf(!pythonInterpreter())("fill in conditions and repeatability headers and send nulls", async () => {
-    const { outputs } = await build({ "request-helpers": true, retry: true }).compile(HELPED);
-    expect(runPython({ ...outputs, "helped_check.py": HELPED_CHECK }, "helped_check.py")).toContain("PASS");
-  }, 180000);
+  it.skipIf(!pythonInterpreter())(
+    "fill in conditions and repeatability headers and send nulls",
+    async () => {
+      const { outputs } = await build({ "request-helpers": true, retry: true }).compile(HELPED);
+      expect(runPython({ ...outputs, "helped_check.py": HELPED_CHECK }, "helped_check.py")).toContain("PASS");
+    },
+    180000,
+  );
 });

@@ -107,7 +107,11 @@ class ShopAuth(
     expect(support).toContain("internal class AuthCall(");
     expect(support).toContain("        if (handler(credentials.map { it.first.id }, response)) throw AuthRetry()");
     expect(support).not.toContain("CustomCredential");
-    for (const i of ["io.ktor.client.request.HttpRequestBuilder", "io.ktor.client.request.cookie", "io.ktor.http.HttpHeaders"]) {
+    for (const i of [
+      "io.ktor.client.request.HttpRequestBuilder",
+      "io.ktor.client.request.cookie",
+      "io.ktor.http.HttpHeaders",
+    ]) {
       expect(support).toContain(`import ${i}\n`);
     }
   });
@@ -141,13 +145,16 @@ class ShopAuth(
     expectDiagnostics(diagnostics, {
       code: "@abhigyakrishna/tspgen-core/unsupported-auth-scheme",
       severity: "warning",
-      message: "Auth scheme 'Digest' (http Digest) has no built-in support in the Ktor client; alternatives needing it are only used through the `customAuth` hook of SAuth.",
+      message:
+        "Auth scheme 'Digest' (http Digest) has no built-in support in the Ktor client; alternatives needing it are only used through the `customAuth` hook of SAuth.",
     });
     const a = outputs[`${DIR}/AClient.kt`];
     expect(a).toContain(
       `private val authPlan1 = listOf(listOf(AuthScheme("Digest", AuthPlacement.CUSTOM, "Digest", null)), listOf(AuthScheme("BearerAuth", AuthPlacement.BEARER, "Authorization", auth?.bearerAuth)))`,
     );
-    expect(a).toContain(`private val authPlan2 = listOf(listOf(AuthScheme("Digest", AuthPlacement.CUSTOM, "Digest", null)))`);
+    expect(a).toContain(
+      `private val authPlan2 = listOf(listOf(AuthScheme("Digest", AuthPlacement.CUSTOM, "Digest", null)))`,
+    );
     expect(a).toContain("AuthCall(this@AClient.authPlan2, auth?.customAuth, auth?.onUnauthorized)");
     // Custom schemes have no provider property.
     expect(outputs[`${DIR}/SApiClient.kt`]).not.toContain("val digest");
@@ -164,8 +171,12 @@ class ShopAuth(
     `);
     const api = outputs[`${DIR}/SApiClient.kt`];
     expect(api).toContain("    val customAuth: (suspend () -> String?)? = null,");
-    expect(api).toContain("    val customAuth2: (suspend (scheme: String) -> (HttpRequestBuilder.() -> Unit)?)? = null,");
-    expect(outputs[`${DIR}/SClient.kt`]).toContain("AuthCall(this@SClient.authPlan1, auth?.customAuth2, auth?.onUnauthorized)");
+    expect(api).toContain(
+      "    val customAuth2: (suspend (scheme: String) -> (HttpRequestBuilder.() -> Unit)?)? = null,",
+    );
+    expect(outputs[`${DIR}/SClient.kt`]).toContain(
+      "AuthCall(this@SClient.authPlan1, auth?.customAuth2, auth?.onUnauthorized)",
+    );
   });
 
   it("warns when credentials collide on one header", async () => {
@@ -182,15 +193,18 @@ class ShopAuth(
     expectDiagnostics(diagnostics, [
       {
         code: "@abhigyakrishna/tspgen-core/auth-header-conflict",
-        message: "Operation 'S.A.a' sends several credentials (BearerAuth, BasicAuth) as the 'authorization' header in one auth alternative; the Ktor client sends only the last one.",
+        message:
+          "Operation 'S.A.a' sends several credentials (BearerAuth, BasicAuth) as the 'authorization' header in one auth alternative; the Ktor client sends only the last one.",
       },
       {
         code: "@abhigyakrishna/tspgen-core/auth-header-conflict",
-        message: "Operation 'S.A.b' has a 'x-partner' header parameter, which auth scheme 'Partner' also sends; the Ktor client sends the credential instead.",
+        message:
+          "Operation 'S.A.b' has a 'x-partner' header parameter, which auth scheme 'Partner' also sends; the Ktor client sends the credential instead.",
       },
       {
         code: "@abhigyakrishna/tspgen-core/auth-header-conflict",
-        message: "Operation 'S.A.c' has a 'key' query parameter, which auth scheme 'Key' also sends; the Ktor client sends the credential instead.",
+        message:
+          "Operation 'S.A.c' has a 'key' query parameter, which auth scheme 'Key' also sends; the Ktor client sends the credential instead.",
       },
     ]);
   });
@@ -202,8 +216,12 @@ class ShopAuth(
         @route("/a") op a(@query auth: string, @query credentials: string): void;
       `)
     ).outputs[`${DIR}/SClient.kt`];
-    expect(items).toContain(`AuthScheme("BearerAuth", AuthPlacement.BEARER, "Authorization", this@SClient.auth?.bearerAuth)`);
-    expect(items).toContain("        val authCredentials = AuthCall(this@SClient.authPlan1, this@SClient.auth?.customAuth, this@SClient.auth?.onUnauthorized)\n");
+    expect(items).toContain(
+      `AuthScheme("BearerAuth", AuthPlacement.BEARER, "Authorization", this@SClient.auth?.bearerAuth)`,
+    );
+    expect(items).toContain(
+      "        val authCredentials = AuthCall(this@SClient.authPlan1, this@SClient.auth?.customAuth, this@SClient.auth?.onUnauthorized)\n",
+    );
     expect(items).toContain("            authCredentials.checkRetry(response)\n");
     expect(items).toContain("            applyAuth(authCredentials)\n");
   });

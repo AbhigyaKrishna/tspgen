@@ -1,7 +1,8 @@
-import { buildApiIR, loadSseLibraries } from "@abhigyakrishna/tspgen-core";
+import { runInNewContext } from "node:vm";
 import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { buildApiIR, loadSseLibraries } from "@abhigyakrishna/tspgen-core";
 import { transformToTs } from "../src/transform/index.js";
 import { emitter, HEADER, SseTester } from "./tester.js";
 
@@ -28,7 +29,9 @@ function tsIR(program: Parameters<typeof buildApiIR>[0]) {
 
 describe("typescript server-sent events", () => {
   it("emits an @events union as { event, data } variants with a discriminated zod union", async () => {
-    const { outputs } = await SseTester.emit("@abhigyakrishna/tspgen-typescript", { features: { zod: true } }).compile(spec);
+    const { outputs } = await SseTester.emit("@abhigyakrishna/tspgen-typescript", { features: { zod: true } }).compile(
+      spec,
+    );
     expect(outputs["models/ChannelEvents.ts"]).toBe(`${HEADER}
 import { z } from "zod";
 import { UserConnectSchema } from "./UserConnect";
@@ -53,7 +56,12 @@ export const ChannelEventsSchema: z.ZodType<ChannelEvents> = z.discriminatedUnio
   it("describes how the client decodes each event", async () => {
     const { program } = await SseTester.compile(spec);
     const [op] = tsIR(program).services[0].groups[0].operations;
-    expect(op.result).toMatchObject({ kind: "single", type: { text: "AsyncIterable<ChannelEvents>" }, status: 200, contentType: "text/event-stream" });
+    expect(op.result).toMatchObject({
+      kind: "single",
+      type: { text: "AsyncIterable<ChannelEvents>" },
+      status: 200,
+      contentType: "text/event-stream",
+    });
     expect(op.result.kind === "single" && op.result.stream?.events).toEqual([
       { event: "userConnect", data: "json", terminal: false },
       { event: "note", data: "text", terminal: false },
@@ -65,7 +73,10 @@ export const ChannelEventsSchema: z.ZodType<ChannelEvents> = z.discriminatedUnio
   });
 
   it("uses a plain zod union when event names repeat", async () => {
-    const { outputs } = await SseTester.emit("@abhigyakrishna/tspgen-typescript", { features: { zod: true }, layout: "single-file" }).compile(`
+    const { outputs } = await SseTester.emit("@abhigyakrishna/tspgen-typescript", {
+      features: { zod: true },
+      layout: "single-file",
+    }).compile(`
       @service namespace S;
       @events union Ticks { int32, @Events.contentType("text/plain") @terminalEvent "[DONE]" }
       @route("/t") op ticks(): SSEStream<Ticks>;
@@ -77,7 +88,7 @@ export const ChannelEventsSchema: z.ZodType<ChannelEvents> = z.discriminatedUnio
     expect(types).toContain(
       `export const TicksSchema: z.ZodType<Ticks> = z.union([z.object({ event: z.literal("message"), data: z.number().int() }), z.object({ event: z.literal("message"), data: z.literal("[DONE]") })]);`,
     );
-    const schema = new Function("z", `return ${/= (z\.union\(.*\));/.exec(types)![1]}`)(z) as z.ZodType;
+    const schema = runInNewContext(`(${/= (z\.union\(.*\));/.exec(types)![1]})`, { z }) as z.ZodType;
     expect(schema.parse({ event: "message", data: 3 })).toEqual({ event: "message", data: 3 });
   });
 

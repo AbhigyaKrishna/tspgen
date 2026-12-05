@@ -62,7 +62,12 @@ export class Samples {
     }
   }
 
-  private named(ref: Extract<TypeRef, { kind: "named" }>, constraints: ConstraintsIR | undefined, env: Env, stack: readonly string[]): string {
+  private named(
+    ref: Extract<TypeRef, { kind: "named" }>,
+    constraints: ConstraintsIR | undefined,
+    env: Env,
+    stack: readonly string[],
+  ): string {
     const type = this.types.get(ref.id);
     if (!type) throw new NoSample(`the unknown type '${ref.id}'`);
     if (type.kind === "enum") {
@@ -72,7 +77,11 @@ export class Samples {
     }
     if (type.kind === "union") return this.union(type, constraints, env, stack);
     const args = (ref.args ?? []).map((a) => substitute(a, env));
-    return this.model(type, new Map((type.typeParameters ?? []).map((p, i) => [p, args[i] ?? { kind: "unknown" as const }])), stack);
+    return this.model(
+      type,
+      new Map((type.typeParameters ?? []).map((p, i) => [p, args[i] ?? { kind: "unknown" as const }])),
+      stack,
+    );
   }
 
   private union(u: UnionIR, constraints: ConstraintsIR | undefined, env: Env, stack: readonly string[]): string {
@@ -84,7 +93,8 @@ export class Samples {
         const d = u.discriminator;
         if (!d) return value;
         const tag = JSON.stringify(variant.name ?? "");
-        if (d.envelope === "object" || !value.startsWith("{")) return `{${key}:${tag},${JSON.stringify(d.envelopeProperty || "value")}:${value}}`;
+        if (d.envelope === "object" || !value.startsWith("{"))
+          return `{${key}:${tag},${JSON.stringify(d.envelopeProperty || "value")}:${value}}`;
         return value === "{}" ? `{${key}:${tag}}` : `{${key}:${tag},${value.slice(1)}`;
       } catch (error) {
         if (!(error instanceof NoSample)) throw error;
@@ -113,7 +123,7 @@ export class Samples {
     }
     const inner = [...stack, m.id];
     const chain: ModelIR[] = [];
-    for (let at: ModelIR | undefined = m; at && !chain.includes(at); ) {
+    for (let at: ModelIR | undefined = m; at && !chain.includes(at);) {
       chain.unshift(at);
       const base: ModelIR | EnumIR | UnionIR | undefined = at.baseId ? this.types.get(at.baseId) : undefined;
       at = base?.kind === "model" ? base : undefined;
@@ -170,7 +180,12 @@ export class Samples {
         return JSON.stringify(sampleString(c, "https://example.com"));
       default: {
         const format = ref.custom?.format;
-        const seed = format === "uuid" ? "6f1c1a0e-2b6d-4c55-9b8e-0d3c4b1e2f70" : format === "email" ? "user@example.com" : "sample";
+        const seed =
+          format === "uuid"
+            ? "6f1c1a0e-2b6d-4c55-9b8e-0d3c4b1e2f70"
+            : format === "email"
+              ? "user@example.com"
+              : "sample";
         return JSON.stringify(sampleString(c, seed));
       }
     }
@@ -187,7 +202,10 @@ function substitute(ref: TypeRef, env: Env): TypeRef {
       return { ...ref, of: substitute(ref.of, env) };
     case "named":
       return ref.args ? { ...ref, args: ref.args.map((a) => substitute(a, env)) } : ref;
-    default:
+    case "file":
+    case "literal":
+    case "scalar":
+    case "unknown":
       return ref;
   }
 }
@@ -200,9 +218,16 @@ function integer(c: ConstraintsIR): bigint {
     return BigInt(up ? Math.ceil(value) : Math.floor(value));
   };
   const lows = [bound(nb.minValue, c.minValue, true), add(bound(nb.minValueExclusive, c.minValueExclusive, false), 1n)];
-  const highs = [bound(nb.maxValue, c.maxValue, false), add(bound(nb.maxValueExclusive, c.maxValueExclusive, true), -1n)];
-  const low = lows.filter((v) => v !== undefined).reduce<bigint | undefined>((a, b) => (a === undefined || b > a ? b : a), undefined);
-  const high = highs.filter((v) => v !== undefined).reduce<bigint | undefined>((a, b) => (a === undefined || b < a ? b : a), undefined);
+  const highs = [
+    bound(nb.maxValue, c.maxValue, false),
+    add(bound(nb.maxValueExclusive, c.maxValueExclusive, true), -1n),
+  ];
+  const low = lows
+    .filter((v) => v !== undefined)
+    .reduce<bigint | undefined>((a, b) => (a === undefined || b > a ? b : a), undefined);
+  const high = highs
+    .filter((v) => v !== undefined)
+    .reduce<bigint | undefined>((a, b) => (a === undefined || b < a ? b : a), undefined);
   if (low !== undefined && high !== undefined && low > high) throw new NoSample("an empty integer range");
   if (low !== undefined && low > 1n) return low;
   return high !== undefined && high < 1n ? high : 1n;
@@ -218,10 +243,16 @@ function decimal(c: ConstraintsIR): string {
   const high = nb.maxValue !== undefined ? Number(nb.maxValue) : c.maxValue;
   const above = nb.minValueExclusive !== undefined ? Number(nb.minValueExclusive) : c.minValueExclusive;
   const below = nb.maxValueExclusive !== undefined ? Number(nb.maxValueExclusive) : c.maxValueExclusive;
-  const fits = (v: number) => (low === undefined || v >= low) && (high === undefined || v <= high) && (above === undefined || v > above) && (below === undefined || v < below);
+  const fits = (v: number) =>
+    (low === undefined || v >= low) &&
+    (high === undefined || v <= high) &&
+    (above === undefined || v > above) &&
+    (below === undefined || v < below);
   const from = Math.max(low ?? -Infinity, above ?? -Infinity);
   const to = Math.min(high ?? Infinity, below ?? Infinity);
-  const candidates = [1.5, low, high, from + 1, to - 1, (from + to) / 2].filter((v): v is number => v !== undefined && Number.isFinite(v));
+  const candidates = [1.5, low, high, from + 1, to - 1, (from + to) / 2].filter(
+    (v): v is number => v !== undefined && Number.isFinite(v),
+  );
   const found = candidates.find(fits);
   if (found === undefined) throw new NoSample("an unusual numeric range");
   return String(found);
@@ -252,7 +283,7 @@ function fromPattern(pattern: string, extra: number): string {
   const classOf = (escape: string): string | undefined => ({ d: "0", w: "a", s: " ", D: "a", W: "-", S: "a" })[escape];
   const character = (escape: string): string => {
     if (/[1-9pPkbBux]/.test(escape)) throw unsupported();
-    return ({ n: "\n", t: "\t", r: "\r", f: "\f", v: "\v" })[escape] ?? escape;
+    return { n: "\n", t: "\t", r: "\r", f: "\f", v: "\v" }[escape] ?? escape;
   };
   const set = (): string => {
     const start = at;
@@ -262,13 +293,13 @@ function fromPattern(pattern: string, extra: number): string {
     const source = `[${pattern.slice(start, at)}]`;
     at++;
     const matcher = new RegExp(`^${source}$`);
-    const all = "aA0bBcC1-_. " + Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("");
-    const found = [...all].find((ch) => matcher.test(ch));
+    const all = `aA0bBcC1-_. ${Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("")}`;
+    const found = Array.from(all).find((ch) => matcher.test(ch));
     if (found === undefined) throw unsupported();
     return found;
   };
   const atom = (): string => {
-    const ch = pattern[at++]!;
+    const ch = pattern[at++];
     if (ch === "^" || ch === "$") return "";
     if (ch === ".") return "a";
     if (ch === "[") return set();
@@ -299,9 +330,18 @@ function fromPattern(pattern: string, extra: number): string {
         continue;
       }
       at += quantifier[0].length;
-      const kind = quantifier[1]!;
+      const kind = quantifier[1];
       const low = kind === "+" ? 1 : quantifier[2] ? Number(quantifier[2]) : 0;
-      const high = kind === "?" ? 1 : quantifier[2] === undefined ? Infinity : quantifier[3] === undefined ? low : quantifier[4] ? Number(quantifier[4]) : Infinity;
+      const high =
+        kind === "?"
+          ? 1
+          : quantifier[2] === undefined
+            ? Infinity
+            : quantifier[3] === undefined
+              ? low
+              : quantifier[4]
+                ? Number(quantifier[4])
+                : Infinity;
       if (low > 10000) throw unsupported();
       out += value.repeat(Math.min(high, low + extra));
     }

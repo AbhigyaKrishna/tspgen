@@ -40,15 +40,22 @@ export function buildUnits(
     const seen = new Set<string>();
     for (const op of bucket.operations) {
       if (seen.has(op.name)) {
-        throw new Error(`operation '${op.name}' appears twice in '${name}'; use grouping "per-interface" or @Kotlin.name`);
+        throw new Error(
+          `operation '${op.name}' appears twice in '${name}'; use grouping "per-interface" or @Kotlin.name`,
+        );
       }
       seen.add(op.name);
     }
     // A unit lives in a mapped package only when every group in it maps to the same one.
     const [pkg] = bucket.packages;
     const shared = pkg !== undefined && bucket.packages.every((p) => p === pkg) ? pkg : undefined;
-    const docs = bucket.groups.map((group) => group.docs).filter(Boolean).join("\n\n");
-    const annotations = bucket.groups[0].annotations.filter((annotation) => bucket.groups.every((group) => group.annotations.includes(annotation)));
+    const docs = bucket.groups
+      .map((group) => group.docs)
+      .filter(Boolean)
+      .join("\n\n");
+    const annotations = bucket.groups[0].annotations.filter((annotation) =>
+      bucket.groups.every((group) => group.annotations.includes(annotation)),
+    );
     return {
       name,
       ...(docs ? { docs } : {}),

@@ -1,12 +1,19 @@
+import { resolve } from "node:path";
 import { resolvePath } from "@typespec/compiler";
 import { createTester } from "@typespec/compiler/testing";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { pythonInterpreter, runPython } from "../../python/test/python.js";
 import { TARGETS } from "../../python/test/tester.js";
 
 const SseTester = createTester(resolvePath(resolve(import.meta.dirname, "../../../e2e/python")), {
-  libraries: ["@typespec/http", "@typespec/streams", "@typespec/events", "@typespec/sse", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-python"],
+  libraries: [
+    "@typespec/http",
+    "@typespec/streams",
+    "@typespec/events",
+    "@typespec/sse",
+    "@abhigyakrishna/tspgen-core",
+    "@abhigyakrishna/tspgen-python",
+  ],
 })
   .importLibraries()
   .using("Http");
@@ -138,13 +145,17 @@ print("PASS")
 `;
 
 describe("httpx client transport", () => {
-  it.skipIf(!pythonInterpreter())("guards paging, SSE reconnects, cookies and response sizes", async () => {
-    for (const size of [0, 64]) {
-      const { outputs } = await SseTester.emit("@abhigyakrishna/tspgen-python", {
-        package: "app.models",
-        targets: [{ [TARGETS.client]: { package: "app.client", ...(size ? { "max-response-size": size } : {}) } }],
-      }).compile(SPEC);
-      expect(runPython({ ...outputs, "transport_check.py": CHECK }, "transport_check.py")).toContain("PASS");
-    }
-  }, 240000);
+  it.skipIf(!pythonInterpreter())(
+    "guards paging, SSE reconnects, cookies and response sizes",
+    async () => {
+      for (const size of [0, 64]) {
+        const { outputs } = await SseTester.emit("@abhigyakrishna/tspgen-python", {
+          package: "app.models",
+          targets: [{ [TARGETS.client]: { package: "app.client", ...(size ? { "max-response-size": size } : {}) } }],
+        }).compile(SPEC);
+        expect(runPython({ ...outputs, "transport_check.py": CHECK }, "transport_check.py")).toContain("PASS");
+      }
+    },
+    240000,
+  );
 });

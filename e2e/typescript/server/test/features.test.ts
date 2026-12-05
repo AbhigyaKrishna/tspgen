@@ -19,7 +19,7 @@ beforeAll(async () => {
           return { items: [], total: 0 };
         },
         read: ({ id }) => {
-          if (id === 404) throw new NotFoundError(404, { message: "no pet " + id });
+          if (id === 404) throw new NotFoundError(404, { message: `no pet ${id}` });
           return { id, name: "Rex", species: "parrot", born_at: "2024-01-02T03:04:05.000Z", price: "2.50", note: null };
         },
         create: ({ pet }) => {
@@ -50,7 +50,14 @@ beforeAll(async () => {
 
 afterAll(() => running.close());
 
-const rex = { id: 7, name: "Rex", species: "parrot" as const, born_at: "2024-01-02T03:04:05.000Z", price: "2.50", note: null };
+const rex = {
+  id: 7,
+  name: "Rex",
+  species: "parrot" as const,
+  born_at: "2024-01-02T03:04:05.000Z",
+  price: "2.50",
+  note: null,
+};
 
 describe("features.tsp: generated client against generated Express server", () => {
   it("lists with optional and constrained query parameters", async () => {
@@ -94,8 +101,16 @@ describe("features.tsp: generated client against generated Express server", () =
   });
 
   it("round-trips discriminated inheritance", async () => {
-    expect(await api.toys.echo({ toy: { kind: "ball", label: "red", bounce: 4 } })).toEqual({ kind: "ball", label: "red", bounce: 4 });
-    expect(await api.toys.echo({ toy: { kind: "kite", label: "sky", length: 2.5 } })).toEqual({ kind: "kite", label: "sky", length: 2.5 });
+    expect(await api.toys.echo({ toy: { kind: "ball", label: "red", bounce: 4 } })).toEqual({
+      kind: "ball",
+      label: "red",
+      bounce: 4,
+    });
+    expect(await api.toys.echo({ toy: { kind: "kite", label: "sky", length: 2.5 } })).toEqual({
+      kind: "kite",
+      label: "sky",
+      length: 2.5,
+    });
   });
 
   it("round-trips additional properties and scalar-union query values", async () => {
@@ -111,12 +126,16 @@ describe("features.tsp: generated client against generated Express server", () =
   });
 
   it("rejects constraint violations with 400 from server validation", async () => {
-    const res = await fetch(running.base + "/pets/0");
+    const res = await fetch(`${running.base}/pets/0`);
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ message: expect.any(String) });
-    const bad = await fetch(running.base + "/pets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...rex, name: "x" }) });
+    const bad = await fetch(`${running.base}/pets`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...rex, name: "x" }),
+    });
     expect(bad.status).toBe(400);
-    const noBody = await fetch(running.base + "/pets/labels", { method: "POST" });
+    const noBody = await fetch(`${running.base}/pets/labels`, { method: "POST" });
     expect(noBody.status).toBe(400);
   });
 

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { authDocs, authHeader, authHeaderConflicts, authKind, authQueryConflicts, type AuthIR, type AuthKind } from "../src/index.js";
+import {
+  authDocs,
+  authHeader,
+  authHeaderConflicts,
+  authKind,
+  authQueryConflicts,
+  type AuthIR,
+  type AuthKind,
+} from "../src/index.js";
 
 const bearer: AuthIR = { id: "BearerAuth", type: "http", scheme: "Bearer" };
 const basic: AuthIR = { id: "BasicAuth", type: "http", scheme: "Basic" };
@@ -17,15 +25,9 @@ function supported(...schemes: AuthIR[]): Map<string, { auth: AuthIR; kind: Auth
 
 describe("client auth helpers", () => {
   it("maps schemes to how a client sends them", () => {
-    expect([bearer, basic, digest, oauth, oidc, query, { id: "None", type: "noAuth" } as AuthIR].map(authKind)).toEqual([
-      "bearer",
-      "basic",
-      undefined,
-      "bearer",
-      "bearer",
-      "apiKey",
-      undefined,
-    ]);
+    expect([bearer, basic, digest, oauth, oidc, query, { id: "None", type: "noAuth" } as AuthIR].map(authKind)).toEqual(
+      ["bearer", "basic", undefined, "bearer", "bearer", "apiKey", undefined],
+    );
   });
 
   it("documents each credential", () => {
@@ -48,9 +50,15 @@ describe("client auth helpers", () => {
 
   it("finds alternatives sending two credentials as one header, once per header", () => {
     const schemes = supported(bearer, basic, authHeaderKey, header, query);
-    expect(authHeaderConflicts([["BearerAuth", "BasicAuth"], ["BearerAuth", "Auth2"]], schemes)).toEqual([
-      { header: "authorization", ids: ["BearerAuth", "BasicAuth"] },
-    ]);
+    expect(
+      authHeaderConflicts(
+        [
+          ["BearerAuth", "BasicAuth"],
+          ["BearerAuth", "Auth2"],
+        ],
+        schemes,
+      ),
+    ).toEqual([{ header: "authorization", ids: ["BearerAuth", "BasicAuth"] }]);
     expect(authHeaderConflicts([["Partner", "Key"], ["BearerAuth"]], schemes)).toEqual([]);
     // Alternatives needing an unsupported scheme are skipped.
     expect(authHeaderConflicts([["BearerAuth", "BasicAuth", "Digest"]], schemes)).toEqual([]);
@@ -59,9 +67,9 @@ describe("client auth helpers", () => {
   it("finds query parameters an API key in the query replaces, once per name", () => {
     const schemes = supported(bearer, header, query);
     const name = query.name!;
-    expect(authQueryConflicts([["BearerAuth"], [query.id], [query.id, "BearerAuth"]], schemes, [name, "other"])).toEqual([
-      { name, id: query.id },
-    ]);
+    expect(
+      authQueryConflicts([["BearerAuth"], [query.id], [query.id, "BearerAuth"]], schemes, [name, "other"]),
+    ).toEqual([{ name, id: query.id }]);
     expect(authQueryConflicts([[query.id]], schemes, ["other"])).toEqual([]);
     expect(authQueryConflicts([[query.id, "Digest"]], schemes, [name])).toEqual([]);
   });

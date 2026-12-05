@@ -14,28 +14,40 @@ const out = join(root, "generated");
 const scope = "@abhigyakrishna/tspgen-";
 
 const languages = {
-  go: (dir) => ({ module: "example.com/models", targets: [
-    { [`${scope}go-nethttp-client`]: { "output-dir": `${dir}/client`, module: "example.com/client" } },
-    { [`${scope}go-nethttp-server`]: { "output-dir": `${dir}/nethttp`, module: "example.com/nethttp" } },
-    { [`${scope}go-gin-server`]: { "output-dir": `${dir}/gin`, module: "example.com/gin" } },
-  ] }),
+  go: (dir) => ({
+    module: "example.com/models",
+    targets: [
+      { [`${scope}go-nethttp-client`]: { "output-dir": `${dir}/client`, module: "example.com/client" } },
+      { [`${scope}go-nethttp-server`]: { "output-dir": `${dir}/nethttp`, module: "example.com/nethttp" } },
+      { [`${scope}go-gin-server`]: { "output-dir": `${dir}/gin`, module: "example.com/gin" } },
+    ],
+  }),
   // One Gradle build compiles every spec: each has its own package.
-  kotlin: (dir, spec) => ({ package: `spec.${spec.replace(/[^a-zA-Z0-9]+/g, "_")}`, targets: [
-    { [`${scope}kotlin-ktor-server`]: { "output-dir": `${dir}/server` } },
-    { [`${scope}kotlin-ktor-client`]: { "output-dir": `${dir}/client` } },
-  ] }),
-  typescript: (dir) => ({ features: { zod: true }, targets: [
-    { [`${scope}ts-nextjs-client`]: {} },
-    { [`${scope}ts-express-server`]: { "output-dir": `${dir}/server` } },
-  ] }),
-  python: () => ({ package: "spec.models", targets: [
-    { [`${scope}python-httpx-client`]: { package: "spec.client" } },
-    { [`${scope}python-fastapi-server`]: { package: "spec.fastapi_server" } },
-    { [`${scope}python-django-server`]: { package: "spec.django_server" } },
-  ] }),
+  kotlin: (dir, spec) => ({
+    package: `spec.${spec.replaceAll(/[^a-zA-Z0-9]+/g, "_")}`,
+    targets: [
+      { [`${scope}kotlin-ktor-server`]: { "output-dir": `${dir}/server` } },
+      { [`${scope}kotlin-ktor-client`]: { "output-dir": `${dir}/client` } },
+    ],
+  }),
+  typescript: (dir) => ({
+    features: { zod: true },
+    targets: [
+      { [`${scope}ts-nextjs-client`]: {} },
+      { [`${scope}ts-express-server`]: { "output-dir": `${dir}/server` } },
+    ],
+  }),
+  python: () => ({
+    package: "spec.models",
+    targets: [
+      { [`${scope}python-httpx-client`]: { package: "spec.client" } },
+      { [`${scope}python-fastapi-server`]: { package: "spec.fastapi_server" } },
+      { [`${scope}python-django-server`]: { package: "spec.django_server" } },
+    ],
+  }),
   // One Gradle build compiles every Java spec: each has its own package.
   java: (_dir, spec) => {
-    const base = `spec.s_${spec.replace(/[^a-zA-Z0-9]+/g, "_")}`;
+    const base = `spec.s_${spec.replaceAll(/[^a-zA-Z0-9]+/g, "_")}`;
     return {
       package: `${base}.models`,
       targets: [
@@ -52,7 +64,7 @@ const allowed = JSON.parse(await readFile(join(root, "allowed.json"), "utf8"));
 const specs = (await readdir(specsDir, { recursive: true, withFileTypes: true }))
   .filter((entry) => entry.isFile() && entry.name === "main.tsp")
   .map((entry) => entry.parentPath.slice(specsDir.length + 1).replaceAll("\\", "/"))
-  .sort();
+  .toSorted();
 if (specs.length === 0) throw new Error("No specs found in @typespec/http-specs.");
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
@@ -68,22 +80,38 @@ async function worker() {
     const config = join(out, `${language}-${spec.replaceAll("/", "-")}.yaml`);
     const options = { "emitter-output-dir": dir, ...languages[language](dir, spec) };
     // JSON is YAML.
-    await writeFile(config, JSON.stringify({ emit: [`${scope}${language}`], options: { [`${scope}${language}`]: options } }));
+    await writeFile(
+      config,
+      JSON.stringify({ emit: [`${scope}${language}`], options: { [`${scope}${language}`]: options } }),
+    );
     const args = [tsp, "compile", join(specsDir, spec, "main.tsp"), "--config", config, "--pretty", "false"];
     const { code, output } = await new Promise((resolve) =>
-      execFile(process.execPath, args, { cwd: root, maxBuffer: 1 << 26 }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, output: stdout + stderr })));
+      execFile(process.execPath, args, { cwd: root, maxBuffer: 1 << 26 }, (error, stdout, stderr) =>
+        resolve({ code: error ? error.code : 0, output: stdout + stderr }),
+      ),
+    );
     const key = `${language} ${spec}`;
     const permitted = allowed[key] ?? [];
-    const found = [...output.matchAll(/(error|warning) (@abhigyakrishna\/\S+?):/g)].map((m) => ({ severity: m[1], code: m[2] }));
+    const found = [...output.matchAll(/(error|warning) (@abhigyakrishna\/\S+?):/g)].map((m) => ({
+      severity: m[1],
+      code: m[2],
+    }));
     for (const { code: id } of found) if (permitted.includes(id)) used.add(`${key}\0${id}`);
     if (code !== 0 || found.some((d) => d.severity === "error" || !permitted.includes(d.code))) {
-      failures.push(`${key} (exit ${code})\n${output.split("\n").filter((l) => /(error|warning) /.test(l)).slice(0, 5).join("\n")}`);
+      failures.push(
+        `${key} (exit ${code})\n${output
+          .split("\n")
+          .filter((l) => /(error|warning) /.test(l))
+          .slice(0, 5)
+          .join("\n")}`,
+      );
     }
   }
 }
 await Promise.all(Array.from({ length: availableParallelism() }, worker));
 for (const [key, codes] of Object.entries(allowed)) {
-  for (const id of codes) if (!used.has(`${key}\0${id}`)) failures.push(`allowed.json: '${key}' no longer reports ${id}; remove it`);
+  for (const id of codes)
+    if (!used.has(`${key}\0${id}`)) failures.push(`allowed.json: '${key}' no longer reports ${id}; remove it`);
 }
 for (const failure of failures) console.error(failure);
 console.log(`${specs.length} specs, ${total} generations, ${failures.length} failures`);

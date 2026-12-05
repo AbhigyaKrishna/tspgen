@@ -1,5 +1,5 @@
-import { goName, type GoIR } from "@abhigyakrishna/tspgen-go";
 import type { ServerIR } from "@abhigyakrishna/tspgen-core";
+import { goName, type GoIR } from "@abhigyakrishna/tspgen-go";
 
 export interface GoServerURL {
   /** "" for the first server, then 2, 3, … */
@@ -28,7 +28,9 @@ function serverURL(server: ServerIR, index: number, ir: GoIR): GoServerURL {
     const type = variable.values ? `Server${suffix}${field}` : "string";
     const names = new Set<string>();
     return {
-      name: variable.name, field, type,
+      name: variable.name,
+      field,
+      type,
       ...(variable.default !== undefined ? { default: variable.default } : {}),
       docs: variable.docs?.split("\n") ?? [],
       values: (variable.values ?? []).map((value, position) => {
@@ -40,8 +42,17 @@ function serverURL(server: ServerIR, index: number, ir: GoIR): GoServerURL {
     };
   });
   const required = variables.some((variable) => variable.default === undefined);
-  const fallback = server.url.replace(/\{([^{}]+)\}/g, (text, name: string) => variables.find((variable) => variable.name === name)?.default ?? text);
-  return { suffix, url: server.url, ...(server.description ? { description: server.description } : {}), ...(required ? {} : { fallback }), variables };
+  const fallback = server.url.replaceAll(
+    /\{([^{}]+)\}/g,
+    (text, name: string) => variables.find((variable) => variable.name === name)?.default ?? text,
+  );
+  return {
+    suffix,
+    url: server.url,
+    ...(server.description ? { description: server.description } : {}),
+    ...(required ? {} : { fallback }),
+    variables,
+  };
 }
 
 /** The servers of the first service declaring any. */
@@ -55,6 +66,8 @@ export function serverURLNames(servers: GoServerURL[], client: string): string[]
   return servers.flatMap((server) => [
     ...(server.fallback !== undefined ? [`Default${server.suffix}BaseURL`] : []),
     ...(server.variables.length ? [`Server${server.suffix}Variables`, `New${client}ForServer${server.suffix}`] : []),
-    ...server.variables.flatMap((variable) => variable.values.length ? [variable.type, ...variable.values.map((value) => value.name)] : []),
+    ...server.variables.flatMap((variable) =>
+      variable.values.length ? [variable.type, ...variable.values.map((value) => value.name)] : [],
+    ),
   ]);
 }

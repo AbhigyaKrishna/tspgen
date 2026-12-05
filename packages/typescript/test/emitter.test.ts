@@ -255,7 +255,8 @@ export * from "./results";
   });
 
   it("skips a @pattern JavaScript cannot parse and warns", async () => {
-    const [{ outputs }, diagnostics] = await emitter({ features: { zod: true }, layout: "single-file" }).compileAndDiagnose(`
+    const [{ outputs }, diagnostics] = await emitter({ features: { zod: true }, layout: "single-file" })
+      .compileAndDiagnose(`
       @service namespace S;
       model Req { @pattern("(?i)abc") a: string; @pattern("^\\\\p{L}+$") b: string }
       @route("/r") op create(@body req: Req, @query @pattern("(?i)x") q: string): void;
@@ -263,17 +264,21 @@ export * from "./results";
     expect(outputs["types.ts"]).toContain(`  a: z.string(),\n`);
     expect(outputs["types.ts"]).toContain(`  b: z.string().regex(new RegExp("^\\\\p{L}+$", "u")),\n`);
     // TypeSpec's own invalid-pattern-regex warning fires too; only ours is checked here.
-    expectDiagnostics(diagnostics.filter((d) => d.code.startsWith("@abhigyakrishna/")), [
-      {
-        code: "@abhigyakrishna/tspgen-typescript/invalid-pattern",
-        severity: "warning",
-        message: "@pattern '(?i)abc' on 'S.Req.a' is not a valid JavaScript regular expression; it is not validated.",
-      },
-      {
-        code: "@abhigyakrishna/tspgen-typescript/invalid-pattern",
-        message: "@pattern '(?i)x' on 'S.create.q' is not a valid JavaScript regular expression; it is not validated.",
-      },
-    ]);
+    expectDiagnostics(
+      diagnostics.filter((d) => d.code.startsWith("@abhigyakrishna/")),
+      [
+        {
+          code: "@abhigyakrishna/tspgen-typescript/invalid-pattern",
+          severity: "warning",
+          message: "@pattern '(?i)abc' on 'S.Req.a' is not a valid JavaScript regular expression; it is not validated.",
+        },
+        {
+          code: "@abhigyakrishna/tspgen-typescript/invalid-pattern",
+          message:
+            "@pattern '(?i)x' on 'S.create.q' is not a valid JavaScript regular expression; it is not validated.",
+        },
+      ],
+    );
   });
 
   it("does not warn about unparsable patterns without zod (patterns are not emitted)", async () => {
@@ -290,10 +295,9 @@ describe("modelsPrefix", () => {
   it("rebases models-rooted imports for targets writing elsewhere", () => {
     const prefix = modelsPrefix("/p/web/src", "/p/shared");
     expect(prefix).toBe("../../shared");
-    expect(renderImports("client/a", [{ name: "Pet", from: "models/Pet", typeOnly: true, root: "models" }], "", prefix)).toEqual([
-      `import type { Pet } from "../../../shared/models/Pet";`,
-    ]);
+    expect(
+      renderImports("client/a", [{ name: "Pet", from: "models/Pet", typeOnly: true, root: "models" }], "", prefix),
+    ).toEqual([`import type { Pet } from "../../../shared/models/Pet";`]);
     expect(modelsPrefix("/p/out", "/p/out")).toBe("");
   });
 });
-

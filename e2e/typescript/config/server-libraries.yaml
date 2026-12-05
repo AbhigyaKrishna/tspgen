@@ -8,5 +8,6 @@ options:
       effect: true
       format-checks: true
     targets:
-      - "@abhigyakrishna/tspgen-ts-nextjs-client": { features: { react-query: false, server-actions: false, opentelemetry: true } }
+      - "@abhigyakrishna/tspgen-ts-nextjs-client":
+          { features: { react-query: false, server-actions: false, opentelemetry: true } }
       - "@abhigyakrishna/tspgen-ts-express-server": { features: { opentelemetry: true } }

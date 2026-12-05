@@ -78,8 +78,12 @@ fun Route.feedRoutes(service: FeedService) {
         ChannelEvents.Done -> TspgenSseFrame(null, "[done]", terminal = true)
     }
 `);
-    expect(support).toContain("internal fun SseMessage.sseFrame(): TspgenSseFrame = TspgenSseFrame(event, data, id, retry = retry)\n");
-    expect(support).toContain("val serverJson: Json = Json(DefaultJson) {\n    encodeDefaults = false\n    serializersModule = modelSerializersModule\n}\n");
+    expect(support).toContain(
+      "internal fun SseMessage.sseFrame(): TspgenSseFrame = TspgenSseFrame(event, data, id, retry = retry)\n",
+    );
+    expect(support).toContain(
+      "val serverJson: Json = Json(DefaultJson) {\n    encodeDefaults = false\n    serializersModule = modelSerializersModule\n}\n",
+    );
     expect(support).toContain(`    map(frame).transformWhile {
         emit(it)
         !it.terminal
@@ -119,7 +123,8 @@ fun Route.feedRoutes(service: FeedService) {
     // Flow is written qualified in ServerSupport.kt, so a model named Flow cannot clash with it.
     expect(support).not.toContain("import kotlinx.coroutines.flow.Flow\n");
     // CR/LF in event names and ids cannot end the line and forge fields or events; ids with NUL are dropped.
-    expect(support).toContain(`internal class TspgenSseFrame(event: String?, val data: String, id: String? = null, val terminal: Boolean = false, retry: Long? = null) {
+    expect(support)
+      .toContain(`internal class TspgenSseFrame(event: String?, val data: String, id: String? = null, val terminal: Boolean = false, retry: Long? = null) {
     val retry: Long? = retry?.takeIf { it >= 0 }
     val event: String? = event?.filterNot { it == '\\r' || it == '\\n' }?.ifEmpty { null }
     val id: String? = id?.takeUnless { '\\u0000' in it }?.filterNot { it == '\\r' || it == '\\n' }
@@ -144,7 +149,10 @@ fun Route.feedRoutes(service: FeedService) {
     // A group-level meta, overridden by the operation's.
     const group = (
       await sseServer().compile(
-        spec.replace(/@@meta\(Feed.viaPlugin.*\n/, `@@meta(Feed, "kotlin:ktor-server", #{ sse: "plugin" }); @@meta(Feed.raw, "kotlin:ktor-server", #{ sse: "text-writer" });\n`),
+        spec.replace(
+          /@@meta\(Feed.viaPlugin.*\n/,
+          `@@meta(Feed, "kotlin:ktor-server", #{ sse: "plugin" }); @@meta(Feed.raw, "kotlin:ktor-server", #{ sse: "text-writer" });\n`,
+        ),
       )
     ).outputs[`${DIR}/FeedRoutes.kt`];
     expect(group).toContain("call.respondSse(service.watch(room))");
@@ -152,7 +160,9 @@ fun Route.feedRoutes(service: FeedService) {
   });
 
   it("warns about an invalid sse meta value and keeps the option", async () => {
-    const [{ outputs }, diagnostics] = await sseServer().compileAndDiagnose(spec.replace('sse: "plugin"', 'sse: "socket"'));
+    const [{ outputs }, diagnostics] = await sseServer().compileAndDiagnose(
+      spec.replace('sse: "plugin"', 'sse: "socket"'),
+    );
     expectDiagnostics(diagnostics, {
       code: "@abhigyakrishna/tspgen-core/invalid-meta",
       message: `Metadata key 'sse' on 'S.Feed.viaPlugin' must be "text-writer" or "plugin"; it is ignored.`,
@@ -161,7 +171,9 @@ fun Route.feedRoutes(service: FeedService) {
   });
 
   it("streams from resources routes and request-object handlers", async () => {
-    const { outputs } = await sseServer({ "routing-style": "resources", "handler-shape": "request-object" }).compile(spec);
+    const { outputs } = await sseServer({ "routing-style": "resources", "handler-shape": "request-object" }).compile(
+      spec,
+    );
     const routes = outputs[`${DIR}/FeedRoutes.kt`];
     expect(routes).toContain(`    get<FeedResources.WatchResource> { resource ->
         val room = resource.room
@@ -171,11 +183,14 @@ fun Route.feedRoutes(service: FeedService) {
         val id = resource.id
         call.respondSse(service.viaPlugin(FeedService.ViaPluginRequest(id = id))) { it.sseFrame() }
     }`);
-    expect(outputs[`${DIR}/FeedService.kt`]).toContain("    suspend fun watch(request: WatchRequest): Flow<ChannelEvents>\n");
+    expect(outputs[`${DIR}/FeedService.kt`]).toContain(
+      "    suspend fun watch(request: WatchRequest): Flow<ChannelEvents>\n",
+    );
   });
 
   it("imports the stream helpers into routes of mapped packages", async () => {
-    const { outputs } = await sseServer({}, { packages: [{ namespace: "S.Streams", package: "com.acme.streams" }] }).compile(`
+    const { outputs } = await sseServer({}, { packages: [{ namespace: "S.Streams", package: "com.acme.streams" }] })
+      .compile(`
       @service namespace S;
       model Tick { n: int32 }
       @events union Ticks { tick: Tick }
@@ -188,7 +203,9 @@ fun Route.feedRoutes(service: FeedService) {
     expect(routes).toContain("import com.acme.server.sseFrame\n");
     expect(routes).not.toContain("import kotlinx.coroutines.flow.Flow\n");
     // No java.time: Ktor's DefaultJson without encoding defaults, which the module's content negotiation installs too.
-    expect(outputs[`${DIR}/ServerSupport.kt`]).toContain("val serverJson: Json = Json(DefaultJson) {\n    encodeDefaults = false\n}\n");
+    expect(outputs[`${DIR}/ServerSupport.kt`]).toContain(
+      "val serverJson: Json = Json(DefaultJson) {\n    encodeDefaults = false\n}\n",
+    );
     expect(outputs[`${DIR}/ServerSupport.kt`]).toContain("import io.ktor.serialization.kotlinx.json.DefaultJson\n");
     expect(outputs[`${DIR}/SModule.kt`]).toContain("        json(serverJson)\n");
   });
@@ -224,7 +241,7 @@ fun Route.feedRoutes(service: FeedService) {
     expect(service).toContain("    suspend fun flow(): Flow\n");
     expect(service).toContain("import com.acme.models.Flow\n");
     expect(service).not.toContain("import kotlinx.coroutines.flow.Flow\n");
-    expect(outputs[`${DIR}/ServerSupport.kt`]).toContain("        is Readings.Frame -> TspgenSseFrame(\"frame\", ");
+    expect(outputs[`${DIR}/ServerSupport.kt`]).toContain('        is Readings.Frame -> TspgenSseFrame("frame", ');
   });
 
   it.each([
@@ -264,8 +281,10 @@ fun Route.feedRoutes(service: FeedService) {
 }
 `,
     ],
-  ])("streams inside the authenticate(...) wrapper from @useAuth (%s routing, both writers)", async (style, expected) => {
-    const { outputs } = await sseServer({ "routing-style": style }).compile(`
+  ])(
+    "streams inside the authenticate(...) wrapper from @useAuth (%s routing, both writers)",
+    async (style, expected) => {
+      const { outputs } = await sseServer({ "routing-style": style }).compile(`
       @service @useAuth(BearerAuth) namespace S;
       @events union Ticks { tick: int32 }
       @route("/feed") interface Feed {
@@ -275,15 +294,18 @@ fun Route.feedRoutes(service: FeedService) {
       }
       @@meta(Feed.viaPlugin, "kotlin:ktor-server", #{ sse: "plugin" });
     `);
-    const routes = outputs[`${DIR}/FeedRoutes.kt`];
-    expect(routes).toContain("import io.ktor.server.auth.authenticate\n");
-    expect(routes.slice(routes.indexOf("fun Route.feedRoutes"))).toBe(expected);
-  });
+      const routes = outputs[`${DIR}/FeedRoutes.kt`];
+      expect(routes).toContain("import io.ktor.server.auth.authenticate\n");
+      expect(routes.slice(routes.indexOf("fun Route.feedRoutes"))).toBe(expected);
+    },
+  );
 
   it("sets the sse-headers on both writers, in order", async () => {
-    const support = (await sseServer({ "sse-headers": { "Cache-Control": "no-cache", "X-Stream": "a\"$b" } }).compile(spec))
-      .outputs[`${DIR}/ServerSupport.kt`];
-    expect(support).toContain(`internal suspend fun <T> ApplicationCall.respondEventStream(events: kotlinx.coroutines.flow.Flow<T>, frame: (T) -> TspgenSseFrame) {
+    const support = (
+      await sseServer({ "sse-headers": { "Cache-Control": "no-cache", "X-Stream": 'a"$b' } }).compile(spec)
+    ).outputs[`${DIR}/ServerSupport.kt`];
+    expect(support)
+      .toContain(`internal suspend fun <T> ApplicationCall.respondEventStream(events: kotlinx.coroutines.flow.Flow<T>, frame: (T) -> TspgenSseFrame) {
     response.header("Cache-Control", "no-cache")
     response.header("X-Stream", "a\\"\\$b")
     respondBytesWriter(`);
@@ -300,7 +322,9 @@ fun Route.feedRoutes(service: FeedService) {
     expect(support).not.toContain("import io.ktor.server.response.header\n");
   });
   it("features.sse-resume: passes Last-Event-ID to the service and sends SseEnvelope ids and retries", async () => {
-    const { outputs } = await sseServer({ features: { "sse-resume": true } }).compile(spec.replace("@path id: string", "@query id: string"));
+    const { outputs } = await sseServer({ features: { "sse-resume": true } }).compile(
+      spec.replace("@path id: string", "@query id: string"),
+    );
     expect(outputs[`${DIR}/FeedService.kt`]).toContain(`interface FeedService {
     suspend fun watch(room: String, lastEventId: String?): Flow<SseEnvelope<ChannelEvents>>
     suspend fun viaPlugin(id: String, lastEventId: String?): Flow<SseEnvelope<ChannelEvents>>
@@ -309,10 +333,14 @@ fun Route.feedRoutes(service: FeedService) {
     const routes = outputs[`${DIR}/FeedRoutes.kt`];
     expect(routes).toContain(`        val lastEventId = call.request.headers["Last-Event-ID"]
         call.respondEventStream(service.watch(room, lastEventId)) { it.value.sseFrame().withFields(it.id, it.retry) }`);
-    expect(routes).toContain("call.respondSse(service.viaPlugin(id, lastEventId)) { it.value.sseFrame().withFields(it.id, it.retry) }");
+    expect(routes).toContain(
+      "call.respondSse(service.viaPlugin(id, lastEventId)) { it.value.sseFrame().withFields(it.id, it.retry) }",
+    );
     expect(routes).toContain("call.respondEventStream(service.raw(lastEventId)) { it.sseFrame() }");
     const support = outputs[`${DIR}/ServerSupport.kt`];
-    expect(support).toContain("data class SseEnvelope<out T>(val value: T, val id: String? = null, val retry: Long? = null)\n");
+    expect(support).toContain(
+      "data class SseEnvelope<out T>(val value: T, val id: String? = null, val retry: Long? = null)\n",
+    );
     expect(support).toContain(`internal fun TspgenSseFrame.withFields(id: String?, retry: Long?): TspgenSseFrame =
     TspgenSseFrame(event, data, id ?: this.id, terminal, retry ?: this.retry)`);
   });

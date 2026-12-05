@@ -20,7 +20,10 @@ const dir = mkdtempSync(join(resolve(import.meta.dirname, ".."), ".tmp-run-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 async function load() {
-  const { outputs } = await nextjs({ "client-style": "flat", features: { validate: true } }, { features: { zod: true }, layout: "single-file" }).compile(spec);
+  const { outputs } = await nextjs(
+    { "client-style": "flat", features: { validate: true } },
+    { features: { zod: true }, layout: "single-file" },
+  ).compile(spec);
   for (const [path, content] of Object.entries(outputs)) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), content);
@@ -43,13 +46,13 @@ describe("flat client validate (runtime)", () => {
     await expect(api.createNode({ name: "db", note: undefined })).resolves.toEqual({ id: "1", name: "db" });
     expect(fetch).toHaveBeenCalledOnce();
     const [, first] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(JSON.parse(String(first.body))).toEqual({ name: "db" });
+    expect(JSON.parse(first.body as string)).toEqual({ name: "db" });
     fetch.mockClear();
 
     const request = { name: "db", extra: 1 };
     await expect(api.createNode(request)).resolves.toEqual({ id: "1", name: "db" });
     expect(fetch).toHaveBeenCalledOnce();
     const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(JSON.parse(String(init.body))).toEqual(request);
+    expect(JSON.parse(init.body as string)).toEqual(request);
   });
 });

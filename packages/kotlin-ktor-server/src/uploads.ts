@@ -1,6 +1,14 @@
-import { reportDiagnostic } from "@abhigyakrishna/tspgen-core";
-import { kotlinString as str, serializerExpr, serializerImports, typeName, type KtBody, type KtPart, type KtTypeUse } from "@abhigyakrishna/tspgen-kotlin";
 import { NoTarget, type Program } from "@typespec/compiler";
+import { reportDiagnostic } from "@abhigyakrishna/tspgen-core";
+import {
+  kotlinString as str,
+  serializerExpr,
+  serializerImports,
+  typeName,
+  type KtBody,
+  type KtPart,
+  type KtTypeUse,
+} from "@abhigyakrishna/tspgen-kotlin";
 import type { ServerOperation } from "./context.js";
 import { convert, converter, type HandlerField } from "./helpers.js";
 
@@ -74,7 +82,7 @@ const use = (text: string, imports: string[] = []): KtTypeUse => ({ text, import
 
 /** `multipart` from `@meta("kotlin:ktor-server", …)`, else the target option; invalid values warn. */
 export function multipartMode(program: Program, op: ServerOperation, fallback: MultipartMode): MultipartMode {
-  const value = (op.meta["kotlin:ktor-server"] ?? {}).multipart;
+  const value = op.meta["kotlin:ktor-server"]?.multipart;
   if (value === undefined) return fallback;
   if (typeof value === "string" && (MODES as readonly string[]).includes(value)) return value as MultipartMode;
   reportDiagnostic(program, {
@@ -87,7 +95,7 @@ export function multipartMode(program: Program, op: ServerOperation, fallback: M
 
 /** `maxUploadSize` from `@meta("kotlin:ktor-server", …)`, else the target option; invalid values warn. */
 export function uploadLimit(program: Program, op: ServerOperation, fallback: number): number {
-  const value = (op.meta["kotlin:ktor-server"] ?? {}).maxUploadSize;
+  const value = op.meta["kotlin:ktor-server"]?.maxUploadSize;
   if (value === undefined) return fallback;
   if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
   reportDiagnostic(program, {
@@ -99,7 +107,7 @@ export function uploadLimit(program: Program, op: ServerOperation, fallback: num
 }
 
 function plain(name: string): string {
-  return name.replace(/`/g, "");
+  return name.replaceAll("`", "");
 }
 
 /** `preferred` unless a parameter of the operation already uses it; then `<body>` + Preferred. */
@@ -148,7 +156,10 @@ function fileUpload(op: ServerOperation, body: KtBody, mode: MultipartMode, limi
           { name: contentType, type: { text: "String?", imports: [], nullable: true } },
           { name: channel, type: use("ByteReadChannel", [CHANNEL]) },
         ],
-        lines: [`val ${contentType} = call.request.headers[HttpHeaders.ContentType]`, `val ${channel} = call.receiveChannel()`],
+        lines: [
+          `val ${contentType} = call.request.headers[HttpHeaders.ContentType]`,
+          `val ${channel} = call.receiveChannel()`,
+        ],
         routeImports: ["io.ktor.http.HttpHeaders", "io.ktor.server.request.receiveChannel"],
         support: [],
       };
@@ -176,9 +187,9 @@ function multipartUpload(
   flowClash: boolean,
 ): ServerUpload {
   const parts = body.parts ?? [];
-  const partImports = parts
-    .filter((p) => p.kind !== "file")
-    .flatMap((p) => [...p.type.imports, ...(p.kind === "json" ? serializerImports(p.type) : [])]);
+  const partImports = parts.flatMap((p) =>
+    p.kind === "file" ? [] : [...p.type.imports, ...(p.kind === "json" ? serializerImports(p.type) : [])],
+  );
   const json = parts.some((p) => p.kind === "json") ? (["json"] as const) : [];
   const hasFiles = parts.some((p) => p.kind === "file");
   const model = body.type.text.replace(/\?$/, "");
@@ -190,7 +201,9 @@ function multipartUpload(
       };
       const multi = parts.filter((p) => p.multi).map((p) => str(p.wireName));
       const multiArg = multi.length > 0 ? `, multiParts = setOf(${multi.join(", ")})` : "";
-      const positionalArg = body.tupleMultipart ? `, positionalNames = listOf(${parts.map((part) => str(part.wireName)).join(", ")})` : "";
+      const positionalArg = body.tupleMultipart
+        ? `, positionalNames = listOf(${parts.map((part) => str(part.wireName)).join(", ")})`
+        : "";
       return {
         mode,
         kind: "multipart",
@@ -216,27 +229,45 @@ function multipartUpload(
       const position = freeName(op, "partPosition");
       const partName = freeName(op, "partName");
       const partNames = `listOf(${parts.map((part) => str(part.wireName)).join(", ")})`;
-      const repeatedNames = `setOf<String>(${parts.filter((part) => part.multi).map((part) => str(part.wireName)).join(", ")})`;
+      const repeatedNames = `setOf<String>(${parts
+        .filter((part) => part.multi)
+        .map((part) => str(part.wireName))
+        .join(", ")})`;
       return {
         mode,
         kind: "multipart",
-        fields: [{ name: param, type: flowClash ? use(`${FLOW}<${decl.name}>`, [own]) : use(`Flow<${decl.name}>`, [FLOW, own]) }],
+        fields: [
+          {
+            name: param,
+            type: flowClash ? use(`${FLOW}<${decl.name}>`, [own]) : use(`Flow<${decl.name}>`, [FLOW, own]),
+          },
+        ],
         lines: [
           ...(body.tupleMultipart ? [`var ${position} = 0`] : []),
           `val ${param} = call.partsFlow<${decl.name}>(${limit}) { part ->`,
-          ...(body.tupleMultipart ? [
-            `    val ${partName} = part.name ?: ${partNames}.getOrNull(${position})`,
-            `    if (part.name != null) {`,
-            `        val index = ${partNames}.indexOf(part.name)`,
-            `        if (index >= ${position}) ${position} = index + 1`,
-            `    } else if (${partName} !in ${repeatedNames}) ${position}++`,
-          ] : []),
+          ...(body.tupleMultipart
+            ? [
+                `    val ${partName} = part.name ?: ${partNames}.getOrNull(${position})`,
+                `    if (part.name != null) {`,
+                `        val index = ${partNames}.indexOf(part.name)`,
+                `        if (index >= ${position}) ${position} = index + 1`,
+                `    } else if (${partName} !in ${repeatedNames}) ${position}++`,
+              ]
+            : []),
           `    when (${body.tupleMultipart ? partName : "part.name"}) {`,
-          ...parts.map((p) => `        ${str(p.wireName)} -> emit(${decl.name}.${variantName(p)}(${streamingArgs(p)}))`),
+          ...parts.map(
+            (p) => `        ${str(p.wireName)} -> emit(${decl.name}.${variantName(p)}(${streamingArgs(p)}))`,
+          ),
           "    }",
-          `}.validateParts(setOf(${parts.filter(part => !part.optional && !part.multi).map(part => str(part.wireName)).join(", ")}), setOf(${parts.filter(part => !part.multi).map(part => str(part.wireName)).join(", ")})) { value ->`,
+          `}.validateParts(setOf(${parts
+            .filter((part) => !part.optional && !part.multi)
+            .map((part) => str(part.wireName))
+            .join(", ")}), setOf(${parts
+            .filter((part) => !part.multi)
+            .map((part) => str(part.wireName))
+            .join(", ")})) { value ->`,
           "    when (value) {",
-          ...parts.map(part => `        is ${decl.name}.${variantName(part)} -> ${str(part.wireName)}`),
+          ...parts.map((part) => `        is ${decl.name}.${variantName(part)} -> ${str(part.wireName)}`),
           "    }",
           "}",
         ],
@@ -264,7 +295,9 @@ function decodeText(expr: string, p: KtPart, safe: boolean): string {
   const wire = str(p.wireName);
   if (p.kind === "json") {
     const serializer = serializerExpr(p.type);
-    const decode = serializer ? `serverJson.decodeFromString(${serializer}, it)` : `serverJson.decodeFromString<${p.type.text}>(it)`;
+    const decode = serializer
+      ? `serverJson.decodeFromString(${serializer}, it)`
+      : `serverJson.decodeFromString<${p.type.text}>(it)`;
     return `${expr}${safe ? "?" : ""}.convertParam(${wire}) { ${decode} }`;
   }
   return convert(expr, wire, p.type, safe);
@@ -285,7 +318,9 @@ function bufferedPartExpr(p: KtPart): string {
     const mapped = needsDecode(p) ? `.map { ${decodeText("it", p, false)} }` : "";
     return p.optional ? `${values}.takeIf { it.isNotEmpty() }${mapped ? `?${mapped}` : ""}` : `${values}${mapped}`;
   }
-  return p.optional ? decodeText(`parts.text(${wire})`, p, true) : decodeText(`parts.text(${wire}).required(${wire})`, p, false);
+  return p.optional
+    ? decodeText(`parts.text(${wire})`, p, true)
+    : decodeText(`parts.text(${wire}).required(${wire})`, p, false);
 }
 
 function variantName(p: KtPart): string {
@@ -312,7 +347,7 @@ const BUILTINS: Record<string, string> = {
 
 /** Qualifies simple names in `type` that a nested class of the sealed part class would shadow. */
 function unshadow(type: KtTypeUse, shadowed: ReadonlySet<string>): string {
-  return type.text.replace(/(?<![\w.`])[A-Za-z_][A-Za-z0-9_]*/g, (id) =>
+  return type.text.replaceAll(/(?<![\w.`])[A-Za-z_][A-Za-z0-9_]*/g, (id) =>
     shadowed.has(id) ? (type.imports.find((i) => i.endsWith(`.${id}`)) ?? BUILTINS[id] ?? id) : id,
   );
 }

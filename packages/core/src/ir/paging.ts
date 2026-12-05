@@ -1,4 +1,13 @@
-import { getPagingOperation, getTypeName, isArrayModelType, isList, resolveEncodedName, type Model, type ModelProperty, type PagingProperty, type Program } from "@typespec/compiler";
+import {
+  getPagingOperation,
+  getTypeName,
+  isArrayModelType,
+  isList,
+  resolveEncodedName,
+  type ModelProperty,
+  type PagingProperty,
+  type Program,
+} from "@typespec/compiler";
 import { getHeaderFieldName, isBody, isBodyRoot, isHeader, isStatusCode, type HttpOperation } from "@typespec/http";
 import { reportDiagnostic } from "../lib.js";
 import type { TypeCollector } from "./type-collector.js";
@@ -8,26 +17,52 @@ import type { PagingFieldIR, PagingIR, PagingParamIR, PagingSegmentIR } from "./
 export type PagingStrategy = "link" | "token" | "offset" | "pageIndex";
 
 /** The strategy a client follows `paging` with (in that order of preference); undefined when it has none. */
-export function pagingStrategy(paging: { nextLink?: unknown; continuationToken?: unknown; offset?: unknown; pageIndex?: unknown }): PagingStrategy | undefined {
-  return paging.nextLink ? "link" : paging.continuationToken ? "token" : paging.offset ? "offset" : paging.pageIndex ? "pageIndex" : undefined;
+export function pagingStrategy(paging: {
+  nextLink?: unknown;
+  continuationToken?: unknown;
+  offset?: unknown;
+  pageIndex?: unknown;
+}): PagingStrategy | undefined {
+  return paging.nextLink
+    ? "link"
+    : paging.continuationToken
+      ? "token"
+      : paging.offset
+        ? "offset"
+        : paging.pageIndex
+          ? "pageIndex"
+          : undefined;
 }
 
 /**
  * The paging description of a `@list` operation (`getPagingOperation`), or undefined: not a `@list` operation, the
  * compiler rejected it (it reports why), or its shape is one clients cannot follow (reported as `unsupported-paging`).
  */
-export function buildPaging(program: Program, collector: TypeCollector, op: HttpOperation, base: string): PagingIR | undefined {
+export function buildPaging(
+  program: Program,
+  collector: TypeCollector,
+  op: HttpOperation,
+  base: string,
+): PagingIR | undefined {
   if (!isList(program, op.operation)) return undefined;
   const [paging] = getPagingOperation(program, op.operation);
   if (!paging) return undefined;
   const unsupported = (reason: string): undefined => {
-    reportDiagnostic(program, { code: "unsupported-paging", format: { operation: getTypeName(op.operation), reason }, target: op.operation });
+    reportDiagnostic(program, {
+      code: "unsupported-paging",
+      format: { operation: getTypeName(op.operation), reason },
+      target: op.operation,
+    });
     return undefined;
   };
   const segments = (path: readonly ModelProperty[]): PagingSegmentIR[] =>
     path.map((prop) => {
       const model = prop.model ? collector.knownId(prop.model) : undefined;
-      return { name: prop.name, wireName: resolveEncodedName(program, prop, "application/json"), ...(model ? { model } : {}) };
+      return {
+        name: prop.name,
+        wireName: resolveEncodedName(program, prop, "application/json"),
+        ...(model ? { model } : {}),
+      };
     });
   const output = (kind: string, found: PagingProperty | undefined): PagingFieldIR | string | undefined => {
     if (!found) return undefined;
@@ -50,9 +85,10 @@ export function buildPaging(program: Program, collector: TypeCollector, op: Http
       return { location: param.type, name: param.param.name, wireName: param.name };
     }
     const body = op.parameters.body;
-    if (!body || body.bodyKind !== "single") return `declares its @${kind} outside its parameters and JSON body`;
+    if (body?.bodyKind !== "single") return `declares its @${kind} outside its parameters and JSON body`;
     const path = body.property === first ? rest : found.path;
-    if (path.length !== 1) return `declares its @${kind} nested in the request body (only a top-level body property is supported)`;
+    if (path.length !== 1)
+      return `declares its @${kind} nested in the request body (only a top-level body property is supported)`;
     const [segment] = segments(path);
     return { location: "body", name: segment.name, wireName: segment.wireName, path: [segment] };
   };
@@ -72,8 +108,10 @@ export function buildPaging(program: Program, collector: TypeCollector, op: Http
   const tokenIn = input("continuationToken", paging.input.continuationToken);
   if (typeof tokenOut === "string") return unsupported(tokenOut);
   if (typeof tokenIn === "string") return unsupported(tokenIn);
-  if (tokenOut && !tokenIn) return unsupported("returns a @continuationToken but has no @continuationToken parameter to send it back");
-  if (tokenIn && !tokenOut && !ir.nextLink) return unsupported("takes a @continuationToken parameter but its response has no @continuationToken");
+  if (tokenOut && !tokenIn)
+    return unsupported("returns a @continuationToken but has no @continuationToken parameter to send it back");
+  if (tokenIn && !tokenOut && !ir.nextLink)
+    return unsupported("takes a @continuationToken parameter but its response has no @continuationToken");
   if (tokenOut && tokenIn) ir.continuationToken = { response: tokenOut, request: tokenIn };
   for (const kind of ["offset", "pageIndex", "pageSize"] as const) {
     const param = input(kind, paging.input[kind]);

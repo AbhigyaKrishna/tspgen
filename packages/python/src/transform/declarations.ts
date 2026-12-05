@@ -1,3 +1,4 @@
+import { NoTarget, type Program } from "@typespec/compiler";
 import {
   declarationScopes,
   resolveMeta,
@@ -11,7 +12,6 @@ import {
   type TypeRef,
   type UnionIR,
 } from "@abhigyakrishna/tspgen-core";
-import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic, type ExtraPolicy, type PyLibraries } from "../lib.js";
 import { className, identifier, memberName, NameScope, pascal, pyLiteral, pyString, snake } from "../naming.js";
 import type { PyAlias, PyClass, PyEnum, PyField, PyTypeVar } from "./model.js";
@@ -19,11 +19,44 @@ import { TypeMapper, type TypeNames } from "./types.js";
 
 /** Attributes of pydantic's BaseModel a field must not shadow. */
 const RESERVED_FIELDS = new Set([
-  "model_config", "model_fields", "model_computed_fields", "model_extra", "model_fields_set", "model_construct",
-  "model_copy", "model_dump", "model_dump_json", "model_json_schema", "model_parametrized_name", "model_post_init",
-  "model_rebuild", "model_validate", "model_validate_json", "model_validate_strings", "dict", "json", "copy",
-  "parse_obj", "parse_raw", "parse_file", "from_orm", "construct", "schema", "schema_json", "validate",
-  "update_forward_refs", "fields", "self", "str", "int", "float", "bool", "bytes", "list", "tuple", "object",
+  "model_config",
+  "model_fields",
+  "model_computed_fields",
+  "model_extra",
+  "model_fields_set",
+  "model_construct",
+  "model_copy",
+  "model_dump",
+  "model_dump_json",
+  "model_json_schema",
+  "model_parametrized_name",
+  "model_post_init",
+  "model_rebuild",
+  "model_validate",
+  "model_validate_json",
+  "model_validate_strings",
+  "dict",
+  "json",
+  "copy",
+  "parse_obj",
+  "parse_raw",
+  "parse_file",
+  "from_orm",
+  "construct",
+  "schema",
+  "schema_json",
+  "validate",
+  "update_forward_refs",
+  "fields",
+  "self",
+  "str",
+  "int",
+  "float",
+  "bool",
+  "bytes",
+  "list",
+  "tuple",
+  "object",
 ]);
 
 export function fieldName(name: string): string {
@@ -33,7 +66,7 @@ export function fieldName(name: string): string {
 export interface DeclarationsOptions {
   extra: ExtraPolicy;
   docs: boolean;
-  features?: ResolvedFeatures<string>;
+  features?: ResolvedFeatures;
   libraries?: PyLibraries;
 }
 
@@ -79,7 +112,11 @@ export class DeclarationBuilder implements TypeNames {
         if (type.kind === "union") return !type.discriminator && type.variants.every((v) => this.textual(v.type));
         return false;
       }
-      default:
+      case "array":
+      case "file":
+      case "map":
+      case "typeParam":
+      case "unknown":
         return false;
     }
   }
@@ -92,7 +129,7 @@ export class DeclarationBuilder implements TypeNames {
   /** Class name of a TypeSpec type not generated as a model (multipart bodies), from its declared name. */
   declaredName(id: string): string | undefined {
     const type = this.types.get(id);
-    return type && type.name && !this.names.has(id) ? className(type.name) : undefined;
+    return type?.name && !this.names.has(id) ? className(type.name) : undefined;
   }
 
   /** Whether `name` is already a declaration name. */
@@ -133,14 +170,21 @@ export class DeclarationBuilder implements TypeNames {
   }
 
   /** A feature's value for one declaration, honouring `@meta` overrides. */
-  feature(key: string, decl: { decorators: DecoratorData; namespaceDecorators?: DecoratorData[] }, kind: FeatureNodeKind): boolean {
+  feature(
+    key: string,
+    decl: { decorators: DecoratorData; namespaceDecorators?: DecoratorData[] },
+    kind: FeatureNodeKind,
+  ): boolean {
     const features = this.options.features;
     if (!features) return key === "docs" ? this.options.docs : false;
     return features.at(key, resolveMeta(declarationScopes(decl.decorators, decl.namespaceDecorators), "python"), kind);
   }
 
   build(): Declarations {
-    const types = this.api.types.filter((t) => !(t.kind === "model" && t.multipart) && !(t.kind === "union" && (t.events || t.jsonLines)));
+    const types = this.api.types.filter(
+      (t) =>
+        !(t.kind === "model" && t.multipart) && !(t.kind === "union" && (Boolean(t.events) || Boolean(t.jsonLines))),
+    );
     for (const type of this.api.types) this.types.set(type.id, type);
     const qualified = qualifiedNames(types);
     for (const type of types) {
@@ -149,7 +193,8 @@ export class DeclarationBuilder implements TypeNames {
     }
     for (const model of this.models.values()) {
       const variants = Object.values(model.discriminator?.mapping ?? {}).filter((id) => this.models.has(id));
-      if (variants.length) this.polymorphic.set(model.id, this.claim(`Any${this.names.get(model.id)}`, `${model.id} (variants)`));
+      if (variants.length)
+        this.polymorphic.set(model.id, this.claim(`Any${this.names.get(model.id)}`, `${model.id} (variants)`));
     }
     const params = [...new Set([...this.models.values()].flatMap((m) => m.typeParameters ?? []))];
     const typeVars: PyTypeVar[] = params.map((param) => {
@@ -178,14 +223,25 @@ export class DeclarationBuilder implements TypeNames {
         value: `tuple[${model.properties.map((p) => this.mapper.text(p.type, "", p.constraints)).join(", ") || "()"}]`,
       });
     }
-    return { typeVars, enums, classes: orderClasses(classes), aliases: orderAliases(lazyAliases(aliases)), mapper: this.mapper, builder: this };
+    return {
+      typeVars,
+      enums,
+      classes: orderClasses(classes),
+      aliases: orderAliases(lazyAliases(aliases)),
+      mapper: this.mapper,
+      builder: this,
+    };
   }
 
   private enumDecl(e: EnumIR): PyEnum {
     const values = e.members.map((m) => m.value);
-    const base = values.every((v) => typeof v === "string") ? "str"
-      : values.every((v) => typeof v === "number" && Number.isInteger(v)) ? "int"
-        : values.every((v) => typeof v === "number") ? "float" : "";
+    const base = values.every((v) => typeof v === "string")
+      ? "str"
+      : values.every((v) => typeof v === "number" && Number.isInteger(v))
+        ? "int"
+        : values.every((v) => typeof v === "number")
+          ? "float"
+          : "";
     const scope = new NameScope(["_missing_", "_generate_next_value_"]);
     const docs = this.feature("docs", e, "enum");
     return {
@@ -203,7 +259,7 @@ export class DeclarationBuilder implements TypeNames {
   }
 
   /** Field of a model property; `literalDefault` gives a lone literal type a default (discriminator values). */
-  private field(owner: string, p: PropertyIR, name: string, literalDefault: boolean, docs = this.options.docs): PyField {
+  private field(p: PropertyIR, name: string, literalDefault: boolean, docs = this.options.docs): PyField {
     const nullable = this.mapper.nullable(p.type);
     let annotation = this.mapper.text(p.type, "", p.constraints);
     if (p.optional && !nullable) annotation = `${annotation} | None`;
@@ -227,9 +283,21 @@ export class DeclarationBuilder implements TypeNames {
     if (p.wireName !== name) kwargs.push(`alias=${pyString(p.wireName)}`);
     if (docs && p.docs) kwargs.push(`description=${pyString(p.docs)}`);
     if (p.deprecated !== undefined && docs) kwargs.push(`deprecated=${pyString(p.deprecated || "deprecated")}`);
-    const assign = kwargs.length === 0 ? "" : shorthand !== undefined && kwargs.length === 1 ? ` = ${shorthand}` : ` = _p.Field(${kwargs.join(", ")})`;
-    void owner;
-    return { name, wireName: p.wireName, annotation, assign, ...this.docs(p.docs, docs), optional: p.optional, nullable };
+    const assign =
+      kwargs.length === 0
+        ? ""
+        : shorthand !== undefined && kwargs.length === 1
+          ? ` = ${shorthand}`
+          : ` = _p.Field(${kwargs.join(", ")})`;
+    return {
+      name,
+      wireName: p.wireName,
+      annotation,
+      assign,
+      ...this.docs(p.docs, docs),
+      optional: p.optional,
+      nullable,
+    };
   }
 
   /**
@@ -259,12 +327,21 @@ export class DeclarationBuilder implements TypeNames {
     if (vars.length) bases.push(`_t.Generic[${vars.join(", ")}]`);
     const discriminator = base?.discriminator?.property;
     const lineage: ModelIR[] = [];
-    for (let at: ModelIR | undefined = m; at && !lineage.includes(at); at = at.baseId ? this.models.get(at.baseId) : undefined) lineage.push(at);
+    for (
+      let at: ModelIR | undefined = m;
+      at && !lineage.includes(at);
+      at = at.baseId ? this.models.get(at.baseId) : undefined
+    )
+      lineage.push(at);
     const exact = m.properties.filter((p) => fieldName(p.name) === p.wireName);
-    const scope = new NameScope(lineage.flatMap((x) => x.properties.map((p) => p.wireName)).filter((w) => !exact.some((p) => p.wireName === w)));
+    const scope = new NameScope(
+      lineage.flatMap((x) => x.properties.map((p) => p.wireName)).filter((w) => !exact.some((p) => p.wireName === w)),
+    );
     const names = new Map(exact.map((p) => [p, scope.claim(p.wireName)]));
     for (const p of m.properties) if (!names.has(p)) names.set(p, scope.claim(fieldName(p.name)));
-    const fields = m.properties.map((p) => this.field(m.id, p, names.get(p)!, p.name === discriminator || p.wireName === discriminator, docs));
+    const fields = m.properties.map((p) =>
+      this.field(p, names.get(p)!, p.name === discriminator || p.wireName === discriminator, docs),
+    );
     const config: string[] = [];
     let extra: string | undefined;
     if (m.additionalProperties) {
@@ -309,8 +386,12 @@ export class DeclarationBuilder implements TypeNames {
     const d = u.discriminator;
     if (!d) {
       const members = [...new Set(u.variants.map((v) => this.mapper.text(v.type)))];
-      const value = members.length === 1 ? members[0]! : members.includes("None")
-        ? `${unionText(members.filter((m) => m !== "None"))} | None` : unionText(members);
+      const value =
+        members.length === 1
+          ? members[0]
+          : members.includes("None")
+            ? `${unionText(members.filter((m) => m !== "None"))} | None`
+            : unionText(members);
       return { id: u.id, name, ...this.docs(u.docs), value };
     }
     // Discriminated unions: one wrapper class per variant carries the discriminator (and, enveloped, the value).
@@ -323,7 +404,10 @@ export class DeclarationBuilder implements TypeNames {
         name: key,
         wireName: d.property,
         annotation: `_t.Literal[${pyString(tag)}]`,
-        assign: key === d.property ? ` = ${pyString(tag)}` : ` = _p.Field(default=${pyString(tag)}, alias=${pyString(d.property)})`,
+        assign:
+          key === d.property
+            ? ` = ${pyString(tag)}`
+            : ` = _p.Field(default=${pyString(tag)}, alias=${pyString(d.property)})`,
         optional: false,
         nullable: false,
       };
@@ -335,13 +419,29 @@ export class DeclarationBuilder implements TypeNames {
           name: valueKey === key ? `${valueKey}_` : valueKey,
           wireName: d.envelopeProperty || "value",
           annotation: this.mapper.text(ref),
-          assign: valueKey === (d.envelopeProperty || "value") && valueKey !== key ? "" : ` = _p.Field(alias=${pyString(d.envelopeProperty || "value")})`,
+          assign:
+            valueKey === (d.envelopeProperty || "value") && valueKey !== key
+              ? ""
+              : ` = _p.Field(alias=${pyString(d.envelopeProperty || "value")})`,
           optional: false,
           nullable: false,
         };
-        classes.push({ id: `${u.id}.${tag}`, name: wrapper, bases: ["_rt.Model"], fields: [tagField, valueField], config: [] });
+        classes.push({
+          id: `${u.id}.${tag}`,
+          name: wrapper,
+          bases: ["_rt.Model"],
+          fields: [tagField, valueField],
+          config: [],
+        });
       } else {
-        classes.push({ id: `${u.id}.${tag}`, name: wrapper, bases: [this.names.get(model.id)!], fields: [tagField], config: [], ...this.docs(variant.docs) });
+        classes.push({
+          id: `${u.id}.${tag}`,
+          name: wrapper,
+          bases: [this.names.get(model.id)!],
+          fields: [tagField],
+          config: [],
+          ...this.docs(variant.docs),
+        });
       }
       wrappers.push(wrapper);
     }
@@ -365,13 +465,15 @@ function qualifiedNames(types: { id: string; name: string }[]): Map<string, stri
     if (group.length < 2) continue;
     const namespaces = group.map((t) => t.id.replace(/<.*$/, "").split(".").slice(0, -1));
     for (let depth = 1; depth <= Math.max(...namespaces.map((n) => n.length)); depth++) {
-      const names = group.map((t, i) => className([...namespaces[i]!.slice(-depth), t.name].map((part) => pascal(part)).join("")));
+      const names = group.map((t, i) =>
+        className([...namespaces[i].slice(-depth), t.name].map((part) => pascal(part)).join("")),
+      );
       // A type of the global namespace keeps its own name.
-      const free = names.every((name, i) => namespaces[i]!.length === 0 || !used.has(name));
+      const free = names.every((name, i) => namespaces[i].length === 0 || !used.has(name));
       if (!free || new Set(names).size < names.length) continue;
       names.forEach((name, i) => {
         used.add(name);
-        out.set(group[i]!.id, name);
+        out.set(group[i].id, name);
       });
       break;
     }
@@ -382,7 +484,7 @@ function qualifiedNames(types: { id: string; name: string }[]): Map<string, stri
 /** `_t.Union[...]`; with a discriminator field, an Annotated tagged union. */
 function unionText(members: string[], discriminator?: string): string {
   if (members.length === 0) return "_t.Any";
-  if (members.length === 1) return members[0]!;
+  if (members.length === 1) return members[0];
   const union = `_t.Union[${members.join(", ")}]`;
   return discriminator ? `_t.Annotated[${union}, _p.Discriminator(${pyString(discriminator)})]` : union;
 }
@@ -397,7 +499,7 @@ function orderClasses(classes: PyClass[]): PyClass[] {
     stack.add(c.name);
     for (const base of c.bases) {
       for (const [, ref] of base.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\b/g)) {
-        const dep = byName.get(ref!);
+        const dep = byName.get(ref);
         if (dep && dep !== c) visit(dep, stack);
       }
     }
@@ -435,7 +537,7 @@ function lazyAliases(aliases: PyAlias[]): PyAlias[] {
     const mine = reachable.get(a.name)!;
     if (!mine.has(a.name)) return a;
     const cycle = new Set([...mine].filter((n) => reachable.get(n)!.has(a.name)));
-    const value = a.value.replace(TOKENS, (t) => (cycle.has(t) ? pyString(t) : t));
+    const value = a.value.replaceAll(TOKENS, (t) => (cycle.has(t) ? pyString(t) : t));
     return { ...a, value: `_te.TypeAliasType(${pyString(a.name)}, ${value})` };
   });
 }

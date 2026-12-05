@@ -1,5 +1,5 @@
-import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { describe, expect, it } from "vitest";
+import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { transformToKotlin } from "../src/transform/index.js";
 import { emitter, Tester } from "./tester.js";
 
@@ -20,7 +20,10 @@ const spec = `
 describe("operation results and errors", () => {
   it("classifies results and errors", async () => {
     const { program } = await Tester.compile(spec);
-    const ir = transformToKotlin(program, buildApiIR(program), { package: "com.acme", enumMemberNaming: "UPPER_SNAKE" });
+    const ir = transformToKotlin(program, buildApiIR(program), {
+      package: "com.acme",
+      enumMemberNaming: "UPPER_SNAKE",
+    });
     const [get, create, remove] = ir.services[0].groups[0].operations;
 
     expect(get.result).toEqual({
@@ -30,7 +33,11 @@ describe("operation results and errors", () => {
       contentType: "application/json",
     });
     expect(get.errors).toMatchObject([
-      { statusCodes: "default", body: { text: "ApiError" }, exception: { text: "ApiErrorException", imports: ["com.acme.api.ApiErrorException"] } },
+      {
+        statusCodes: "default",
+        body: { text: "ApiError" },
+        exception: { text: "ApiErrorException", imports: ["com.acme.api.ApiErrorException"] },
+      },
     ]);
 
     expect(create.body?.name).toBe("pet");
@@ -45,7 +52,11 @@ describe("operation results and errors", () => {
       },
     });
 
-    expect(remove.result).toEqual({ kind: "single", type: { text: "Unit", imports: [], nullable: false }, status: 204 });
+    expect(remove.result).toEqual({
+      kind: "single",
+      type: { text: "Unit", imports: [], nullable: false },
+      status: 204,
+    });
     expect(remove.errors).toMatchObject([{ statusCodes: 404, exception: { text: "NotFoundException" } }]);
 
     expect(ir.apiPackage).toBe("com.acme.api");
@@ -116,7 +127,10 @@ open class ApiException(
       }
     `;
     const { program } = await Tester.compile(arraySpec);
-    const ir = transformToKotlin(program, buildApiIR(program), { package: "com.acme", enumMemberNaming: "UPPER_SNAKE" });
+    const ir = transformToKotlin(program, buildApiIR(program), {
+      package: "com.acme",
+      enumMemberNaming: "UPPER_SNAKE",
+    });
     const [get] = ir.services[0].groups[0].operations;
 
     expect(get.errors).toMatchObject([
@@ -142,7 +156,10 @@ open class ApiException(
       }
     `;
     const { program } = await Tester.compile(mapSpec);
-    const ir = transformToKotlin(program, buildApiIR(program), { package: "com.acme", enumMemberNaming: "UPPER_SNAKE" });
+    const ir = transformToKotlin(program, buildApiIR(program), {
+      package: "com.acme",
+      enumMemberNaming: "UPPER_SNAKE",
+    });
     const [get] = ir.services[0].groups[0].operations;
     expect(get.errors).toMatchObject([{ statusCodes: 503, exception: { text: "MapOfLongException" } }]);
   });

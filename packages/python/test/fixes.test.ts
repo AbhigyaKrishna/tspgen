@@ -27,8 +27,8 @@ const SPEC = `
 describe("Python emitter fixes", () => {
   it("keeps names unique and maps scalars, recursive unions and wrapper bases", async () => {
     const { outputs } = await app("fastapi").compile(SPEC);
-    const models = outputs["app/models/models.py"]!;
-    const client = outputs["app/client/client.py"]!;
+    const models = outputs["app/models/models.py"];
+    const client = outputs["app/client/client.py"];
     expect(client).toContain("class PetsOperations:");
     expect(client).toContain("class Pets2Operations:");
     expect(client).toContain("self.pets2 = Pets2Operations(self._transport)");
@@ -37,17 +37,23 @@ describe("Python emitter fixes", () => {
     expect(models).toContain("    off: _p.AwareDatetime");
     expect(models).toContain('    str_: str | None = _p.Field(default=None, alias="str")');
     expect(models).toContain("import typing_extensions as _te");
-    expect(models).toContain('Json = _te.TypeAliasType("Json", _t.Union[str, _rt.Int32, bool, list["Json"], dict[str, "Json"]])');
+    expect(models).toContain(
+      'Json = _te.TypeAliasType("Json", _t.Union[str, _rt.Int32, bool, list["Json"], dict[str, "Json"]])',
+    );
     expect(models).toContain("    a: _t.Annotated[_rt.IntString, _at.Ge(-(2**7)), _at.Le(2**7 - 1)]");
     expect(models).toContain("class UFish(Fish):");
     expect(models).toContain('    foo_bar2: str = _p.Field(alias="fooBar")');
     expect(models).toContain("    foo_bar: str | None = None");
   });
 
-  it.skipIf(!pythonInterpreter())("generated code imports and behaves", async () => {
-    const { outputs } = await app("fastapi").compile(SPEC);
-    expect(runPython(outputs, "fixes_check.py")).toContain("PASS");
-    const django = await app("django").compile(SPEC);
-    expect(django.outputs["app/server/urls.py"] ?? Object.values(django.outputs).join("")).toContain("Pets2Service");
-  }, 180000);
+  it.skipIf(!pythonInterpreter())(
+    "generated code imports and behaves",
+    async () => {
+      const { outputs } = await app("fastapi").compile(SPEC);
+      expect(runPython(outputs, "fixes_check.py")).toContain("PASS");
+      const django = await app("django").compile(SPEC);
+      expect(django.outputs["app/server/urls.py"] ?? Object.values(django.outputs).join("")).toContain("Pets2Service");
+    },
+    180000,
+  );
 });

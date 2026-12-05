@@ -40,8 +40,12 @@ describe("flat client with date-type: date", () => {
     const { outputs } = await nextjs(flat, dates).compile(spec);
     const client = outputs["client.ts"];
     expect(client).toContain("    z.encode(_listQuerySchema, query);");
-    expect(client).toContain("const _listQuerySchema = z.object({ after: dateTimeCodec.optional(), days: z.array(dateTimeCodec).optional() });");
-    expect(client).toContain("    return z.array(z.lazy(() => MeetingSchema)).parse(await this.send(\"GET\", `/meetings${toQuery(query)}`, undefined, init));");
+    expect(client).toContain(
+      "const _listQuerySchema = z.object({ after: dateTimeCodec.optional(), days: z.array(dateTimeCodec).optional() });",
+    );
+    expect(client).toContain(
+      '    return z.array(z.lazy(() => MeetingSchema)).parse(await this.send("GET", `/meetings${toQuery(query)}`, undefined, init));',
+    );
     expect(client).toContain("    z.encode(z.lazy(() => MeetingSchema), withoutUndefined(meeting) as Meeting);");
     expect(client).toContain("`/meetings/${encodeURIComponent(day.toISOString())}`");
     expect(client).toContain(
@@ -69,25 +73,25 @@ function toText(value: unknown): string {
     const { ShopClient, ShopError } = await import(pathToFileURL(join(write("flat", outputs), "client.ts")).href);
     const fetch = vi.fn(async (url: string, init: RequestInit) => {
       if (url.endsWith("/conflict")) return json({ at: AT, message: "taken" }, 409);
-      return init.method === "POST" ? json(JSON.parse(String(init.body))) : json([{ title: "a", at: AT }]);
+      return init.method === "POST" ? json(JSON.parse(init.body as string)) : json([{ title: "a", at: AT }]);
     });
     const api = new ShopClient({ baseUrl: "http://x", fetch });
     const at = new Date(AT);
 
     const [listed] = await api.list({ after: at, days: [at, at] });
     expect(listed.at).toEqual(at);
-    const listUrl = new URL(fetch.mock.calls[0][0] as string);
+    const listUrl = new URL(fetch.mock.calls[0][0]);
     expect(listUrl.searchParams.get("after")).toBe(AT);
     expect(listUrl.searchParams.get("days")).toBe(`${AT},${AT}`);
 
     const created = await api.create({ title: "a", at });
-    expect(JSON.parse(String((fetch.mock.calls[1][1] as RequestInit).body))).toEqual({ title: "a", at: AT });
+    expect(JSON.parse(fetch.mock.calls[1][1].body as string)).toEqual({ title: "a", at: AT });
     expect(created.at).toEqual(at);
     await expect(api.create({ title: "a", at: new Date("nope") })).rejects.toMatchObject({ name: "ZodError" });
     expect(fetch).toHaveBeenCalledTimes(2);
 
     await api.byDay(at);
-    expect(new URL(fetch.mock.calls[2][0] as string).pathname).toBe(`/meetings/${encodeURIComponent(AT)}`);
+    expect(new URL(fetch.mock.calls[2][0]).pathname).toBe(`/meetings/${encodeURIComponent(AT)}`);
 
     const conflict = vi.fn(async () => json({ at: AT, message: "taken" }, 409));
     const error = await new ShopClient({ baseUrl: "http://x", fetch: conflict }).remove(at).catch((e: unknown) => e);
@@ -97,9 +101,13 @@ function toText(value: unknown): string {
 
   it("keeps the raw error body when it fails to decode, instead of throwing or becoming undefined", async () => {
     const { outputs } = await nextjs(flat, dates).compile(spec);
-    const { ShopClient, ShopError } = await import(pathToFileURL(join(write("flat-bad-error", outputs), "client.ts")).href);
+    const { ShopClient, ShopError } = await import(
+      pathToFileURL(join(write("flat-bad-error", outputs), "client.ts")).href
+    );
     const bad = vi.fn(async () => json({ at: "not-a-date", message: "taken" }, 409));
-    const error = await new ShopClient({ baseUrl: "http://x", fetch: bad }).remove(new Date(AT)).catch((e: unknown) => e);
+    const error = await new ShopClient({ baseUrl: "http://x", fetch: bad })
+      .remove(new Date(AT))
+      .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ShopError);
     expect((error as { body: unknown }).body).toEqual({ at: "not-a-date", message: "taken" });
   });
@@ -128,11 +136,12 @@ function toText(value: unknown): string {
     expect(outputs["client.ts"]).toContain(
       '(response, state) => decodeEvents(response.body, [{ event: "tick", data: "json" }], state));',
     );
-    expect(outputs["client.ts"]).toContain(
-      "z.lazy(() => TicksSchema).parse(",
-    );
+    expect(outputs["client.ts"]).toContain("z.lazy(() => TicksSchema).parse(");
     const { FeedClient } = await import(pathToFileURL(join(write("sse", outputs), "client.ts")).href);
-    const fetch = vi.fn(async () => new Response(`event: tick\ndata: {"at":"${AT}"}\n\n`, { headers: { "content-type": "text/event-stream" } }));
+    const fetch = vi.fn(
+      async () =>
+        new Response(`event: tick\ndata: {"at":"${AT}"}\n\n`, { headers: { "content-type": "text/event-stream" } }),
+    );
     const events = [];
     for await (const event of new FeedClient({ baseUrl: "http://x", fetch }).ticks()) events.push(event);
     expect(events).toEqual([{ event: "tick", data: { at: new Date(AT) } }]);

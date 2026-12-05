@@ -62,7 +62,7 @@ export function routeVariants(pieces: readonly TemplatePathPiece[]): RoutePiece[
       if (piece.kind === "literal" && prev?.kind === "literal") prev.text += piece.text;
       else merged.push({ ...piece });
     }
-    for (const piece of merged) if (piece.kind === "literal") piece.text = piece.text.replace(/\/{2,}/g, "/");
+    for (const piece of merged) if (piece.kind === "literal") piece.text = piece.text.replaceAll(/\/{2,}/g, "/");
     if (merged.length === 0) merged.push({ kind: "literal", text: "/" });
     return merged;
   });
@@ -75,7 +75,7 @@ function segmentRanks(pieces: readonly RoutePiece[]): { text: string; rank: numb
   ];
   for (const piece of pieces) {
     if (piece.kind === "param") {
-      const last = segments[segments.length - 1]!;
+      const last = segments[segments.length - 1];
       last.text += "{}";
       last.param = true;
       last.catchAll ||= piece.catchAll;
@@ -83,7 +83,7 @@ function segmentRanks(pieces: readonly RoutePiece[]): { text: string; rank: numb
     }
     piece.text.split("/").forEach((chunk, i) => {
       if (i > 0) segments.push({ text: "", literal: false, param: false, catchAll: false });
-      const last = segments[segments.length - 1]!;
+      const last = segments[segments.length - 1];
       last.text += chunk;
       if (chunk) last.literal = true;
     });
@@ -101,11 +101,11 @@ export function compareRoutes(a: readonly RoutePiece[], b: readonly RoutePiece[]
   const x = segmentRanks(a);
   const y = segmentRanks(b);
   for (let i = 0; i < Math.min(x.length, y.length); i++) {
-    if (x[i]!.text === y[i]!.text && x[i]!.rank === y[i]!.rank) continue;
-    const diff = x[i]!.rank - y[i]!.rank;
+    if (x[i].text === y[i].text && x[i].rank === y[i].rank) continue;
+    const diff = x[i].rank - y[i].rank;
     if (diff !== 0) return diff;
-    if (x[i]!.rank === 1) {
-      const longer = y[i]!.text.indexOf("{}") - x[i]!.text.indexOf("{}") || y[i]!.text.length - x[i]!.text.length;
+    if (x[i].rank === 1) {
+      const longer = y[i].text.indexOf("{}") - x[i].text.indexOf("{}") || y[i].text.length - x[i].text.length;
       if (longer !== 0) return longer;
     }
     break;
@@ -118,7 +118,7 @@ export function compareRoutes(a: readonly RoutePiece[], b: readonly RoutePiece[]
 export function sortRoutes<T extends { route: readonly RoutePiece[] }>(routes: readonly T[]): T[] {
   return routes
     .map((entry, index) => ({ entry, index }))
-    .sort((a, b) => compareRoutes(a.entry.route, b.entry.route) || a.index - b.index)
+    .toSorted((a, b) => compareRoutes(a.entry.route, b.entry.route) || a.index - b.index)
     .map(({ entry }) => entry);
 }
 
@@ -137,7 +137,7 @@ export interface NegotiableOperation {
 }
 
 function normalizeMediaType(type: string | null): string {
-  return type === null ? "" : type.split(";")[0]!.trim().toLowerCase();
+  return type === null ? "" : type.split(";")[0].trim().toLowerCase();
 }
 
 function disjointMediaTypes(a: (string | null)[], b: (string | null)[]): boolean {

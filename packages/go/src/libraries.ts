@@ -11,10 +11,14 @@ export interface GoModuleRequirement {
 export const GO_LIBRARIES: Record<string, GoModuleRequirement> = {
   "github.com/shopspring/decimal": { module: "github.com/shopspring/decimal", version: "v1.4.0" },
   "github.com/google/uuid": { module: "github.com/google/uuid", version: "v1.6.0" },
-  "github.com/golang-sql/civil": { module: "github.com/golang-sql/civil", version: "v0.0.0-20220223132316-b832511892a9" },
+  "github.com/golang-sql/civil": {
+    module: "github.com/golang-sql/civil",
+    version: "v0.0.0-20220223132316-b832511892a9",
+  },
   "github.com/coder/websocket": { module: "github.com/coder/websocket", version: "v1.8.15" },
   "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp": {
-    module: "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp", version: "v0.72.0",
+    module: "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",
+    version: "v0.72.0",
   },
 };
 
@@ -29,5 +33,5 @@ export function libraryRequirements(imports: Iterable<string>): GoModuleRequirem
     const library = GO_LIBRARIES[path];
     if (library) modules.set(library.module, library);
   }
-  return [...modules.values()].sort((a, b) => a.module.localeCompare(b.module));
+  return [...modules.values()].toSorted((a, b) => a.module.localeCompare(b.module));
 }

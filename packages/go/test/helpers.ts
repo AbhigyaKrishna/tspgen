@@ -11,14 +11,21 @@ export function runGo(outputs: Record<string, string>, tests: Record<string, str
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, content);
     }
-    const modules = Object.keys(outputs).filter((path) => path.endsWith("/go.mod")).map(dirname);
-    writeFileSync(join(directory, "go.work"), `go 1.27\n\nuse (\n${modules.map((path) => `./${path}`).join("\n")}\n)\n`);
+    const modules = Object.keys(outputs)
+      .filter((path) => path.endsWith("/go.mod"))
+      .map(dirname);
+    writeFileSync(
+      join(directory, "go.work"),
+      `go 1.27\n\nuse (\n${modules.map((path) => `./${path}`).join("\n")}\n)\n`,
+    );
     for (const module of modules) {
       try {
         execFileSync("go", ["test", "./..."], {
           cwd: join(directory, module),
           env: { ...process.env, GOWORK: join(directory, "go.work"), GOTOOLCHAIN: "local" },
-          encoding: "utf8", stdio: "pipe", timeout: 150000,
+          encoding: "utf8",
+          stdio: "pipe",
+          timeout: 150000,
         });
       } catch (error) {
         const failure = error as Error & { stdout?: string; stderr?: string };

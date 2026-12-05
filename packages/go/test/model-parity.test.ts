@@ -1,12 +1,14 @@
-import { createTester } from "@typespec/compiler/testing";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
   libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
-}).importLibraries().using("Http");
+})
+  .importLibraries()
+  .using("Http");
 const module = "example.com/parity/models";
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
 const clientTarget = resolve(import.meta.dirname, "../../go-nethttp-client/dist/index.js");
@@ -15,7 +17,8 @@ const targets = [
   { [clientTarget]: { module: "example.com/parity/client" } },
   { [serverTarget]: { module: "example.com/parity/server" } },
 ];
-const emit = (options: Record<string, unknown> = {}) => Tester.emit("@abhigyakrishna/tspgen-go", { module, ...options });
+const emit = (options: Record<string, unknown> = {}) =>
+  Tester.emit("@abhigyakrishna/tspgen-go", { module, ...options });
 
 describe("Go model parity: tuples, mixed enums, string encodings", () => {
   it("declares tuple structs, mixed enums and string-encoded scalar types", async () => {
@@ -67,7 +70,9 @@ describe("Go model parity: tuples, mixed enums, string encodings", () => {
       model M { c: Clash; }
       @get op read(): M;
     `);
-    expect(diagnostics.some((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-type" && d.message.includes("share"))).toBe(true);
+    expect(
+      diagnostics.some((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-type" && d.message.includes("share")),
+    ).toBe(true);
   });
 });
 
@@ -98,7 +103,9 @@ describe("Go optional presence (features.optional-presence)", () => {
 
   it("requires Go 1.24 and reserves runtime names", async () => {
     const [, old] = await emit({ features: { "optional-presence": true } }).compileAndDiagnose(fixture("presence.tsp"));
-    expect(old.some((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-type" && d.message.includes("1.24"))).toBe(true);
+    expect(old.some((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-type" && d.message.includes("1.24"))).toBe(
+      true,
+    );
     const [, clash] = await emit(presence).compileAndDiagnose(`
       @service namespace S;
       model Optional { name?: string | null; }
@@ -110,7 +117,9 @@ describe("Go optional presence (features.optional-presence)", () => {
 
 describe("Go lifecycle payloads (features.lifecycle-models)", () => {
   it("generates read/create/update projections used by client and server", async () => {
-    const { outputs } = await emit({ features: { "lifecycle-models": true }, targets }).compile(fixture("lifecycle.tsp"));
+    const { outputs } = await emit({ features: { "lifecycle-models": true }, targets }).compile(
+      fixture("lifecycle.tsp"),
+    );
     const models = outputs["models/models.go"];
     expect(models).toMatch(/type UserCreate struct \{[^}]*Password string/);
     expect(models).toMatch(/type UserUpdate struct \{[^}]*Nested \*UserUpdate/);

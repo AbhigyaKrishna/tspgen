@@ -59,7 +59,7 @@ export async function loadVersioning(program: Program): Promise<LoadedVersioning
   if (!typespec?.namespaces.has("Versioning")) return { failed: false };
   try {
     const versioning = (await import("@typespec/versioning")) as unknown as VersioningApi;
-    return { versioning: { getVersioningMutators: versioning.getVersioningMutators }, failed: false };
+    return { versioning: { getVersioningMutators: (p, ns) => versioning.getVersioningMutators(p, ns) }, failed: false };
   } catch (error) {
     reportDiagnostic(program, {
       code: "module-load-failed",
@@ -126,7 +126,11 @@ export function resolveServices(
         format: {
           version: version ?? "",
           service: getNamespaceFullName(ns),
-          versions: snapshots.map((s) => (s.version.name === s.version.value ? s.version.name : `${s.version.name} ("${s.version.value}")`)).join(", "),
+          versions: snapshots
+            .map((s) =>
+              s.version.name === s.version.value ? s.version.name : `${s.version.name} ("${s.version.value}")`,
+            )
+            .join(", "),
         },
         target: ns,
       });
@@ -149,27 +153,34 @@ export function resolveServices(
  * version has (e.g. `@maxLength` on a property whose type is `int32` at that version) is reported.
  */
 function mutate(program: Program, mutator: unsafe_MutatorWithNamespace, ns: Namespace): Namespace {
-  const { reportDiagnostic, reportDiagnostics } = program;
+  const originalReportDiagnostic = program.reportDiagnostic.bind(program);
+  const originalReportDiagnostics = program.reportDiagnostics.bind(program);
   const reported = new Set(program.diagnostics.map(diagnosticKey));
   const report = (diagnostic: Diagnostic) => {
     const key = diagnosticKey(diagnostic);
     if (reported.has(key)) return;
     reported.add(key);
-    reportDiagnostic(diagnostic);
+    originalReportDiagnostic(diagnostic);
   };
   program.reportDiagnostic = report;
   program.reportDiagnostics = (diagnostics) => diagnostics.forEach(report);
   try {
     return unsafe_mutateSubgraphWithNamespace(program, [mutator], ns).type as Namespace;
   } finally {
-    program.reportDiagnostic = reportDiagnostic;
-    program.reportDiagnostics = reportDiagnostics;
+    program.reportDiagnostic = originalReportDiagnostic;
+    program.reportDiagnostics = originalReportDiagnostics;
   }
 }
 
 function diagnosticKey(diagnostic: Diagnostic): string {
   const location = getSourceLocation(diagnostic.target);
-  return [diagnostic.code, diagnostic.message, location?.file.path ?? "", location?.pos ?? "", location?.end ?? ""].join("\0");
+  return [
+    diagnostic.code,
+    diagnostic.message,
+    location?.file.path ?? "",
+    location?.pos ?? "",
+    location?.end ?? "",
+  ].join("\0");
 }
 
 function warnUnusedVersion(program: Program, version: string | undefined, anyVersioned: boolean): void {

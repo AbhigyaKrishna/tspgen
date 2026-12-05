@@ -19,12 +19,16 @@ describe("XML bodies", () => {
     const support = outputs[`${DIR}/xml/XmlSupport.kt`];
     expect(support).toContain("package com.acme.models.xml\n");
     expect(support).toContain('XmlName("Id")');
-    expect(support).toContain("XmlArray(XmlName(\"string\")");
+    expect(support).toContain('XmlArray(XmlName("string")');
     expect(support).toContain("override fun startDTD(");
   });
 
   it("emits nothing for JSON specs", async () => {
-    const { outputs } = await emitter().compile(xml.replaceAll("application/xml\"; @body", "application/json\"; @body").replaceAll("application/xml\", @body", "application/json\", @body"));
+    const { outputs } = await emitter().compile(
+      xml
+        .replaceAll('application/xml"; @body', 'application/json"; @body')
+        .replaceAll('application/xml", @body', 'application/json", @body'),
+    );
     expect(Object.keys(outputs).filter((f) => f.includes("Xml"))).toEqual([]);
   });
 
@@ -76,7 +80,11 @@ describe("features.package-files", () => {
   const spec = "@service namespace S; @get op read(): string;";
 
   it("emits a publishable Gradle build and a README", async () => {
-    const { outputs } = await emitter({ "package-name": "com.shop:shop-api", "package-version": "2.3.4", features: { "package-files": true } }).compile(spec);
+    const { outputs } = await emitter({
+      "package-name": "com.shop:shop-api",
+      "package-version": "2.3.4",
+      features: { "package-files": true },
+    }).compile(spec);
     const build = outputs["build.gradle.kts"];
     expect(build).toContain('group = "com.shop"\nversion = "2.3.4"\n');
     expect(build).toContain('artifactId = "shop-api"');

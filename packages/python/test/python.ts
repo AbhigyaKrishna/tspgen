@@ -21,7 +21,10 @@ export function pythonInterpreter(): string | undefined {
   const python = join(VENV, "bin/python");
   try {
     if (!existsSync(python)) execFileSync("uv", ["venv", "-q", VENV, "-p", "3.13"], { stdio: "pipe" });
-    execFileSync("uv", ["pip", "install", "-q", ...REQUIREMENTS], { stdio: "pipe", env: { ...process.env, VIRTUAL_ENV: VENV } });
+    execFileSync("uv", ["pip", "install", "-q", ...REQUIREMENTS], {
+      stdio: "pipe",
+      env: { ...process.env, VIRTUAL_ENV: VENV },
+    });
     execFileSync(python, ["-c", "import pydantic, fastapi, django, httpx"], { stdio: "pipe" });
     return (cached = python);
   } catch {
@@ -43,7 +46,12 @@ export function runPython(outputs: Record<string, string>, script: string, args:
     }
     for (const name of readdirSync(FIXTURES)) if (name.endsWith(".py")) cpSync(join(FIXTURES, name), join(dir, name));
     try {
-      return execFileSync(python, ["-W", "ignore", script, ...args], { cwd: dir, encoding: "utf8", stdio: "pipe", timeout: 120000 });
+      return execFileSync(python, ["-W", "ignore", script, ...args], {
+        cwd: dir,
+        encoding: "utf8",
+        stdio: "pipe",
+        timeout: 120000,
+      });
     } catch (error) {
       const failure = error as Error & { stdout?: string; stderr?: string };
       throw new Error(`${failure.message}\n${failure.stdout ?? ""}\n${failure.stderr ?? ""}`, { cause: error });

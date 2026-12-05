@@ -32,7 +32,8 @@ function write(sub: string, outputs: Record<string, string>): string {
 }
 
 const pets = (...ids: number[]) => ids.map((id) => ({ id, name: `pet${id}` }));
-const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 
 /** A stub server for the paging operations; records each request as "METHOD path?query [tenant] body". */
 function stub() {
@@ -41,10 +42,12 @@ function stub() {
     const url = new URL(String(input instanceof Request ? input.url : input));
     const q = url.searchParams;
     const tenant = new Headers(init?.headers).get("x-tenant");
-    const sorted = [...q].sort(([a], [b]) => a.localeCompare(b));
+    const sorted = [...q].toSorted(([a], [b]) => a.localeCompare(b));
     const search = sorted.length > 0 ? `?${new URLSearchParams(sorted).toString()}` : "";
-    const body = typeof init?.body === "string" ? JSON.parse(init.body) as { token?: string } : undefined;
-    calls.push(`${init?.method ?? "GET"} ${url.pathname}${search}${tenant ? ` [${tenant}]` : ""}${body ? ` ${JSON.stringify(body)}` : ""}`);
+    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { token?: string }) : undefined;
+    calls.push(
+      `${init?.method ?? "GET"} ${url.pathname}${search}${tenant ? ` [${tenant}]` : ""}${body ? ` ${JSON.stringify(body)}` : ""}`,
+    );
     switch (url.pathname) {
       case "/api/pets/links":
         return json({ items: pets(1, 2), links: { next: "pets/links2?page=2" } });
@@ -86,22 +89,32 @@ const ids = (items: { id: number }[]) => items.map((p) => p.id);
 describe("paging helpers (emitted source)", () => {
   it("type-check in both styles with Effect and React Query", async () => {
     for (const target of [{}, { "client-style": "flat" }]) {
-      const { outputs } = await nextjs({ ...target, features: { effect: true } }, { features: { zod: true } }).compile(pagingSpec);
+      const { outputs } = await nextjs({ ...target, features: { effect: true } }, { features: { zod: true } }).compile(
+        pagingSpec,
+      );
       expect(typecheck(outputs, { exactOptionalPropertyTypes: true, types: ["node"] })).toBe("");
     }
   }, 300_000);
 
   it("adds Pages/Items Effect streams and useInfinite hooks", async () => {
     const grouped = (await nextjs({ features: { effect: true } }).compile(pagingSpec)).outputs;
-    expect(grouped["client/effect.ts"]).toContain("listByTokenPages: streamMethod(client.pets.listByTokenPages.bind(client.pets), 1),");
-    expect(grouped["client/effect.ts"]).toContain("listByTokenItems: streamMethod(client.pets.listByTokenItems.bind(client.pets), 1),");
+    expect(grouped["client/effect.ts"]).toContain(
+      "listByTokenPages: streamMethod(client.pets.listByTokenPages.bind(client.pets), 1),",
+    );
+    expect(grouped["client/effect.ts"]).toContain(
+      "listByTokenItems: streamMethod(client.pets.listByTokenItems.bind(client.pets), 1),",
+    );
     expect(grouped["client/react-query/hooks.ts"]).toContain("export function useInfinitePetsListByToken(");
     expect(grouped["client/react-query/hooks.ts"]).toContain("initialPageParam: params.token,");
-    expect(grouped["client/core.ts"]).toContain("spec.link ? resolveLink(config.baseUrl, spec.path) : resolveUrl(config.baseUrl, spec.path)");
+    expect(grouped["client/core.ts"]).toContain(
+      "spec.link ? resolveLink(config.baseUrl, spec.path) : resolveUrl(config.baseUrl, spec.path)",
+    );
     const flat = (await nextjs({ "client-style": "flat" }).compile(pagingSpec)).outputs;
     expect(flat["hooks.ts"]).toContain("export function useInfiniteListByOffset(");
     expect(flat["hooks.ts"]).toContain("initialPageParam: vars.query?.offset ?? 0,");
-    expect(flat["client.ts"]).toContain("async *listByIndexPages(query: { page?: number } = {}, init?: RequestOptions): AsyncGenerator<ListByIndexResponse, void, undefined> {");
+    expect(flat["client.ts"]).toContain(
+      "async *listByIndexPages(query: { page?: number } = {}, init?: RequestOptions): AsyncGenerator<ListByIndexResponse, void, undefined> {",
+    );
     expect(flat["client.ts"]).toContain("function resolvePageLink(baseUrl: string, link: string): string {");
   });
 
@@ -116,15 +129,27 @@ describe("paging helpers (emitted source)", () => {
 describe("paging helpers (runtime)", () => {
   for (const style of ["grouped", "flat"] as const) {
     it(`follows links, tokens, offsets and page indexes (${style})`, async () => {
-      const target = style === "flat" ? { "client-style": "flat", features: { "react-query": false } } : { features: { "react-query": false, "server-actions": false } };
+      const target =
+        style === "flat"
+          ? { "client-style": "flat", features: { "react-query": false } }
+          : { features: { "react-query": false, "server-actions": false } };
       const { outputs } = await nextjs(target).compile(pagingSpec);
       const root = write(style, outputs);
       const module = await import(pathToFileURL(join(root, style === "flat" ? "client.ts" : "client/index.ts")).href);
       const { calls, fetch } = stub();
-      const client = style === "flat" ? new module.SClient({ baseUrl: "http://x/api", fetch }) : module.createSClient({ baseUrl: "http://x/api", fetch }).pets;
+      const client =
+        style === "flat"
+          ? new module.SClient({ baseUrl: "http://x/api", fetch })
+          : module.createSClient({ baseUrl: "http://x/api", fetch }).pets;
       const flat = style === "flat";
 
-      expect(ids(await collect(flat ? client.listByLinkItems({}, { "x-tenant": "t" }) : client.listByLinkItems({ tenant: "t" })))).toEqual([1, 2, 3, 4]);
+      expect(
+        ids(
+          await collect(
+            flat ? client.listByLinkItems({}, { "x-tenant": "t" }) : client.listByLinkItems({ tenant: "t" }),
+          ),
+        ),
+      ).toEqual([1, 2, 3, 4]);
       expect(calls.splice(0)).toEqual([
         "GET /api/pets/links [t]",
         "GET /api/pets/links2?page=2 [t]",
@@ -133,19 +158,38 @@ describe("paging helpers (runtime)", () => {
 
       const pages: { pets: { id: number }[] }[] = await collect(client.listByTokenPages({ limit: 1 }));
       expect(pages.map((p) => ids(p.pets))).toEqual([[1], [2], [3]]);
-      expect(calls.splice(0)).toEqual(["GET /api/pets/tokens?limit=1", "GET /api/pets/tokens?limit=1&token=t1", "GET /api/pets/tokens?limit=1&token=t2"]);
+      expect(calls.splice(0)).toEqual([
+        "GET /api/pets/tokens?limit=1",
+        "GET /api/pets/tokens?limit=1&token=t1",
+        "GET /api/pets/tokens?limit=1&token=t2",
+      ]);
 
-      await expect(collect(client.listByTokenItems({ token: "loop" }))).rejects.toThrow("listByToken returned the continuation token loop twice");
+      await expect(collect(client.listByTokenItems({ token: "loop" }))).rejects.toThrow(
+        "listByToken returned the continuation token loop twice",
+      );
       calls.splice(0);
 
       expect(ids(await collect(client.listByOffsetItems({ limit: 2 })))).toEqual([1, 2, 3, 4, 5]);
-      expect(calls.splice(0)).toEqual(["GET /api/pets/offset?limit=2&offset=0", "GET /api/pets/offset?limit=2&offset=2", "GET /api/pets/offset?limit=2&offset=4"]);
+      expect(calls.splice(0)).toEqual([
+        "GET /api/pets/offset?limit=2&offset=0",
+        "GET /api/pets/offset?limit=2&offset=2",
+        "GET /api/pets/offset?limit=2&offset=4",
+      ]);
 
       expect(ids(await collect(client.listByIndexItems()))).toEqual([0, 1, 10, 11]);
-      expect(calls.splice(0)).toEqual(["GET /api/pets/index?page=0", "GET /api/pets/index?page=1", "GET /api/pets/index?page=2"]);
+      expect(calls.splice(0)).toEqual([
+        "GET /api/pets/index?page=0",
+        "GET /api/pets/index?page=1",
+        "GET /api/pets/index?page=2",
+      ]);
 
-      expect(ids(await collect(flat ? client.searchItems({ query: "q" }) : client.searchItems({ body: { query: "q" } })))).toEqual([1, 2]);
-      expect(calls.splice(0)).toEqual(['POST /api/pets/search {"query":"q"}', 'POST /api/pets/search {"query":"q","token":"s1"}']);
+      expect(
+        ids(await collect(flat ? client.searchItems({ query: "q" }) : client.searchItems({ body: { query: "q" } }))),
+      ).toEqual([1, 2]);
+      expect(calls.splice(0)).toEqual([
+        'POST /api/pets/search {"query":"q"}',
+        'POST /api/pets/search {"query":"q","token":"s1"}',
+      ]);
     }, 300_000);
   }
 });

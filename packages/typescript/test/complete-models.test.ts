@@ -85,7 +85,16 @@ describe("wire encodings", () => {
 }`);
     expect(tsc(outputs)).toBe("");
     const { EventSchema, EventEffectSchema } = await load(outputs, "types.ts");
-    const value = { httpDate: "Sun, 06 Nov 1994 08:49:37 GMT", epoch: 784111777, ttl: 30, delay: 1.5, token: "a-_b", flag: "true", ratio: "0.5", tags: "a|b" };
+    const value = {
+      httpDate: "Sun, 06 Nov 1994 08:49:37 GMT",
+      epoch: 784111777,
+      ttl: 30,
+      delay: 1.5,
+      token: "a-_b",
+      flag: "true",
+      ratio: "0.5",
+      tags: "a|b",
+    };
     expect(EventSchema.parse(value)).toEqual(value);
     expect(EventSchema.safeParse({ ...value, ttl: 1.5 }).success).toBe(false);
     expect(EventSchema.safeParse({ ...value, flag: "yes" }).success).toBe(false);

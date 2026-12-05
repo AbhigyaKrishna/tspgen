@@ -22,7 +22,10 @@ export function routePath(route: RoutePiece[]): string {
 export function openApiResponses(op: PyOperation): string {
   const entries = op.responses
     .filter((r) => typeof r.statusCodes === "number" && r.body?.kind === "json")
-    .map((r) => `${r.statusExpr}: {"model": ${r.body!.annotation}${r.description ? `, "description": ${JSON.stringify(r.description)}` : ""}}`);
+    .map(
+      (r) =>
+        `${r.statusExpr}: {"model": ${r.body!.annotation}${r.description ? `, "description": ${JSON.stringify(r.description)}` : ""}}`,
+    );
   return `{${entries.join(", ")}}`;
 }
 

@@ -93,10 +93,10 @@ function withFeatures(schema: object | undefined, features: object): object {
  * target, not a fresh one built by `withFeatures` each time (which would throw "schema with key or id already
  * exists" for a target whose `optionsSchema` declares `$id`, and would otherwise leak one cache entry per call).
  */
-const schemaCache = new WeakMap<Target<unknown>, object | undefined>();
+const schemaCache = new WeakMap<Target, object | undefined>();
 function targetSchema<L>(target: Target<L>): object | undefined {
   if (!target.features) return target.optionsSchema;
-  const key = target as Target<unknown>;
+  const key = target as Target;
   if (!schemaCache.has(key)) schemaCache.set(key, withFeatures(target.optionsSchema, target.features.schema));
   return schemaCache.get(key);
 }

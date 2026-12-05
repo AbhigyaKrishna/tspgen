@@ -33,7 +33,8 @@ describe("next.js react-query and server actions", () => {
         @head @route("/{id}") exists(@path id: string): void;
       }`;
     const { outputs } = await nextjs({ features: { "server-actions": false } }).compile(spec);
-    expect(outputs["client/react-query/queries.ts"]).toContain(`    exists: (client: SApiClient, params: NsExistsParams) =>
+    expect(outputs["client/react-query/queries.ts"])
+      .toContain(`    exists: (client: SApiClient, params: NsExistsParams) =>
       queryOptions({
         queryKey: sKeys.ns.exists(params),
         queryFn: async ({ signal }) => {
@@ -69,7 +70,8 @@ describe("next.js react-query and server actions", () => {
     const { outputs } = await nextjs({}, { features: { zod: true } }).compile(petSpec);
     const actions = outputs["client/actions/pets.ts"];
     expect(actions.split("\n")[1]).toBe(`"use server";`);
-    expect(actions).toContain(`export async function petsCreateAction(params: PetsCreateParams): Promise<ActionResult<CreateResult>> {
+    expect(actions)
+      .toContain(`export async function petsCreateAction(params: PetsCreateParams): Promise<ActionResult<CreateResult>> {
   const parsed = PetsCreateParamsSchema.safeParse(withoutUndefined(params));
   if (!parsed.success) return { ok: false, status: 400, error: { issues: parsed.error.issues } };
   return runAction(() => petStoreServerClient().pets.create(parsed.data));
@@ -78,11 +80,15 @@ describe("next.js react-query and server actions", () => {
     expect(outputs["client/core.ts"]).toContain("export function withoutUndefined(value: unknown): unknown {");
     expect(actions).not.toContain("petsGetAction");
     expect(outputs["client/actions/petStore.ts"]).toBeUndefined();
-    expect(outputs["client/actions/server-client.ts"]).toContain("const baseUrl = overrides.baseUrl ?? process.env[\"API_BASE_URL\"];");
+    expect(outputs["client/actions/server-client.ts"]).toContain(
+      'const baseUrl = overrides.baseUrl ?? process.env["API_BASE_URL"];',
+    );
   });
 
   it("respects feature toggles and base-url-env", async () => {
-    const { outputs } = await nextjs({ features: { "react-query": false }, "base-url-env": "PETS_URL" }).compile(petSpec);
+    const { outputs } = await nextjs({ features: { "react-query": false }, "base-url-env": "PETS_URL" }).compile(
+      petSpec,
+    );
     expect(Object.keys(outputs).some((k) => k.includes("react-query"))).toBe(false);
     expect(outputs["client/actions/server-client.ts"]).toContain("process.env.PETS_URL");
   });
@@ -92,7 +98,10 @@ describe("next.js react-query and server actions", () => {
       @service namespace S;
       @route("/notes") @post op addNote(@header contentType: "text/plain", @body note: string): void;
     `);
-    expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-ts-nextjs-client/non-json-body", severity: "warning" });
+    expectDiagnostics(diagnostics, {
+      code: "@abhigyakrishna/tspgen-ts-nextjs-client/non-json-body",
+      severity: "warning",
+    });
     expect(outputs["client/s.ts"]).toContain("async addNote(");
     expect(outputs["client/actions/s.ts"]).toBeUndefined();
   });
@@ -100,7 +109,9 @@ describe("next.js react-query and server actions", () => {
   it("type-checks with react-query and server actions, with and without zod", async () => {
     for (const zod of [false, true]) {
       const { outputs } = await nextjs({}, { features: { zod } }).compile(petSpec);
-      expect(typecheck({ ...outputs, "env.d.ts": "declare const process: { env: Record<string, string | undefined> };\n" })).toBe("");
+      expect(
+        typecheck({ ...outputs, "env.d.ts": "declare const process: { env: Record<string, string | undefined> };\n" }),
+      ).toBe("");
     }
   });
 });

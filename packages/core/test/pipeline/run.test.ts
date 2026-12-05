@@ -1,8 +1,8 @@
-import { resolvePath } from "@typespec/compiler";
-import { expectDiagnostics, resolveVirtualPath } from "@typespec/compiler/testing";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { resolvePath } from "@typespec/compiler";
+import { expectDiagnostics, resolveVirtualPath, createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import {
   definePlugin,
@@ -12,7 +12,6 @@ import {
   type ModelIR,
   type Target,
 } from "../../src/index.js";
-import { createTester } from "@typespec/compiler/testing";
 import { Tester } from "../tester.js";
 
 function dirWith(files: Record<string, string>): string {
@@ -91,7 +90,13 @@ describe("runPipeline", () => {
     `);
     const out = resolveVirtualPath("out");
     const run = (version: string) =>
-      runPipeline({ program, outputDir: out, language, targets: [{ target, options: {} }], emitterOptions: { version } });
+      runPipeline({
+        program,
+        outputDir: out,
+        language,
+        targets: [{ target, options: {} }],
+        emitterOptions: { version },
+      });
     await run("v1");
     const manifest = (await program.host.readFile(resolvePath(out, ".generated-manifest.json"))).text;
     await run("v9");
@@ -148,7 +153,13 @@ describe("runPipeline", () => {
         return [];
       },
     };
-    await runPipeline({ program, outputDir: resolveVirtualPath("out"), language, targets: [{ target: probe, options: {} }], templateDir });
+    await runPipeline({
+      program,
+      outputDir: resolveVirtualPath("out"),
+      language,
+      targets: [{ target: probe, options: {} }],
+      templateDir,
+    });
     expect(seen).toEqual({ model: join(templateDir, "fake/model.eta"), missing: undefined });
   });
 
@@ -163,11 +174,19 @@ describe("runPipeline", () => {
 
   it("reports duplicate output paths", async () => {
     const { program } = await Tester.compile(spec);
-    const dup: Target<FakeIR> = { ...target, files: () => [
-      { path: "a.txt", template: "fake/model", data: { model: { name: "A" } } },
-      { path: "a.txt", template: "fake/model", data: { model: { name: "B" } } },
-    ] };
-    await runPipeline({ program, outputDir: resolveVirtualPath("out"), language, targets: [{ target: dup, options: {} }] });
+    const dup: Target<FakeIR> = {
+      ...target,
+      files: () => [
+        { path: "a.txt", template: "fake/model", data: { model: { name: "A" } } },
+        { path: "a.txt", template: "fake/model", data: { model: { name: "B" } } },
+      ],
+    };
+    await runPipeline({
+      program,
+      outputDir: resolveVirtualPath("out"),
+      language,
+      targets: [{ target: dup, options: {} }],
+    });
     expectDiagnostics(program.diagnostics, { code: "@abhigyakrishna/tspgen-core/duplicate-file" });
   });
 
@@ -189,7 +208,10 @@ describe("runPipeline", () => {
       program,
       outputDir: out,
       language,
-      targets: [{ target, options: {} }, { target: server, options: {}, outputDir: serverDir }],
+      targets: [
+        { target, options: {} },
+        { target: server, options: {}, outputDir: serverDir },
+      ],
     });
     expect(seen).toEqual({ outputDir: serverDir, modelsOutputDir: out });
     expect((await program.host.readFile(resolvePath(serverDir, "server/Routes.txt"))).text).toBe("model Routes");
@@ -210,7 +232,15 @@ describe("runPipeline", () => {
       files: () => [{ path: "server/R.txt", template: "fake/model", data: { model: { name: "R" } } }],
     };
     const run = (dir: string) =>
-      runPipeline({ program, outputDir: out, language, targets: [{ target, options: {} }, { target: server, options: {}, outputDir: dir }] });
+      runPipeline({
+        program,
+        outputDir: out,
+        language,
+        targets: [
+          { target, options: {} },
+          { target: server, options: {}, outputDir: dir },
+        ],
+      });
     const x = resolveVirtualPath("x");
     const y = resolveVirtualPath("y");
     await run(x);
@@ -233,7 +263,10 @@ describe("runPipeline", () => {
       program,
       outputDir: out,
       language,
-      targets: [{ target, options: {}, outputDir: `${out}/` }, { target: server, options: {} }],
+      targets: [
+        { target, options: {}, outputDir: `${out}/` },
+        { target: server, options: {} },
+      ],
     });
     expect((await program.host.readFile(resolvePath(out, "server/R.txt"))).text).toBe("model R");
     const manifest = JSON.parse((await program.host.readFile(resolvePath(out, ".generated-manifest.json"))).text);
@@ -248,15 +281,29 @@ describe("runPipeline", () => {
       program,
       outputDir: resolveVirtualPath("out"),
       language,
-      targets: [{ target, options: {} }, { target: other, options: {}, outputDir: resolveVirtualPath("elsewhere") }],
+      targets: [
+        { target, options: {} },
+        { target: other, options: {}, outputDir: resolveVirtualPath("elsewhere") },
+      ],
     });
     expect(program.diagnostics).toEqual([]);
   });
 
   it("reports plugin failures with the plugin name", async () => {
     const { program } = await Tester.compile(spec);
-    const bad = definePlugin<FakeIR>({ name: "bad", transformIR() { throw new Error("boom"); } });
-    await runPipeline({ program, outputDir: resolveVirtualPath("out"), language, targets: [{ target, options: {} }], plugins: [bad] });
+    const bad = definePlugin<FakeIR>({
+      name: "bad",
+      transformIR() {
+        throw new Error("boom");
+      },
+    });
+    await runPipeline({
+      program,
+      outputDir: resolveVirtualPath("out"),
+      language,
+      targets: [{ target, options: {} }],
+      plugins: [bad],
+    });
     expectDiagnostics(program.diagnostics, {
       code: "@abhigyakrishna/tspgen-core/plugin-failed",
       message: "Plugin 'bad' failed during transformIR: boom",

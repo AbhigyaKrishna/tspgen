@@ -20,7 +20,7 @@ const spec = `
 const MODELS = "models/com/acme/models";
 
 describe("kotlin: uuid", () => {
-  it("keeps @format(\"uuid\") scalars as String by default", async () => {
+  it('keeps @format("uuid") scalars as String by default', async () => {
     const { outputs } = await emitter().compile(spec);
     expect(outputs[`${MODELS}/Member.kt`]).toContain("    val id: String,\n");
     expect(outputs[`${MODELS}/Member.kt`]).not.toContain("UUID");
@@ -36,7 +36,9 @@ describe("kotlin: uuid", () => {
     expect(member).toContain("    val manager: OptionalValue<UUID?> = OptionalValue.Absent,\n");
     expect(member).toContain("    val reports: List<UUID>,\n");
     expect(member).toContain("    val byName: Map<String, UUID>,\n");
-    expect(member).toContain('    val team: UUID = java.util.UUID.fromString("6f1c1a0e-2b6d-4c55-9b8e-0d3c4b1e2f70"),\n');
+    expect(member).toContain(
+      '    val team: UUID = java.util.UUID.fromString("6f1c1a0e-2b6d-4c55-9b8e-0d3c4b1e2f70"),\n',
+    );
     const serializers = outputs[`${MODELS}/ModelSerializers.kt`];
     expect(serializers).toContain("object UUIDSerializer : KSerializer<UUID> {");
     expect(serializers).toContain("if (!uuid.toString().equals(text, ignoreCase = true)) throw SerializationException");
@@ -69,7 +71,9 @@ describe("kotlin: uuid", () => {
   it("qualifies the class a same-named value class wraps", async () => {
     const { outputs } = await emitter({ uuid: "kotlin", "scalar-style": "value-class" }).compile(spec);
     expect(outputs[`${MODELS}/Uuid.kt`]).toContain("value class Uuid(val value: kotlin.uuid.Uuid)");
-    expect(outputs[`${MODELS}/Member.kt`]).toContain('    val team: Uuid = Uuid(kotlin.uuid.Uuid.parse("6f1c1a0e-2b6d-4c55-9b8e-0d3c4b1e2f70")),\n');
+    expect(outputs[`${MODELS}/Member.kt`]).toContain(
+      '    val team: Uuid = Uuid(kotlin.uuid.Uuid.parse("6f1c1a0e-2b6d-4c55-9b8e-0d3c4b1e2f70")),\n',
+    );
   });
 
   it("uuid: java typealiases need the generated serializer", async () => {

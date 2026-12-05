@@ -1,15 +1,21 @@
-import { apiVersionConstants, type ApiIR, type ResolvedFeatures, type TypeIR } from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
+import { apiVersionConstants, type ApiIR, type ResolvedFeatures, type TypeIR } from "@abhigyakrishna/tspgen-core";
 import { reportDiagnostic, type EnumMemberNaming } from "../lib.js";
 import { DeclarationBuilder } from "./declarations.js";
 import type { KotlinIR, KtDecl, KtService, KtTypeUse, ScalarStyle } from "./model.js";
-import { SERIALIZED_CLASSES, serializedIn, type DateTimeMapping, type DecimalMapping, type UuidMapping } from "./type-map.js";
 import { ApiBuilder } from "./operations.js";
+import { versionSegment } from "./packages.js";
+import {
+  SERIALIZED_CLASSES,
+  serializedIn,
+  type DateTimeMapping,
+  type DecimalMapping,
+  type UuidMapping,
+} from "./type-map.js";
 import { XmlBuilder } from "./xml.js";
 
-export * from "./model.js";
+export type * from "./model.js";
 export { mappedPackage, versionSegment } from "./packages.js";
-import { versionSegment } from "./packages.js";
 
 export interface KotlinTransformOptions {
   package: string;
@@ -28,13 +34,13 @@ export interface KotlinTransformOptions {
   /** Generate the API version constants (default true). */
   apiVersion?: boolean;
   /** Resolved language features (declaration-level overrides). */
-  features?: ResolvedFeatures<string>;
+  features?: ResolvedFeatures;
   scalarStyle?: ScalarStyle;
 }
 
 export function resolveKotlinOptions(
   options: Record<string, unknown>,
-  features?: ResolvedFeatures<string>,
+  features?: ResolvedFeatures,
 ): KotlinTransformOptions {
   const naming = options.naming as { "enum-members"?: EnumMemberNaming } | undefined;
   const segment = typeof options["all-versions"] === "string" ? versionSegment(options["all-versions"]) : undefined;
@@ -44,7 +50,10 @@ export function resolveKotlinOptions(
     ...(segment ? { versionSegment: segment } : {}),
     enumMemberNaming: naming?.["enum-members"] ?? "UPPER_SNAKE",
     packages: Object.fromEntries(
-      ((options.packages as { namespace: string; package: string }[] | undefined) ?? []).map((m) => [m.namespace, qualified(m.package)]),
+      ((options.packages as { namespace: string; package: string }[] | undefined) ?? []).map((m) => [
+        m.namespace,
+        qualified(m.package),
+      ]),
     ),
     errors: options.errors === "thrown" ? "thrown" : "typed",
     validation: features?.values.validation !== false,
@@ -68,7 +77,19 @@ function withoutEmptyHierarchies(api: ApiIR): ApiIR {
     const { discriminator, ...model } = t;
     const { property } = discriminator;
     if (model.properties.some((p) => p.name === property)) return model;
-    return { ...model, properties: [{ name: property, wireName: property, type: { kind: "scalar", name: "string" }, optional: false, decorators: {} }, ...model.properties] };
+    return {
+      ...model,
+      properties: [
+        {
+          name: property,
+          wireName: property,
+          type: { kind: "scalar", name: "string" },
+          optional: false,
+          decorators: {},
+        },
+        ...model.properties,
+      ],
+    };
   });
   return changed ? { ...api, types } : api;
 }
@@ -92,7 +113,12 @@ export function transformToKotlin(program: Program, source: ApiIR, options: Kotl
   });
   const declarations = builder.build();
   const xml = new XmlBuilder(api, modelsPackage, Boolean(options.features?.values["precise-numbers"]));
-  const apiBuilder = new ApiBuilder(builder, apiPackage, { errors: options.errors, packages: options.packages }, { builder: xml, program });
+  const apiBuilder = new ApiBuilder(
+    builder,
+    apiPackage,
+    { errors: options.errors, packages: options.packages },
+    { builder: xml, program },
+  );
   const services = apiBuilder.services(api, options.package);
   const serializers = usedSerializers(declarations, services);
   if (builder.fileUsed) {
@@ -105,7 +131,11 @@ export function transformToKotlin(program: Program, source: ApiIR, options: Kotl
   if (builder.modelCheckUsed) {
     for (const d of declarations) {
       if (d.fqn === builder.modelCheckExceptionFqn) {
-        reportDiagnostic(program, { code: "model-check-exception-conflict", format: { id: d.id, fqn: d.fqn }, target: NoTarget });
+        reportDiagnostic(program, {
+          code: "model-check-exception-conflict",
+          format: { id: d.id, fqn: d.fqn },
+          target: NoTarget,
+        });
       }
     }
   }
@@ -119,9 +149,12 @@ export function transformToKotlin(program: Program, source: ApiIR, options: Kotl
   if (builder.presenceUsed) {
     const reserved = new Set([`${modelsPackage}.OptionalValue`, `${modelsPackage}.OptionalValueSerializer`]);
     for (const declaration of declarations) {
-      if (reserved.has(declaration.fqn)) reportDiagnostic(program, {
-        code: "duplicate-type-name", format: { fqn: declaration.fqn, first: declaration.id, second: "$runtime.OptionalValue" }, target: NoTarget,
-      });
+      if (reserved.has(declaration.fqn))
+        reportDiagnostic(program, {
+          code: "duplicate-type-name",
+          format: { fqn: declaration.fqn, first: declaration.id, second: "$runtime.OptionalValue" },
+          target: NoTarget,
+        });
     }
   }
   return {

@@ -45,7 +45,7 @@ beforeAll(async () => {
           return [{ id: 1, name: "Rex", species: "dog", born_at: BORN }];
         },
         get: ({ petId }) => ({ id: petId, name: "Rex", species: "cat", born_at: BORN }),
-        create: ({ pet }) => ({ status: 201, body: pet, headers: { location: "/pets/" + pet.id } }),
+        create: ({ pet }) => ({ status: 201, body: pet, headers: { location: `/pets/${pet.id}` } }),
         remove: () => undefined,
         latest: ({ dates }) => {
           seen.dates = dates;
@@ -102,12 +102,12 @@ describe("date-type: date (features.tsp)", () => {
   });
 
   it("writes ISO strings on the wire", async () => {
-    const res = await fetch(features.base + "/pets/3");
+    const res = await fetch(`${features.base}/pets/3`);
     expect((await res.json()).born_at).toBe("2024-01-02T03:04:05.000Z");
   });
 
   it("rejects an invalid date on the wire with 400", async () => {
-    const res = await fetch(features.base + "/pets", {
+    const res = await fetch(`${features.base}/pets`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ id: 1, name: "Rex", species: "dog", born_at: "yesterday", note: null }),
@@ -138,7 +138,7 @@ describe("date-type: date (upload-edges.tsp)", () => {
     const result = await uploadsApi.pets.create({ pet: { id: 2, name: "Tom", species: "cat", born_at: BORN } });
     expect(result.status).toBe(201);
     expect(result.body.born_at).toBeInstanceOf(Date);
-    if (result.status === 201) expect(result.headers.location).toBe("/pets/2");
+    expect(result.status === 201 ? result.headers.location : undefined).toBe("/pets/2");
   });
 
   it("decodes Date lists and JSON parts of multipart forms", async () => {
@@ -146,7 +146,9 @@ describe("date-type: date (upload-edges.tsp)", () => {
     const receipt = await uploadsApi.extras.notes({ body: { title: "t", times } });
     expect(seen.notes.times.every((d: unknown) => d instanceof Date)).toBe(true);
     expect(receipt.times).toEqual(times);
-    const out = await uploadsApi.extras.envelope({ body: { pet: { id: 1, name: "Rex", species: "dog", born_at: BORN } } });
+    const out = await uploadsApi.extras.envelope({
+      body: { pet: { id: 1, name: "Rex", species: "dog", born_at: BORN } },
+    });
     expect(seen.envelope.pet.born_at).toBeInstanceOf(Date);
     expect(out.petName).toBe("Rex");
   });

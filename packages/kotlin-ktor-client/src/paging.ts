@@ -1,6 +1,6 @@
 import { pagingStrategy, type PagingStrategy } from "@abhigyakrishna/tspgen-core";
-import type { HelpedOperation, MergePatchBody } from "./request-helpers.js";
-import type { KtOperation, KtPagingField, KtPagingParam, KtResultVariant } from "@abhigyakrishna/tspgen-kotlin";
+import type { KtPagingField, KtPagingParam, KtResultVariant } from "@abhigyakrishna/tspgen-kotlin";
+import type { HelpedOperation } from "./request-helpers.js";
 
 /** What the paging template renders for one `@list` operation (see `pagingPlan`). */
 export interface KtorPagingPlan {
@@ -61,24 +61,51 @@ const ZERO: Record<string, string> = { Int: "0", Long: "0L" };
  * The paging helpers of `op`, `undefined` when it has no paging a client can follow (no next link, continuation
  * token, offset or page index), or `{ reason }` when its shape is one this client cannot express.
  */
-export function pagingPlan(op: HelpedOperation, taken: Set<string>, pageLinks = false): KtorPagingPlan | { reason: string } | undefined {
+export function pagingPlan(
+  op: HelpedOperation,
+  taken: Set<string>,
+  pageLinks = false,
+): KtorPagingPlan | { reason: string } | undefined {
   const paging = op.paging;
   if (!paging) return undefined;
   const strategy = pagingStrategy(paging);
   const linked = pageLinks
-    ? ([["PrevPage", "previous", paging.prevLink], ["FirstPage", "first", paging.firstLink], ["LastPage", "last", paging.lastLink]] as const)
-        .flatMap(([suffix, label, field]) => (field ? [{ suffix, label, field }] : []))
+    ? (
+        [
+          ["PrevPage", "previous", paging.prevLink],
+          ["FirstPage", "first", paging.firstLink],
+          ["LastPage", "last", paging.lastLink],
+        ] as const
+      ).flatMap(([suffix, label, field]) => (field ? [{ suffix, label, field }] : []))
     : [];
   if (!strategy && linked.length === 0) return undefined;
   const result = op.result;
   // Response headers make the result a sealed type: with one success response, its variant is the page.
-  const variant = result.kind === "sealed" && result.decl.variants.length === 1 && result.decl.variants[0].body && !result.decl.variants[0].stream
-    ? result.decl.variants[0] : undefined;
+  const variant =
+    result.kind === "sealed" &&
+    result.decl.variants.length === 1 &&
+    result.decl.variants[0].body &&
+    !result.decl.variants[0].stream
+      ? result.decl.variants[0]
+      : undefined;
   if (result.kind === "sealed" ? !variant : result.stream || result.type.text === "Unit") {
-    return { reason: "returns several success responses, response headers or no JSON body, which the Kotlin client does not read as one page" };
+    return {
+      reason:
+        "returns several success responses, response headers or no JSON body, which the Kotlin client does not read as one page",
+    };
   }
-  const fields = [paging.items, paging.nextLink, paging.continuationToken?.response, ...linked.map((l) => l.field)].filter((f): f is KtPagingField => f !== undefined);
-  if (fields.some((f) => f.location === "header" && !variant?.headers.some((h) => h.wireName.toLowerCase() === f.header?.toLowerCase()))) {
+  const fields = [
+    paging.items,
+    paging.nextLink,
+    paging.continuationToken?.response,
+    ...linked.map((l) => l.field),
+  ].filter((f): f is KtPagingField => f !== undefined);
+  if (
+    fields.some(
+      (f) =>
+        f.location === "header" && !variant?.headers.some((h) => h.wireName.toLowerCase() === f.header?.toLowerCase()),
+    )
+  ) {
     return { reason: "reads a paging value from a response header its success response does not declare" };
   }
   const name = (suffix: string) => {
@@ -93,7 +120,8 @@ export function pagingPlan(op: HelpedOperation, taken: Set<string>, pageLinks = 
   if (strategy === "token") {
     input = paging.continuationToken!.request;
     if (input.location === "body") {
-      if (!op.body || op.body.optional || op.body.kind !== "single") return { reason: "sends its continuation token in an optional or non-JSON body" };
+      if (!op.body || op.body.optional || op.body.kind !== "single")
+        return { reason: "sends its continuation token in an optional or non-JSON body" };
       initial = input.presence
         ? `${op.body.name}.${input.name}.let { if (it is ${input.presence}.Present) it.value else null }`
         : `${op.body.name}.${input.name}`;
@@ -101,32 +129,44 @@ export function pagingPlan(op: HelpedOperation, taken: Set<string>, pageLinks = 
   } else if (strategy === "offset" || strategy === "pageIndex") {
     input = strategy === "offset" ? paging.offset! : paging.pageIndex!;
     const zero = input.type ? ZERO[input.type.text] : undefined;
-    if (input.location === "body" || !zero) return { reason: `declares its @${strategy} outside the parameters or with a type other than Int or Long` };
+    if (input.location === "body" || !zero)
+      return { reason: `declares its @${strategy} outside the parameters or with a type other than Int or Long` };
     const declared = op.params.find((p) => p.name === input!.name);
     initial = declared?.optional || declared?.type.nullable ? `${input.name} ?: ${zero}` : input.name;
   }
   const conditionParams = op.conditions?.params ?? [];
   const firstPageOnly = conditionParams.filter((c) => !c.required).map((c) => c.param);
-  const nulls = (op.body as MergePatchBody | undefined)?.mergePatch;
-  const args = (cursor?: string) => [
-    ...op.params.map((p) => `${p.name} = ${cursor !== undefined && input && input.location !== "body" && p.name === input.name ? cursor : cursor !== undefined && firstPageOnly.includes(p.name) ? `if (firstPage) ${p.name} else null` : p.name}`),
-    ...(op.body
-      ? [`${op.body.name} = ${cursor !== undefined && input?.location === "body" ? `${op.body.name}.copy(${input.name} = ${input.presence ? `${input.presence}.Present(${cursor})` : cursor})` : op.body.name}`]
-      : []),
-    ...(nulls ? [`${nulls} = ${nulls}`] : []),
-  ].join(", ");
+  const nulls = op.body?.mergePatch;
+  const args = (cursor?: string) =>
+    [
+      ...op.params.map(
+        (p) =>
+          `${p.name} = ${cursor !== undefined && input && input.location !== "body" && p.name === input.name ? cursor : cursor !== undefined && firstPageOnly.includes(p.name) ? `if (firstPage) ${p.name} else null` : p.name}`,
+      ),
+      ...(op.body
+        ? [
+            `${op.body.name} = ${cursor !== undefined && input?.location === "body" ? `${op.body.name}.copy(${input.name} = ${input.presence ? `${input.presence}.Present(${cursor})` : cursor})` : op.body.name}`,
+          ]
+        : []),
+      ...(nulls ? [`${nulls} = ${nulls}`] : []),
+    ].join(", ");
   const items = (page: string) => {
     const r = read(paging.items, page, variant);
     return r.nullable ? `${r.expr}.orEmpty()` : r.expr;
   };
-  const nextField = strategy === "link" ? paging.nextLink : strategy === "token" ? paging.continuationToken!.response : undefined;
-  const size = paging.pageSize && paging.pageSize.location !== "body" ? op.params.find((p) => p.name === paging.pageSize!.name) : undefined;
+  const nextField =
+    strategy === "link" ? paging.nextLink : strategy === "token" ? paging.continuationToken!.response : undefined;
+  const size =
+    paging.pageSize && paging.pageSize.location !== "body"
+      ? op.params.find((p) => p.name === paging.pageSize!.name)
+      : undefined;
   const plan: KtorPagingPlan = {
     pages: name("Pages"),
     items: name("Items"),
     ...(strategy === "link" || linked.length > 0 ? { nextPage: name("NextPage") } : {}),
     links: linked.map(({ suffix, label, field }) => ({
-      name: name(suffix), label,
+      name: name(suffix),
+      label,
       expr: (page: string) => read(field, page, variant).expr,
       nullable: read(field, "p", variant).nullable,
     })),
@@ -137,9 +177,18 @@ export function pagingPlan(op: HelpedOperation, taken: Set<string>, pageLinks = 
     imports: ["kotlinx.coroutines.flow.flow", ...paging.itemType.imports],
     args,
     itemsOf: items,
-    ...(nextField ? { next: { expr: (page: string) => read(nextField, page, variant).expr, nullable: read(nextField, "p", variant).nullable } } : {}),
+    ...(nextField
+      ? {
+          next: {
+            expr: (page: string) => read(nextField, page, variant).expr,
+            nullable: read(nextField, "p", variant).nullable,
+          },
+        }
+      : {}),
     ...(initial ? { initial } : {}),
-    ...(size && (strategy === "offset" || strategy === "pageIndex") ? { pageSize: { name: size.name, nullable: size.optional || size.type.nullable } } : {}),
+    ...(size && (strategy === "offset" || strategy === "pageIndex")
+      ? { pageSize: { name: size.name, nullable: size.optional || size.type.nullable } }
+      : {}),
     firstPageOnly,
     conditions: conditionParams.length > 0 && conditionParams.every((c) => !c.required),
     linkParams: op.params.filter((p) => p.location === "header" || p.location === "cookie").map((p) => p.name),

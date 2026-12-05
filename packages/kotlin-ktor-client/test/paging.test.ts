@@ -23,7 +23,8 @@ describe("ktor client paging", () => {
     const { outputs } = await client().compile(spec);
     const code = outputs[`${DIR}/PetsClient.kt`];
     expect(code).toContain("import kotlinx.coroutines.flow.flow\n");
-    expect(code).toContain(`    fun listByLinkPages(tenant: String? = null, limit: Int? = null): kotlinx.coroutines.flow.Flow<LinkPage> = flow {
+    expect(code)
+      .toContain(`    fun listByLinkPages(tenant: String? = null, limit: Int? = null): kotlinx.coroutines.flow.Flow<LinkPage> = flow {
         var currentPage = listByLink(tenant = tenant, limit = limit)
         emit(currentPage)
         val seenLinks = HashSet<String>()
@@ -35,7 +36,8 @@ describe("ktor client paging", () => {
             emit(currentPage)
         }
     }`);
-    expect(code).toContain(`    fun listByLinkItems(tenant: String? = null, limit: Int? = null): kotlinx.coroutines.flow.Flow<Pet> = flow {
+    expect(code)
+      .toContain(`    fun listByLinkItems(tenant: String? = null, limit: Int? = null): kotlinx.coroutines.flow.Flow<Pet> = flow {
         listByLinkPages(tenant = tenant, limit = limit).collect { itemsPage -> itemsPage.items.forEach { emit(it) } }
     }`);
     expect(code).toContain(`    private suspend fun listByLinkNextPage(link: String, tenant: String?): LinkPage {
@@ -46,7 +48,8 @@ describe("ktor client paging", () => {
                 tenant?.let { header("x-tenant", it) }
             }
         }, { response ->`);
-    expect(outputs[`${DIR}/ClientSupport.kt`]).toContain(`internal fun resolvePageLink(baseUrl: String, link: String): String =
+    expect(outputs[`${DIR}/ClientSupport.kt`])
+      .toContain(`internal fun resolvePageLink(baseUrl: String, link: String): String =
     URLBuilder(if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/").takeFrom(link).buildString()`);
   });
 
@@ -62,10 +65,16 @@ describe("ktor client paging", () => {
             check(seenTokens.add(nextToken.toString())) { "listByToken returned the continuation token $nextToken twice" }
             pageCursor = nextToken
         }`);
-    expect(code).toContain("itemsPage.pets.let { if (it is com.acme.models.OptionalValue.Present) it.value else null }.orEmpty().forEach { emit(it) }");
+    expect(code).toContain(
+      "itemsPage.pets.let { if (it is com.acme.models.OptionalValue.Present) it.value else null }.orEmpty().forEach { emit(it) }",
+    );
     // strict-optionals (default): the optional body token is an OptionalValue, unwrapped to read and wrapped to send.
-    expect(code).toContain("var pageCursor = body.token.let { if (it is com.acme.models.OptionalValue.Present) it.value else null }\n");
-    expect(code).toContain("val currentPage = search(body = body.copy(token = com.acme.models.OptionalValue.Present(pageCursor)))\n");
+    expect(code).toContain(
+      "var pageCursor = body.token.let { if (it is com.acme.models.OptionalValue.Present) it.value else null }\n",
+    );
+    expect(code).toContain(
+      "val currentPage = search(body = body.copy(token = com.acme.models.OptionalValue.Present(pageCursor)))\n",
+    );
   });
 
   it("steps offsets by the item count and page indexes by one", async () => {
@@ -101,12 +110,14 @@ describe("ktor client paging", () => {
   });
 
   it("avoids clashing with existing methods", async () => {
-    const code = (await client().compile(`
+    const code = (
+      await client().compile(`
       @service namespace S;
       model Pet { id: int64 }
       @list op list(@query @offset offset?: int32): { @pageItems items: Pet[] };
       @route("/x") op listPages(): void;
-    `)).outputs[`${DIR}/SClient.kt`];
+    `)
+    ).outputs[`${DIR}/SClient.kt`];
     expect(code).toContain("fun listPages2(offset: Int? = null)");
     expect(code).toContain("fun listItems(offset: Int? = null)");
   });

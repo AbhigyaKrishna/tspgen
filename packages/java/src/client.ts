@@ -6,7 +6,8 @@ import type { JavaOperation, JavaParam } from "./transform/index.js";
 export const javaClientFeatures = defineFeatures({
   retry: {
     default: false,
-    description: "Add RetryPolicy support to retry transient connection errors and 408/429/5xx statuses with exponential backoff and Retry-After.",
+    description:
+      "Add RetryPolicy support to retry transient connection errors and 408/429/5xx statuses with exponential backoff and Retry-After.",
   },
   "page-links": {
     default: false,
@@ -14,19 +15,23 @@ export const javaClientFeatures = defineFeatures({
   },
   "head-as-boolean": {
     default: false,
-    description: "HEAD operations without response headers return boolean (true for 2xx, false for 404; other statuses throw ApiException).",
+    description:
+      "HEAD operations without response headers return boolean (true for 2xx, false for 404; other statuses throw ApiException).",
   },
   "request-helpers": {
     default: false,
-    description: "Add RequestConditions for conditional headers, automatic Repeatability headers, and merge-patch withNull support.",
+    description:
+      "Add RequestConditions for conditional headers, automatic Repeatability headers, and merge-patch withNull support.",
   },
   "server-url": {
     default: true,
-    description: "Default baseUrl to the first @server URL and generate <Service>Servers URL builders for @server variables.",
+    description:
+      "Default baseUrl to the first @server URL and generate <Service>Servers URL builders for @server variables.",
   },
   opentelemetry: {
     default: false,
-    description: "Record an OpenTelemetry client span per request and inject trace context headers (requires io.opentelemetry:opentelemetry-api).",
+    description:
+      "Record an OpenTelemetry client span per request and inject trace context headers (requires io.opentelemetry:opentelemetry-api).",
   },
 });
 

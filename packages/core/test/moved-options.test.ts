@@ -21,6 +21,8 @@ describe("moved options", () => {
   });
 
   it("keeps moved keys in emitter schemas as accept-anything properties", () => {
-    expect(movedOptionSchemas({ zod: "features.zod" })).toEqual({ zod: { description: "Moved to features.zod in 0.2.0." } });
+    expect(movedOptionSchemas({ zod: "features.zod" })).toEqual({
+      zod: { description: "Moved to features.zod in 0.2.0." },
+    });
   });
 });

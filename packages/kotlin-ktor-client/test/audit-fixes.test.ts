@@ -95,9 +95,13 @@ describe("Ktor client audit regression tests", () => {
     `);
     const support = outputs[`${DIR}/ClientSupport.kt`];
     expect(support).toContain("val minRetry = minOf(100L, settings.maxDelayMillis)");
-    expect(support).toContain("kotlinx.coroutines.delay(retry?.coerceIn(minRetry, settings.maxDelayMillis) ?: backoff)");
+    expect(support).toContain(
+      "kotlinx.coroutines.delay(retry?.coerceIn(minRetry, settings.maxDelayMillis) ?: backoff)",
+    );
     expect(support).toContain("check(size <= MAX_SSE_SIZE - lineSize)");
-    expect(support).toContain("val extra = (if (hasData) 1 else 0) + value.length\n                    check(extra <= MAX_SSE_SIZE - data.length)");
+    expect(support).toContain(
+      "val extra = (if (hasData) 1 else 0) + value.length\n                    check(extra <= MAX_SSE_SIZE - data.length)",
+    );
     const code = outputs[`${DIR}/SClient.kt`];
     expect(code).toContain("it.none { ch -> ch.code < 0x20 || ch.code == 0x7F }");
   });
@@ -130,11 +134,17 @@ describe("Ktor client audit regression tests", () => {
         | NotFound;
     `);
     const code = outputs[`${DIR}/SClient.kt`];
-    expect(code).toContain('response.status.value == 200 && response.headers["Content-Type"]?.substringBefore(\';\')?.trim()?.equals("application/json", ignoreCase = true) == true');
-    expect(code).toContain('response.status.value == 200 && response.headers["Content-Type"]?.substringBefore(\';\')?.trim()?.equals("text/plain", ignoreCase = true) == true');
+    expect(code).toContain(
+      'response.status.value == 200 && response.headers["Content-Type"]?.substringBefore(\';\')?.trim()?.equals("application/json", ignoreCase = true) == true',
+    );
+    expect(code).toContain(
+      'response.status.value == 200 && response.headers["Content-Type"]?.substringBefore(\';\')?.trim()?.equals("text/plain", ignoreCase = true) == true',
+    );
     expect(code).toContain("response.status.value == 201 ->");
     // Declared problem+json typed error is matched before fallback ApiException
-    expect(code).toContain("if (response.isProblem()) {\n                throw when (response.status.value) {\n                    400 -> ProblemDetailException(");
+    expect(code).toContain(
+      "if (response.isProblem()) {\n                throw when (response.status.value) {\n                    400 -> ProblemDetailException(",
+    );
     expect(code).toContain("404 -> NotFoundException(");
   });
 
@@ -168,7 +178,9 @@ describe("Ktor client audit regression tests", () => {
     const support = outputs[`${DIR}/ClientSupport.kt`];
     expect(support).toContain("import com.acme.models.modelSerializersModule\n");
     expect(support).toContain("import kotlinx.serialization.serializer\n");
-    expect(support).toContain("internal val paramJson: Json = Json {\n    isLenient = true\n    serializersModule = modelSerializersModule\n}");
+    expect(support).toContain(
+      "internal val paramJson: Json = Json {\n    isLenient = true\n    serializersModule = modelSerializersModule\n}",
+    );
     expect(support).toContain("val serializer = paramJson.serializersModule.serializer<T>()");
     expect(support).toContain("paramJson.encodeToJsonElement(paramJson.serializersModule.serializer<T>(), value)");
   });

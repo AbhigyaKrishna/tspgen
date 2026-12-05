@@ -38,7 +38,7 @@ function literalPattern(text: string): string {
   } catch {
     // Not percent-encoded text.
   }
-  return [...decoded].map((char) => {
+  return Array.from(decoded, (char) => {
     if (UNRESERVED.test(char)) return char;
     const escaped = [...Buffer.from(char)].map((byte) => `%${byte.toString(16).padStart(2, "0")}`).join("");
     return /[\x21-\x7e]/.test(char) && !"/?#%".includes(char) ? `(?:\\${char}|(?i:${escaped}))` : `(?i:${escaped})`;
@@ -64,7 +64,8 @@ export function segmentMatcher(pieces: PathPiece[], op: GoOperation): SegmentMat
     const param = find(piece.name);
     if (!param) return `path expression '${describe}' has no parameter`;
     if (params.has(piece.name)) return "repeated path parameters are not supported";
-    if (!["", ".", ";"].includes(piece.operator)) return `path expression '${describe}' is not supported inside a path segment`;
+    if (!["", ".", ";"].includes(piece.operator))
+      return `path expression '${describe}' is not supported inside a path segment`;
     const before = pieces[index - 1];
     const after = pieces.slice(index + 1);
     const list = param.type.kind === "array";
@@ -83,10 +84,12 @@ export function segmentMatcher(pieces: PathPiece[], op: GoOperation): SegmentMat
     const any = after.some((item) => item.kind === "param" && item.operator === ";") ? "[^;]" : ".";
     const lazy = labelled && after.some((item) => item.kind === "param" && find(item.name)?.optional) ? "?" : "";
     if (piece.operator === "") {
-      if (before?.kind === "param" && !piece.continued) return `path parameters '{${before.name}}' and '{${piece.name}}' are adjacent, so their values cannot be told apart`;
+      if (before?.kind === "param" && !piece.continued)
+        return `path parameters '{${before.name}}' and '{${piece.name}}' are adjacent, so their values cannot be told apart`;
       const next = after[0];
       const grouped = piece.continued || (next?.kind === "param" && next.continued);
-      if (grouped && (list || record || param.optional)) return `path expression '${describe}' shares its separator with other variables`;
+      if (grouped && (list || record || param.optional))
+        return `path expression '${describe}' shares its separator with other variables`;
       const value = grouped ? "[^,;]" : any;
       pattern += `${piece.continued ? "," : ""}(${value}${param.optional ? "*" : "+"}${lazy})`;
       if (piece.continued) inner += ",";
@@ -116,13 +119,26 @@ export function segmentMatcher(pieces: PathPiece[], op: GoOperation): SegmentMat
 }
 
 /** The matcher of a whole-segment list or record whose expansion the router's parameter text cannot represent. */
-export function expansionMatcher(piece: Extract<PathPiece, { kind: "param" }>, param: GoOperation["params"][number]): SegmentMatcher | undefined {
+export function expansionMatcher(
+  piece: Extract<PathPiece, { kind: "param" }>,
+  param: GoOperation["params"][number],
+): SegmentMatcher | undefined {
   const exploded = piece.operator === "/" && param.explode;
   if (param.type.kind !== "map" && !(param.type.kind === "array" && exploded)) return undefined;
   const info: SegmentParam = {
-    group: 1, kind: param.type.kind === "map" ? "map" : "list", separator: exploded ? "/" : ",", explode: param.explode,
+    group: 1,
+    kind: param.type.kind === "map" ? "map" : "list",
+    separator: exploded ? "/" : ",",
+    explode: param.explode,
   };
-  return { pattern: "^(.+)$", params: new Map([[piece.name, info]]), prefix: "", suffix: "", inner: "", ...(exploded ? { rest: true } : {}) };
+  return {
+    pattern: "^(.+)$",
+    params: new Map([[piece.name, info]]),
+    prefix: "",
+    suffix: "",
+    inner: "",
+    ...(exploded ? { rest: true } : {}),
+  };
 }
 
 type Relation = "disjoint" | "same" | "before" | "after" | "overlap";
@@ -132,21 +148,24 @@ const ANY: SegmentMatcher = { pattern: "", params: new Map(), prefix: "", suffix
 function segmentRelation(first: SegmentMatcher, second: SegmentMatcher): Relation {
   if (!first.prefix.startsWith(second.prefix) && !second.prefix.startsWith(first.prefix)) return "disjoint";
   if (!first.suffix.endsWith(second.suffix) && !second.suffix.endsWith(first.suffix)) return "disjoint";
-  const shape = (matcher: SegmentMatcher) => `${matcher.prefix} ${matcher.inner} ${matcher.suffix} ${Math.max(matcher.params.size, 1)}`;
+  const shape = (matcher: SegmentMatcher) =>
+    `${matcher.prefix} ${matcher.inner} ${matcher.suffix} ${Math.max(matcher.params.size, 1)}`;
   if (shape(first) === shape(second)) return "same";
-  const narrower = (a: SegmentMatcher, b: SegmentMatcher) => a.prefix.startsWith(b.prefix) && a.suffix.endsWith(b.suffix) && b.params.size <= 1;
+  const narrower = (a: SegmentMatcher, b: SegmentMatcher) =>
+    a.prefix.startsWith(b.prefix) && a.suffix.endsWith(b.suffix) && b.params.size <= 1;
   if (narrower(first, second)) return "before";
   return narrower(second, first) ? "after" : "overlap";
 }
 
 /** How two routes with the same router pattern relate: told apart by their segments, one narrower, or ambiguous. */
 export function matcherRelation(first: Map<string, SegmentMatcher>, second: Map<string, SegmentMatcher>): Relation {
-  const relations = [...new Set([...first.keys(), ...second.keys()])]
-    .map((key) => segmentRelation(first.get(key) ?? ANY, second.get(key) ?? ANY));
+  const relations = [...new Set([...first.keys(), ...second.keys()])].map((key) =>
+    segmentRelation(first.get(key) ?? ANY, second.get(key) ?? ANY),
+  );
   if (relations.includes("disjoint")) return "disjoint";
   const rest = new Set(relations.filter((relation) => relation !== "same"));
   if (!rest.size) return "same";
-  return rest.size === 1 ? [...rest][0]! : "overlap";
+  return rest.size === 1 ? [...rest][0] : "overlap";
 }
 
 /** Narrower routes first. */
@@ -154,7 +173,9 @@ export function bySpecificity<T extends { matchers: Map<string, SegmentMatcher> 
   const remaining = [...routes];
   const result: T[] = [];
   while (remaining.length) {
-    const index = remaining.findIndex((route) => remaining.every((other) => matcherRelation(other.matchers, route.matchers) !== "before"));
+    const index = remaining.findIndex((route) =>
+      remaining.every((other) => matcherRelation(other.matchers, route.matchers) !== "before"),
+    );
     result.push(...remaining.splice(Math.max(index, 0), 1));
   }
   return result;

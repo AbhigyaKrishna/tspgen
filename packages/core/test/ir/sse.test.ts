@@ -1,8 +1,8 @@
-import { resolvePath } from "@typespec/compiler";
-import { createTester, expectDiagnostics } from "@typespec/compiler/testing";
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
+import { resolvePath } from "@typespec/compiler";
+import { createTester, expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { buildApiIR, loadSseLibraries, usesSseLibraries, type ResponseIR, type UnionIR } from "../../src/index.js";
 import { Tester } from "../tester.js";
@@ -38,7 +38,7 @@ function successBody(responses: ResponseIR[]) {
 }
 
 const sse = await loadSseLibraries();
-const withSse = { ...(sse ? { sse } : {}) };
+const withSse = sse ? { sse } : {};
 
 describe("server-sent events", () => {
   it("loads the optional SSE libraries on demand", async () => {
@@ -52,10 +52,16 @@ describe("server-sent events", () => {
     const files = (readdirSync(src, { recursive: true }) as string[]).filter((f) => f.endsWith(".ts"));
     for (const file of files) {
       const lines = readFileSync(join(src, file), "utf8").split("\n");
-      expect(lines.filter((l) => /^(export\s+)?(const|let|var|\w)[^/]*\bawait\b/.test(l)), file).toEqual([]);
+      expect(
+        lines.filter((l) => /^(export\s+)?(const|let|var|\w)[^/]*\bawait\b/.test(l)),
+        file,
+      ).toEqual([]);
     }
     // The module loading the optional peers is synchronous (compiled output).
-    const required = createRequire(import.meta.url)(resolve(import.meta.dirname, "../../dist/ir/sse.js")) as Record<string, unknown>;
+    const required = createRequire(import.meta.url)(resolve(import.meta.dirname, "../../dist/ir/sse.js")) as Record<
+      string,
+      unknown
+    >;
     expect(typeof required.loadSseLibraries).toBe("function");
   });
 
@@ -64,7 +70,13 @@ describe("server-sent events", () => {
     const ir = buildApiIR(program, withSse);
     const [subscribe] = ir.services[0].groups[0].operations;
     const events = [
-      { name: "userconnect", payload: { kind: "named", id: "S.UserConnect" }, contentType: "application/json", terminal: false, docs: "A user joined" },
+      {
+        name: "userconnect",
+        payload: { kind: "named", id: "S.UserConnect" },
+        contentType: "application/json",
+        terminal: false,
+        docs: "A user joined",
+      },
       {
         name: "note",
         payload: {
@@ -95,7 +107,9 @@ describe("server-sent events", () => {
     ]);
     const union = ir.types.find((t) => t.id === "S.ChannelEvents") as UnionIR;
     expect(union).toMatchObject({ kind: "union", name: "ChannelEvents", docs: "Channel events", events });
-    expect(union.variants.map((v) => [v.name, v.type])).toEqual(events.map((e) => [e.name === "message" ? undefined : e.name, e.payload]));
+    expect(union.variants.map((v) => [v.name, v.type])).toEqual(
+      events.map((e) => [e.name === "message" ? undefined : e.name, e.payload]),
+    );
     // Envelope models of `@data` events are not types of their own.
     expect(ir.types.map((t) => t.id)).toEqual(["S.ChannelEvents", "S.UserConnect"]);
   });
@@ -122,12 +136,15 @@ describe("server-sent events", () => {
     expect(successBody(raw.responses)?.stream).toEqual({ protocol: "sse" });
     // The @events union is a plain union then.
     expect((ir.types.find((t) => t.id === "S.ChannelEvents") as UnionIR).events).toBeUndefined();
-    expectDiagnostics(program.diagnostics.filter((d) => d.code.endsWith("sse-libraries-missing")), [
-      {
-        code: "@abhigyakrishna/tspgen-core/sse-libraries-missing",
-        message: /Operation 'S.subscribe' streams typed server-sent events/,
-      },
-    ]);
+    expectDiagnostics(
+      program.diagnostics.filter((d) => d.code.endsWith("sse-libraries-missing")),
+      [
+        {
+          code: "@abhigyakrishna/tspgen-core/sse-libraries-missing",
+          message: /Operation 'S.subscribe' streams typed server-sent events/,
+        },
+      ],
+    );
   });
 
   it("does not warn for untyped streams without the libraries", async () => {
@@ -151,10 +168,19 @@ describe("server-sent events", () => {
       @route("/c") op withError(): SSEStream<Ticks> | Oops;
     `);
     const [both, withHeader, withError] = buildApiIR(program, withSse).services[0].groups[0].operations;
-    expect(successBody(both.responses)).toEqual({ type: { kind: "scalar", name: "string" }, contentTypes: ["text/event-stream"] });
-    expect(successBody(withHeader.responses)).toEqual({ type: { kind: "scalar", name: "string" }, contentTypes: ["text/event-stream"] });
+    expect(successBody(both.responses)).toEqual({
+      type: { kind: "scalar", name: "string" },
+      contentTypes: ["text/event-stream"],
+    });
+    expect(successBody(withHeader.responses)).toEqual({
+      type: { kind: "scalar", name: "string" },
+      contentTypes: ["text/event-stream"],
+    });
     expect(successBody(withError.responses)?.stream?.events?.map((e) => e.name)).toEqual(["tick"]);
-    expect(withError.responses.find((r) => r.isError)?.body).toEqual({ type: { kind: "named", id: "S.Oops" }, contentTypes: ["application/json"] });
+    expect(withError.responses.find((r) => r.isError)?.body).toEqual({
+      type: { kind: "named", id: "S.Oops" },
+      contentTypes: ["application/json"],
+    });
     expectDiagnostics(
       program.diagnostics.filter((d) => d.code.endsWith("unsupported-sse-response")),
       ["S.both", "S.withHeader"].map((op) => ({
@@ -174,9 +200,12 @@ describe("server-sent events", () => {
     `);
     const ir = buildApiIR(program, withSse);
     expect(ir.types.map((t) => t.id)).toEqual(["S.Tick"]);
-    expectDiagnostics(program.diagnostics.filter((d) => d.code.endsWith("unsupported-sse-response")), {
-      code: "@abhigyakrishna/tspgen-core/unsupported-sse-response",
-    });
+    expectDiagnostics(
+      program.diagnostics.filter((d) => d.code.endsWith("unsupported-sse-response")),
+      {
+        code: "@abhigyakrishna/tspgen-core/unsupported-sse-response",
+      },
+    );
   });
 
   it("warns when an @events union is used as a regular type", async () => {
@@ -189,9 +218,18 @@ describe("server-sent events", () => {
       @route("/b") @post op body(@body t: Ticks): void;
     `);
     buildApiIR(program, withSse);
-    expectDiagnostics(program.diagnostics.filter((d) => d.code.endsWith("events-in-json")), [
-      { code: "@abhigyakrishna/tspgen-core/events-in-json", message: /'S.Ticks' is used as a regular type \(in 'S.Holder'\)/ },
-      { code: "@abhigyakrishna/tspgen-core/events-in-json", message: /'S.Ticks' is used as a regular type \('S.body'\)/ },
-    ]);
+    expectDiagnostics(
+      program.diagnostics.filter((d) => d.code.endsWith("events-in-json")),
+      [
+        {
+          code: "@abhigyakrishna/tspgen-core/events-in-json",
+          message: /'S.Ticks' is used as a regular type \(in 'S.Holder'\)/,
+        },
+        {
+          code: "@abhigyakrishna/tspgen-core/events-in-json",
+          message: /'S.Ticks' is used as a regular type \('S.body'\)/,
+        },
+      ],
+    );
   });
 });

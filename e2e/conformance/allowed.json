@@ -1,11 +1,5 @@
 {
-  "kotlin authentication/http/custom": [
-    "@abhigyakrishna/tspgen-core/unsupported-auth-scheme"
-  ],
-  "typescript authentication/http/custom": [
-    "@abhigyakrishna/tspgen-core/unsupported-auth-scheme"
-  ],
-  "typescript payload/media-type": [
-    "@abhigyakrishna/tspgen-ts-nextjs-client/non-json-body"
-  ]
+  "kotlin authentication/http/custom": ["@abhigyakrishna/tspgen-core/unsupported-auth-scheme"],
+  "typescript authentication/http/custom": ["@abhigyakrishna/tspgen-core/unsupported-auth-scheme"],
+  "typescript payload/media-type": ["@abhigyakrishna/tspgen-ts-nextjs-client/non-json-body"]
 }

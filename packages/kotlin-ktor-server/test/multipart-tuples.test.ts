@@ -1,13 +1,13 @@
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
-import { Tester, TARGET } from "./tester.js";
-import { server } from "./tester.js";
 import { expectDiagnostics } from "@typespec/compiler/testing";
+import { describe, expect, it } from "vitest";
+import { Tester, TARGET, server } from "./tester.js";
 
 describe("Kotlin tuple multipart contracts", () => {
   it("emits typed request models and preserves names and multipart media types", async () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-kotlin", {
-      package: "com.acme", targets: [TARGET, resolve(import.meta.dirname, "../../kotlin-ktor-client/dist/index.js")],
+      package: "com.acme",
+      targets: [TARGET, resolve(import.meta.dirname, "../../kotlin-ktor-client/dist/index.js")],
     }).compile(`
       @service namespace S;
       model Meta { name: string; }
@@ -34,7 +34,10 @@ describe("Kotlin tuple multipart contracts", () => {
       @service namespace S;
       @post op upload(@header contentType: "multipart/mixed", @multipartBody body: [HttpPart<string>[], HttpPart<string>]): void;
     `);
-    expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-core/ambiguous-multipart-parts", severity: "error" });
+    expectDiagnostics(diagnostics, {
+      code: "@abhigyakrishna/tspgen-core/ambiguous-multipart-parts",
+      severity: "error",
+    });
   });
 
   it("keeps the positional cursor on a trailing repeated part in streaming mode", async () => {

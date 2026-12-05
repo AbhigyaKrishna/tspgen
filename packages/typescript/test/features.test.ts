@@ -28,7 +28,7 @@ describe("typescript: header", () => {
     expect(outputs["models/Pet.ts"].startsWith("// @generated\n//\n// Do not edit.\n\n/**")).toBe(true);
   });
 
-  it("treats header-text: \"\" as unset, rendering the default banner", async () => {
+  it('treats header-text: "" as unset, rendering the default banner', async () => {
     const { outputs } = await emitter({ "header-text": "" }).compile(docSpec);
     expect(outputs["models/Pet.ts"].startsWith(`${HEADER}\n\n/**`)).toBe(true);
   });

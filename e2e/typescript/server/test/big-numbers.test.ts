@@ -46,20 +46,34 @@ describe("big-numbers.tsp (bigint): exact numbers across the grouped client and 
     const created = await api.accounts.create({ account });
     expect(created).toEqual({ status: 201, headers: { id: account.id }, body: account });
     expect((seen.create as { account: unknown }).account).toEqual(account);
-    const raw = await fetch(running.base + "/accounts", { method: "POST", headers: { "content-type": "application/json" }, body: '{"id":9007199254740993,"balance":1.10,"ratio":1e400,"total":1,"count":0,"ids":[],"limits":{},"code":"7","small":2}' });
-    expect(await raw.text()).toBe('{"id":9007199254740993,"balance":1.10,"ratio":1e400,"total":1,"count":0,"ids":[],"limits":{},"code":"7","small":2}');
+    const raw = await fetch(`${running.base}/accounts`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: '{"id":9007199254740993,"balance":1.10,"ratio":1e400,"total":1,"count":0,"ids":[],"limits":{},"code":"7","small":2}',
+    });
+    expect(await raw.text()).toBe(
+      '{"id":9007199254740993,"balance":1.10,"ratio":1e400,"total":1,"count":0,"ids":[],"limits":{},"code":"7","small":2}',
+    );
   });
 
   it("sends path, query and header parameters exactly", async () => {
     const api = createBigintClient({ baseUrl: running.base });
-    const read = await api.accounts.read({ id: 9007199254740997n, after: 9007199254740999n, total: 18446744073709551615n });
+    const read = await api.accounts.read({
+      id: 9007199254740997n,
+      after: 9007199254740999n,
+      total: 18446744073709551615n,
+    });
     expect(read.id).toBe(9007199254740997n);
     expect(seen.read).toEqual({ id: 9007199254740997n, after: 9007199254740999n, total: 18446744073709551615n });
     expect(await api.accounts.count()).toBe(9007199254740993n);
   });
 
   it("rejects out-of-range values with 400", async () => {
-    const res = await fetch(running.base + "/accounts", { method: "POST", headers: { "content-type": "application/json" }, body: '{"id":1,"balance":1,"ratio":1,"total":1,"count":18446744073709551616,"ids":[],"limits":{},"code":"1","small":1}' });
+    const res = await fetch(`${running.base}/accounts`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: '{"id":1,"balance":1,"ratio":1,"total":1,"count":18446744073709551616,"ids":[],"limits":{},"code":"1","small":1}',
+    });
     expect(res.status).toBe(400);
   });
 });
@@ -104,20 +118,34 @@ describe("big-numbers.tsp (string): exact numbers across the grouped client and 
     const created = await api.accounts.create({ account });
     expect(created).toEqual({ status: 201, headers: { id: account.id }, body: account });
     expect((seen.create as { account: unknown }).account).toEqual(account);
-    const raw = await fetch(running.base + "/accounts", { method: "POST", headers: { "content-type": "application/json" }, body: '{"id":9007199254740993,"balance":1.10,"ratio":1e400,"total":1,"count":0,"ids":[],"limits":{},"code":"7","small":2}' });
-    expect(await raw.text()).toBe('{"id":9007199254740993,"balance":1.10,"ratio":1e400,"total":1,"count":0,"ids":[],"limits":{},"code":"7","small":2}');
+    const raw = await fetch(`${running.base}/accounts`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: '{"id":9007199254740993,"balance":1.10,"ratio":1e400,"total":1,"count":0,"ids":[],"limits":{},"code":"7","small":2}',
+    });
+    expect(await raw.text()).toBe(
+      '{"id":9007199254740993,"balance":1.10,"ratio":1e400,"total":1,"count":0,"ids":[],"limits":{},"code":"7","small":2}',
+    );
   });
 
   it("sends path, query and header parameters exactly", async () => {
     const api = createStringClient({ baseUrl: running.base });
-    const read = await api.accounts.read({ id: "9007199254740997", after: "9007199254740999", total: "18446744073709551615" });
+    const read = await api.accounts.read({
+      id: "9007199254740997",
+      after: "9007199254740999",
+      total: "18446744073709551615",
+    });
     expect(read.id).toBe("9007199254740997");
     expect(seen.read).toEqual({ id: "9007199254740997", after: "9007199254740999", total: "18446744073709551615" });
     expect(await api.accounts.count()).toBe("9007199254740993");
   });
 
   it("rejects out-of-range values with 400", async () => {
-    const res = await fetch(running.base + "/accounts", { method: "POST", headers: { "content-type": "application/json" }, body: '{"id":1,"balance":1,"ratio":1,"total":1,"count":18446744073709551616,"ids":[],"limits":{},"code":"1","small":1}' });
+    const res = await fetch(`${running.base}/accounts`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: '{"id":1,"balance":1,"ratio":1,"total":1,"count":18446744073709551616,"ids":[],"limits":{},"code":"1","small":1}',
+    });
     expect(res.status).toBe(400);
   });
 });

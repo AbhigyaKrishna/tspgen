@@ -7,7 +7,8 @@ export const goVersionSchema = {
   type: "string",
   pattern: GO_VERSION_PATTERN,
   default: MINIMUM_GO_VERSION,
-  description: "Minimum Go language/toolchain version written to go.mod (1.22 or newer). Targets inherit it, subject to their runtime minimum; generic client methods require 1.27 or newer.",
+  description:
+    "Minimum Go language/toolchain version written to go.mod (1.22 or newer). Targets inherit it, subject to their runtime minimum; generic client methods require 1.27 or newer.",
 };
 
 export function atLeastGo(version: string, minimum: string): boolean {

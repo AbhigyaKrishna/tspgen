@@ -52,17 +52,20 @@ export const expressServerOptionsSchema = {
     "api-version": apiVersionOptionSchema,
     "openapi-path": {
       type: "string",
-      description: "features.swagger-ui: the OpenAPI document, a file path (relative to the server's working directory) or an http(s) URL; createDocsRouter needs a document option without it.",
+      description:
+        "features.swagger-ui: the OpenAPI document, a file path (relative to the server's working directory) or an http(s) URL; createDocsRouter needs a document option without it.",
     },
     "docs-path": {
       type: "string",
       pattern: "^(/[A-Za-z0-9._~-]+)+$",
-      description: "features.swagger-ui: path of the Swagger UI page (default /docs; /docs/<version> in a version: all build).",
+      description:
+        "features.swagger-ui: path of the Swagger UI page (default /docs; /docs/<version> in a version: all build).",
     },
     "openapi-route": {
       type: "string",
       pattern: "^(/[A-Za-z0-9._~-]+)+$",
-      description: "features.swagger-ui: path of the OpenAPI document (default /openapi; /openapi/<version> in a version: all build).",
+      description:
+        "features.swagger-ui: path of the OpenAPI document (default /openapi; /openapi/<version> in a version: all build).",
     },
     "schema-library": {
       type: "string",

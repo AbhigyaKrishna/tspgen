@@ -115,7 +115,17 @@ export interface PyAlias {
   value: string;
 }
 
-export type PyBodyKind = "json" | "xml" | "text" | "bytes" | "file" | "multipart" | "sse" | "jsonl" | "raw-bytes" | "raw-text";
+export type PyBodyKind =
+  | "json"
+  | "xml"
+  | "text"
+  | "bytes"
+  | "file"
+  | "multipart"
+  | "sse"
+  | "jsonl"
+  | "raw-bytes"
+  | "raw-text";
 
 /** One part of a multipart form. */
 export interface PyPart {

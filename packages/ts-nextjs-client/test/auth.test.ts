@@ -1,7 +1,7 @@
 import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
-import { typecheck } from "./typecheck.js";
 import { nextjs, petSpec } from "./tester.js";
+import { typecheck } from "./typecheck.js";
 
 const SHIPYARD_FLAGS = {
   exactOptionalPropertyTypes: true,
@@ -131,7 +131,8 @@ createShopClient({ baseUrl: "/api", auth: { Nope: () => "x" } });
   });
 
   it("warns about schemes it cannot send and keeps their alternatives for the customAuth hook", async () => {
-    const [{ outputs }, diagnostics] = await nextjs({ features: { "react-query": false, "server-actions": false } }).compileAndDiagnose(`
+    const [{ outputs }, diagnostics] = await nextjs({ features: { "react-query": false, "server-actions": false } })
+      .compileAndDiagnose(`
       @service namespace S;
       model Digest { type: AuthType.http; scheme: "Digest" }
       @route("/a") interface A {
@@ -147,8 +148,12 @@ createShopClient({ baseUrl: "/api", auth: { Nope: () => "x" } });
     });
     // The warning points at the scheme model.
     expect(diagnostics[0]?.target).toMatchObject({ kind: "Model", name: "Digest" });
-    expect(outputs["client/a.ts"]).toContain(`        path: "/a",\n        auth: [[{ id: "Digest", kind: "custom" }], [{ id: "BearerAuth", kind: "bearer" }]],`);
-    expect(outputs["client/a.ts"]).toContain(`        path: "/a/d",\n        auth: [[{ id: "Digest", kind: "custom" }]],`);
+    expect(outputs["client/a.ts"]).toContain(
+      `        path: "/a",\n        auth: [[{ id: "Digest", kind: "custom" }], [{ id: "BearerAuth", kind: "bearer" }]],`,
+    );
+    expect(outputs["client/a.ts"]).toContain(
+      `        path: "/a/d",\n        auth: [[{ id: "Digest", kind: "custom" }]],`,
+    );
     // Custom schemes are not `<Service>Auth` members.
     expect(outputs["client/index.ts"]).toContain("export interface SAuth {\n  /** Bearer token");
     expect(outputs["client/index.ts"]).not.toContain("Digest");
@@ -156,20 +161,25 @@ createShopClient({ baseUrl: "/api", auth: { Nope: () => "x" } });
   });
 
   it("generates the auth runtime for a service using only custom schemes", async () => {
-    const [{ outputs }] = await nextjs({ features: { "react-query": false, "server-actions": false } }).compileAndDiagnose(`
+    const [{ outputs }] = await nextjs({ features: { "react-query": false, "server-actions": false } })
+      .compileAndDiagnose(`
       @service @useAuth(Sig) namespace S;
       model Sig { type: AuthType.http; scheme: "Signature" }
       @route("/a") op a(): void;
     `);
     expect(outputs["client/index.ts"]).toContain("export interface SAuth {\n}");
     expect(outputs["client/index.ts"]).not.toContain("AuthCredential");
-    expect(outputs["client/s.ts"] ?? Object.values(outputs).join("\n")).toContain('auth: [[{ id: "Sig", kind: "custom" }]],');
+    expect(outputs["client/s.ts"] ?? Object.values(outputs).join("\n")).toContain(
+      'auth: [[{ id: "Sig", kind: "custom" }]],',
+    );
     expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
   });
 
   it("warns when one alternative sends two credentials as the same header", async () => {
     for (const flat of [false, true]) {
-      const [, diagnostics] = await nextjs(flat ? { "client-style": "flat" } : { features: { "react-query": false, "server-actions": false } }).compileAndDiagnose(`
+      const [, diagnostics] = await nextjs(
+        flat ? { "client-style": "flat" } : { features: { "react-query": false, "server-actions": false } },
+      ).compileAndDiagnose(`
         @service namespace S;
         model Auth2 is ApiKeyAuth<ApiKeyLocation.header, "authorization">;
         model K1 is ApiKeyAuth<ApiKeyLocation.header, "X-Key">;
@@ -184,25 +194,33 @@ createShopClient({ baseUrl: "/api", auth: { Nope: () => "x" } });
         }
       `);
       const target = flat ? "the flat client" : "the Next.js client";
-      expectDiagnostics(diagnostics, [
-        ["S.A.a", "authorization", "BearerAuth, BasicAuth"],
-        ["S.A.b", "authorization", "BearerAuth, Auth2"],
-        ["S.A.c", "x-key", "K1, K2"],
-      ].map(([op, header, schemes]) => ({
-        code: "@abhigyakrishna/tspgen-core/auth-header-conflict",
-        severity: "warning" as const,
-        message: `Operation '${op}' sends several credentials (${schemes}) as the '${header}' header in one auth alternative; ${target} sends only the last one.`,
-      })).concat([{
-        code: "@abhigyakrishna/tspgen-core/auth-header-conflict",
-        severity: "warning" as const,
-        message: `Operation 'S.A.e' has a 'X-Key' query parameter, which auth scheme 'Q' also sends; ${target} sends the credential instead.`,
-      }]));
+      expectDiagnostics(
+        diagnostics,
+        [
+          ["S.A.a", "authorization", "BearerAuth, BasicAuth"],
+          ["S.A.b", "authorization", "BearerAuth, Auth2"],
+          ["S.A.c", "x-key", "K1, K2"],
+        ]
+          .map(([op, header, schemes]) => ({
+            code: "@abhigyakrishna/tspgen-core/auth-header-conflict",
+            severity: "warning" as const,
+            message: `Operation '${op}' sends several credentials (${schemes}) as the '${header}' header in one auth alternative; ${target} sends only the last one.`,
+          }))
+          .concat([
+            {
+              code: "@abhigyakrishna/tspgen-core/auth-header-conflict",
+              severity: "warning" as const,
+              message: `Operation 'S.A.e' has a 'X-Key' query parameter, which auth scheme 'Q' also sends; ${target} sends the credential instead.`,
+            },
+          ]),
+      );
     }
   });
 
   it("emits no auth code for services with NoAuth only or without @useAuth", async () => {
     const { outputs } = await nextjs().compile(`@service @useAuth(NoAuth) namespace S; @route("/a") op a(): void;`);
-    for (const content of Object.values(outputs)) expect(content).not.toMatch(/AuthProvider|AuthScheme|resolveAuth|ClientConfig<|auth:/);
+    for (const content of Object.values(outputs))
+      expect(content).not.toMatch(/AuthProvider|AuthScheme|resolveAuth|ClientConfig<|auth:/);
     const plain = await nextjs().compile(petSpec);
     for (const [path, content] of Object.entries(plain.outputs)) {
       expect(content, path).not.toMatch(/AuthProvider|AuthScheme|resolveAuth|ClientConfig</);
@@ -239,7 +257,9 @@ export class ShopClient {
   private readonly auth: ClientOptions<ShopAuth>;
 
   constructor(options: ClientOptions<ShopAuth>) {`);
-    expect(client).toContain(`    return this.send("GET", \`/items\${toQuery(query)}\`, undefined, init, [[{ id: "BearerAuth", kind: "bearer" }]]);`);
+    expect(client).toContain(
+      `    return this.send("GET", \`/items\${toQuery(query)}\`, undefined, init, [[{ id: "BearerAuth", kind: "bearer" }]]);`,
+    );
     expect(client).toContain(`    await this.request("POST", "/items", item, init);`);
   });
 
@@ -263,8 +283,14 @@ export const fixed = new ShopClient({
   });
 
   it("reports generated types named like <Service>Auth or the auth helpers as clashes", async () => {
-    for (const [name, messageId] of [["ShopAuth", undefined], ["AuthScheme", "local"], ["AuthEntries", "local"]] as const) {
-      const [, diagnostics] = await nextjs(flat).compileAndDiagnose(`${flatSpec}\nmodel ${name} { x: string } @route("/n") op n(): ${name};`);
+    for (const [name, messageId] of [
+      ["ShopAuth", undefined],
+      ["AuthScheme", "local"],
+      ["AuthEntries", "local"],
+    ] as const) {
+      const [, diagnostics] = await nextjs(flat).compileAndDiagnose(
+        `${flatSpec}\nmodel ${name} { x: string } @route("/n") op n(): ${name};`,
+      );
       expectDiagnostics(diagnostics, {
         code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash",
         message: messageId ? /internally/ : /own export/,
@@ -278,7 +304,9 @@ export const fixed = new ShopClient({
   });
 
   it("renames an operation named auth only when the client has auth", async () => {
-    const [renamed, diagnostics] = await nextjs(flat).compileAndDiagnose(`@service @useAuth(BearerAuth) namespace S; @route("/a") op auth(): void;`);
+    const [renamed, diagnostics] = await nextjs(flat).compileAndDiagnose(
+      `@service @useAuth(BearerAuth) namespace S; @route("/a") op auth(): void;`,
+    );
     expectDiagnostics(diagnostics, []);
     expect(renamed.outputs["client.ts"]).toContain("async auth_(");
     const [plain, clean] = await nextjs(flat).compileAndDiagnose(`@service namespace S; @route("/a") op auth(): void;`);

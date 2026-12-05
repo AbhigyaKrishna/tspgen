@@ -72,7 +72,12 @@ const INTEGER_ROOT = /^(u?int(8|16|32|64)|integer|safeint)$/;
 const NUMBER_STRING_PATTERN = "/^-?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?$/";
 /** RFC 4648 §5 base64url, padding optional. */
 const BASE64URL_PATTERN = "/^[A-Za-z0-9_-]*={0,2}$/";
-const EFFECT_TRANSFORMATION: TsImport = { name: "SchemaTransformation", from: "effect", typeOnly: false, external: true };
+const EFFECT_TRANSFORMATION: TsImport = {
+  name: "SchemaTransformation",
+  from: "effect",
+  typeOnly: false,
+  external: true,
+};
 
 /** A wire encoding other than a scalar's default JSON form (`@encode(...)`), as core collects it. */
 export interface WireEncoding {
@@ -81,7 +86,9 @@ export interface WireEncoding {
 }
 
 function numberUse(type: string): TsTypeUse {
-  return INTEGER_ROOT.test(type) ? simple("number", INT, "Schema.Int") : simple("number", "z.number()", "Schema.Finite");
+  return INTEGER_ROOT.test(type)
+    ? simple("number", INT, "Schema.Int")
+    : simple("number", "z.number()", "Schema.Finite");
 }
 
 /**
@@ -93,13 +100,19 @@ export function wireScalarUse(name: string, wire: WireEncoding): TsTypeUse | und
     if (name === "boolean") return simple("string", 'z.enum(["true", "false"])', 'Schema.Literals(["true", "false"])');
     if (INTEGER_ROOT.test(name)) {
       const unsigned = name.startsWith("uint");
-      return simple("string", unsigned ? UNSIGNED_INTEGER_STRING : INTEGER_STRING, stringPattern(unsigned ? "/^\\d+$/" : "/^-?\\d+$/"));
+      return simple(
+        "string",
+        unsigned ? UNSIGNED_INTEGER_STRING : INTEGER_STRING,
+        stringPattern(unsigned ? "/^\\d+$/" : "/^-?\\d+$/"),
+      );
     }
     return simple("string", `z.string().regex(${NUMBER_STRING_PATTERN})`, stringPattern(NUMBER_STRING_PATTERN));
   }
-  if (wire.name === "unixTimestamp" || wire.name === "seconds" || wire.name === "milliseconds") return numberUse(wire.type);
+  if (wire.name === "unixTimestamp" || wire.name === "seconds" || wire.name === "milliseconds")
+    return numberUse(wire.type);
   if (wire.name === "rfc7231") return simple("string", "z.string()", "Schema.String");
-  if (wire.name === "base64url") return simple("string", `z.string().regex(${BASE64URL_PATTERN})`, stringPattern(BASE64URL_PATTERN));
+  if (wire.name === "base64url")
+    return simple("string", `z.string().regex(${BASE64URL_PATTERN})`, stringPattern(BASE64URL_PATTERN));
   return undefined;
 }
 
@@ -134,8 +147,14 @@ export function bigUse(codec: BigCodec, file: string, unsigned: boolean): TsType
   const effect = effectName(codec);
   const nonNegative = unsigned
     ? bigint
-      ? [".refine((v) => v >= 0n, \"Expected a non-negative integer\")", ".check(Schema.makeFilter((v: bigint) => v >= 0n))"]
-      : [".refine((v) => !v.startsWith(\"-\"), \"Expected a non-negative integer\")", ".check(Schema.makeFilter((v: string) => !v.startsWith(\"-\")))"]
+      ? [
+          '.refine((v) => v >= 0n, "Expected a non-negative integer")',
+          ".check(Schema.makeFilter((v: bigint) => v >= 0n))",
+        ]
+      : [
+          '.refine((v) => !v.startsWith("-"), "Expected a non-negative integer")',
+          '.check(Schema.makeFilter((v: string) => !v.startsWith("-")))',
+        ]
     : ["", ""];
   return {
     text: bigint ? "bigint" : "string",
@@ -151,15 +170,23 @@ export function bigUse(codec: BigCodec, file: string, unsigned: boolean): TsType
 }
 
 /** Names the codecs file exports for big numbers. */
-const CODECS_FILE_NAMES = new Set<string>([...BIG_CODECS, ...BIG_CODECS.map(effectName), "exactKeys", "exactKeysEffect", "compareDecimal"]);
+const CODECS_FILE_NAMES = new Set<string>([
+  ...BIG_CODECS,
+  ...BIG_CODECS.map(effectName),
+  "exactKeys",
+  "exactKeysEffect",
+  "compareDecimal",
+]);
 
 function effectName(codec: string): string {
-  return `${codec[0]!.toUpperCase()}${codec.slice(1)}Effect`;
+  return `${codec[0].toUpperCase()}${codec.slice(1)}Effect`;
 }
 
 /** An import of `name` from the codecs file some big-number use in `uses` already imports from. */
 export function codecsHelperImports(uses: readonly TsTypeUse[], name: string): TsImport[] {
-  const from = uses.flatMap((u) => [...u.schemaImports, ...(u.effectImports ?? [])]).find((i) => CODECS_FILE_NAMES.has(i.name));
+  const from = uses
+    .flatMap((u) => [...u.schemaImports, ...(u.effectImports ?? [])])
+    .find((i) => CODECS_FILE_NAMES.has(i.name));
   return from ? [{ ...from, name }] : [];
 }
 
@@ -171,7 +198,10 @@ function exactContainer(use: TsTypeUse, members: readonly TsTypeUse[], keys: rea
     schema: `exactKeys(${use.schema}, ${list})`,
     schemaImports: [...use.schemaImports, ...codecsHelperImports(members, "exactKeys")],
     ...(use.effectSchema
-      ? { effectSchema: `exactKeysEffect(${use.effectSchema}, ${list})`, effectImports: [...(use.effectImports ?? []), ...codecsHelperImports(members, "exactKeysEffect")] }
+      ? {
+          effectSchema: `exactKeysEffect(${use.effectSchema}, ${list})`,
+          effectImports: [...(use.effectImports ?? []), ...codecsHelperImports(members, "exactKeysEffect")],
+        }
       : {}),
   };
 }
@@ -191,7 +221,8 @@ export const DATE_CODECS = {
 export type DateWire = keyof typeof DATE_CODECS;
 
 /** zod's own email pattern (`z.regexes.email`), which Effect has no check for. */
-const EMAIL_PATTERN = "/^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$/";
+const EMAIL_PATTERN =
+  "/^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$/";
 
 /**
  * `features.format-checks`: a string checked for its format — `@format("uuid")` (RFC 9562, as z.uuid() and
@@ -200,11 +231,22 @@ const EMAIL_PATTERN = "/^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_
  * Undefined for other formats.
  */
 export function formatUse(format: string | undefined): TsTypeUse | undefined {
+  if (format === undefined) return undefined;
   switch (format) {
     case "uuid":
-      return { ...simple("string", "z.string().check(z.uuid())", "Schema.String.check(Schema.isUUID())"), checked: true };
+      return {
+        ...simple("string", "z.string().check(z.uuid())", "Schema.String.check(Schema.isUUID())"),
+        checked: true,
+      };
     case "email":
-      return { ...simple("string", "z.string().check(z.email())", `Schema.String.check(Schema.isPattern(${EMAIL_PATTERN}, { expected: "an email address" }))`), checked: true };
+      return {
+        ...simple(
+          "string",
+          "z.string().check(z.email())",
+          `Schema.String.check(Schema.isPattern(${EMAIL_PATTERN}, { expected: "an email address" }))`,
+        ),
+        checked: true,
+      };
     case "url":
       return {
         ...simple(
@@ -223,7 +265,11 @@ export function formatUse(format: string | undefined): TsTypeUse | undefined {
 export function scalarUse(name: string, encoding?: "string"): TsTypeUse {
   if (encoding === "string") {
     if (name.startsWith("decimal")) return simple("string", DECIMAL_STRING, scalarEffectSchema(name, "string"));
-    return simple("string", name.startsWith("uint") ? UNSIGNED_INTEGER_STRING : INTEGER_STRING, stringPattern(name.startsWith("uint") ? "/^\\d+$/" : "/^-?\\d+$/"));
+    return simple(
+      "string",
+      name.startsWith("uint") ? UNSIGNED_INTEGER_STRING : INTEGER_STRING,
+      stringPattern(name.startsWith("uint") ? "/^\\d+$/" : "/^-?\\d+$/"),
+    );
   }
   const [text, schema] = SCALARS[name] ?? SCALARS.string;
   return simple(text, schema, scalarEffectSchema(name, text));
@@ -290,9 +336,11 @@ export function literalUse(value: string | number | boolean | null): TsTypeUse {
 export function externalUse(name: string, module?: string, fromRoot = false): TsTypeUse {
   const relative = fromRoot && (module?.startsWith(".") ?? false);
   const imports: TsImport[] = module
-    ? [relative
-        ? { name, from: posix.normalize(module), typeOnly: true, root: "models" }
-        : { name, from: module, typeOnly: true, external: true }]
+    ? [
+        relative
+          ? { name, from: posix.normalize(module), typeOnly: true, root: "models" }
+          : { name, from: module, typeOnly: true, external: true },
+      ]
     : [];
   return {
     text: name,
@@ -420,6 +468,14 @@ export function objectUse(fields: ObjectField[], exact = true): TsTypeUse {
     effectImports: fields.flatMap((f) => f.type.effectImports ?? []),
     ...codecOf(fields.map((f) => f.type)),
   };
-  const keys = fields.filter((f) => f.type.exact).map((f) => (f.key.startsWith('"') ? (JSON.parse(f.key) as string) : f.key));
-  return exact && keys.length ? exactContainer(use, fields.map((f) => f.type), keys) : use;
+  const keys = fields
+    .filter((f) => f.type.exact)
+    .map((f) => (f.key.startsWith('"') ? (JSON.parse(f.key) as string) : f.key));
+  return exact && keys.length
+    ? exactContainer(
+        use,
+        fields.map((f) => f.type),
+        keys,
+      )
+    : use;
 }

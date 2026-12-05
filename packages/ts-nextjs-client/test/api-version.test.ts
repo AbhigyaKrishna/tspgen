@@ -38,12 +38,22 @@ describe("nextjs client api-version (emitted source)", () => {
   });
 
   it("flat: the client class defaults to the generated version", async () => {
-    const { outputs } = await versionedNextjs({ ...HEADER, "client-style": "flat", features: { "react-query": false } }).compile(spec);
+    const { outputs } = await versionedNextjs({
+      ...HEADER,
+      "client-style": "flat",
+      features: { "react-query": false },
+    }).compile(spec);
     const client = outputs["client.ts"];
-    expect(client).toContain('this.defaultApiVersion = options.apiVersion === false ? undefined : (options.apiVersion ?? "2024-06-01");');
+    expect(client).toContain(
+      'this.defaultApiVersion = options.apiVersion === false ? undefined : (options.apiVersion ?? "2024-06-01");',
+    );
     expect(client).toContain('headers.set("X-Api-Version", this.defaultApiVersion)');
     expect(client).not.toContain("withApiVersion");
-    const query = await versionedNextjs({ ...QUERY, "client-style": "flat", features: { "react-query": false } }).compile(spec);
+    const query = await versionedNextjs({
+      ...QUERY,
+      "client-style": "flat",
+      features: { "react-query": false },
+    }).compile(spec);
     expect(query.outputs["client.ts"]).toContain("withApiVersion(`${this.baseUrl}${path}`, this.defaultApiVersion)");
   });
 

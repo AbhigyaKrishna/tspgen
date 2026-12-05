@@ -1,3 +1,4 @@
+import { createTypeSpecLibrary, paramMessage, type JSONSchemaType } from "@typespec/compiler";
 import {
   coreEmitterOptionsSchemaProperties,
   coreFeatures,
@@ -5,7 +6,6 @@ import {
   defineFeatures,
   type LanguageEmitterOptions,
 } from "@abhigyakrishna/tspgen-core";
-import { createTypeSpecLibrary, paramMessage, type JSONSchemaType } from "@typespec/compiler";
 
 export const PYTHON_EMITTER = "@abhigyakrishna/tspgen-python";
 
@@ -18,15 +18,18 @@ export const pythonFeatures = defineFeatures({
   "enum-unknown": {
     default: false,
     override: "declaration",
-    description: "Enums decode unknown wire values to pseudo-members named UNKNOWN that keep (and re-encode) the received value.",
+    description:
+      "Enums decode unknown wire values to pseudo-members named UNKNOWN that keep (and re-encode) the received value.",
   },
   "raw-streams": {
     default: false,
-    description: "Expose custom declared HTTP streams (HttpStream with bytes or string bodies) as iterables of bytes or str chunks; application code owns record framing.",
+    description:
+      "Expose custom declared HTTP streams (HttpStream with bytes or string bodies) as iterables of bytes or str chunks; application code owns record framing.",
   },
   "package-files": {
     default: false,
-    description: "Emit pyproject.toml and README.md beside the models package, for the packages written to the same directory (options package-name, package-version).",
+    description:
+      "Emit pyproject.toml and README.md beside the models package, for the packages written to the same directory (options package-name, package-version).",
   },
   "lifecycle-models": {
     default: false,
@@ -61,7 +64,8 @@ const optionsSchema = {
     package: {
       type: "string",
       default: "models",
-      description: "Import path of the generated models package (dotted paths allowed, e.g. petstore.models); files go to the matching directory.",
+      description:
+        "Import path of the generated models package (dotted paths allowed, e.g. petstore.models); files go to the matching directory.",
     },
     extra: {
       type: "string",
@@ -73,19 +77,22 @@ const optionsSchema = {
       type: "string",
       enum: ["str", "uuid"],
       default: "str",
-      description: "String scalars with @format(\"uuid\"): plain str, or the standard library's uuid.UUID (validated when decoding).",
+      description:
+        'String scalars with @format("uuid"): plain str, or the standard library\'s uuid.UUID (validated when decoding).',
     },
     email: {
       type: "string",
       enum: ["str", "email-validator"],
       default: "str",
-      description: "String scalars with @format(\"email\"): plain str, or pydantic.EmailStr (validated when decoding; needs the email-validator package).",
+      description:
+        'String scalars with @format("email"): plain str, or pydantic.EmailStr (validated when decoding; needs the email-validator package).',
     },
     "package-name": {
       type: "string",
       nullable: true,
       pattern: "^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$",
-      description: "Distribution name in pyproject.toml (features.package-files); by default the models package's, with hyphens.",
+      description:
+        "Distribution name in pyproject.toml (features.package-files); by default the models package's, with hyphens.",
     },
     "package-version": {
       type: "string",
@@ -97,7 +104,12 @@ const optionsSchema = {
     targets: {
       type: "array",
       nullable: true,
-      items: { anyOf: [{ type: "string" }, { type: "object", minProperties: 1, maxProperties: 1, additionalProperties: { type: "object" } }] },
+      items: {
+        anyOf: [
+          { type: "string" },
+          { type: "object", minProperties: 1, maxProperties: 1, additionalProperties: { type: "object" } },
+        ],
+      },
     },
   },
 } as const;
@@ -115,7 +127,9 @@ export const $lib = createTypeSpecLibrary({
     },
     "duplicate-name": {
       severity: "error",
-      messages: { default: paramMessage`Python name '${"name"}' is generated from both '${"first"}' and '${"second"}'.` },
+      messages: {
+        default: paramMessage`Python name '${"name"}' is generated from both '${"first"}' and '${"second"}'.`,
+      },
     },
     "unsupported-server-route": {
       severity: "warning",
@@ -131,7 +145,9 @@ export const $lib = createTypeSpecLibrary({
     },
     "duplicate-version": {
       severity: "error",
-      messages: { default: paramMessage`Versions '${"first"}' and '${"second"}' both become '${"name"}' in Python package names; rename one, or generate a single version.` },
+      messages: {
+        default: paramMessage`Versions '${"first"}' and '${"second"}' both become '${"name"}' in Python package names; rename one, or generate a single version.`,
+      },
     },
     "invalid-package": {
       severity: "error",
@@ -141,4 +157,4 @@ export const $lib = createTypeSpecLibrary({
   emitter: { options: optionsSchema as unknown as JSONSchemaType<PythonEmitterOptions> },
 });
 
-export const { reportDiagnostic } = $lib;
+export const reportDiagnostic: typeof $lib.reportDiagnostic = (...args) => $lib.reportDiagnostic(...args);

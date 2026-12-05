@@ -21,12 +21,16 @@ const flatSpec = `
 
 const featureWarnings = (diagnostics: readonly Diagnostic[]) =>
   diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-core/unsupported-feature");
-const unsupported = (message: string) => ({ code: "@abhigyakrishna/tspgen-core/unsupported-feature", severity: "warning" as const, message });
+const unsupported = (message: string) => ({
+  code: "@abhigyakrishna/tspgen-core/unsupported-feature",
+  severity: "warning" as const,
+  message,
+});
 
 describe("features.server-only", () => {
   it('imports server-only first in server-client.ts, not in the "use server" files', async () => {
     const { outputs } = await nextjs().compile(petSpec);
-    const lines = outputs["client/actions/server-client.ts"]!.split("\n");
+    const lines = outputs["client/actions/server-client.ts"].split("\n");
     expect(lines[1]).toBe(`import "server-only";`);
     expect(lines[2]).toMatch(/^import /);
     expect(outputs["client/actions/pets.ts"]).not.toContain("server-only");
@@ -42,8 +46,14 @@ describe("features.server-only", () => {
 
   it("warns when set explicitly without a server-client.ts to put it in", async () => {
     const cases: [Record<string, unknown>, string][] = [
-      [{ "client-style": "flat", features: { "server-only": true } }, '`features.server-only` has no effect with client-style "flat".'],
-      [{ features: { "server-only": true, "server-actions": false } }, "`features.server-only` has no effect with `features.server-actions` off."],
+      [
+        { "client-style": "flat", features: { "server-only": true } },
+        '`features.server-only` has no effect with client-style "flat".',
+      ],
+      [
+        { features: { "server-only": true, "server-actions": false } },
+        "`features.server-only` has no effect with `features.server-actions` off.",
+      ],
     ];
     for (const [options, message] of cases) {
       const [{ outputs }, diagnostics] = await nextjs(options, HOUSE).compileAndDiagnose(flatSpec);
@@ -83,28 +93,49 @@ describe("features.hooks", () => {
   });
 
   it("frees the flat hook, provider and context names for generated types when off", async () => {
-    for (const name of ["useReadQuery", "useCreateMutation", "ShopClientProvider", "useShopClient", "ShopClientContext", "ReactNode", "useQuery"]) {
+    for (const name of [
+      "useReadQuery",
+      "useCreateMutation",
+      "ShopClientProvider",
+      "useShopClient",
+      "ShopClientContext",
+      "ReactNode",
+      "useQuery",
+    ]) {
       const spec = `${flatSpec}\n@TS.name("${name}") model Clash { x: string }`;
       const [, on] = await nextjs({ "client-style": "flat" }, HOUSE).compileAndDiagnose(spec);
       expectDiagnostics(on, { code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash" });
-      const [{ outputs }, off] = await nextjs({ "client-style": "flat", features: { hooks: false } }, HOUSE).compileAndDiagnose(spec);
+      const [{ outputs }, off] = await nextjs(
+        { "client-style": "flat", features: { hooks: false } },
+        HOUSE,
+      ).compileAndDiagnose(spec);
       expect(off).toEqual([]);
       expect(outputs["queries.ts"]).toBeDefined();
     }
     // queries.ts names still clash without hooks
     for (const name of ["ReadVars", "shopKeys", "shopQueries", "queryOptions"]) {
       const spec = `${flatSpec}\n@TS.name("${name}") model Clash { x: string }`;
-      const [, off] = await nextjs({ "client-style": "flat", features: { hooks: false } }, HOUSE).compileAndDiagnose(spec);
+      const [, off] = await nextjs({ "client-style": "flat", features: { hooks: false } }, HOUSE).compileAndDiagnose(
+        spec,
+      );
       expectDiagnostics(off, { code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash" });
     }
   });
 
   it("warns when set explicitly without react-query", async () => {
     for (const style of [{}, { "client-style": "flat" }]) {
-      const [{ outputs }, diagnostics] = await nextjs({ ...style, features: { "react-query": false, hooks: true } }, HOUSE).compileAndDiagnose(flatSpec);
-      expectDiagnostics(featureWarnings(diagnostics), unsupported("`features.hooks` has no effect with `features.react-query` off."));
+      const [{ outputs }, diagnostics] = await nextjs(
+        { ...style, features: { "react-query": false, hooks: true } },
+        HOUSE,
+      ).compileAndDiagnose(flatSpec);
+      expectDiagnostics(
+        featureWarnings(diagnostics),
+        unsupported("`features.hooks` has no effect with `features.react-query` off."),
+      );
       expect(Object.keys(outputs).some((k) => k.includes("hooks"))).toBe(false);
-      const [, quiet] = await nextjs({ ...style, features: { "react-query": false } }, HOUSE).compileAndDiagnose(flatSpec);
+      const [, quiet] = await nextjs({ ...style, features: { "react-query": false } }, HOUSE).compileAndDiagnose(
+        flatSpec,
+      );
       expect(featureWarnings(quiet)).toEqual([]);
     }
   });
@@ -112,11 +143,14 @@ describe("features.hooks", () => {
 
 describe("features.error-getters", () => {
   it("keeps the status getters on the flat error class by default and drops them when off", async () => {
-    const on = (await nextjs({ "client-style": "flat" }, HOUSE).compile(flatSpec)).outputs["client.ts"]!;
+    const on = (await nextjs({ "client-style": "flat" }, HOUSE).compile(flatSpec)).outputs["client.ts"];
     expect(on).toContain("  get isNotFound(): boolean {\n    return this.status === 404;\n  }");
-    const { outputs } = await nextjs({ "client-style": "flat", features: { "error-getters": false } }, HOUSE).compile(flatSpec);
-    const client = outputs["client.ts"]!;
-    for (const getter of ["isUnauthorized", "isForbidden", "isNotFound", "isConflict"]) expect(client).not.toContain(getter);
+    const { outputs } = await nextjs({ "client-style": "flat", features: { "error-getters": false } }, HOUSE).compile(
+      flatSpec,
+    );
+    const client = outputs["client.ts"];
+    for (const getter of ["isUnauthorized", "isForbidden", "isNotFound", "isConflict"])
+      expect(client).not.toContain(getter);
     expect(client).toContain("    this.problem = problem;\n  }\n}\n");
     expect(typecheck(outputs)).toBe("");
   });
@@ -153,7 +187,7 @@ describe("query-key-prefix", () => {
 
   it("prepends the prefix to every flat key", async () => {
     const { outputs } = await nextjs({ "client-style": "flat", "query-key-prefix": "api" }, HOUSE).compile(flatSpec);
-    const queries = outputs["queries.ts"]!;
+    const queries = outputs["queries.ts"];
     expect(queries).toContain(`  all: ["api", "Shop"] as const,\n`);
     expect(queries).toContain(`    all: ["api", "Shop", "nodes"] as const,\n`);
     expect(queries).toContain(`    read: (vars: ReadVars) => ["api", "Shop", "nodes", "read", vars] as const,\n`);
@@ -163,7 +197,10 @@ describe("query-key-prefix", () => {
 
   it("is ignored silently without react-query", async () => {
     for (const style of [{}, { "client-style": "flat" }]) {
-      const [{ outputs }, diagnostics] = await nextjs({ ...style, "query-key-prefix": "api", features: { "react-query": false } }, HOUSE).compileAndDiagnose(flatSpec);
+      const [{ outputs }, diagnostics] = await nextjs(
+        { ...style, "query-key-prefix": "api", features: { "react-query": false } },
+        HOUSE,
+      ).compileAndDiagnose(flatSpec);
       expect(diagnostics.filter((d) => d.code.startsWith("@abhigyakrishna/"))).toEqual([]);
       for (const content of Object.values(outputs)) expect(content).not.toContain(`"api"`);
     }
@@ -188,7 +225,7 @@ describe("query-key-prefix", () => {
 
   it("treats an empty flat prefix as unset", async () => {
     const { outputs } = await nextjs({ "client-style": "flat", "query-key-prefix": "" }, HOUSE).compile(flatSpec);
-    const queries = outputs["queries.ts"]!;
+    const queries = outputs["queries.ts"];
     expect(queries).toContain(`  all: ["Shop"] as const,\n`);
     expect(queries).toContain(`    all: ["Shop", "nodes"] as const,\n`);
     expect(queries).toContain(`    read: (vars: ReadVars) => ["Shop", "nodes", "read", vars] as const,\n`);

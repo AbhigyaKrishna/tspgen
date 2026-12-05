@@ -284,7 +284,17 @@ export interface TsEvent {
 export type TsRead = "bytes" | "file" | "multipart" | "text";
 
 export type TsResult =
-  | { kind: "single"; type: TsTypeUse; status: number; contentType?: string; stream?: TsStream; read?: TsRead; parts?: TsPart[]; xml?: string; headBoolean?: true }
+  | {
+      kind: "single";
+      type: TsTypeUse;
+      status: number;
+      contentType?: string;
+      stream?: TsStream;
+      read?: TsRead;
+      parts?: TsPart[];
+      xml?: string;
+      headBoolean?: true;
+    }
   | { kind: "union"; type: TsTypeUse; decl: TsResultDecl };
 
 export interface TsErrorClass {

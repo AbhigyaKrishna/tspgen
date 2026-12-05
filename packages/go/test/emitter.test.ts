@@ -1,14 +1,16 @@
-import { resolvePath } from "@typespec/compiler";
-import { createTester } from "@typespec/compiler/testing";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { resolvePath } from "@typespec/compiler";
+import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 
 const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
   libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
-}).importLibraries().using("Http");
+})
+  .importLibraries()
+  .using("Http");
 
 const clientTarget = resolve(import.meta.dirname, "../../go-nethttp-client/dist/index.js");
 const serverTarget = resolve(import.meta.dirname, "../../go-nethttp-server/dist/index.js");
@@ -47,10 +49,7 @@ describe("Go standard-library targets", () => {
   it("emits separate modules whose client and server interoperate", async () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
       module: modules.models,
-      targets: [
-        { [clientTarget]: { module: modules.client } },
-        { [serverTarget]: { module: modules.server } },
-      ],
+      targets: [{ [clientTarget]: { module: modules.client } }, { [serverTarget]: { module: modules.server } }],
     }).compile(spec);
     expect(outputs["models/models.go"]).toContain("type Pet struct {");
     expect(outputs["models/models.go"]).toMatch(/Name\s+\*string\s+`json:"name,omitempty" tsp:"optional,_"`/);
@@ -68,7 +67,9 @@ describe("Go standard-library targets", () => {
       writeFileSync(file, content);
     }
     writeFileSync(join(dir, "go.work"), "go 1.22\n\nuse (\n\t./models\n\t./client\n\t./server\n)\n");
-    writeFileSync(join(dir, "client", "client_test.go"), `package client_test
+    writeFileSync(
+      join(dir, "client", "client_test.go"),
+      `package client_test
 
 import (
   "context"
@@ -112,12 +113,15 @@ func TestRoundTrip(t *testing.T) {
   _, err = api.PetsRead(context.Background(), client.PetsReadRequest{PathId: 0})
   if httpErr, ok := err.(*client.HTTPError); !ok || httpErr.StatusCode != 404 { t.Fatalf("error: %v", err) }
 }
-`);
-    expect(() => execFileSync("go", ["test", "./..."], {
-      cwd: join(dir, "client"),
-      env: { ...process.env, GOWORK: join(dir, "go.work"), GOTOOLCHAIN: "local" },
-      encoding: "utf8",
-      stdio: "pipe",
-    })).not.toThrow();
+`,
+    );
+    expect(() =>
+      execFileSync("go", ["test", "./..."], {
+        cwd: join(dir, "client"),
+        env: { ...process.env, GOWORK: join(dir, "go.work"), GOTOOLCHAIN: "local" },
+        encoding: "utf8",
+        stdio: "pipe",
+      }),
+    ).not.toThrow();
   });
 });

@@ -37,10 +37,14 @@ describe("Ktor server audit regression tests", () => {
     const support = outputs[`${DIR}/ServerSupport.kt`];
     expect(support).toContain("maxLineLength: Int = 102400");
     expect(support).toContain("channel.readBoundedLine(maxLineLength)");
-    expect(support).toContain("} catch (cause: JsonLineTooLongException) {\n            throw PayloadTooLargeException(maxLineLength.toLong())");
+    expect(support).toContain(
+      "} catch (cause: JsonLineTooLongException) {\n            throw PayloadTooLargeException(maxLineLength.toLong())",
+    );
     // receiveJson checks Content-Type before calling receiveText()
     const receiveJson = support.slice(support.indexOf("internal suspend fun <T> ApplicationCall.receiveJson"));
-    expect(receiveJson.indexOf("val type = request.contentType()")).toBeLessThan(receiveJson.indexOf("val text = receiveText()"));
+    expect(receiveJson.indexOf("val type = request.contentType()")).toBeLessThan(
+      receiveJson.indexOf("val text = receiveText()"),
+    );
   });
 
   it("escapes */ and /* in api-version comment and validates api-version on WebSocket handshakes (Sec 3.6, Bug 3.9g)", async () => {
@@ -84,7 +88,9 @@ describe("Ktor server audit regression tests", () => {
     expect(authSupport).toContain("if (names != null && name !in names) continue");
     expect(authSupport).toContain("suspend fun evaluate(providerName: String?): AuthenticationContext?");
     expect(authSupport).not.toContain("challenge.register");
-    expect(authSupport).toContain("for ((providerName, _) in failed) delegates.getValue(providerName).onAuthenticate(context)");
+    expect(authSupport).toContain(
+      "for ((providerName, _) in failed) delegates.getValue(providerName).onAuthenticate(context)",
+    );
   });
 
   it("installs modelSerializersModule in paramJson and uses paramJson.serializersModule.serializer<T>() (Bug 3.8)", async () => {
@@ -95,7 +101,9 @@ describe("Ktor server audit regression tests", () => {
     const support = outputs[`${DIR}/ServerSupport.kt`];
     expect(support).toContain("import com.acme.models.modelSerializersModule\n");
     expect(support).toContain("import kotlinx.serialization.serializer\n");
-    expect(support).toContain("internal val paramJson: Json = Json {\n    isLenient = true\n    serializersModule = modelSerializersModule\n}");
+    expect(support).toContain(
+      "internal val paramJson: Json = Json {\n    isLenient = true\n    serializersModule = modelSerializersModule\n}",
+    );
     expect(support).toContain("val serializer = paramJson.serializersModule.serializer<T>()");
     expect(support).toContain("paramJson.encodeToJsonElement(paramJson.serializersModule.serializer<T>(), value)");
   });
@@ -122,7 +130,9 @@ describe("Ktor server audit regression tests", () => {
       @get @route("/files/{+path}") op getFile(@path path: string): void;
     `);
     const routes = outputs[`${DIR}/SRoutes.kt`];
-    expect(routes).toContain('(call.parameters.getAll("path")?.joinToString("/")?.takeIf { it.isNotEmpty() }).required("path")');
+    expect(routes).toContain(
+      '(call.parameters.getAll("path")?.joinToString("/")?.takeIf { it.isNotEmpty() }).required("path")',
+    );
   });
 
   it("validates file.contentTypes in receiveFile and supports optional file bodies (Bug 3.9f)", async () => {
@@ -135,8 +145,12 @@ describe("Ktor server audit regression tests", () => {
     expect(routes).toContain('call.receiveFile(52428800L, setOf("image/png"))');
     expect(routes).toContain('call.receiveFileOrNull(52428800L, setOf("image/png"))');
     const support = outputs[`${DIR}/ServerSupport.kt`];
-    expect(support).toContain("internal suspend fun ApplicationCall.receiveFile(limit: Long, allowedContentTypes: Set<String>): HttpFile");
-    expect(support).toContain("internal suspend fun ApplicationCall.receiveFileOrNull(limit: Long, allowedContentTypes: Set<String> = emptySet()): HttpFile?");
+    expect(support).toContain(
+      "internal suspend fun ApplicationCall.receiveFile(limit: Long, allowedContentTypes: Set<String>): HttpFile",
+    );
+    expect(support).toContain(
+      "internal suspend fun ApplicationCall.receiveFileOrNull(limit: Long, allowedContentTypes: Set<String> = emptySet()): HttpFile?",
+    );
     expect(support).toContain("throw UnsupportedMediaTypeException(contentType)");
   });
 

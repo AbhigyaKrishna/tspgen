@@ -1,5 +1,5 @@
-import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { describe, expect, it } from "vitest";
+import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { transformToTs } from "../src/transform/index.js";
 import { emitter, HEADER, Tester } from "./tester.js";
 
@@ -58,6 +58,11 @@ export const UploadRequestSchema: z.ZodType<UploadRequest> = z.object({
       ["photos", "photos", "file", true, false, "globalThis.Blob"],
       ["label", "display_name", "text", false, true, "string"],
     ]);
-    expect(file.body).toMatchObject({ name: "file", kind: "file", type: { text: "globalThis.Blob" }, file: { isText: false, contentTypes: ["image/png"] } });
+    expect(file.body).toMatchObject({
+      name: "file",
+      kind: "file",
+      type: { text: "globalThis.Blob" },
+      file: { isText: false, contentTypes: ["image/png"] },
+    });
   });
 });

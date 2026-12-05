@@ -1,8 +1,13 @@
+import { resolve } from "node:path";
 import type { Target } from "@abhigyakrishna/tspgen-core";
 import type { KotlinIR } from "@abhigyakrishna/tspgen-kotlin";
-import { resolve } from "node:path";
 import { ktorServerHelpers } from "./helpers.js";
-import { ktorServerFeatures, ktorServerMovedOptions, ktorServerOptionsSchema, type KtorServerOptions } from "./options.js";
+import {
+  ktorServerFeatures,
+  ktorServerMovedOptions,
+  ktorServerOptionsSchema,
+  type KtorServerOptions,
+} from "./options.js";
 import { planServerFiles } from "./plan.js";
 import { checkRuntime, serverRuntime } from "./runtime.js";
 
@@ -19,7 +24,8 @@ export const ktorServerTarget: Target<KotlinIR> = {
   movedOptions: ktorServerMovedOptions,
   files: (ir, ctx) => {
     const given = ctx.options as unknown as KtorServerOptions;
-    const options = given.package && ir.versionSegment ? { ...given, package: `${given.package}.${ir.versionSegment}` } : given;
+    const options =
+      given.package && ir.versionSegment ? { ...given, package: `${given.package}.${ir.versionSegment}` } : given;
     if (!checkRuntime(ctx.program, options, ctx.features)) return [];
     return planServerFiles(
       ir,
@@ -31,7 +37,8 @@ export const ktorServerTarget: Target<KotlinIR> = {
         return path !== undefined && resolve(path) !== resolve(TEMPLATES, `${template}.eta`);
       },
       serverRuntime(options),
-      ctx.features.values["precise-numbers"] === true,
+
+      ctx.features.values["precise-numbers"],
     );
   },
 };

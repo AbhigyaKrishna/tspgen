@@ -84,8 +84,10 @@ function streamModels(content: HttpOperationResponseContent): Model[] {
 export function streamElement(program: Program, body: HttpPayloadBody, libraries?: SseLibraries): Type | undefined {
   for (let property = body.property; property; property = property.sourceProperty) {
     if (!property.model) continue;
-    const element = libraries?.getStreamOf(program, property.model) ?? program.stateMap(STREAM_OF).get(property.model);
-    if (element) return element as Type;
+    const element =
+      libraries?.getStreamOf(program, property.model) ??
+      (program.stateMap(STREAM_OF).get(property.model) as Type | undefined);
+    if (element) return element;
   }
   return undefined;
 }

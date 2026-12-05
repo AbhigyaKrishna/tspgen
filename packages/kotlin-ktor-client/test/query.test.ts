@@ -16,8 +16,12 @@ it("preserves nested query brackets while encoding names and all value forms", a
   const code = outputs["client/com/acme/client/SClient.kt"];
   expect(code).toContain("import io.ktor.http.encodeURLParameter");
   expect(code).toContain('encodedParameters.append("filter[name]", name.encodeURLParameter())');
-  expect(code).toContain('count?.let { encodedParameters.append("filter[count]", it.toString().encodeURLParameter()) }');
-  expect(code).toContain('encodedParameters.append("ids[]", ids.joinToString(",") { it.toString() }.encodeURLParameter())');
+  expect(code).toContain(
+    'count?.let { encodedParameters.append("filter[count]", it.toString().encodeURLParameter()) }',
+  );
+  expect(code).toContain(
+    'encodedParameters.append("ids[]", ids.joinToString(",") { it.toString() }.encodeURLParameter())',
+  );
   expect(code).toContain('tags?.forEach { encodedParameters.append("tags[]", it.encodeURLParameter()) }');
   expect(code).toContain('encodedParameters.append("filter%26unsafe[x]", special.encodeURLParameter())');
   expect(code).toContain('ordinary?.let { parameters.append("ordinary", it) }');

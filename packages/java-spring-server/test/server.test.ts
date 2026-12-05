@@ -29,13 +29,19 @@ describe("@abhigyakrishna/tspgen-java-spring-server", () => {
     `);
 
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    expect(outputs["com/acme/pets/spring/PetsService.java"]).toContain("org.springframework.web.socket.WebSocketSession session");
-    expect(outputs["com/acme/pets/spring/PetStoreController.java"]).toContain("@org.springframework.web.bind.annotation.RestController");
+    expect(outputs["com/acme/pets/spring/PetsService.java"]).toContain(
+      "org.springframework.web.socket.WebSocketSession session",
+    );
+    expect(outputs["com/acme/pets/spring/PetStoreController.java"]).toContain(
+      "@org.springframework.web.bind.annotation.RestController",
+    );
     expect(outputs["com/acme/pets/spring/PetStoreWebSocketConfig.java"]).toContain("WebSocketConfigurer");
     expect(outputs["com/acme/pets/spring/ApiDispatcher.java"]).toContain("swagger-ui-dist");
     expect(outputs["com/acme/pets/spring/ApiDispatcher.java"]).toContain("SpanKind.SERVER");
     expect(outputs["com/acme/pets/spring/MockPetsService.java"]).toContain("implements PetsService");
-    expect(outputs["com/acme/pets/spring/MockAuthenticator.java"]).toContain("implements com.acme.pets.models.runtime.Authenticator");
+    expect(outputs["com/acme/pets/spring/MockAuthenticator.java"]).toContain(
+      "implements com.acme.pets.models.runtime.Authenticator",
+    );
     expect(outputs["com/acme/pets/spring/PetStoreMockServer.java"]).toContain("public static void main(");
   });
 
@@ -55,7 +61,7 @@ describe("@abhigyakrishna/tspgen-java-spring-server", () => {
       }
     `);
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    const disp = outputs["com/acme/shared/spring/ApiDispatcher.java"]!;
+    const disp = outputs["com/acme/shared/spring/ApiDispatcher.java"];
     expect(disp).toContain("MAX_BODY_SIZE = 4096L");
     expect(disp).toContain("ApiHttp.negotiate(");
     expect(disp).toContain("415");

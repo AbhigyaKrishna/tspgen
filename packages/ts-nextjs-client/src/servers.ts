@@ -32,17 +32,23 @@ export function clientServers(service: TsService, file: string): ClientServers |
       name: `${camel(service.name)}ServerUrl${suffix}`,
       type: `${service.name}ServerVariables${suffix}`,
       url: s.url,
-      docs: (s.description ?? (i === 0 ? "The default base URL." : "A base URL.")).replace(/\*\//g, "* /").replace(/\s+/g, " "),
+      docs: (s.description ?? (i === 0 ? "The default base URL." : "A base URL."))
+        .replaceAll("*/", "* /")
+        .replaceAll(/\s+/g, " "),
       variables: variables.map((v) => ({
         key: propertyKey(v.name),
         type: v.values ? v.values.map((x) => JSON.stringify(x)).join(" | ") : "string",
         ...(v.default !== undefined ? { default: v.default } : {}),
         ...(v.docs ? { docs: v.docs } : {}),
       })),
-      defs: variables.map((v) => ({ name: v.name, ...(v.default !== undefined ? { default: v.default } : {}), ...(v.values ? { values: v.values } : {}) })),
+      defs: variables.map((v) => ({
+        name: v.name,
+        ...(v.default !== undefined ? { default: v.default } : {}),
+        ...(v.values ? { values: v.values } : {}),
+      })),
     };
   });
-  const first = urls[0]!;
+  const first = urls[0];
   const has = first.variables.length > 0;
   const required = first.variables.some((v) => v.default === undefined);
   const base = "/** Absolute API URL (default: the service's @server URL). */ baseUrl";
@@ -57,6 +63,9 @@ export function clientServers(service: TsService, file: string): ClientServers |
       : required
         ? `({ ${base}: string; ${server}?: ${first.type} } | { baseUrl?: undefined; ${server}: ${first.type} })`
         : `{ ${base}?: string; ${server}?: ${first.type} }`,
-    imports: [{ name: first.name, from: file, typeOnly: false }, ...(has ? [{ name: first.type, from: file, typeOnly: true }] : [])],
+    imports: [
+      { name: first.name, from: file, typeOnly: false },
+      ...(has ? [{ name: first.type, from: file, typeOnly: true }] : []),
+    ],
   };
 }

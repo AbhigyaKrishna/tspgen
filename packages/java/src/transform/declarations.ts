@@ -1,3 +1,4 @@
+import { NoTarget, type Program } from "@typespec/compiler";
 import {
   decoratorArg,
   decoratorArgs,
@@ -14,7 +15,6 @@ import {
   type TypeRef,
   type UnionIR,
 } from "@abhigyakrishna/tspgen-core";
-import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic, type ExtraPolicy, type JavaUuidMode } from "../lib.js";
 import {
   getterName,
@@ -49,7 +49,9 @@ function javaAnnotations(decorators: DecoratorData): string[] {
 
 function isPureLiteralUnion(u: UnionIR): boolean {
   if (u.discriminator || u.variants.length === 0) return false;
-  return u.variants.every((v) => v.type.kind === "literal" && (typeof v.type.value === "string" || typeof v.type.value === "number"));
+  return u.variants.every(
+    (v) => v.type.kind === "literal" && (typeof v.type.value === "string" || typeof v.type.value === "number"),
+  );
 }
 
 function isOpenStringUnion(u: UnionIR): boolean {
@@ -101,7 +103,12 @@ export class DeclarationBuilder {
     this.mapper = new TypeMapper(program, runtimePkg, uuid, this.typesById, this.named);
   }
 
-  private featureEnabled(key: string, decorators: DecoratorData, nsDecorators?: DecoratorData[], kind: FeatureNodeKind = "model"): boolean {
+  private featureEnabled(
+    key: string,
+    decorators: DecoratorData,
+    nsDecorators?: DecoratorData[],
+    kind: FeatureNodeKind = "model",
+  ): boolean {
     return this.features.at(key, resolveMeta(declarationScopes(decorators, nsDecorators), "java"), kind);
   }
 
@@ -173,10 +180,17 @@ export class DeclarationBuilder {
         }
       }
       const nameArg = decoratorArg(t.decorators, "Java.name");
-      const rawName = typeof nameArg === "string" && nameArg.trim() ? javaTypeName(nameArg.trim()) : javaTypeName(t.name);
+      const rawName =
+        typeof nameArg === "string" && nameArg.trim() ? javaTypeName(nameArg.trim()) : javaTypeName(t.name);
       const customTypeArg = decoratorArg(t.decorators, "Java.type");
       const customType = typeof customTypeArg === "string" && customTypeArg.trim() ? customTypeArg.trim() : undefined;
-      return { t, pkg, baseName: rawName, explicitName: typeof nameArg === "string" && nameArg.trim().length > 0, customType };
+      return {
+        t,
+        pkg,
+        baseName: rawName,
+        explicitName: typeof nameArg === "string" && nameArg.trim().length > 0,
+        customType,
+      };
     });
 
     // Disambiguate colliding names within the same package using innermost namespace prefixes
@@ -199,12 +213,18 @@ export class DeclarationBuilder {
         // Prefix innermost namespace segments until distinct from siblings
         const ns = entry.t.namespace;
         for (let depth = 1; depth <= ns.length; depth++) {
-          const prefix = ns.slice(ns.length - depth).map((s) => javaTypeName(s)).join("");
+          const prefix = ns
+            .slice(ns.length - depth)
+            .map((s) => javaTypeName(s))
+            .join("");
           const candidate = `${prefix}${entry.baseName}`;
           const clashes = siblings.some((other) => {
             if (other === entry) return false;
             const ons = other.t.namespace;
-            const oprefix = ons.slice(Math.max(0, ons.length - depth)).map((s) => javaTypeName(s)).join("");
+            const oprefix = ons
+              .slice(Math.max(0, ons.length - depth))
+              .map((s) => javaTypeName(s))
+              .join("");
             return `${oprefix}${other.baseName}`.toLowerCase() === candidate.toLowerCase();
           });
           finalName = candidate;
@@ -380,20 +400,38 @@ export class DeclarationBuilder {
     const unknown = this.featureEnabled("enum-unknown", e.decorators, e.namespaceDecorators);
     const allStr = e.members.every((m) => typeof m.value === "string");
     const allNum = e.members.every((m) => typeof m.value === "number");
-    const allInt = allNum && e.members.every((m) => Number.isInteger(m.value) && !(m.numericText && (m.numericText.includes(".") || /[eE]/.test(m.numericText))));
+    const allInt =
+      allNum &&
+      e.members.every(
+        (m) =>
+          Number.isInteger(m.value) && !(m.numericText && (m.numericText.includes(".") || /[eE]/.test(m.numericText))),
+      );
     const allLong = allInt && e.members.every((m) => fitsInJavaLong(m.numericText ?? String(m.value)));
-    const kind: JavaEnum["kind"] = allStr ? "string" : allLong ? "int" : allInt ? "bigint" : allNum ? "double" : "mixed";
+    const kind: JavaEnum["kind"] = allStr
+      ? "string"
+      : allLong
+        ? "int"
+        : allInt
+          ? "bigint"
+          : allNum
+            ? "double"
+            : "mixed";
     const valueType =
-      kind === "string" ? "java.lang.String"
-        : kind === "int" ? "java.lang.Long"
-          : kind === "bigint" ? "java.math.BigInteger"
-            : kind === "double" ? "java.lang.Double"
+      kind === "string"
+        ? "java.lang.String"
+        : kind === "int"
+          ? "java.lang.Long"
+          : kind === "bigint"
+            ? "java.math.BigInteger"
+            : kind === "double"
+              ? "java.lang.Double"
               : "java.lang.Object";
 
     const used = new Set<string>(unknown ? ["UNKNOWN"] : []);
     const members: JavaEnumMember[] = e.members.map((m) => {
       const memberNameArg = decoratorArg(m.decorators, "Java.name");
-      const rawConst = typeof memberNameArg === "string" && memberNameArg.trim() ? memberNameArg.trim() : javaConstName(m.name);
+      const rawConst =
+        typeof memberNameArg === "string" && memberNameArg.trim() ? memberNameArg.trim() : javaConstName(m.name);
       const constName = uniqueName(rawConst, used);
       const isStr = typeof m.value === "string";
       const rawNum = m.numericText ?? String(m.value);
@@ -401,7 +439,8 @@ export class DeclarationBuilder {
       const valueKind: JavaEnumMember["valueKind"] = isStr ? "string" : isInt ? "int" : "double";
       let javaValue: string;
       if (isStr) javaValue = javaString(m.value as string);
-      else if (kind === "bigint" || (isInt && !fitsInJavaLong(rawNum))) javaValue = `new java.math.BigInteger(${javaString(rawNum)})`;
+      else if (kind === "bigint" || (isInt && !fitsInJavaLong(rawNum)))
+        javaValue = `new java.math.BigInteger(${javaString(rawNum)})`;
       else if (kind === "double" || (kind === "mixed" && !isInt)) javaValue = `${rawNum}d`;
       else javaValue = `${rawNum}L`;
       return {
@@ -440,19 +479,38 @@ export class DeclarationBuilder {
     }));
     const allStr = lits.every(({ lit }) => typeof lit.value === "string");
     const allNum = lits.every(({ lit }) => typeof lit.value === "number");
-    const allInt = allNum && lits.every(({ lit }) => Number.isInteger(lit.value) && !(lit.numericText && (lit.numericText.includes(".") || /[eE]/.test(lit.numericText))));
+    const allInt =
+      allNum &&
+      lits.every(
+        ({ lit }) =>
+          Number.isInteger(lit.value) &&
+          !(lit.numericText && (lit.numericText.includes(".") || /[eE]/.test(lit.numericText))),
+      );
     const allLong = allInt && lits.every(({ lit }) => fitsInJavaLong(lit.numericText ?? String(lit.value)));
-    const kind: JavaEnum["kind"] = allStr ? "string" : allLong ? "int" : allInt ? "bigint" : allNum ? "double" : "mixed";
+    const kind: JavaEnum["kind"] = allStr
+      ? "string"
+      : allLong
+        ? "int"
+        : allInt
+          ? "bigint"
+          : allNum
+            ? "double"
+            : "mixed";
     const valueType =
-      kind === "string" ? "java.lang.String"
-        : kind === "int" ? "java.lang.Long"
-          : kind === "bigint" ? "java.math.BigInteger"
-            : kind === "double" ? "java.lang.Double"
+      kind === "string"
+        ? "java.lang.String"
+        : kind === "int"
+          ? "java.lang.Long"
+          : kind === "bigint"
+            ? "java.math.BigInteger"
+            : kind === "double"
+              ? "java.lang.Double"
               : "java.lang.Object";
 
     const used = new Set<string>(unknown ? ["UNKNOWN"] : []);
     const members: JavaEnumMember[] = lits.map(({ v, lit }) => {
-      const label = v.name ?? (typeof lit.value === "string" ? (lit.value || "EMPTY") : `V_${lit.numericText ?? lit.value}`);
+      const label =
+        v.name ?? (typeof lit.value === "string" ? lit.value || "EMPTY" : `V_${lit.numericText ?? lit.value}`);
       const constName = uniqueName(javaConstName(label), used);
       const isStr = typeof lit.value === "string";
       const rawNum = lit.numericText ?? String(lit.value);
@@ -460,7 +518,8 @@ export class DeclarationBuilder {
       const valueKind: JavaEnumMember["valueKind"] = isStr ? "string" : isInt ? "int" : "double";
       let javaValue: string;
       if (isStr) javaValue = javaString(lit.value as string);
-      else if (kind === "bigint" || (isInt && !fitsInJavaLong(rawNum))) javaValue = `new java.math.BigInteger(${javaString(rawNum)})`;
+      else if (kind === "bigint" || (isInt && !fitsInJavaLong(rawNum)))
+        javaValue = `new java.math.BigInteger(${javaString(rawNum)})`;
       else if (kind === "double" || (kind === "mixed" && !isInt)) javaValue = `${rawNum}d`;
       else javaValue = `${rawNum}L`;
       return {
@@ -525,9 +584,7 @@ export class DeclarationBuilder {
     const usedFactories = new Set<string>();
 
     const variants: JavaUnionVariant[] = u.variants.map((v, idx) => {
-      const baseStem = v.name
-        ? javaTypeName(v.name)
-        : this.variantStem(v.type, idx + 1);
+      const baseStem = v.name ? javaTypeName(v.name) : this.variantStem(v.type, idx + 1);
       const clsName = uniqueName(`${baseStem}Variant`, usedClasses, true);
       const factoryStem = uniqueName(`of${baseStem}`, usedFactories);
       const type = this.mapper.javaType(v.type);
@@ -535,8 +592,7 @@ export class DeclarationBuilder {
       const jsonKind = this.mapper.jsonKind(v.type);
       const inner = v.type.kind === "nullable" ? v.type.of : v.type;
       const isLiteralOrEnum =
-        inner.kind === "literal" ||
-        (inner.kind === "named" && (this.named.get(inner.id)?.isLiteralOrEnum ?? false));
+        inner.kind === "literal" || (inner.kind === "named" && (this.named.get(inner.id)?.isLiteralOrEnum ?? false));
 
       return {
         className: clsName,
@@ -568,7 +624,9 @@ export class DeclarationBuilder {
       annotations: javaAnnotations(u.decorators),
       kind,
       ...(u.discriminator ? { discriminatorProperty: u.discriminator.property } : {}),
-      ...(u.discriminator?.envelope === "object" ? { envelopeProperty: u.discriminator.envelopeProperty || "value" } : {}),
+      ...(u.discriminator?.envelope === "object"
+        ? { envelopeProperty: u.discriminator.envelopeProperty || "value" }
+        : {}),
       variants,
     };
   }
@@ -589,7 +647,9 @@ export class DeclarationBuilder {
         return javaTypeName(String(inner.value), `Literal${index}`);
       case "file":
         return "File";
-      default:
+      case "nullable":
+      case "typeParam":
+      case "unknown":
         return `Option${index}`;
     }
   }
@@ -681,7 +741,8 @@ export class DeclarationBuilder {
       .map((p) => {
         const fname = this.propertyJavaName(p, usedFieldNames);
         const { ref: unwrapped, nullable } = this.mapper.unwrap(p.type);
-        const optPresence = this.featureEnabled("optional-presence", m.decorators, m.namespaceDecorators) && p.optional && nullable;
+        const optPresence =
+          this.featureEnabled("optional-presence", m.decorators, m.namespaceDecorators) && p.optional && nullable;
         const innerType = this.mapper.javaType(unwrapped);
         const type = optPresence ? `${this.runtimePkg}.OptionalValue<${innerType}>` : innerType;
         return {
@@ -714,7 +775,7 @@ export class DeclarationBuilder {
     let curId = startId;
     while (curId) {
       const t = this.typesById.get(curId);
-      if (!t || t.kind !== "model" || chain.includes(t)) break;
+      if (t?.kind !== "model" || chain.includes(t)) break;
       chain.unshift(t);
       curId = t.baseId;
     }
@@ -734,7 +795,11 @@ export class DeclarationBuilder {
 
     const ancestors = this.ancestorChain(m.baseId);
     const immediateBase = m.baseId ? this.typesById.get(m.baseId) : undefined;
-    const extendsConcrete = immediateBase?.kind === "model" && !this.discriminatedBaseIds.has(immediateBase.id) && !immediateBase.multipart && !immediateBase.tuple;
+    const extendsConcrete =
+      immediateBase?.kind === "model" &&
+      !this.discriminatedBaseIds.has(immediateBase.id) &&
+      !immediateBase.multipart &&
+      !immediateBase.tuple;
     const extendsFqn = extendsConcrete ? this.named.get(immediateBase.id)?.fqn : undefined;
 
     const implementsFqns: string[] = [];
@@ -797,13 +862,15 @@ export class DeclarationBuilder {
       const optPresence = optPresenceGlobal && p.optional && nullable;
       if (optPresence) this.usesOptionalPresence = true;
       const customPropType = decoratorArg(p.decorators, "Java.type");
-      const innerType = typeof customPropType === "string" && customPropType.trim()
-        ? customPropType.trim()
-        : this.mapper.javaType(unwrapped);
+      const innerType =
+        typeof customPropType === "string" && customPropType.trim()
+          ? customPropType.trim()
+          : this.mapper.javaType(unwrapped);
       const type = optPresence ? `${this.runtimePkg}.OptionalValue<${innerType}>` : innerType;
-      const codecExpr = typeof customPropType === "string" && customPropType.trim()
-        ? `${this.runtimePkg}.ModelJson.opaque(${innerType}.class)`
-        : this.mapper.codecExpr(unwrapped, `${owner.id}.${p.name}`);
+      const codecExpr =
+        typeof customPropType === "string" && customPropType.trim()
+          ? `${this.runtimePkg}.ModelJson.opaque(${innerType}.class)`
+          : this.mapper.codecExpr(unwrapped, `${owner.id}.${p.name}`);
 
       const fixedDisc = fixedDiscriminators.find((d) => d.wireName === p.wireName);
       let defaultExpr: string | undefined;
@@ -827,13 +894,16 @@ export class DeclarationBuilder {
       if (unwrapped.kind === "literal") {
         if (unwrapped.value === null) literalValue = { kind: "null", text: "null" };
         else if (typeof unwrapped.value === "string") literalValue = { kind: "string", text: unwrapped.value };
-        else if (typeof unwrapped.value === "boolean") literalValue = { kind: "boolean", text: String(unwrapped.value) };
-        else if (typeof unwrapped.value === "number") literalValue = { kind: "number", text: unwrapped.numericText ?? String(unwrapped.value) };
+        else if (typeof unwrapped.value === "boolean")
+          literalValue = { kind: "boolean", text: String(unwrapped.value) };
+        else if (typeof unwrapped.value === "number")
+          literalValue = { kind: "number", text: unwrapped.numericText ?? String(unwrapped.value) };
       }
 
-      const checks = validation && !(typeof customPropType === "string" && customPropType.trim())
-        ? this.mapper.validationChecks(unwrapped, p.constraints, p.name, "v")
-        : [];
+      const checks =
+        validation && !(typeof customPropType === "string" && customPropType.trim())
+          ? this.mapper.validationChecks(unwrapped, p.constraints, p.name, "v")
+          : [];
 
       return {
         name: fName,
@@ -846,7 +916,8 @@ export class DeclarationBuilder {
         optional: p.optional,
         nullable,
         optionalPresence: optPresence,
-        isByteArray: this.mapper.isByteArray(unwrapped) && !(typeof customPropType === "string" && customPropType.trim()),
+        isByteArray:
+          this.mapper.isByteArray(unwrapped) && !(typeof customPropType === "string" && customPropType.trim()),
         ...(defaultExpr !== undefined ? { defaultExpr } : {}),
         ...(literalValue ? { literalValue } : {}),
         checks,
@@ -865,8 +936,8 @@ export class DeclarationBuilder {
     let addRef = m.additionalProperties;
     if (!addRef && !extendsConcrete) {
       for (let i = ancestors.length - 1; i >= 0; i--) {
-        if (ancestors[i]!.additionalProperties) {
-          addRef = ancestors[i]!.additionalProperties;
+        if (ancestors[i].additionalProperties) {
+          addRef = ancestors[i].additionalProperties;
           break;
         }
       }

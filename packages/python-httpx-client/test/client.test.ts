@@ -9,20 +9,28 @@ const features = source(readFileSync(FEATURES_SPEC, "utf8"));
 
 describe("httpx client", () => {
   it("emits sync and async clients with typed methods", async () => {
-    const { outputs } = await emitter({ package: "app.models", targets: [{ [TARGETS.client]: { package: "app.client" } }] }).compile(features);
-    const client = outputs["app/client/client.py"]!;
+    const { outputs } = await emitter({
+      package: "app.models",
+      targets: [{ [TARGETS.client]: { package: "app.client" } }],
+    }).compile(features);
+    const client = outputs["app/client/client.py"];
     expect(client).toContain("class PetsOperations:");
     expect(client).toContain("class AsyncPetsOperations:");
     expect(client).toContain("    def read(self, id: _t.Annotated[_rt.Int64, _at.Ge(1)]) -> _m.Pet:");
     expect(client).toContain("    async def read(self, id: _t.Annotated[_rt.Int64, _at.Ge(1)]) -> _m.Pet:");
-    expect(client).toContain("    def lookup(self, name: str, *, active: bool | None = None, trace: str | None = None) -> _m.Binding:");
+    expect(client).toContain(
+      "    def lookup(self, name: str, *, active: bool | None = None, trace: str | None = None) -> _m.Binding:",
+    );
     expect(client).toContain("class Client:");
     expect(client).toContain("class AsyncClient:");
     expect(outputs["app/client/__init__.py"]).toContain("from app.models.api import ApiError, Reply");
   });
 
   it("emits credentials, paging helpers, streams, WebSockets and the API version", async () => {
-    const { outputs } = await StreamTester.emit("@abhigyakrishna/tspgen-python", { version: "v2", targets: [{ [TARGETS.client]: { "api-version": { in: "query", name: "api-version" } } }] }).compile(`
+    const { outputs } = await StreamTester.emit("@abhigyakrishna/tspgen-python", {
+      version: "v2",
+      targets: [{ [TARGETS.client]: { "api-version": { in: "query", name: "api-version" } } }],
+    }).compile(`
       @TypeSpec.Versioning.versioned(Versions)
       @service @useAuth(BearerAuth | ApiKeyAuth<ApiKeyLocation.header, "x-key">)
       namespace S;
@@ -33,7 +41,7 @@ describe("httpx client", () => {
       @get @route("/lines") op lines(): TypeSpec.Http.Streams.JsonlStream<Pet>;
       @TspGen.meta("python", #{ webSocket: true }) @get @route("/ws") op chat(): void;
     `);
-    const client = outputs["client/client.py"]!;
+    const client = outputs["client/client.py"];
     expect(client).toContain("bearer_auth: str | _t.Callable[[], str] | None = None,");
     expect(client).toContain("api_key_auth: str | _t.Callable[[], str] | None = None,");
     expect(client).toContain("api_version: str | None = _m.API_VERSION,");

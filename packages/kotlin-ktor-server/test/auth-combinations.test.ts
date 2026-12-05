@@ -30,7 +30,9 @@ describe("Ktor server authentication combinations", () => {
     expect(support).toContain("required by '$name' is not registered");
     const routes = outputs[`${DIR}/SecureRoutes.kt`];
     expect(routes).toContain('installAuthCombinations(setOf("tspgen:S.Secure.mixed", "tspgen:S.Secure.optional"))');
-    expect(routes).not.toContain('authenticate("BearerAuth", "Key", "BasicAuth", strategy = AuthenticationStrategy.Required)');
+    expect(routes).not.toContain(
+      'authenticate("BearerAuth", "Key", "BasicAuth", strategy = AuthenticationStrategy.Required)',
+    );
   });
 
   it("uses configured Kotlin provider-name expressions in generated combinations", async () => {

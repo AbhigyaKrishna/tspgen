@@ -47,7 +47,12 @@ export class EncodingResolver {
     if (!data) return ref;
     const target = ref.kind === "nullable" ? ref.of : ref;
     const arrayEncoding = data.encoding?.split(".").at(-1);
-    if (this.options.wireEncodings && target.kind === "array" && arrayEncoding && Object.hasOwn(ARRAY_DELIMITERS, arrayEncoding)) {
+    if (
+      this.options.wireEncodings &&
+      target.kind === "array" &&
+      arrayEncoding &&
+      Object.hasOwn(ARRAY_DELIMITERS, arrayEncoding)
+    ) {
       const encoded: TypeRef = { ...target, delimiter: ARRAY_DELIMITERS[arrayEncoding] };
       return ref.kind === "nullable" ? { kind: "nullable", of: encoded } : encoded;
     }
@@ -99,6 +104,10 @@ export class EncodingResolver {
     const { key, target } = declaringEncodeTarget(source);
     if (this.reported.has(key)) return;
     this.reported.add(key);
-    reportDiagnostic(this.program, { code: "unsupported-encoding", format: { encoding, where: getTypeName(source) }, target });
+    reportDiagnostic(this.program, {
+      code: "unsupported-encoding",
+      format: { encoding, where: getTypeName(source) },
+      target,
+    });
   }
 }

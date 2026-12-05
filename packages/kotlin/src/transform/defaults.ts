@@ -19,22 +19,39 @@ export interface DefaultContext {
 }
 
 /** Render an already JSON-serialized TypeSpec default as a Kotlin value expression. */
-export function renderDefault(value: unknown, ref: TypeRef, type: KtTypeUse, context: DefaultContext): string | undefined {
+export function renderDefault(
+  value: unknown,
+  ref: TypeRef,
+  type: KtTypeUse,
+  context: DefaultContext,
+): string | undefined {
   return render(value, ref, type, context, false);
 }
 
-function render(value: unknown, ref: TypeRef, type: KtTypeUse, context: DefaultContext, qualified: boolean): string | undefined {
+function render(
+  value: unknown,
+  ref: TypeRef,
+  type: KtTypeUse,
+  context: DefaultContext,
+  qualified: boolean,
+): string | undefined {
   if (value === null) {
     if (ref.kind === "nullable" || type.nullable) return "null";
     return ref.kind === "unknown" || (ref.kind === "literal" && ref.value === null)
-      ? "kotlinx.serialization.json.JsonNull" : undefined;
+      ? "kotlinx.serialization.json.JsonNull"
+      : undefined;
   }
   if (ref.kind === "nullable") {
     return render(value, ref.of, { ...type, text: type.text.replace(/\?$/, ""), nullable: false }, context, qualified);
   }
   if (ref.kind === "unknown") return jsonDefault(value);
-  if (ref.kind === "literal" && value !== ref.value && value !== ref.numericText &&
-    !(value instanceof ExactNumericDefault && value.text === ref.numericText)) return undefined;
+  if (
+    ref.kind === "literal" &&
+    value !== ref.value &&
+    value !== ref.numericText &&
+    !(value instanceof ExactNumericDefault && value.text === ref.numericText)
+  )
+    return undefined;
   if (ref.kind === "array") {
     if (!Array.isArray(value)) return undefined;
     const elementType = type.element ?? context.typeUse(ref.of);
@@ -60,8 +77,11 @@ function render(value: unknown, ref: TypeRef, type: KtTypeUse, context: DefaultC
 }
 
 function namedDefault(
-  value: unknown, ref: Extract<TypeRef, { kind: "named" }>, type: KtTypeUse,
-  context: DefaultContext, qualified: boolean,
+  value: unknown,
+  ref: Extract<TypeRef, { kind: "named" }>,
+  type: KtTypeUse,
+  context: DefaultContext,
+  qualified: boolean,
 ): string | undefined {
   const declaration = context.declaration(ref.id);
   const source = context.source(ref.id);
@@ -70,9 +90,12 @@ function namedDefault(
   const qualifiedName = expressionType(type, true).split("<")[0];
   if (declaration && baseName !== declaration.name && qualifiedName !== declaration.fqn) return undefined;
   if (declaration?.kind === "enum") {
-    const member = declaration.members.find((item) => item.value === value ||
-      (value instanceof ExactNumericDefault && item.numericText === value.text) ||
-      (item.value === undefined && item.serialName === String(value)));
+    const member = declaration.members.find(
+      (item) =>
+        item.value === value ||
+        (value instanceof ExactNumericDefault && item.numericText === value.text) ||
+        (item.value === undefined && item.serialName === String(value)),
+    );
     return member ? `${name}.${member.name}` : undefined;
   }
   if (declaration?.kind === "data-class" && source?.kind === "model") {
@@ -108,16 +131,22 @@ function namedDefault(
   if (!declaration && source?.kind === "enum") {
     const member = source.members.find((item) => item.value === value);
     if (!member) return undefined;
-    const memberName = decoratorArg(member.decorators, "Kotlin.name") ??
-      (context.enumMemberName ?? upperSnake)(member.name);
+    const memberName =
+      decoratorArg(member.decorators, "Kotlin.name") ??
+      (context.enumMemberName ? context.enumMemberName(member.name) : upperSnake(member.name));
     return `${name}.${identifier(memberName)}`;
   }
   return undefined;
 }
 
 function modelDefault(
-  value: unknown, ref: Extract<TypeRef, { kind: "named" }>, type: KtTypeUse,
-  declaration: KtDataClass, source: ModelIR, context: DefaultContext, qualified: boolean,
+  value: unknown,
+  ref: Extract<TypeRef, { kind: "named" }>,
+  type: KtTypeUse,
+  declaration: KtDataClass,
+  source: ModelIR,
+  context: DefaultContext,
+  qualified: boolean,
 ): string | undefined {
   const properties = modelProperties(source, context);
   const isTuple = "tuple" in source && source.tuple === true;
@@ -125,12 +154,17 @@ function modelDefault(
   if (!isTuple && !isObject(value)) return undefined;
   const supplied = isTuple
     ? Object.fromEntries(properties.map(({ property }, index) => [property.wireName, (value as unknown[])[index]]))
-    : value as Record<string, unknown>;
+    : (value as Record<string, unknown>);
   const parameters = new Map((source.typeParameters ?? []).map((name, index) => [name, ref.args?.[index]]));
   const expressions: string[] = [];
   for (const { owner, property } of properties) {
     if (declaration.discriminator === property.wireName) {
-      if (property.type.kind === "literal" && Object.hasOwn(supplied, property.wireName) && supplied[property.wireName] !== property.type.value) return undefined;
+      if (
+        property.type.kind === "literal" &&
+        Object.hasOwn(supplied, property.wireName) &&
+        supplied[property.wireName] !== property.type.value
+      )
+        return undefined;
       continue;
     }
     if (!Object.hasOwn(supplied, property.wireName)) {
@@ -142,7 +176,11 @@ function modelDefault(
     const propertyType = override ? fqnTypeUse(override) : context.typeUse(propertyRef);
     let expression = render(supplied[property.wireName], propertyRef, propertyType, context, true);
     if (expression === undefined) return undefined;
-    const presence = context.optionalValue && property.optional && (context.strictOptionals || propertyRef.kind === "nullable") && !declaration.plain;
+    const presence =
+      Boolean(context.optionalValue) &&
+      property.optional &&
+      (Boolean(context.strictOptionals) || propertyRef.kind === "nullable") &&
+      !declaration.plain;
     if (presence) expression = `${context.optionalValue}.Present(${expression})`;
     expressions.push(`${context.propertyName(owner, property.name)} = ${expression}`);
   }
@@ -191,9 +229,14 @@ function scalarDefault(value: unknown, ref: TypeRef, type: KtTypeUse, qualified:
   const simple = type.text.replace(/\?$/, "").split(".").at(-1);
   if (simple === "String") {
     if (typeof value === "string") return kotlinString(value);
-    if (value instanceof ExactNumericDefault && ref.kind === "scalar" && ref.name.startsWith("decimal")) return kotlinString(value.text);
-    return ref.kind === "scalar" && (ref.name.startsWith("decimal") || ref.encoding === "string")
-      && typeof value === "number" && Number.isFinite(value) ? kotlinString(String(value)) : undefined;
+    if (value instanceof ExactNumericDefault && ref.kind === "scalar" && ref.name.startsWith("decimal"))
+      return kotlinString(value.text);
+    return ref.kind === "scalar" &&
+      (ref.name.startsWith("decimal") || ref.encoding === "string") &&
+      typeof value === "number" &&
+      Number.isFinite(value)
+      ? kotlinString(String(value))
+      : undefined;
   }
   if (simple === "Boolean") return typeof value === "boolean" ? String(value) : undefined;
   if (typeof value === "string") {
@@ -202,26 +245,40 @@ function scalarDefault(value: unknown, ref: TypeRef, type: KtTypeUse, qualified:
     const uuid = uuidDefault(value, type);
     if (uuid) return uuid;
   }
-  const numeric = value instanceof ExactNumericDefault ? value.text
-    : typeof value === "number" && Number.isFinite(value) ? String(value)
-    : typeof value === "string" && /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value) ? value : undefined;
+  const numeric =
+    value instanceof ExactNumericDefault
+      ? value.text
+      : typeof value === "number" && Number.isFinite(value)
+        ? String(value)
+        : typeof value === "string" && /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value)
+          ? value
+          : undefined;
   if (numeric === undefined) return undefined;
   if (simple === "BigDecimal" || simple === "BigInteger") return `${name}(${kotlinString(numeric)})`;
   if (simple === "Float") return `${numeric}f`;
-  if (simple === "Double") return Number.isInteger(Number(numeric)) && !/[.eE]/.test(numeric) ? `${numeric}.0` : numeric;
+  if (simple === "Double")
+    return Number.isInteger(Number(numeric)) && !/[.eE]/.test(numeric) ? `${numeric}.0` : numeric;
   if (!/^-?\d+$/.test(numeric)) return undefined;
   if (simple === "Long") {
     if (BigInt(numeric) === -(1n << 63n)) return "Long.MIN_VALUE";
-    return BigInt(numeric) >= -(1n << 63n) && BigInt(numeric) < (1n << 63n) ? `${numeric}L` : undefined;
+    return BigInt(numeric) >= -(1n << 63n) && BigInt(numeric) < 1n << 63n ? `${numeric}L` : undefined;
   }
-  if (simple === "ULong") return BigInt(numeric) >= 0 && BigInt(numeric) < (1n << 64n) ? `${numeric}uL` : undefined;
+  if (simple === "ULong") return BigInt(numeric) >= 0 && BigInt(numeric) < 1n << 64n ? `${numeric}uL` : undefined;
   return simple === "Int" || simple === "Short" || simple === "Byte" ? numeric : undefined;
 }
 
 function dateDefault(value: string, type: KtTypeUse): string | undefined {
   const name = expressionType(type, true);
-  const dateTypes = ["java.time.Instant", "java.time.OffsetDateTime", "java.time.LocalDate", "java.time.LocalTime",
-    "java.time.Duration", "kotlin.time.Instant", "kotlinx.datetime.LocalDate", "kotlinx.datetime.LocalTime"];
+  const dateTypes = [
+    "java.time.Instant",
+    "java.time.OffsetDateTime",
+    "java.time.LocalDate",
+    "java.time.LocalTime",
+    "java.time.Duration",
+    "kotlin.time.Instant",
+    "kotlinx.datetime.LocalDate",
+    "kotlinx.datetime.LocalTime",
+  ];
   if (dateTypes.includes(name)) return `${name}.parse(${kotlinString(value)})`;
   return name === "kotlin.time.Duration" ? `${name}.parseIsoString(${kotlinString(value)})` : undefined;
 }
@@ -256,6 +313,9 @@ function jsonDefault(value: unknown): string | undefined {
 function defaultJson(value: unknown): string | undefined {
   if (value instanceof ExactNumericDefault) return value.text;
   if (Array.isArray(value)) return `[${value.map(defaultJson).join(",")}]`;
-  if (isObject(value)) return `{${Object.entries(value).map(([key, item]) => `${JSON.stringify(key)}:${defaultJson(item)}`).join(",")}}`;
+  if (isObject(value))
+    return `{${Object.entries(value)
+      .map(([key, item]) => `${JSON.stringify(key)}:${defaultJson(item)}`)
+      .join(",")}}`;
   return JSON.stringify(value);
 }

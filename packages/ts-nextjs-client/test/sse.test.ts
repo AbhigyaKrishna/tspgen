@@ -35,7 +35,8 @@ describe("server-sent events (grouped client)", () => {
   it("generates async generator methods that stream after the usual request and error handling", async () => {
     const { outputs } = await sseNextjs({}, { features: { zod: true } }).compile(sseSpec);
     const feed = outputs["client/feed.ts"];
-    expect(feed).toContain(`  async *watch(params: FeedWatchParams, options?: RequestOptions): AsyncIterable<ChannelEvents> {
+    expect(feed)
+      .toContain(`  async *watch(params: FeedWatchParams, options?: RequestOptions): AsyncIterable<ChannelEvents> {
     yield* sseStream<ChannelEvents>(
       this.config,
       {
@@ -54,12 +55,16 @@ describe("server-sent events (grouped client)", () => {
     expect(feed).toContain(`      options,\n      undefined,\n      (res) => toError(res, {}),\n    );`);
     expect(feed).toContain(`import { parse, request, sseStream, toError } from "./core";`);
     const core = outputs["client/core.ts"];
-    expect(core).toContain("export async function* readEvents(body: ReadableStream<Uint8Array> | null, state?: SseState): AsyncGenerator<RawEvent, void, undefined> {");
+    expect(core).toContain(
+      "export async function* readEvents(body: ReadableStream<Uint8Array> | null, state?: SseState): AsyncGenerator<RawEvent, void, undefined> {",
+    );
     expect(core).toContain("export async function* streamEvents<T>(");
     expect(core).toContain("export async function* sseStream<T>(");
     expect(core).toContain("  sseReconnect?: SseReconnect;");
     expect(core).toContain(`  if (spec.lastEventId !== undefined) headers.set("last-event-id", spec.lastEventId);`);
-    expect(core).toContain(`  if (spec.accept !== undefined && !headers.has("accept")) headers.set("accept", spec.accept);`);
+    expect(core).toContain(
+      `  if (spec.accept !== undefined && !headers.has("accept")) headers.set("accept", spec.accept);`,
+    );
   });
 
   it("skips streaming operations in hooks and Server Actions", async () => {
@@ -72,14 +77,19 @@ describe("server-sent events (grouped client)", () => {
   });
 
   it("keeps the core runtime unchanged without streams", async () => {
-    const { outputs } = await nextjs({}, { features: { zod: true } }).compile(`@service namespace S; @route("/p") op ping(): string;`);
+    const { outputs } = await nextjs({}, { features: { zod: true } }).compile(
+      `@service namespace S; @route("/p") op ping(): string;`,
+    );
     expect(outputs["client/core.ts"]).not.toContain("accept");
     expect(outputs["client/core.ts"]).not.toContain("readEvents");
   });
 
   it("type-checks under shipyard's compiler flags", async () => {
     for (const layout of ["per-type", "single-file"]) {
-      const { outputs } = await sseNextjs({ features: { "server-actions": false } }, { features: { zod: true }, layout }).compile(sseSpec);
+      const { outputs } = await sseNextjs(
+        { features: { "server-actions": false } },
+        { features: { zod: true }, layout },
+      ).compile(sseSpec);
       expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
     }
     const { outputs } = await sseNextjs({ features: { "server-actions": false } }).compile(sseSpec);
@@ -93,13 +103,17 @@ describe("server-sent events (flat client)", () => {
   it("streams through async generator methods taking an abort signal", async () => {
     const { outputs } = await sseNextjs(flat, { layout: "single-file" }).compile(sseSpec);
     const client = outputs["client.ts"];
-    expect(client).toContain(`  async *watch(query: { room: string }, init?: RequestOptions): AsyncIterable<ChannelEvents> {
+    expect(client)
+      .toContain(`  async *watch(query: { room: string }, init?: RequestOptions): AsyncIterable<ChannelEvents> {
     const events = reconnectEvents(this.sseReconnect, "GET", init?.signal, (lastEventId) => this.request("GET", \`/feed\${toQuery(query)}\`, undefined, { ...init, accept: "text/event-stream", lastEventId }), (response, state) => decodeEvents(response.body, ${EVENTS}, state));
     yield* events as AsyncIterable<ChannelEvents>;
   }`);
-    expect(client).toContain(`  async *publish(id: string, u: UserConnect, init?: RequestOptions): AsyncIterable<ChannelEvents> {
+    expect(client)
+      .toContain(`  async *publish(id: string, u: UserConnect, init?: RequestOptions): AsyncIterable<ChannelEvents> {
     const events = reconnectEvents(this.sseReconnect, "POST", init?.signal, (lastEventId) => this.request("POST", \`/feed/\${encodeURIComponent(String(id))}\`, u, { ...init, accept: "text/event-stream", lastEventId }), (response, state) => decodeEvents(response.body, ${EVENTS}, state));`);
-    expect(client).toContain(`(response, state) => decodeEvents(response.body, undefined, state));\n    yield* events as AsyncIterable<SseMessage>;`);
+    expect(client).toContain(
+      `(response, state) => decodeEvents(response.body, undefined, state));\n    yield* events as AsyncIterable<SseMessage>;`,
+    );
     expect(client).toContain("  sseReconnect?: SseReconnect;");
     // The flat methods' shared init parameter: request() takes the stream's Accept header next to the caller's options.
     expect(client).toContain(
@@ -117,11 +131,15 @@ describe("server-sent events (flat client)", () => {
       @events union E { tick: int32 }
       @route("/{init}") op watch(@path \`init\`: string, @query requestInit?: string): SSEStream<E>;
     `);
-    expect(outputs["client.ts"]).toContain("async *watch(init: string, query: { requestInit?: string } = {}, requestInit?: RequestOptions): AsyncIterable<E> {");
+    expect(outputs["client.ts"]).toContain(
+      "async *watch(init: string, query: { requestInit?: string } = {}, requestInit?: RequestOptions): AsyncIterable<E> {",
+    );
   });
 
   it("keeps clients without streams unchanged", async () => {
-    const { outputs } = await nextjs(flat, { layout: "single-file" }).compile(`@service namespace S; model P { a: string } @post op make(@body p: P): P;`);
+    const { outputs } = await nextjs(flat, { layout: "single-file" }).compile(
+      `@service namespace S; model P { a: string } @post op make(@body p: P): P;`,
+    );
     expect(outputs["client.ts"]).toContain(
       "  private async request(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<Response> {",
     );
@@ -143,20 +161,28 @@ describe("server-sent events (flat client)", () => {
   );
 
   it("leaves streaming operations out of the flat React Query hooks", async () => {
-    const { outputs } = await sseNextjs({ ...flat, features: { "react-query": true } }, { layout: "single-file" }).compile(sseSpec);
-    const generated = outputs["queries.ts"]! + outputs["hooks.ts"]!;
-    expect(generated).toContain("    last: () => [\"Chat\", \"feed\", \"last\"] as const,\n");
+    const { outputs } = await sseNextjs(
+      { ...flat, features: { "react-query": true } },
+      { layout: "single-file" },
+    ).compile(sseSpec);
+    const generated = outputs["queries.ts"] + outputs["hooks.ts"];
+    expect(generated).toContain('    last: () => ["Chat", "feed", "last"] as const,\n');
     expect(generated).toContain("export function useLastQuery(");
     for (const name of ["watch", "publish", "raw", "Watch", "Publish", "Raw", "ChannelEvents", "SseMessage"]) {
       expect(generated).not.toContain(name);
     }
     expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
     // With @useAuth too; a stream op whose Vars keys would clash is skipped silently (it has no hooks anyway).
-    const [secure, diagnostics] = await sseNextjs({ ...flat, features: { "react-query": true } }, { layout: "single-file" }).compileAndDiagnose(
-      sseSpec.replace("@service namespace Chat;", "@service @useAuth(BearerAuth) namespace Chat;").replace(
-        '@get @route("/raw") raw()',
-        '@post @route("/raw/{body}") raw(@path body: string, @body b: UserConnect)',
-      ),
+    const [secure, diagnostics] = await sseNextjs(
+      { ...flat, features: { "react-query": true } },
+      { layout: "single-file" },
+    ).compileAndDiagnose(
+      sseSpec
+        .replace("@service namespace Chat;", "@service @useAuth(BearerAuth) namespace Chat;")
+        .replace(
+          '@get @route("/raw") raw()',
+          '@post @route("/raw/{body}") raw(@path body: string, @body b: UserConnect)',
+        ),
     );
     expect(diagnostics.filter((d) => d.code.endsWith("flat-react-query-skipped"))).toEqual([]);
     expect(secure.outputs["hooks.ts"]).not.toContain("Raw");
@@ -164,7 +190,10 @@ describe("server-sent events (flat client)", () => {
   });
 
   it("type-checks under shipyard's compiler flags, with and without validate", async () => {
-    for (const options of [{ ...flat, features: { validate: false } }, { ...flat, features: { validate: true } }]) {
+    for (const options of [
+      { ...flat, features: { validate: false } },
+      { ...flat, features: { validate: true } },
+    ]) {
       const { outputs } = await sseNextjs(options, { layout: "single-file", features: { zod: true } }).compile(sseSpec);
       expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
     }

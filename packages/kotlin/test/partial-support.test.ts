@@ -34,7 +34,9 @@ describe("Kotlin partial feature completion", () => {
   });
 
   it("keeps docs and deprecation on properties with custom JSON codecs and numeric enum members", async () => {
-    const { outputs } = await emitter({ features: { "numeric-enums": true, "untagged-unions": true, "open-enums": true } }).compile(`
+    const { outputs } = await emitter({
+      features: { "numeric-enums": true, "untagged-unions": true, "open-enums": true },
+    }).compile(`
       @service namespace S;
       model Open { @doc("Old label.") #deprecated "Use displayName."
         label: string; ...Record<unknown>; }

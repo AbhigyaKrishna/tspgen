@@ -1,3 +1,4 @@
+import { NoTarget, type Program } from "@typespec/compiler";
 import {
   declarationScopes,
   metaScopes,
@@ -10,7 +11,6 @@ import {
   type TypeRef,
   type UnionIR,
 } from "@abhigyakrishna/tspgen-core";
-import { NoTarget, type Program } from "@typespec/compiler";
 import { qualifyText } from "../imports.js";
 import { kotlinString } from "../kotlin-string.js";
 import { reportDiagnostic, type EnumMemberNaming } from "../lib.js";
@@ -36,15 +36,12 @@ export interface UnionContext {
   decls: Map<string, KtDecl>;
   nested: Map<string, { parent: KtSealedInterface; decl: KtDataClass }>;
   enumMemberNaming: EnumMemberNaming;
-  features?: ResolvedFeatures<string>;
+  features?: ResolvedFeatures;
   unionShape: (u: UnionIR) => UnionShape;
   typeUse: (ref: TypeRef) => KtTypeUse;
   enumValues: (ref: TypeRef) => string[];
   chain: (model: ModelIR) => ModelIR[];
-  annotations: (
-    item: { deprecated?: string; decorators: DecoratorData },
-    where: string,
-  ) => string[];
+  annotations: (item: { deprecated?: string; decorators: DecoratorData }, where: string) => string[];
 }
 
 export function fillEnumDecl(ctx: UnionContext, e: EnumIR): void {
@@ -53,17 +50,18 @@ export function fillEnumDecl(ctx: UnionContext, e: EnumIR): void {
     decl.jsonValues = e.members.some((member) => typeof member.value === "number") || undefined;
     if (decl.jsonValues) decl.serializerName = "Serializer";
     const taken = new Set<string>();
-    decl.members = e.members.map(
-      (m): KtEnumMember => ({
-        name: uniqueMemberName(decoratorArg(m.decorators, "Kotlin.name") ?? enumMemberName(m.name, ctx.enumMemberNaming), taken),
-        serialName: String(m.value),
-        value: m.value,
-        ...(m.numericText ? { numericText: m.numericText } : {}),
-        ...(m.docs ? { docs: m.docs } : {}),
-        annotations: ctx.annotations(m, `${e.id}.${m.name}`),
-        meta: metaScopes(m.decorators),
-      }),
-    );
+    decl.members = e.members.map((m): KtEnumMember => ({
+      name: uniqueMemberName(
+        decoratorArg(m.decorators, "Kotlin.name") ?? enumMemberName(m.name, ctx.enumMemberNaming),
+        taken,
+      ),
+      serialName: String(m.value),
+      value: m.value,
+      ...(m.numericText ? { numericText: m.numericText } : {}),
+      ...(m.docs ? { docs: m.docs } : {}),
+      annotations: ctx.annotations(m, `${e.id}.${m.name}`),
+      meta: metaScopes(m.decorators),
+    }));
     fillUnknown(ctx, decl, e);
     if (decl.jsonValues && !decl.unknown) {
       while (decl.members.some((member) => member.name === decl.serializerName)) decl.serializerName += "_";
@@ -73,7 +71,11 @@ export function fillEnumDecl(ctx: UnionContext, e: EnumIR): void {
   if (decl.kind === "typealias") {
     const integers = e.members.every((m) => Number.isInteger(m.value));
     decl.target = scalarTypeUse(integers ? "int32" : "float64");
-    reportDiagnostic(ctx.program, { code: "numeric-enum", format: { id: e.id, type: decl.target.text }, target: NoTarget });
+    reportDiagnostic(ctx.program, {
+      code: "numeric-enum",
+      format: { id: e.id, type: decl.target.text },
+      target: NoTarget,
+    });
   }
 }
 
@@ -107,7 +109,9 @@ export function fillUnionDecl(ctx: UnionContext, u: UnionIR): void {
     const names = new Set(["Serializer"]);
     const preciseNumbers = Boolean(ctx.features?.values["precise-numbers"]);
     decl.variants = u.variants.map((v, index) => {
-      const base = typeName(v.name ?? (v.type.kind === "named" ? ctx.types.get(v.type.id)?.name : undefined) ?? `Variant${index + 1}`);
+      const base = typeName(
+        v.name ?? (v.type.kind === "named" ? ctx.types.get(v.type.id)?.name : undefined) ?? `Variant${index + 1}`,
+      );
       let name = base;
       for (let suffix = 2; names.has(name); suffix++) name = `${base}${suffix}`;
       names.add(name);
@@ -216,18 +220,22 @@ function fillEventsDecl(ctx: UnionContext, u: UnionIR, decl: KtEvents): void {
     const variant = u.variants[i]?.name;
     const literal = e.payload.kind === "literal" ? e.payload.value : undefined;
     const label = variant ?? (literal !== undefined && /[A-Za-z]/.test(String(literal)) ? String(literal) : e.name);
-    const base = typeName(label.replace(/[^A-Za-z0-9]+/g, " ").trim());
+    const base = typeName(label.replaceAll(/[^A-Za-z0-9]+/g, " ").trim());
     let name = base;
     for (let n = 1; referenced.has(name) || taken.has(name); n++) name = `${base}Event${n > 1 ? n : ""}`;
     taken.add(name);
     const json = /[/+]json(;|$)/.test(e.contentType);
     const source = u.variants[i];
-    const annotations = source ? ctx.annotations({ ...source, decorators: source.decorators ?? {} }, `${u.id}.${source.name ?? i}`) : [];
+    const annotations = source
+      ? ctx.annotations({ ...source, decorators: source.decorators ?? {} }, `${u.id}.${source.name ?? i}`)
+      : [];
     return {
       ...(annotations.length ? { annotations } : {}),
       name,
       event: e.name,
-      ...(literal !== undefined ? { literal: json ? JSON.stringify(literal) : String(literal) } : { data: payloads[i]! }),
+      ...(literal !== undefined
+        ? { literal: json ? JSON.stringify(literal) : String(literal) }
+        : { data: payloads[i]! }),
       json,
       terminal: e.terminal,
       ...(e.docs ? { docs: e.docs } : {}),
@@ -252,7 +260,7 @@ export function nestUnionVariants(ctx: UnionContext, u: UnionIR, uses: Map<strin
       .slice(0, -1)
       .map((m) => ctx.decls.get(m.id))
       .filter((d) => d?.kind === "sealed-interface");
-    if (sealedBases.some((d) => d!.package !== parent.package)) return [];
+    if (sealedBases.some((d) => d.package !== parent.package)) return [];
     return [{ variant, id: variant.type.id, decl, source }];
   });
   const referenced = new Set([
@@ -261,7 +269,8 @@ export function nestUnionVariants(ctx: UnionContext, u: UnionIR, uses: Map<strin
   ]);
   const taken = new Set<string>();
   for (const { variant, id, decl, source } of candidates) {
-    const preferred = decoratorArg(source.decorators, "Kotlin.name") ?? (variant.name ? typeName(variant.name) : decl.name);
+    const preferred =
+      decoratorArg(source.decorators, "Kotlin.name") ?? (variant.name ? typeName(variant.name) : decl.name);
     const name = [preferred, decl.name].find((n) => !referenced.has(n) && !taken.has(n));
     if (!name) continue;
     taken.add(name);

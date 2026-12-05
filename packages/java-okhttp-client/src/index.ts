@@ -35,7 +35,7 @@ export default {
 
     for (const service of ir.services) {
       const apiVersionConst = apiVer ? apiVersionOf(ir, service.id) : undefined;
-      if (features["server-url"] !== false && service.servers.length > 0) {
+      if (features["server-url"] && service.servers.length > 0) {
         files.push({
           path: `${pkg.path}/${service.name}Servers.java`,
           template: "java/file",

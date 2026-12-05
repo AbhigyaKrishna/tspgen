@@ -28,7 +28,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.x'
+          go-version: "1.27.x"
           cache: false
       # Python targets: unit tests and the e2e suite run generated code in uv-managed Python environments.
       - uses: astral-sh/setup-uv@v6
@@ -36,6 +36,8 @@ jobs:
       # Packages type-check against each other's dist/, so build first.
       - run: pnpm build
       - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
       - run: pnpm exec vitest run
       # Never publish a version whose generated Kotlin, Java, TypeScript, Go or Python code fails to compile or run.
       - run: pnpm e2e

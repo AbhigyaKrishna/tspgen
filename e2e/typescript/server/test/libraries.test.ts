@@ -3,15 +3,15 @@ import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-ho
 import { W3CTraceContextPropagator } from "@opentelemetry/core";
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace";
-import { Schema } from "effect";
+import { Exit, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { DirectoryClient, DirectoryError } from "../generated/libraries-flat/client";
+import { createDirectoryRouter as createFlatRouter } from "../generated/libraries-flat/server";
 import { createDirectoryClient } from "../generated/libraries/client";
 import type { DirectoryApiClient } from "../generated/libraries/client";
 import { MemberEffectSchema, MemberSchema } from "../generated/libraries/models";
 import type { Member } from "../generated/libraries/models";
 import { createDirectoryRouter } from "../generated/libraries/server";
-import { DirectoryClient, DirectoryError } from "../generated/libraries-flat/client";
-import { createDirectoryRouter as createFlatRouter } from "../generated/libraries-flat/server";
 import { serve } from "./harness";
 import type { Running } from "./harness";
 
@@ -68,7 +68,8 @@ beforeEach(() => exporter.reset());
 
 /** The finished spans once `count` have ended (a SERVER span ends when its response is finished, after the client reads it). */
 async function spans(count: number): Promise<ReadableSpan[]> {
-  for (let i = 0; i < 100 && exporter.getFinishedSpans().length < count; i++) await new Promise((r) => setTimeout(r, 10));
+  for (let i = 0; i < 100 && exporter.getFinishedSpans().length < count; i++)
+    await new Promise((r) => setTimeout(r, 10));
   return exporter.getFinishedSpans();
 }
 
@@ -90,7 +91,7 @@ describe("libraries.tsp: format-checks", () => {
       [{ ...ada, aliases: ["grace@example.org", "@example.org"] }, false],
     ] as const) {
       expect(MemberSchema.safeParse(value).success, JSON.stringify(value)).toBe(ok);
-      expect(decode(value)._tag === "Success", JSON.stringify(value)).toBe(ok);
+      expect(Exit.isSuccess(decode(value)), JSON.stringify(value)).toBe(ok);
     }
   });
 
@@ -99,14 +100,22 @@ describe("libraries.tsp: format-checks", () => {
     expect(res.status).toBe(400);
     const listed = await fetch(`${running.base}/members?ids=${ID}&ids=bad`);
     expect(listed.status).toBe(400);
-    const created = await fetch(`${running.base}/members`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...ada, email: "nope" }) });
+    const created = await fetch(`${running.base}/members`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...ada, email: "nope" }),
+    });
     expect(created.status).toBe(400);
     expect(await api.members.read({ id: ID })).toEqual(ada);
   });
 
   it("the Express server rejects them with 400 (Effect schema-library)", async () => {
     expect((await fetch(`${flat.base}/members/not-a-uuid`)).status).toBe(400);
-    const created = await fetch(`${flat.base}/members`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...ada, aliases: ["x"] }) });
+    const created = await fetch(`${flat.base}/members`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...ada, aliases: ["x"] }),
+    });
     expect(created.status).toBe(400);
     expect((await fetch(`${flat.base}/members/${ID}`)).status).toBe(200);
   });
@@ -132,8 +141,16 @@ describe("libraries.tsp: opentelemetry", () => {
       expect(server.spanContext().traceId).toBe(client.spanContext().traceId);
       expect(server.parentSpanContext?.spanId).toBe(client.spanContext().spanId);
       expect(inner.parentSpanContext?.spanId).toBe(server.spanContext().spanId);
-      expect(client.attributes).toMatchObject({ "http.request.method": "GET", "url.template": "/members/{id}", "http.response.status_code": 200 });
-      expect(server.attributes).toMatchObject({ "http.request.method": "GET", "http.route": "/members/{id}", "http.response.status_code": 200 });
+      expect(client.attributes).toMatchObject({
+        "http.request.method": "GET",
+        "url.template": "/members/{id}",
+        "http.response.status_code": 200,
+      });
+      expect(server.attributes).toMatchObject({
+        "http.request.method": "GET",
+        "http.route": "/members/{id}",
+        "http.response.status_code": 200,
+      });
       expect(server.status.code).toBe(SpanStatusCode.UNSET);
     });
 

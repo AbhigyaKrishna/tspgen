@@ -1,5 +1,5 @@
-import { createTester } from "@typespec/compiler/testing";
 import { resolve } from "node:path";
+import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
@@ -13,7 +13,9 @@ const Tester = createTester(resolve(import.meta.dirname, ".."), {
     "@abhigyakrishna/tspgen-core",
     "@abhigyakrishna/tspgen-go",
   ],
-}).importLibraries().using("Http");
+})
+  .importLibraries()
+  .using("Http");
 
 const client = resolve(import.meta.dirname, "../../go-nethttp-client/dist/index.js");
 const server = resolve(import.meta.dirname, "../../go-nethttp-server/dist/index.js");
@@ -143,9 +145,7 @@ func TestCustomOnlyAuthAndOptionalNoAuth(t *testing.T) {
   it("protects FromLink against cross-origin credential leaks, maps errors, and handles paging edge cases", async () => {
     const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
       module: "example.com/paging/models",
-      targets: [
-        { [client]: { module: "example.com/paging/client", errors: "typed" } },
-      ],
+      targets: [{ [client]: { module: "example.com/paging/client", errors: "typed" } }],
     }).compileAndDiagnose(`
       @service namespace P;
       model Item { id: int32; }
@@ -423,8 +423,22 @@ func TestRuntimeAuditFixes(t *testing.T) {
       "go-version": "1.25",
       "models-output-dir": "{emitter-output-dir}/shared",
       targets: [
-        { [server]: { module: "example.com/otel/server", grouping: "per-interface", "output-dir": "{emitter-output-dir}/http", features: { opentelemetry: true } } },
-        { [gin]: { module: "example.com/otel/gin", grouping: "per-interface", "output-dir": "{emitter-output-dir}/gin", features: { opentelemetry: true } } },
+        {
+          [server]: {
+            module: "example.com/otel/server",
+            grouping: "per-interface",
+            "output-dir": "{emitter-output-dir}/http",
+            features: { opentelemetry: true },
+          },
+        },
+        {
+          [gin]: {
+            module: "example.com/otel/gin",
+            grouping: "per-interface",
+            "output-dir": "{emitter-output-dir}/gin",
+            features: { opentelemetry: true },
+          },
+        },
       ],
     }).compileAndDiagnose(`
       @service namespace S;
@@ -531,8 +545,20 @@ func TestServeMuxNoPanic(t *testing.T) {
       "go-version": "1.25",
       "models-output-dir": "{emitter-output-dir}/shared",
       targets: [
-        { [client]: { module: "example.com/edge/client", "max-response-size": 128, "output-dir": "{emitter-output-dir}/http" } },
-        { [server]: { module: "example.com/edge/server", "max-body-size": 128, "output-dir": "{emitter-output-dir}/http" } },
+        {
+          [client]: {
+            module: "example.com/edge/client",
+            "max-response-size": 128,
+            "output-dir": "{emitter-output-dir}/http",
+          },
+        },
+        {
+          [server]: {
+            module: "example.com/edge/server",
+            "max-body-size": 128,
+            "output-dir": "{emitter-output-dir}/http",
+          },
+        },
         { [gin]: { module: "example.com/edge/gin", "max-body-size": 128, "output-dir": "{emitter-output-dir}/gin" } },
       ],
     }).compileAndDiagnose(`
@@ -761,10 +787,7 @@ func TestMultiVarRFC6570(t *testing.T) {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
       module: "example.com/space/models",
       "models-output-dir": "{emitter-output-dir}/my models",
-      targets: [
-        { [client]: { module: "example.com/space/client" } },
-        { [gin]: { module: "example.com/space/gin" } },
-      ],
+      targets: [{ [client]: { module: "example.com/space/client" } }, { [gin]: { module: "example.com/space/gin" } }],
     }).compile(`@service namespace S; @get op ping(): void;`);
     expect(outputs["client/go.mod"]).toMatch(/replace example\.com\/space\/models => ".*my models\/models"/);
     expect(outputs["server/go.mod"]).toMatch(/replace example\.com\/space\/models => ".*my models\/models"/);

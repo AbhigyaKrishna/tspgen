@@ -9,7 +9,11 @@ import { describe, expect, it } from "vitest";
 const PACKAGES = resolve(import.meta.dirname, "../..");
 const SCOPE = "@abhigyakrishna/tspgen-";
 
-interface Pkg { dir: string; name: string; deps: string[] }
+interface Pkg {
+  dir: string;
+  name: string;
+  deps: string[];
+}
 
 const packages: Pkg[] = readdirSync(PACKAGES).flatMap((dir) => {
   const manifest = join(PACKAGES, dir, "package.json");
@@ -35,7 +39,8 @@ function sources(dir: string): string[] {
 function imported(pkg: Pkg): Set<string> {
   const found = new Set<string>();
   for (const file of sources(join(PACKAGES, pkg.dir, "src"))) {
-    for (const [, spec] of readFileSync(file, "utf8").matchAll(/from "(@abhigyakrishna\/tspgen-[a-z0-9-]+)/g)) found.add(spec);
+    for (const [, spec] of readFileSync(file, "utf8").matchAll(/from "(@abhigyakrishna\/tspgen-[a-z0-9-]+)/g))
+      found.add(spec);
   }
   return found;
 }
@@ -54,7 +59,9 @@ describe("package layers", () => {
   it("core names no language: languages describe themselves through LanguageModule", () => {
     const names = languages.map((p) => p.name.slice(SCOPE.length));
     const pattern = new RegExp(`["'\`](${names.join("|")})["'\`]`);
-    const offenders = sources(join(PACKAGES, core.dir, "src")).filter((file) => pattern.test(readFileSync(file, "utf8")));
+    const offenders = sources(join(PACKAGES, core.dir, "src")).filter((file) =>
+      pattern.test(readFileSync(file, "utf8")),
+    );
     expect(offenders).toEqual([]);
   });
 

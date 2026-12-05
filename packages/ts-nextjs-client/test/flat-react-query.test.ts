@@ -100,7 +100,10 @@ export * from "./types";
     expect(on.outputs["queries.ts"]).toBeDefined();
     expect(on.outputs["hooks.ts"]).toBeDefined();
     expect(on.outputs["index.ts"]).toContain(`export * from "./queries";`);
-    const [off, offDiagnostics] = await nextjs({ "client-style": "flat", features: { "react-query": false } }, house).compileAndDiagnose(rqSpec);
+    const [off, offDiagnostics] = await nextjs(
+      { "client-style": "flat", features: { "react-query": false } },
+      house,
+    ).compileAndDiagnose(rqSpec);
     expect(offDiagnostics).toEqual([]);
     expect(Object.keys(off.outputs).filter((k) => k.includes("queries") || k.includes("hooks"))).toEqual([]);
     expect(off.outputs["index.ts"]).not.toContain("queries");
@@ -114,14 +117,21 @@ export * from "./types";
       [{ features: { zod: true } }, true],
     ];
     for (const [emitterOptions, validate] of combos) {
-      const { outputs } = await nextjs({ ...flat, features: { ...flat.features, validate } }, emitterOptions).compile(rqSpec);
+      const { outputs } = await nextjs({ ...flat, features: { ...flat.features, validate } }, emitterOptions).compile(
+        rqSpec,
+      );
       expect(typecheck({ ...outputs, "usage.ts": usage }, SHIPYARD_FLAGS)).toBe("");
     }
   });
 
   it("type-checks with the models in their own output dir", async () => {
-    const { outputs } = await nextjs({ ...flat, "output-dir": "{emitter-output-dir}/web" }, { ...house, "models-output-dir": "{emitter-output-dir}/shared" }).compile(rqSpec);
-    expect(outputs["web/queries.ts"]).toContain(`import type { CreateNodeRequest, Kind, Patch } from "../shared/types";`);
+    const { outputs } = await nextjs(
+      { ...flat, "output-dir": "{emitter-output-dir}/web" },
+      { ...house, "models-output-dir": "{emitter-output-dir}/shared" },
+    ).compile(rqSpec);
+    expect(outputs["web/queries.ts"]).toContain(
+      `import type { CreateNodeRequest, Kind, Patch } from "../shared/types";`,
+    );
     expect(outputs["web/hooks.ts"]).toContain(`import type { CountResponse, Node } from "../shared/types";`);
     expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
   });
@@ -130,7 +140,9 @@ export * from "./types";
     const spec = `
       @service namespace Reads { model R { a: string } @route("/r") op read(): R; }
     `;
-    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": true } }, house).compile(spec);
+    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": true } }, house).compile(
+      spec,
+    );
     expect(outputs["hooks.ts"]).not.toContain("useMutation");
     expect(typecheck(outputs, { ...SHIPYARD_FLAGS, noUnusedLocals: true })).toBe("");
     const writes = `@service namespace Writes { @route("/w") @post op write(@query force?: boolean): void; }`;
@@ -151,8 +163,13 @@ export * from "./types";
         @get @route("/{z}/{x}/{y}") tile(@path z: int32, @path x: int32, @path y: int32, @query format?: string): Tile;
         @post @route("/{id}") put(@path id: string, @body z: Z): void;
       }`;
-    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": true, validate: true } }, { ...house, features: { zod: true } }).compile(spec);
-    expect(outputs["client.ts"]).toContain("  async tile(zValue: number, x: number, y: number, query: { format?: string } = {}, init?: RequestOptions): Promise<Tile> {");
+    const { outputs } = await nextjs(
+      { "client-style": "flat", features: { "react-query": true, validate: true } },
+      { ...house, features: { zod: true } },
+    ).compile(spec);
+    expect(outputs["client.ts"]).toContain(
+      "  async tile(zValue: number, x: number, y: number, query: { format?: string } = {}, init?: RequestOptions): Promise<Tile> {",
+    );
     expect(outputs["queries.ts"]).toContain(`export interface TileVars {
   z: number;
   x: number;
@@ -162,7 +179,9 @@ export * from "./types";
    */
   query?: { format?: string };
 }`);
-    expect(outputs["queries.ts"]).toContain("queryFn: ({ signal }) => client.tile(vars.z, vars.x, vars.y, vars.query, { signal }),");
+    expect(outputs["queries.ts"]).toContain(
+      "queryFn: ({ signal }) => client.tile(vars.z, vars.x, vars.y, vars.query, { signal }),",
+    );
     expect(outputs["hooks.ts"]).toContain("mutationFn: (vars: PutVars) => client.put(vars.id, vars.body)");
     expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
   });
@@ -170,7 +189,9 @@ export * from "./types";
   it("keeps a path parameter named init as a Vars key (the method's init parameter is renamed)", async () => {
     const spec = `@service namespace S; model N { a: string }
       @route("/n/{init}") @get op readN(@path \`init\`: string): N;`;
-    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": true } }, house).compile(spec);
+    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": true } }, house).compile(
+      spec,
+    );
     expect(outputs["client.ts"]).toContain("  readN(init: string, requestInit?: RequestOptions): Promise<N> {");
     expect(outputs["queries.ts"]).toContain("export interface ReadNVars {\n  init: string;\n}");
     expect(outputs["queries.ts"]).toContain("queryFn: ({ signal }) => client.readN(vars.init, { signal }),");
@@ -184,14 +205,17 @@ export * from "./types";
     ];
     for (const [op, id, key] of cases) {
       const spec = `@service namespace S; model N { a: string }\n@route("/n") op readN(): N;\n${op}`;
-      const [result, diagnostics] = await nextjs({ "client-style": "flat", features: { "react-query": true } }, house).compileAndDiagnose(spec);
+      const [result, diagnostics] = await nextjs(
+        { "client-style": "flat", features: { "react-query": true } },
+        house,
+      ).compileAndDiagnose(spec);
       expectDiagnostics(diagnostics, {
         code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-react-query-skipped",
         severity: "warning",
         message: `Operation '${id}' gets no React Query hooks, keys or Vars: path parameter '${key}' clashes with the '${key}' key of its React Query variables.`,
       });
       const name = id.slice(2);
-      const pascal = name[0]!.toUpperCase() + name.slice(1);
+      const pascal = name[0].toUpperCase() + name.slice(1);
       // the client method is still generated, the other operations keep their hooks
       expect(result.outputs["client.ts"]).toMatch(new RegExp(`\\n  (async )?${name}\\(${key}: string, `));
       expect(result.outputs["hooks.ts"]).toContain("export function useReadNQuery(");
@@ -199,7 +223,10 @@ export * from "./types";
       expect(result.outputs["queries.ts"]).not.toContain(`${name}:`);
       expect(typecheck(result.outputs, { ...SHIPYARD_FLAGS, noUnusedLocals: true })).toBe("");
       // without react-query there is nothing to skip
-      const [, plain] = await nextjs({ "client-style": "flat", features: { "react-query": false } }, house).compileAndDiagnose(spec);
+      const [, plain] = await nextjs(
+        { "client-style": "flat", features: { "react-query": false } },
+        house,
+      ).compileAndDiagnose(spec);
       expect(plain).toEqual([]);
     }
   });
@@ -207,12 +234,16 @@ export * from "./types";
   it("keys Vars by the public name of a path parameter or body named like a reserved word", async () => {
     const spec = `@service namespace S; model N { a: string }
       @route("/c/{class}") @post op postClass(@path \`class\`: string, @body \`default\`: N): N;`;
-    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": true } }, house).compile(spec);
+    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": true } }, house).compile(
+      spec,
+    );
     expect(outputs["client.ts"]).toContain(
       '  postClass(classValue: string, defaultValue: N, init?: RequestOptions): Promise<N> {\n    return this.send("POST", `/c/${encodeURIComponent(String(classValue))}`, defaultValue, init);',
     );
     expect(outputs["queries.ts"]).toContain("export interface PostClassVars {\n  class: string;\n");
-    expect(outputs["hooks.ts"]).toContain("mutationFn: (vars: PostClassVars) => client.postClass(vars.class, vars.body)");
+    expect(outputs["hooks.ts"]).toContain(
+      "mutationFn: (vars: PostClassVars) => client.postClass(vars.class, vars.body)",
+    );
     expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
   });
 
@@ -228,7 +259,9 @@ export * from "./types";
           @query dryRun?: boolean,
         ): N;
       }`;
-    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": true } }, house).compile(spec);
+    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": true } }, house).compile(
+      spec,
+    );
     expect(outputs["queries.ts"]).toContain(`export interface CreateVars {
   /**
    * The node to create.
@@ -260,7 +293,9 @@ export function useOldNQuery(`);
       @route("/n") interface Ns {
         @head @route("/{id}") exists(@path id: string): void;
       }`;
-    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": true } }, house).compile(spec);
+    const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": true } }, house).compile(
+      spec,
+    );
     expect(outputs["queries.ts"]).toContain(`    exists: (client: SClient, vars: ExistsVars) =>
       queryOptions({
         queryKey: sKeys.ns.exists(vars),
@@ -303,7 +338,10 @@ export function Component(): void {
 }
 `;
     for (const emitterOptions of [house, {}]) {
-      const { outputs } = await nextjs({ "client-style": "flat", features: { "react-query": true } }, emitterOptions).compile(spec);
+      const { outputs } = await nextjs(
+        { "client-style": "flat", features: { "react-query": true } },
+        emitterOptions,
+      ).compile(spec);
       expect(outputs["client.ts"]).toContain("export interface ShopAuth {");
       expect(typecheck({ ...outputs, "usage.ts": consumer }, SHIPYARD_FLAGS)).toBe("");
     }
@@ -327,7 +365,10 @@ export function Component(): void {
       [`@service namespace A { @route("/a") interface All { @get list(): void; } }`, "A", "A.All", "aKeys.all"],
     ];
     for (const [spec, first, second, name] of cases) {
-      const [result, diagnostics] = await nextjs({ "client-style": "flat", features: { "react-query": true } }, house).compileAndDiagnose(spec);
+      const [result, diagnostics] = await nextjs(
+        { "client-style": "flat", features: { "react-query": true } },
+        house,
+      ).compileAndDiagnose(spec);
       expectDiagnostics(diagnostics, {
         code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-react-query-name-clash",
         message: `'${first}' and '${second}' both generate '${name}' in the flat client's React Query code; rename one (e.g. @TS.name).`,
@@ -364,7 +405,10 @@ export function Component(): void {
   });
 
   it("ignores server-actions for the flat client with a warning", async () => {
-    const diagnostics = await nextjs({ ...flat, features: { ...flat.features, "server-actions": true } }, house).diagnose(rqSpec);
+    const diagnostics = await nextjs(
+      { ...flat, features: { ...flat.features, "server-actions": true } },
+      house,
+    ).diagnose(rqSpec);
     expectDiagnostics(diagnostics, {
       code: "@abhigyakrishna/tspgen-core/unsupported-feature",
       message: '`features.server-actions` has no effect with client-style "flat".',

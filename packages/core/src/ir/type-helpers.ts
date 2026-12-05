@@ -41,19 +41,22 @@ export function defaultEventContentType(type: Type): string {
 
 /** What distinguishes versions of a declaration: its properties, members or variants. */
 export function shape(type: Type): string {
-  switch (type.kind) {
-    case "Model": {
-      const base = type.baseModel ? `extends:${typeId(type.baseModel)}|` : "";
-      const indexer = type.indexer ? `[${typeId(type.indexer.value)}]|` : "";
-      return base + indexer + [...type.properties.values()].map((p) => `${p.name}${p.optional ? "?" : ""}:${typeId(p.type)}`).join(",");
-    }
-    case "Enum":
-      return [...type.members.values()].map((m) => `${m.name}=${m.value ?? m.name}`).join(",");
-    case "Union":
-      return [...type.variants.values()].map((v) => `${String(v.name)}:${typeId(v.type)}`).join(",");
-    default:
-      return "";
+  if (type.kind === "Model") {
+    const base = type.baseModel ? `extends:${typeId(type.baseModel)}|` : "";
+    const indexer = type.indexer ? `[${typeId(type.indexer.value)}]|` : "";
+    return (
+      base +
+      indexer +
+      [...type.properties.values()].map((p) => `${p.name}${p.optional ? "?" : ""}:${typeId(p.type)}`).join(",")
+    );
   }
+  if (type.kind === "Enum") {
+    return [...type.members.values()].map((m) => `${m.name}=${m.value ?? m.name}`).join(",");
+  }
+  if (type.kind === "Union") {
+    return [...type.variants.values()].map((v) => `${String(v.name)}:${typeId(v.type)}`).join(",");
+  }
+  return "";
 }
 
 /** The root of a `sourceProperty` chain: where a `model … is …` or `...spread` copy's property originates. */
@@ -71,13 +74,14 @@ export function rootProperty(prop: ModelProperty): ModelProperty {
 export function declaringEncodeTarget(source: ModelProperty | Scalar): { key: unknown; target: DiagnosticTarget } {
   const root = source.kind === "ModelProperty" ? rootProperty(source) : source;
   const target: DiagnosticTarget = root.node ?? root;
-  return { key: target as unknown, target };
+  return { key: target, target };
 }
 
 /** The `bytes` scalar or a scalar extending it. */
 export function isBytes(type: Type): boolean {
   for (let current = type.kind === "Scalar" ? type : undefined; current; current = current.baseScalar) {
-    if (current.name === "bytes" && current.namespace && getNamespaceFullName(current.namespace) === "TypeSpec") return true;
+    if (current.name === "bytes" && current.namespace && getNamespaceFullName(current.namespace) === "TypeSpec")
+      return true;
   }
   return false;
 }
@@ -86,7 +90,11 @@ export function isBytes(type: Type): boolean {
 export function isPartType(program: Program, type: Type): boolean {
   if (type.kind !== "Model") return false;
   if (getHttpPart(program, type)) return true;
-  return isArrayModelType(type) && type.indexer.value.kind === "Model" && getHttpPart(program, type.indexer.value) !== undefined;
+  return (
+    isArrayModelType(type) &&
+    type.indexer.value.kind === "Model" &&
+    getHttpPart(program, type.indexer.value) !== undefined
+  );
 }
 
 /** Whether `model` declares (not inherits) `HttpPart` properties. */
@@ -95,20 +103,11 @@ export function hasParts(program: Program, model: Model): boolean {
 }
 
 export function literalValues(type: Type): (string | number | boolean)[] {
-  switch (type.kind) {
-    case "String":
-    case "Number":
-    case "Boolean":
-      return [type.value];
-    case "EnumMember":
-      return [type.value ?? type.name];
-    case "UnionVariant":
-      return literalValues(type.type);
-    case "Union":
-      return [...type.variants.values()].flatMap((v) => literalValues(v.type));
-    default:
-      return [];
-  }
+  if (type.kind === "String" || type.kind === "Number" || type.kind === "Boolean") return [type.value];
+  if (type.kind === "EnumMember") return [type.value ?? type.name];
+  if (type.kind === "UnionVariant") return literalValues(type.type);
+  if (type.kind === "Union") return [...type.variants.values()].flatMap((v) => literalValues(v.type));
+  return [];
 }
 
 export function templateArgsName(type: Model | Union | Enum): string {
@@ -117,7 +116,11 @@ export function templateArgsName(type: Model | Union | Enum): string {
     .map((raw) => {
       if (!raw || typeof raw !== "object") return "";
       const a =
-        "entityKind" in raw && raw.entityKind === "Indeterminate" && "type" in raw && raw.type && typeof raw.type === "object"
+        "entityKind" in raw &&
+        raw.entityKind === "Indeterminate" &&
+        "type" in raw &&
+        raw.type &&
+        typeof raw.type === "object"
           ? raw.type
           : raw;
       if ("kind" in a && (a.kind === "String" || a.kind === "Number" || a.kind === "Boolean") && "value" in a) {
@@ -147,25 +150,26 @@ export function templateArgsName(type: Model | Union | Enum): string {
  */
 export function typeId(entity: Entity): string {
   if (!isType(entity)) return getEntityName(entity);
-  switch (entity.kind) {
-    case "Union":
-      if (entity.name && isTemplateInstance(entity)) return `${getTypeName(entity)}${templateArgsId(entity.templateMapper.args)}`;
-      if (!entity.name && entity.expression) return [...entity.variants.values()].map((v) => typeId(v.type)).join(" | ");
-      return getTypeName(entity);
-    case "Model":
-      if (isArrayModelType(entity) && entity.name === "Array") return `${typeId(entity.indexer.value)}[]`;
-      if (entity.name && isTemplateInstance(entity)) {
-        const args = entity.templateMapper.args;
-        const name = getTypeName(entity);
-        const suffix = `<${args.map((a) => getEntityName(a)).join(", ")}>`;
-        if (name.endsWith(suffix)) return name.slice(0, -suffix.length) + templateArgsId(args);
-      }
-      return getTypeName(entity);
-    case "Tuple":
-      return `[${entity.values.map(typeId).join(", ")}]`;
-    default:
-      return getTypeName(entity);
+  if (entity.kind === "Union") {
+    if (entity.name && isTemplateInstance(entity))
+      return `${getTypeName(entity)}${templateArgsId(entity.templateMapper.args)}`;
+    if (!entity.name && entity.expression) return [...entity.variants.values()].map((v) => typeId(v.type)).join(" | ");
+    return getTypeName(entity);
   }
+  if (entity.kind === "Model") {
+    if (isArrayModelType(entity) && entity.name === "Array") return `${typeId(entity.indexer.value)}[]`;
+    if (entity.name && isTemplateInstance(entity)) {
+      const args = entity.templateMapper.args;
+      const name = getTypeName(entity);
+      const suffix = `<${args.map((a) => getEntityName(a)).join(", ")}>`;
+      if (name.endsWith(suffix)) return name.slice(0, -suffix.length) + templateArgsId(args);
+    }
+    return getTypeName(entity);
+  }
+  if (entity.kind === "Tuple") {
+    return `[${entity.values.map(typeId).join(", ")}]`;
+  }
+  return getTypeName(entity);
 }
 
 function templateArgsId(args: readonly Entity[]): string {

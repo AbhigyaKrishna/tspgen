@@ -28,11 +28,19 @@ export function jsonShape(
       const next = new Set(visited).add(ref.id);
       const type = types.get(ref.id);
       if (type?.kind === "model") return type.tuple ? "element is JsonArray" : "element is JsonObject";
-      if (type?.kind === "enum") return [...new Set(type.members.map((member) => typeof member.value))].map((kind) => `(${primitive(kind)})`).join(" || ") || "false";
-      if (type?.kind === "union") return type.variants.map((v) => `(${jsonShape(v.type, types, preciseNumbers, next)})`).join(" || ") || "false";
+      if (type?.kind === "enum")
+        return (
+          [...new Set(type.members.map((member) => typeof member.value))]
+            .map((kind) => `(${primitive(kind)})`)
+            .join(" || ") || "false"
+        );
+      if (type?.kind === "union")
+        return type.variants.map((v) => `(${jsonShape(v.type, types, preciseNumbers, next)})`).join(" || ") || "false";
       return "true";
     }
-    default:
+    case "file":
+    case "typeParam":
+    case "unknown":
       return "true";
   }
 }

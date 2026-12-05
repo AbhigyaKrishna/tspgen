@@ -77,7 +77,7 @@ describe("Effect clients", () => {
       );
       expect(new Headers(fetch.mock.calls[2][1].headers).get("x-test")).toBe("yes");
       expect(fetch.mock.calls[2][1].cache).toBe("no-store");
-      expect(JSON.parse(String(fetch.mock.calls[2][1].body))).toEqual({ id: 1, name: "Rex" });
+      expect(JSON.parse(fetch.mock.calls[2][1].body as string)).toEqual({ id: 1, name: "Rex" });
       expect(await Effect.runPromise(style === "flat" ? api.remove(1) : api.remove({ id: 1 }))).toBeUndefined();
       fetch.mockImplementationOnce(async () => json({ message: "missing" }, 404));
       const error = await Effect.runPromise(Effect.flip(style === "flat" ? api.get(2) : api.get({ id: 2 })));
@@ -175,13 +175,17 @@ describe("Effect clients", () => {
       model ShopEffectClient { value: string }
       @route("/value") op get(): ShopEffectClient;
     `);
-    expect(diagnostics.some((d) => d.code === "@abhigyakrishna/tspgen-ts-nextjs-client/effect-client-name-clash")).toBe(true);
+    expect(diagnostics.some((d) => d.code === "@abhigyakrishna/tspgen-ts-nextjs-client/effect-client-name-clash")).toBe(
+      true,
+    );
     for (const errorClass of ["Effect", "EffectClientError", "withSignal"]) {
       const clashes = await nextjs(
         { "client-style": "flat", "error-class": errorClass, features },
         { features: { effect: true } },
       ).diagnose(spec);
-      expect(clashes.some((d) => d.code === "@abhigyakrishna/tspgen-ts-nextjs-client/effect-client-name-clash")).toBe(true);
+      expect(clashes.some((d) => d.code === "@abhigyakrishna/tspgen-ts-nextjs-client/effect-client-name-clash")).toBe(
+        true,
+      );
     }
   });
 });

@@ -1,23 +1,40 @@
-import { goDocs } from "../docs.js";
-import {
-  apiVersionConstants, constantCase, declarationScopes, resolveMeta,
-  type ApiIR, type DocInfo, type ModelIR, type PropertyIR, type TypeIR, type TypeRef,
-} from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
+import {
+  apiVersionConstants,
+  constantCase,
+  declarationScopes,
+  resolveMeta,
+  type ApiIR,
+  type DocInfo,
+  type ModelIR,
+  type PropertyIR,
+  type TypeIR,
+  type TypeRef,
+} from "@abhigyakrishna/tspgen-core";
+import { goDocs } from "../docs.js";
 import { reportDiagnostic } from "../lib.js";
 import { goName, validJSONTagName, validModule, validPackage } from "../naming.js";
 import { resolveGoOptions, type GoOptions } from "../options.js";
 import { atLeastGo, MINIMUM_GO_VERSION, supportedGoVersion } from "../version.js";
+import { unsupported } from "./diagnostics.js";
 import type { GoDecl, GoEnum, GoField, GoIR, GoStruct, GoUnionTag } from "./model.js";
 import { apiTypeUsage, goType, goTypeName, isEnumUnion, pointer, typeIndex } from "./type-map.js";
-import { unsupported } from "./diagnostics.js";
-import { usesBytesText, xmlModels } from "./xml.js";
 import { discriminatorTags, isDiscriminated, unionDeclaration } from "./unions.js";
+import { usesBytesText, xmlModels } from "./xml.js";
 
 const MODEL_RUNTIME_NAMES = [
-  "ValidationError", "PropertyConstraints", "DecodeJSON", "EncodeJSON", "DecodeParameter",
-  "EncodeParameter", "EncodeParameterValues", "DecodeParameterValues", "SplitHeaderValues",
-  "ValidateValue", "ApplyDefaults", "CheckProperty",
+  "ValidationError",
+  "PropertyConstraints",
+  "DecodeJSON",
+  "EncodeJSON",
+  "DecodeParameter",
+  "EncodeParameter",
+  "EncodeParameterValues",
+  "DecodeParameterValues",
+  "SplitHeaderValues",
+  "ValidateValue",
+  "ApplyDefaults",
+  "CheckProperty",
 ];
 
 /** Runtime declarations of features.optional-presence. */
@@ -51,14 +68,16 @@ function qualifyTypeNames(api: ApiIR, options: GoOptions): GoOptions {
   }
   const taken = new Set(groups.keys());
   const typeNames = { ...options.typeNames };
-  for (const [name, group] of [...groups].sort(([first], [second]) => first < second ? -1 : 1)) {
+  for (const [name, group] of [...groups].toSorted(([first], [second]) => (first < second ? -1 : 1))) {
     const movable = group.filter((type) => !Object.hasOwn(options.typeNames, type.id) && type.namespace.length > 0);
     if (group.length < 2 || !movable.length) continue;
     const depth = Math.max(...movable.map((type) => type.namespace.length));
     for (let length = 1; length <= depth; length++) {
       const names = movable.map((type) => `${goName(type.namespace.slice(-length).join(" "), options.naming)}${name}`);
       if (new Set(names).size < names.length || names.some((item) => taken.has(item))) continue;
-      movable.forEach((type, index) => { typeNames[type.id] = names[index]!; });
+      movable.forEach((type, index) => {
+        typeNames[type.id] = names[index]!;
+      });
       for (const item of names) taken.add(item);
       break;
     }
@@ -95,13 +114,22 @@ function modelAncestors(model: ModelIR, types: Map<string, TypeIR>): ModelIR[] {
 
 /** The `AdditionalProperties` map for the nearest model in the chain that has additional properties. */
 function additionalField(model: ModelIR, api: ApiIR, program: Program, options: GoOptions): GoStruct["additional"] {
-  const source = modelAncestors(model, typeIndex(api)).reverse().find((item) => item.additionalProperties);
+  const source = modelAncestors(model, typeIndex(api))
+    .toReversed()
+    .find((item) => item.additionalProperties);
   if (!source?.additionalProperties) return undefined;
   const ref: TypeRef = { kind: "map", of: source.additionalProperties };
   return { type: goType(ref, api, "", program, `${model.id} additional properties`, options), ref };
 }
 
-function modelField(property: PropertyIR, api: ApiIR, program: Program, owner: string, options: GoOptions, xml: boolean): GoField {
+function modelField(
+  property: PropertyIR,
+  api: ApiIR,
+  program: Program,
+  owner: string,
+  options: GoOptions,
+  xml: boolean,
+): GoField {
   const id = `${owner}.${property.name}`;
   if (!validJSONTagName(property.wireName)) {
     unsupported(program, id, `encoding/json cannot use ${JSON.stringify(property.wireName)} as a struct tag name`);
@@ -142,8 +170,14 @@ function modelFieldInfo(property: PropertyIR, options: GoOptions, xml: boolean):
 }
 
 function modelFields(
-  model: ModelIR, api: ApiIR, program: Program, options: GoOptions, validation: boolean, tags: GoUnionTag[],
-  additional: boolean, xml: boolean,
+  model: ModelIR,
+  api: ApiIR,
+  program: Program,
+  options: GoOptions,
+  validation: boolean,
+  tags: GoUnionTag[],
+  additional: boolean,
+  xml: boolean,
 ): GoField[] {
   const properties = new Map<string, PropertyIR>();
   for (const ancestor of modelAncestors(model, typeIndex(api))) {
@@ -155,13 +189,18 @@ function modelFields(
     .map((property) => modelField(property, api, program, model.id, options, xml));
   const owners = new Map<string, string>();
   if (validation) owners.set("Validate", `${model.id} validation method`);
-  if (tags.length || additional) for (const method of ["MarshalJSON", "UnmarshalJSON"]) owners.set(method, `${model.id} JSON codec`);
+  if (tags.length || additional)
+    for (const method of ["MarshalJSON", "UnmarshalJSON"]) owners.set(method, `${model.id} JSON codec`);
   if (additional) owners.set("AdditionalProperties", `${model.id} additional properties`);
   for (const field of fields) {
     const first = owners.get(field.name);
     const owner = `${model.id}.${field.wireName}`;
     if (first) {
-      reportDiagnostic(program, { code: "duplicate-name", format: { name: field.name, first, second: owner }, target: NoTarget });
+      reportDiagnostic(program, {
+        code: "duplicate-name",
+        format: { name: field.name, first, second: owner },
+        target: NoTarget,
+      });
     } else {
       owners.set(field.name, owner);
     }
@@ -170,7 +209,13 @@ function modelFields(
 }
 
 function modelDeclaration(
-  model: ModelIR, api: ApiIR, program: Program, options: GoOptions, reserve: ReserveName, tags: GoUnionTag[], xml: boolean,
+  model: ModelIR,
+  api: ApiIR,
+  program: Program,
+  options: GoOptions,
+  reserve: ReserveName,
+  tags: GoUnionTag[],
+  xml: boolean,
 ): GoStruct {
   const name = goTypeName(model, options);
   const meta = resolveMeta(declarationScopes(model.decorators, model.namespaceDecorators), "go");
@@ -185,27 +230,42 @@ function modelDeclaration(
   if (tuple) {
     for (const field of fields) {
       const ref = field.ref.kind === "nullable" ? field.ref.of : field.ref;
-      if (!field.constraints && ref.kind === "scalar" && ref.custom?.constraints) field.constraints = ref.custom.constraints;
+      if (!field.constraints && ref.kind === "scalar" && ref.custom?.constraints)
+        field.constraints = ref.custom.constraints;
     }
   }
   return {
-    kind: "struct", id: model.id, name, namespace: model.namespace.join("."), fields, tags,
+    kind: "struct",
+    id: model.id,
+    name,
+    namespace: model.namespace.join("."),
+    fields,
+    tags,
     ...(additional ? { additional } : {}),
     typeParameters: model.typeParameters?.map((parameter) => goName(parameter, options.naming)) ?? [],
-    tuple, validation, validator, defaults,
+    tuple,
+    validation,
+    validator,
+    defaults,
     ...withDocs(model),
   };
 }
 
 function enumMembers(source: EnumSource, options: GoOptions): GoEnum["members"] {
   if (source.kind === "enum") {
-    return source.members.map((member) => ({ name: goName(member.name, options.naming), value: member.value, ...withDocs(member) }));
+    return source.members.map((member) => ({
+      name: goName(member.name, options.naming),
+      value: member.value,
+      ...withDocs(member),
+    }));
   }
-  return source.variants.filter((variant) => variant.type.kind === "literal").map((variant, index) => ({
-    name: goName(variant.name ?? String(index), options.naming),
-    value: (variant.type as Extract<TypeRef, { kind: "literal" }>).value as string | number,
-    ...withDocs(variant),
-  }));
+  return source.variants
+    .filter((variant) => variant.type.kind === "literal")
+    .map((variant, index) => ({
+      name: goName(variant.name ?? String(index), options.naming),
+      value: (variant.type as Extract<TypeRef, { kind: "literal" }>).value as string | number,
+      ...withDocs(variant),
+    }));
 }
 
 function enumBase(members: GoEnum["members"]): GoEnum["base"] {
@@ -237,10 +297,19 @@ function enumDeclaration(source: EnumSource, program: Program, options: GoOption
   const base = mixed ? "string" : enumBase(members);
   const meta = resolveMeta(declarationScopes(source.decorators, source.namespaceDecorators), "go");
   const open = source.kind === "union" && source.variants.some((variant) => variant.type.kind === "scalar");
-  const unknown = !open && base === "string" && (options.features?.at("enum-unknown", meta, source.kind) ?? options.enumUnknown);
+  const unknown =
+    !open && base === "string" && (options.features?.at("enum-unknown", meta, source.kind) ?? options.enumUnknown);
   if (unknown) reserve(`${name}UNKNOWN`, `${source.id} unknown sentinel`);
   return {
-    kind: "enum", id: source.id, name, namespace: source.namespace.join("."), base, members, open, unknown, mixed,
+    kind: "enum",
+    id: source.id,
+    name,
+    namespace: source.namespace.join("."),
+    base,
+    members,
+    open,
+    unknown,
+    mixed,
     ...withDocs(source),
   };
 }
@@ -251,13 +320,18 @@ function scalarAliases(api: ApiIR, program: Program, options: GoOptions, reserve
     const name = goTypeName(scalar, options);
     reserve(name, scalar.id);
     const ref: TypeRef = {
-      kind: "scalar", name: scalar.root,
+      kind: "scalar",
+      name: scalar.root,
       ...(scalar.encoding ? { encoding: scalar.encoding } : {}),
       ...(scalar.wireEncoding ? { wireEncoding: scalar.wireEncoding } : {}),
     };
     const type = goType(ref, api, "", program, scalar.id, options);
     return {
-      kind: "alias", id: scalar.id, name, namespace: scalar.namespace.join("."), type,
+      kind: "alias",
+      id: scalar.id,
+      name,
+      namespace: scalar.namespace.join("."),
+      type,
       ...withDocs(scalar),
     };
   });
@@ -275,7 +349,8 @@ function validateModelsConfiguration(program: Program, packageName: string, modu
   }
   if (options.optionalPresence && !atLeastGo(options.goVersion, OPTIONAL_PRESENCE_GO_VERSION)) {
     unsupported(
-      program, "features.optional-presence",
+      program,
+      "features.optional-presence",
       `Optional[T] fields need encoding/json omitzero: set go-version to ${OPTIONAL_PRESENCE_GO_VERSION} or newer`,
     );
   }
@@ -310,7 +385,9 @@ export function transformToGo(
     if (source.kind === "model" && isDiscriminated(source)) {
       declarations.push(unionDeclaration(source, api, program, options, reserve));
     } else if (source.kind === "model") {
-      declarations.push(modelDeclaration(source, api, program, options, reserve, tags.get(source.id) ?? [], xml.has(source.id)));
+      declarations.push(
+        modelDeclaration(source, api, program, options, reserve, tags.get(source.id) ?? [], xml.has(source.id)),
+      );
     } else if (source.kind === "enum" || isEnumUnion(source)) {
       declarations.push(enumDeclaration(source, program, options, reserve));
     } else {
@@ -322,9 +399,21 @@ export function transformToGo(
   for (const decl of declarations) {
     if (decl.kind !== "struct" || !decl.defaults) continue;
     const constructor = `New${decl.name}`;
-    if (reserve.owner?.(constructor)?.endsWith(" constructor") && decl.id.startsWith("$anon")) decl.hasConstructor = false;
+    if (reserve.owner?.(constructor)?.endsWith(" constructor") && decl.id.startsWith("$anon"))
+      decl.hasConstructor = false;
     else reserve(constructor, `${decl.id} constructor`);
   }
   declarations.push(...scalarAliases(api, program, options, reserve));
-  return { api, packageName, module, declarations, options, stringScalars: scalars, libraries: usage.libraryImports, wireTypes: wires, xml: xml.size > 0, bytesText: usesBytesText(api) };
+  return {
+    api,
+    packageName,
+    module,
+    declarations,
+    options,
+    stringScalars: scalars,
+    libraries: usage.libraryImports,
+    wireTypes: wires,
+    xml: xml.size > 0,
+    bytesText: usesBytesText(api),
+  };
 }

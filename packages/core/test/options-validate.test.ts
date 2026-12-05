@@ -12,7 +12,9 @@ describe("validateOptions", () => {
     const schema = {
       type: "object",
       additionalProperties: false,
-      properties: { features: { type: "object", additionalProperties: false, properties: { docs: { type: "boolean" } } } },
+      properties: {
+        features: { type: "object", additionalProperties: false, properties: { docs: { type: "boolean" } } },
+      },
     };
     const errors = validateOptions(schema, { features: { docs: true, nope: true } });
     expect(errors).toEqual(["/features must NOT have additional property 'nope'"]);

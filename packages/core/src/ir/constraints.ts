@@ -62,27 +62,27 @@ export function collectConstraints(
     pattern: first(getPattern),
   };
   if (exactLiterals) {
-    const numericBounds = Object.fromEntries(
-      [
-        ["minValue", first(getMinValueAsNumeric)],
-        ["maxValue", first(getMaxValueAsNumeric)],
-        ["minValueExclusive", first(getMinValueExclusiveAsNumeric)],
-        ["maxValueExclusive", first(getMaxValueExclusiveAsNumeric)],
-      ].flatMap(([key, value]) => (typeof value === "object" && value.asNumber() === null ? [[key, value.toString()]] : [])),
-    );
+    const numericBounds: NonNullable<ConstraintsIR["numericBounds"]> = {};
+    for (const [key, value] of [
+      ["minValue", first(getMinValueAsNumeric)],
+      ["maxValue", first(getMaxValueAsNumeric)],
+      ["minValueExclusive", first(getMinValueExclusiveAsNumeric)],
+      ["maxValueExclusive", first(getMaxValueExclusiveAsNumeric)],
+    ] as const) {
+      if (value?.asNumber() === null) numericBounds[key] = value.toString();
+    }
     if (Object.keys(numericBounds).length) all.numericBounds = numericBounds;
-    const scalarBounds = Object.fromEntries(
-      [
-        ["minValue", first(getMinValueForScalar)],
-        ["maxValue", first(getMaxValueForScalar)],
-        ["minValueExclusive", first(getMinValueExclusiveForScalar)],
-        ["maxValueExclusive", first(getMaxValueExclusiveForScalar)],
-      ].flatMap(([key, value]) => {
-        if (typeof value !== "object") return [];
-        const logical = collectDefault(program, value, value.scalar);
-        return typeof logical === "string" ? [[key, logical]] : [];
-      }),
-    );
+    const scalarBounds: NonNullable<ConstraintsIR["scalarBounds"]> = {};
+    for (const [key, value] of [
+      ["minValue", first(getMinValueForScalar)],
+      ["maxValue", first(getMaxValueForScalar)],
+      ["minValueExclusive", first(getMinValueExclusiveForScalar)],
+      ["maxValueExclusive", first(getMaxValueExclusiveForScalar)],
+    ] as const) {
+      if (value === undefined) continue;
+      const logical = collectDefault(program, value, value.scalar);
+      if (typeof logical === "string") scalarBounds[key] = logical;
+    }
     if (Object.keys(scalarBounds).length) all.scalarBounds = scalarBounds;
   }
   const set = Object.entries(all).filter(([, value]) => value !== undefined);

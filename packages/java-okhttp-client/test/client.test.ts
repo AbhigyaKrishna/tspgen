@@ -29,9 +29,9 @@ describe("@abhigyakrishna/tspgen-java-okhttp-client", () => {
     `);
 
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    const client = outputs["com/acme/shop/okhttp/ShopClient.java"]!;
-    const group = outputs["com/acme/shop/okhttp/ItemsClient.java"]!;
-    const transport = outputs["com/acme/shop/okhttp/OkHttpTransport.java"]!;
+    const client = outputs["com/acme/shop/okhttp/ShopClient.java"];
+    const group = outputs["com/acme/shop/okhttp/ItemsClient.java"];
+    const transport = outputs["com/acme/shop/okhttp/OkHttpTransport.java"];
 
     expect(client).toContain("okhttp3.OkHttpClient httpClient");
     expect(client).toContain("apiKeyAuth(");

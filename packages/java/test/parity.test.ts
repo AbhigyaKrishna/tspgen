@@ -35,7 +35,7 @@ describe("Java feature parity", () => {
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
 
     // extra: allow retains unknown fields
-    const entry = outputs["com/acme/parity/models/Entry.java"]!;
+    const entry = outputs["com/acme/parity/models/Entry.java"];
     expect(entry).toContain("getExtraProperties()");
     expect(entry).toContain("putExtraProperty(");
 
@@ -44,12 +44,12 @@ describe("Java feature parity", () => {
     expect(outputs["com/acme/parity/client/DogsApiClient.java"]).toBeDefined();
 
     // strict RequestConditions rejects undeclared condition headers
-    const dogsClient = outputs["com/acme/parity/client/DogsApiClient.java"]!;
+    const dogsClient = outputs["com/acme/parity/client/DogsApiClient.java"];
     expect(dogsClient).toContain("does not declare header 'If-None-Match'");
     expect(dogsClient).toContain("does not declare header 'If-Modified-Since'");
 
     // Generic Jackson serializer/deserializer support
-    const mj = outputs["com/acme/parity/models/runtime/ModelJson.java"]!;
+    const mj = outputs["com/acme/parity/models/runtime/ModelJson.java"];
     expect(mj).toContain("TspGenJavaGenerics");
     expect(mj).toContain("genericCodecFor");
 
@@ -58,7 +58,7 @@ describe("Java feature parity", () => {
     expect(outputs["com/acme/parity/jaxrs/ParityMockServer.java"]).toContain("public static void main(");
 
     // package-files covers all 4 targets
-    const gradle = outputs["build.gradle.kts"]!;
+    const gradle = outputs["build.gradle.kts"];
     expect(gradle).toContain("jackson-databind");
     expect(gradle).toContain("okhttp");
     expect(gradle).toContain("spring-webmvc");
@@ -102,7 +102,7 @@ describe("Java feature parity", () => {
     `);
 
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    const mj = outputs["com/acme/gsong/models/runtime/ModelJson.java"]!;
+    const mj = outputs["com/acme/gsong/models/runtime/ModelJson.java"];
     expect(mj).toContain("registerTypeAdapterFactory");
     expect(mj).toContain("genericCodecFor");
   });

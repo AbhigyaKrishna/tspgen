@@ -1,8 +1,8 @@
-import { resolvePath, type EmitContext } from "@typespec/compiler";
-import { expectDiagnostics, resolveVirtualPath } from "@typespec/compiler/testing";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolvePath, type EmitContext } from "@typespec/compiler";
+import { expectDiagnostics, resolveVirtualPath } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import {
   emitLanguage,
@@ -22,7 +22,7 @@ describe("emitLanguage", () => {
     // `movedOptionSchemas(movedOptions)` into its `properties` so a moved key like `zod` still passes that
     // validation and reaches `emitLanguage`, which then reports it as `option-moved` itself.
     expect(movedOptionSchemas(movedOptions)).toEqual({ zod: { description: "Moved to features.zod in 0.2.0." } });
-    const language: LanguageModule<unknown> = {
+    const language: LanguageModule = {
       name: "fake",
       templates: resolveVirtualPath("templates"),
       movedOptions,
@@ -36,7 +36,7 @@ describe("emitLanguage", () => {
       emitterOutputDir: out,
       options: { zod: true } as LanguageEmitterOptions,
     } as unknown as EmitContext<LanguageEmitterOptions>;
-    await emitLanguage(context, language, [] as Target<unknown>[]);
+    await emitLanguage(context, language, [] as Target[]);
     expectDiagnostics(program.diagnostics, {
       code: "@abhigyakrishna/tspgen-core/option-moved",
       message: "`zod` moved to `features.zod` in 0.2.0.",
@@ -56,7 +56,7 @@ describe("emitLanguage", () => {
         files: () => [],
       };`,
     );
-    const language: LanguageModule<unknown> = {
+    const language: LanguageModule = {
       name: "fake",
       templates: resolveVirtualPath("templates"),
       movedOptions: { zod: "features.zod" },
@@ -72,7 +72,7 @@ describe("emitLanguage", () => {
     } as unknown as EmitContext<LanguageEmitterOptions>;
     // `loadModuleDefault` resolves specifiers against `program.projectRoot`, not this test file.
     Object.defineProperty(program, "projectRoot", { value: dir, configurable: true });
-    await emitLanguage(context, language, [] as Target<unknown>[]);
+    await emitLanguage(context, language, [] as Target[]);
     expectDiagnostics(program.diagnostics, [
       { code: "@abhigyakrishna/tspgen-core/option-moved", message: "`zod` moved to `features.zod` in 0.2.0." },
       {

@@ -18,7 +18,9 @@ const spec = `
 
 function emitter(enabled = true) {
   return SseTester.import("@typespec/http/streams").emit("@abhigyakrishna/tspgen-kotlin", {
-    package: "com.acme", features: { "raw-streams": enabled }, targets: [TARGET, client],
+    package: "com.acme",
+    features: { "raw-streams": enabled },
+    targets: [TARGET, client],
   });
 }
 
@@ -61,9 +63,14 @@ describe("Kotlin raw HTTP streams", () => {
       @events union Updates { value: string }
       @post op upload(...SSEStream<Updates>): void;
     `);
-    expect(diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({
-      code: "@abhigyakrishna/tspgen-core/unsupported-request-stream", severity: "error",
-    })]));
+    expect(diagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "@abhigyakrishna/tspgen-core/unsupported-request-stream",
+          severity: "error",
+        }),
+      ]),
+    );
   });
 
   it("rejects optional raw bodies whose absence is indistinguishable from an empty stream", async () => {
@@ -73,8 +80,13 @@ describe("Kotlin raw HTTP streams", () => {
       model Input { @header contentType: "text/plain"; @body body?: string; }
       @post op upload(...Input): void;
     `);
-    expect(diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({
-      code: "@abhigyakrishna/tspgen-core/optional-raw-stream", severity: "error",
-    })]));
+    expect(diagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "@abhigyakrishna/tspgen-core/optional-raw-stream",
+          severity: "error",
+        }),
+      ]),
+    );
   });
 });

@@ -1,6 +1,10 @@
-import { reportDiagnostic as reportCoreDiagnostic, reportUnsupportedFeature, type FileSpec, type TargetContext } from "@abhigyakrishna/tspgen-core";
-import { reportDiagnostic } from "./lib.js";
 import { NoTarget } from "@typespec/compiler";
+import {
+  reportDiagnostic as reportCoreDiagnostic,
+  reportUnsupportedFeature,
+  type FileSpec,
+  type TargetContext,
+} from "@abhigyakrishna/tspgen-core";
 import {
   modelsPrefix,
   relativeSpecifier,
@@ -13,33 +17,50 @@ import {
   type TsStream,
 } from "@abhigyakrishna/tspgen-typescript";
 import { apiVersionOf } from "./api-version.js";
+import { clientAuth, type ClientAuth } from "./auth.js";
+import { conversions, convertedImports } from "./conversions.js";
 import { planEffectFile } from "./effect.js";
 import { checkExactJson, encodesBodies, exactJson, exactJsonImports } from "./exact-json.js";
-import { clientAuth, type ClientAuth } from "./auth.js";
 import { nextExtras, type NextOpExtras } from "./extras.js";
 import type { ReactQueryOutput } from "./flat-react-query.js";
 import { planFlatFiles } from "./flat.js";
 import { nextjsHelpers as h } from "./helpers.js";
+import { reportDiagnostic } from "./lib.js";
 import { names } from "./names.js";
-import { OTEL_IMPORTS } from "./otel.js";
-import { markWebSockets } from "./websocket.js";
-import { groupedShape, infiniteOptions, itemsExpr, memberNamed, pagesLines, pagingPlan, readField, type TsPagingPlan } from "./paging.js";
 import type { NextClientOptions } from "./options.js";
-import { conversions, convertedImports } from "./conversions.js";
-import { patchOf, prepareClient, requestHelpers } from "./prepare.js";
+import { OTEL_IMPORTS } from "./otel.js";
+import {
+  groupedShape,
+  infiniteOptions,
+  itemsExpr,
+  pageLinkViews,
+  pagesLines,
+  pagingPlan,
+  type PagingView,
+} from "./paging.js";
+import { patchOf, prepareClient, queryKeyPrefix, requestHelpers } from "./prepare.js";
 import { clientServers, type ClientServers } from "./servers.js";
+import { markWebSockets } from "./websocket.js";
 
 const CORE = "client/core";
 const SERVERS = "client/server-urls";
 const Z: TsImport = { name: "z", from: "zod", typeOnly: false, external: true };
 
 const value = (name: string, from: string): TsImport => ({ name, from, typeOnly: false });
-const HTTP_ERROR_IMPORT: TsImport = { name: "HttpError", from: "api/errors", typeOnly: false, root: "models" };const type = (name: string, from: string): TsImport => ({ name, from, typeOnly: true });
+const HTTP_ERROR_IMPORT: TsImport = { name: "HttpError", from: "api/errors", typeOnly: false, root: "models" };
+const type = (name: string, from: string): TsImport => ({ name, from, typeOnly: true });
 
 /** TsIR plus the path from this target's output dir to the models output dir (see `modelsPrefix`). */
 type PlanIR = TsIR & { modelsPrefix?: string };
 
-function file(path: string, ir: PlanIR, imports: TsImport[], body: string, data: Record<string, unknown> = {}, directive?: string): FileSpec {
+function file(
+  path: string,
+  ir: PlanIR,
+  imports: TsImport[],
+  body: string,
+  data: Record<string, unknown> = {},
+  directive?: string,
+): FileSpec {
   return {
     path: `${path}.ts`,
     template: "ts/file",
@@ -66,15 +87,21 @@ function groupImports(ir: TsIR, g: TsGroup, encode = false): TsImport[] {
   const streams = allStreams.filter((s) => s.protocol === undefined || s.protocol === "sse");
   // Single event streams go through sseStream (reconnection); event streams of result variants through streamEvents.
   const sseOps = ops.filter(h.isSse);
-  const variantEvents = variants.some((v) => v.stream && (v.stream.protocol === undefined || v.stream.protocol === "sse"));
+  const variantEvents = variants.some(
+    (v) => v.stream && (v.stream.protocol === undefined || v.stream.protocol === "sse"),
+  );
   const jsonLines = allStreams.filter((s) => s.protocol === "jsonl");
   const rawStreams = allStreams.filter((s) => s.protocol === "bytes" || s.protocol === "text");
-  const reads = [
+  const reads = new Set([
     ...results.flatMap((r) => (r.kind === "single" && r.read ? [r.read] : [])),
     ...variants.flatMap((v) => (v.body && v.read ? [v.read] : [])),
-  ];
+  ]);
   const responses = [
-    ...results.flatMap((r) => (r.kind === "single" && r.type.text !== "void" && !r.stream && !r.read && !r.headBoolean ? [r] : [])).map((r) => ({ type: r.type, xml: r.xml })),
+    ...results
+      .flatMap((r) =>
+        r.kind === "single" && r.type.text !== "void" && !r.stream && !r.read && !r.headBoolean ? [r] : [],
+      )
+      .map((r) => ({ type: r.type, xml: r.xml })),
     ...variants.flatMap((v) => (v.body && !v.read && !v.stream ? [{ type: v.body, xml: v.xml }] : [])),
   ];
   const bodies = responses.map((r) => r.type);
@@ -89,19 +116,29 @@ function groupImports(ir: TsIR, g: TsGroup, encode = false): TsImport[] {
     ...(ops.length > 0 ? [type("RequestOptions", CORE), value("toError", CORE)] : []),
     ...(ops.length > sseOps.length ? [value("request", CORE)] : []),
     ...(sseOps.length > 0 ? [value("sseStream", CORE)] : []),
-    ...(sockets.length > 0 ? [type("WebSocketOptions", CORE), value("openWebSocket", CORE), ...sockets.flatMap((op) => h.fields(op).flatMap((f) => [...f.type.imports, ...(ir.zod ? f.type.schemaImports : [])]))] : []),
+    ...(sockets.length > 0
+      ? [
+          type("WebSocketOptions", CORE),
+          value("openWebSocket", CORE),
+          ...sockets.flatMap((op) =>
+            h.fields(op).flatMap((f) => [...f.type.imports, ...(ir.zod ? f.type.schemaImports : [])]),
+          ),
+        ]
+      : []),
     ...(responses.some((r) => r.xml === undefined) ? [value("parse", CORE)] : []),
     ...(responses.some((r) => r.xml !== undefined) ? [value("parseXml", CORE)] : []),
     ...(xmlErrors ? [value("xmlErrorBody", CORE)] : []),
-    ...(ir.xml && ops.some((op) => op.body?.xml !== undefined) ? [{ ...value("encodeXml", ir.xml.file), root: "models" as const }] : []),
+    ...(ir.xml && ops.some((op) => op.body?.xml !== undefined)
+      ? [{ ...value("encodeXml", ir.xml.file), root: "models" as const }]
+      : []),
     ...(variantEvents ? [value("streamEvents", CORE)] : []),
     ...(jsonLines.length > 0 ? [value("streamJsonLines", CORE)] : []),
     ...(rawStreams.some((s) => s.protocol === "bytes") ? [value("streamBytes", CORE)] : []),
     ...(rawStreams.some((s) => s.protocol === "text") ? [value("streamText", CORE)] : []),
-    ...(reads.includes("bytes") ? [value("readBytes", CORE)] : []),
-    ...(reads.includes("file") ? [value("readFile", CORE)] : []),
-    ...(reads.includes("multipart") ? [value("readMultipart", CORE)] : []),
-    ...(reads.includes("text") ? [value("readText", CORE)] : []),
+    ...(reads.has("bytes") ? [value("readBytes", CORE)] : []),
+    ...(reads.has("file") ? [value("readFile", CORE)] : []),
+    ...(reads.has("multipart") ? [value("readMultipart", CORE)] : []),
+    ...(reads.has("text") ? [value("readText", CORE)] : []),
     ...rawBodies.flatMap((t) => t.imports),
     ...allStreams.flatMap((s) => s.type.imports),
     ...(headers.some((x) => !x.optional) ? [value("requireHeader", CORE)] : []),
@@ -110,7 +147,9 @@ function groupImports(ir: TsIR, g: TsGroup, encode = false): TsImport[] {
     ...results.flatMap((r) => r.type.imports),
     ...headers.flatMap((x) => x.type.imports),
     ...fields.flatMap((t) => t.imports),
-    ...(ops.some((op) => h.fields(op).length > 0 && op.params.some((p) => (p as { fill?: string }).fill === "id")) ? [value("repeatabilityRequestId", CORE)] : []),
+    ...(ops.some((op) => h.fields(op).length > 0 && op.params.some((p) => (p as { fill?: string }).fill === "id"))
+      ? [value("repeatabilityRequestId", CORE)]
+      : []),
     ...(encode && ops.some((op) => patchOf(op)?.codec) ? [value("patchBody", CORE)] : []),
     ...(ir.zod
       ? [
@@ -136,21 +175,26 @@ function xmlImports(ir: TsIR): TsImport[] {
   ];
 }
 
-/** First elements of every query key; versions generated together never share cached data. */
-export function queryKeyPrefix(options: NextClientOptions, ctx: TargetContext): string[] {
-  const version = ctx.emitterOptions["all-versions"];
-  return [...(options["query-key-prefix"] ? [options["query-key-prefix"]] : []), ...(typeof version === "string" ? [version] : [])];
-}
-
 export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: TargetContext): FileSpec[] {
-  markWebSockets(ctx.program, tsIR.services.flatMap((s) => s.groups.flatMap((g) => g.operations)));
-  const ir: PlanIR = { ...prepareClient(tsIR, options), modelsPrefix: modelsPrefix(ctx.outputDir, ctx.modelsOutputDir) };
+  markWebSockets(
+    ctx.program,
+    tsIR.services.flatMap((s) => s.groups.flatMap((g) => g.operations)),
+  );
+  const ir: PlanIR = {
+    ...prepareClient(tsIR, options),
+    modelsPrefix: modelsPrefix(ctx.outputDir, ctx.modelsOutputDir),
+  };
   if (options["client-style"] === "flat") return planFlatFiles(ir, options, ctx);
-  const effectClient = options.features.effect === true;
+  const effectClient = options.features.effect;
   checkExactJson(ctx, ir, effectClient);
   reportUnsupportedFeature(ctx.program, ctx.features, "validate", 'client-style "grouped"');
   reportUnsupportedFeature(ctx.program, ctx.features, "qualified-names", 'client-style "grouped"');
-  reportUnsupportedFeature(ctx.program, ctx.features, "error-getters", 'client-style "grouped"; use the typed error classes');
+  reportUnsupportedFeature(
+    ctx.program,
+    ctx.features,
+    "error-getters",
+    'client-style "grouped"; use the typed error classes',
+  );
   const services = ir.services.filter((s) => s.groups.length > 0);
   if (services.length === 0) return [];
   const groups = services.flatMap((s) => s.groups);
@@ -160,7 +204,7 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
       if (op.body && !h.isJson(op) && !h.isUpload(op) && !op.body.binary && !op.body.jsonLines && !op.body.rawStream) {
         reportDiagnostic(ctx.program, {
           code: "non-json-body",
-          format: { operation: op.id, contentType: op.body!.contentType },
+          format: { operation: op.id, contentType: op.body.contentType },
           target: NoTarget,
         });
       }
@@ -169,15 +213,22 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
   const actions = options.features["server-actions"];
   if (!actions) reportUnsupportedFeature(ctx.program, ctx.features, "server-only", "`features.server-actions` off");
   // Server Actions validate their input without undefined-valued keys.
-  const withoutUndefined = ir.zod && actions && groups.some((g) => actionOps(g).some(h.hasParams));
+  const withoutUndefined = ir.zod && actions && groups.some((g) => actionOps(g).some((op) => h.hasParams(op)));
   // PartSpec, toFormData and the multipart/file request branches only when an operation uploads.
   const uploads = groups.some((g) => g.operations.some(h.isUpload));
   // EventSpec, readEvents and streamEvents only when an operation streams server-sent events.
   const ops = groups.flatMap((g) => g.operations);
-  const variantStreams: TsStream[] = ops.flatMap((op) => (op.result.kind === "union" ? op.result.decl.variants.flatMap((v) => (v.stream ? [v.stream] : [])) : []));
-  const opStreams = [...ops.flatMap((op) => (op.result.kind === "single" && op.result.stream ? [op.result.stream] : [])), ...variantStreams];
+  const variantStreams: TsStream[] = ops.flatMap((op) =>
+    op.result.kind === "union" ? op.result.decl.variants.flatMap((v) => (v.stream ? [v.stream] : [])) : [],
+  );
+  const opStreams = [
+    ...ops.flatMap((op) => (op.result.kind === "single" && op.result.stream ? [op.result.stream] : [])),
+    ...variantStreams,
+  ];
   const streams = opStreams.some((s) => s.protocol === undefined || s.protocol === "sse");
-  const responseReads = ops.flatMap((op) => (op.result.kind === "single" ? [op.result.read] : op.result.decl.variants.map((v) => v.read)));
+  const responseReads = ops.flatMap((op) =>
+    op.result.kind === "single" ? [op.result.read] : op.result.decl.variants.map((v) => v.read),
+  );
   // Services using @useAuth schemes the client can send, by service id; the auth runtime only when there is one.
   const auth: Record<string, ClientAuth> = {};
   for (const s of services) {
@@ -188,8 +239,21 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
   const otel = options.features.opentelemetry;
   const exact = exactJson(ir, effectClient);
   const bigintKeys = exact && ir.bigNumbers === "bigint";
-  const paging = options.features.paging ? groupedPaging(ctx, services, auth, ir.zod, extras, (s) => apiVersionOf(ir, options, s), otel, bigintKeys, options.features["page-links"]) : {};
-  if (!options.features.paging) reportUnsupportedFeature(ctx.program, ctx.features, "page-links", "`features.paging` off");
+  const paging = options.features.paging
+    ? groupedPaging(
+        ctx,
+        services,
+        auth,
+        ir.zod,
+        extras,
+        (s) => apiVersionOf(ir, options, s),
+        otel,
+        bigintKeys,
+        options.features["page-links"],
+      )
+    : {};
+  if (!options.features.paging)
+    reportUnsupportedFeature(ctx.program, ctx.features, "page-links", "`features.paging` off");
   const servers: Record<string, ClientServers> = {};
   for (const s of services) {
     const found = clientServers(s, SERVERS);
@@ -198,34 +262,66 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
   const helpers = requestHelpers(ops, options);
   const links = Object.values(paging).some((p) => p.link !== undefined);
   const files: FileSpec[] = [
-    file(CORE, ir, [HTTP_ERROR_IMPORT, ...exactJsonImports(ir, effectClient), ...(otel ? OTEL_IMPORTS : []), ...xmlImports(ir), ...(helpers.patch && ir.zod ? [Z] : [])], "ts-nextjs/core", {
-      helpers,
-      ...conversions(ops, encodesBodies(ir, effectClient), ir.zod),
-      xml: ir.xml !== undefined,
-      accepts: ops.some((op) => op.accept !== undefined),
-      exact,
-      withoutUndefined,
-      uploads,
-      streams,
-      sseOps: ops.some(h.isSse),
-      binary: ops.some((op) => op.body?.binary === true),
-      webSockets: ops.some((op) => op.webSocket === true),
-      jsonLinesRequests: ops.some((op) => op.body?.jsonLines !== undefined),
-      jsonLinesResponses: opStreams.some((s) => s.protocol === "jsonl"),
-      rawStreamResponses: [...new Set(opStreams.flatMap((s) => (s.protocol === "bytes" || s.protocol === "text" ? [s.protocol] : [])))],
-      rawStreamRequests: ops.some((op) => op.body?.rawStream !== undefined),
-      reads: [...new Set(responseReads.filter((r) => r !== undefined))],
-      auth: auths.length > 0,
-      apiVersion: services.some((s) => apiVersionOf(ir, options, s) !== undefined) ? options["api-version"] : undefined,
-      dates: ir.dateType === "date" || exact,
-      links,
-      otel,
-    }),
+    file(
+      CORE,
+      ir,
+      [
+        HTTP_ERROR_IMPORT,
+        ...exactJsonImports(ir, effectClient),
+        ...(otel ? OTEL_IMPORTS : []),
+        ...xmlImports(ir),
+        ...(helpers.patch && ir.zod ? [Z] : []),
+      ],
+      "ts-nextjs/core",
+      {
+        helpers,
+        ...conversions(ops, encodesBodies(ir, effectClient), ir.zod),
+        xml: ir.xml !== undefined,
+        accepts: ops.some((op) => op.accept !== undefined),
+        exact,
+        withoutUndefined,
+        uploads,
+        streams,
+        sseOps: ops.some(h.isSse),
+        binary: ops.some((op) => op.body?.binary === true),
+        webSockets: ops.some((op) => op.webSocket === true),
+        jsonLinesRequests: ops.some((op) => op.body?.jsonLines !== undefined),
+        jsonLinesResponses: opStreams.some((s) => s.protocol === "jsonl"),
+        rawStreamResponses: [
+          ...new Set(opStreams.flatMap((s) => (s.protocol === "bytes" || s.protocol === "text" ? [s.protocol] : []))),
+        ],
+        rawStreamRequests: ops.some((op) => op.body?.rawStream !== undefined),
+        reads: [...new Set(responseReads.filter((r) => r !== undefined))],
+        auth: auths.length > 0,
+        apiVersion: services.some((s) => apiVersionOf(ir, options, s) !== undefined)
+          ? options["api-version"]
+          : undefined,
+        dates: ir.dateType === "date" || exact,
+        links,
+        otel,
+      },
+    ),
   ];
   for (const s of services) {
     for (const g of s.groups) {
       const pagingImports = g.operations.flatMap((op) => (paging[op.id] ? op.paging!.itemType.imports : []));
-      files.push(file(names.groupFile(g), ir, [...groupImports(ir, g, encodesBodies(ir, effectClient)), ...pagingImports], "ts-nextjs/group", { group: g, extras, auth: auth[s.id], apiVersion: apiVersionOf(ir, options, s), paging, exact: encodesBodies(ir, effectClient), otel }));
+      files.push(
+        file(
+          names.groupFile(g),
+          ir,
+          [...groupImports(ir, g, encodesBodies(ir, effectClient)), ...pagingImports],
+          "ts-nextjs/group",
+          {
+            group: g,
+            extras,
+            auth: auth[s.id],
+            apiVersion: apiVersionOf(ir, options, s),
+            paging,
+            exact: encodesBodies(ir, effectClient),
+            otel,
+          },
+        ),
+      );
     }
   }
   files.push(
@@ -244,54 +340,50 @@ export function planNextFiles(tsIR: TsIR, options: NextClientOptions, ctx: Targe
         services,
         auth,
         servers,
-        exports: [CORE, ...(Object.keys(servers).length > 0 ? [SERVERS] : []), ...groups.map(names.groupFile), ...(options.features.effect ? ["client/effect"] : [])].map((f) => relativeSpecifier("client/index", f, ir.importExtension)),
+        exports: [
+          CORE,
+          ...(Object.keys(servers).length > 0 ? [SERVERS] : []),
+          ...groups.map(names.groupFile),
+          ...(options.features.effect ? ["client/effect"] : []),
+        ].map((f) => relativeSpecifier("client/index", f, ir.importExtension)),
       },
     ),
   );
-  if (Object.keys(servers).length > 0) files.push(file(SERVERS, ir, [], "ts-nextjs/servers", { servers: Object.values(servers) }));
+  if (Object.keys(servers).length > 0)
+    files.push(file(SERVERS, ir, [], "ts-nextjs/servers", { servers: Object.values(servers) }));
   const reactQuery = options.features["react-query"];
   if (!reactQuery) reportUnsupportedFeature(ctx.program, ctx.features, "hooks", "`features.react-query` off");
   if (reactQuery) {
-    files.push(...reactQueryFiles(ir, services, extras, { hooks: options.features.hooks, keyPrefix: queryKeyPrefix(options, ctx) }, paging, bigintKeys));
+    files.push(
+      ...reactQueryFiles(
+        ir,
+        services,
+        extras,
+        { hooks: options.features.hooks, keyPrefix: queryKeyPrefix(options, ctx) },
+        paging,
+        bigintKeys,
+      ),
+    );
   }
   if (actions) files.push(...actionFiles(ir, services, options, auth, options.features["server-only"]));
   if (options.features.effect) files.push(planEffectFile(ir, options, ctx, paging));
   return files;
 }
 
-/** What templates/ts-nextjs/paging-methods.eta renders for one operation (both client styles). */
-export interface PagingView {
-  op: string;
-  strategy: TsPagingPlan["strategy"];
-  pages: string;
-  items: string;
-  signature: string;
-  pageType: string;
-  itemType: string;
-  pagesLines: string[];
-  itemsLine: string;
-  pageSize: boolean;
-  link?: { name: string; lines: string[] };
-  /** `page-links`: methods fetching the page another link of a page points to. */
-  links?: { name: string; kind: string; next: string; call: string }[];
-  /** grouped style: the React Query infinite hook. */
-  infinite?: { hook: string; pageParam: string; lines: string[]; key: string };
-  plan: TsPagingPlan;
-}
-
-/** `page-links`: the previous/first/last page methods of an operation following next links. */
-export function pageLinkViews(plan: TsPagingPlan, opName: string, taken: Set<string>, linkCall: (link: string) => string): NonNullable<PagingView["links"]> {
-  if (!plan.link) return [];
-  return (["prev", "first", "last"] as const).flatMap((kind) => {
-    const field = plan.paging[`${kind}Link`];
-    if (!field) return [];
-    const name = memberNamed(`${opName}${kind.charAt(0).toUpperCase()}${kind.slice(1)}Page`, taken);
-    return [{ name, kind: kind === "prev" ? "previous" : kind, next: readField(field, "from").expr, call: linkCall("String(target)") }];
-  });
-}
+export { pageLinkViews, queryKeyPrefix, type PagingView };
 
 /** Grouped style: paging helpers by operation id; shapes the client cannot page are reported. */
-function groupedPaging(ctx: TargetContext, services: TsService[], auth: Record<string, ClientAuth>, zod: boolean, extras: Record<string, NextOpExtras>, apiVersionFor: (s: TsService) => string | undefined, otel = false, bigintKeys = false, pageLinks = false): Record<string, PagingView> {
+function groupedPaging(
+  ctx: TargetContext,
+  services: TsService[],
+  auth: Record<string, ClientAuth>,
+  zod: boolean,
+  extras: Record<string, NextOpExtras>,
+  apiVersionFor: (s: TsService) => string | undefined,
+  otel = false,
+  bigintKeys = false,
+  pageLinks = false,
+): Record<string, PagingView> {
   const out: Record<string, PagingView> = {};
   for (const s of services) {
     for (const g of s.groups) {
@@ -299,7 +391,11 @@ function groupedPaging(ctx: TargetContext, services: TsService[], auth: Record<s
       for (const op of g.operations) {
         const plan = pagingPlan(op, taken);
         if (plan && "reason" in plan) {
-          reportCoreDiagnostic(ctx.program, { code: "unsupported-paging", format: { operation: op.id, reason: `${plan.reason} (Next.js client)` }, target: NoTarget });
+          reportCoreDiagnostic(ctx.program, {
+            code: "unsupported-paging",
+            format: { operation: op.id, reason: `${plan.reason} (Next.js client)` },
+            target: NoTarget,
+          });
           continue;
         }
         if (!plan) continue;
@@ -308,7 +404,8 @@ function groupedPaging(ctx: TargetContext, services: TsService[], auth: Record<s
         const shape = groupedShape(op, plan, "params", paramsType, has);
         const forward = [...(has ? ["params"] : []), "options"].join(", ");
         const call = (args: string[]) => `this.${op.name}(${[...args, "options"].join(", ")})`;
-        const linkCall = (link: string) => `this.${plan.link}(${[link, ...(has ? ["params"] : []), "options"].join(", ")})`;
+        const linkCall = (link: string) =>
+          `this.${plan.link}(${[link, ...(has ? ["params"] : []), "options"].join(", ")})`;
         const linkOp = { ...op, params: op.params.filter((p) => p.location === "header" || p.location === "cookie") };
         delete linkOp.body;
         const factories = h.errorFactories(op);
@@ -343,7 +440,9 @@ function groupedPaging(ctx: TargetContext, services: TsService[], auth: Record<s
                     `  ${h.optionsExpr(extras[op.id])},`,
                     ");",
                     ...h.successLines(op, zod),
-                    factories.length === 0 ? "throw await toError(res, {});" : `throw await toError(res, { ${factories.join(", ")} });`,
+                    factories.length === 0
+                      ? "throw await toError(res, {});"
+                      : `throw await toError(res, { ${factories.join(", ")} });`,
                   ],
                 },
               }
@@ -373,10 +472,17 @@ const QUERIES = "client/react-query/queries";
 const HOOKS = "client/react-query/hooks";
 
 function paramsImports(g: TsGroup, ops: TsOperation[]): TsImport[] {
-  return ops.filter(h.hasParams).map((op) => type(names.params(g, op), names.groupFile(g)));
+  return ops.filter((op) => h.hasParams(op)).map((op) => type(names.params(g, op), names.groupFile(g)));
 }
 
-function reactQueryFiles(ir: TsIR, services: TsService[], extras: Record<string, NextOpExtras>, rq: ReactQueryOutput, paging: Record<string, PagingView>, bigintKeys = false): FileSpec[] {
+function reactQueryFiles(
+  ir: TsIR,
+  services: TsService[],
+  extras: Record<string, NextOpExtras>,
+  rq: ReactQueryOutput,
+  paging: Record<string, PagingView>,
+  bigintKeys = false,
+): FileSpec[] {
   const queryOps = (g: TsGroup) => g.operations.filter((op) => h.isQuery(op) && h.isHookable(op));
   const mutationOps = (g: TsGroup) => g.operations.filter((op) => !h.isQuery(op) && h.isHookable(op));
   const groups = services.flatMap((s) => s.groups);
@@ -421,7 +527,14 @@ function reactQueryFiles(ir: TsIR, services: TsService[], extras: Record<string,
       ...infiniteOps.flatMap((op) => op.result.type.imports),
     ],
     "ts-nextjs/hooks",
-    { services, queryOps, mutationOps, infinite, paging, bigintKeys: bigintKeys && infiniteOps.some(h.hasParams) },
+    {
+      services,
+      queryOps,
+      mutationOps,
+      infinite,
+      paging,
+      bigintKeys: bigintKeys && infiniteOps.some((op) => h.hasParams(op)),
+    },
     "use client",
   );
   return rq.hooks ? [queries, hooks] : [queries];
@@ -475,8 +588,12 @@ function actionFiles(
             value("runAction", RESULT),
             type("ActionResult", RESULT),
             ...paramsImports(g, ops),
-            ...(ir.zod ? ops.filter(h.hasParams).map((op) => value(`${names.params(g, op)}Schema`, names.groupFile(g))) : []),
-            ...(ir.zod && ops.some(h.hasParams) ? [value("withoutUndefined", CORE)] : []),
+            ...(ir.zod
+              ? ops
+                  .filter((op) => h.hasParams(op))
+                  .map((op) => value(`${names.params(g, op)}Schema`, names.groupFile(g)))
+              : []),
+            ...(ir.zod && ops.some((op) => h.hasParams(op)) ? [value("withoutUndefined", CORE)] : []),
             ...ops.flatMap((op) => op.result.type.imports),
           ],
           "ts-nextjs/actions",

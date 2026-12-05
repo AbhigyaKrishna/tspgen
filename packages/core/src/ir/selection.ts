@@ -14,7 +14,8 @@ export function selectApi(program: Program, api: ApiIR, options: SelectionOption
   const matches = (selected: string[] | undefined, available: string[], option: string): Set<string> | undefined => {
     if (!selected) return undefined;
     for (const id of selected) {
-      if (!available.includes(id)) reportDiagnostic(program, { code: "invalid-selection", format: { option, id }, target: NoTarget });
+      if (!available.includes(id))
+        reportDiagnostic(program, { code: "invalid-selection", format: { option, id }, target: NoTarget });
     }
     return new Set(selected);
   };
@@ -55,7 +56,11 @@ export function selectApi(program: Program, api: ApiIR, options: SelectionOption
 }
 
 /** Walk wire references, base classes and discriminator mappings, including recursive models. */
-function reachableTypes(types: TypeIR[], services: ApiIR["services"], roots: Set<string>): { retained: Set<string>; scalars: Set<string> } {
+function reachableTypes(
+  types: TypeIR[],
+  services: ApiIR["services"],
+  roots: Set<string>,
+): { retained: Set<string>; scalars: Set<string> } {
   const byId = new Map(types.map((type) => [type.id, type]));
   const retained = new Set<string>();
   const scalars = new Set<string>();

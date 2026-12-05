@@ -1,9 +1,15 @@
+import { resolve } from "node:path";
 import { resolvePath } from "@typespec/compiler";
 import { createTester } from "@typespec/compiler/testing";
-import { resolve } from "node:path";
 
 export const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@typespec/streams", "@typespec/versioning", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-python"],
+  libraries: [
+    "@typespec/http",
+    "@typespec/streams",
+    "@typespec/versioning",
+    "@abhigyakrishna/tspgen-core",
+    "@abhigyakrishna/tspgen-python",
+  ],
 })
   .importLibraries()
   .using("Http");
@@ -24,10 +30,7 @@ export const TARGETS = {
 export function app(server: "fastapi" | "django", options: Record<string, unknown> = {}) {
   return emitter({
     package: "app.models",
-    targets: [
-      { [TARGETS.client]: { package: "app.client" } },
-      { [TARGETS[server]]: { package: "app.server" } },
-    ],
+    targets: [{ [TARGETS.client]: { package: "app.client" } }, { [TARGETS[server]]: { package: "app.server" } }],
     ...options,
   });
 }

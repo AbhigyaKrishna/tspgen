@@ -1,7 +1,7 @@
 export { $lib, reportDiagnostic, createDiagnostic, errorMessage } from "./lib.js";
 export { apiVersionOptionSchema, declaresApiVersionParam, type ApiVersionOption } from "./api-version.js";
 export { apiVersionConstants, camel, constantCase, pascal, typeName, type ApiVersionConstant } from "./naming.js";
-export * from "./ir/types.js";
+export type * from "./ir/types.js";
 export { collectDefault, ExactNumericDefault } from "./ir/defaults.js";
 export { isXmlBody, isXmlMediaType, loadXmlLibrary, usesXmlLibrary, type XmlLibrary } from "./ir/xml.js";
 export { pagingStrategy, type PagingStrategy } from "./ir/paging.js";
@@ -35,7 +35,14 @@ export { ExtensionRegistry } from "./plugins/registry.js";
 export { definePlugin, type PluginContext, type TspGenPlugin } from "./plugins/plugin.js";
 export { loadPlugins } from "./plugins/load.js";
 export { loadModuleDefault } from "./loader.js";
-export type { FileSpec, IrCapabilities, LanguageContext, LanguageModule, Target, TargetContext } from "./targets/target.js";
+export type {
+  FileSpec,
+  IrCapabilities,
+  LanguageContext,
+  LanguageModule,
+  Target,
+  TargetContext,
+} from "./targets/target.js";
 export { MANIFEST_FILE, normalizeDir, writeOutputs, type OutputFile } from "./output/manifest.js";
 export { ensureRelativePrefix, relativeOutputPath } from "./output/paths.js";
 export { runPipeline, type PipelineOptions, type PipelineTarget } from "./pipeline/run.js";
@@ -78,4 +85,13 @@ export {
   type SwaggerRouteOptions,
   type ValidatedSwaggerRoutes,
 } from "./swagger.js";
-export { authDocs, authHeader, authHeaderConflicts, authKind, authQueryConflicts, authSchemeTarget, operationTarget, type AuthKind } from "./auth.js";
+export {
+  authDocs,
+  authHeader,
+  authHeaderConflicts,
+  authKind,
+  authQueryConflicts,
+  authSchemeTarget,
+  operationTarget,
+  type AuthKind,
+} from "./auth.js";

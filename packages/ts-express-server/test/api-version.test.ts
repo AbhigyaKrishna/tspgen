@@ -32,7 +32,10 @@ describe("express server api-version (emitted source)", () => {
   });
 
   it("serves the version the option selects", async () => {
-    const { outputs } = await versionedExpress({ "api-version": { in: "query", name: "api-version" } }, { version: "v1" }).compile(spec);
+    const { outputs } = await versionedExpress(
+      { "api-version": { in: "query", name: "api-version" } },
+      { version: "v1" },
+    ).compile(spec);
     expect(outputs["server/library.ts"]).toContain('{ in: "query", name: "api-version", version: "2024-01-01" }');
   });
 

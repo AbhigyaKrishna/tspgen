@@ -24,7 +24,12 @@ function findCachedJar(groupDir: string, jarPrefix: string): string | undefined 
       if (entry.isDirectory()) {
         const hit = walk(full);
         if (hit) return hit;
-      } else if (entry.name.startsWith(jarPrefix) && entry.name.endsWith(".jar") && !entry.name.endsWith("-sources.jar") && !entry.name.endsWith("-javadoc.jar")) {
+      } else if (
+        entry.name.startsWith(jarPrefix) &&
+        entry.name.endsWith(".jar") &&
+        !entry.name.endsWith("-sources.jar") &&
+        !entry.name.endsWith("-javadoc.jar")
+      ) {
         return full;
       }
     }
@@ -88,9 +93,13 @@ describe("@abhigyakrishna/tspgen-java", () => {
     expect(outputs["com/acme/pets/models/Pet.java"]).toContain("checkMinLength");
     expect(outputs["com/acme/pets/models/Pet.java"]).toContain("additionalProperties");
     expect(outputs["com/acme/pets/models/Animal.java"]).toContain("public sealed interface Animal permits");
-    expect(outputs["com/acme/pets/models/Dog.java"]).toContain("public final class Dog implements com.acme.pets.models.Animal");
+    expect(outputs["com/acme/pets/models/Dog.java"]).toContain(
+      "public final class Dog implements com.acme.pets.models.Animal",
+    );
     expect(outputs["com/acme/pets/models/EventPayload.java"]).toContain("public sealed interface EventPayload permits");
-    expect(outputs["com/acme/pets/models/runtime/ModelJson.java"]).toContain("com.fasterxml.jackson.databind.ObjectMapper");
+    expect(outputs["com/acme/pets/models/runtime/ModelJson.java"]).toContain(
+      "com.fasterxml.jackson.databind.ObjectMapper",
+    );
   });
 
   it("supports opt-in java-version (11, 17, 21) and serializer (jackson, gson)", async () => {
@@ -100,7 +109,11 @@ describe("@abhigyakrishna/tspgen-java", () => {
       model Circle extends Shape { kind: "circle"; radius: float64; }
       model Pair { items: [string, int32]; }
     `;
-    const [r11, d11] = await emitter({ package: "app.v11", "java-version": "11", serializer: "gson" }).compileAndDiagnose(spec);
+    const [r11, d11] = await emitter({
+      package: "app.v11",
+      "java-version": "11",
+      serializer: "gson",
+    }).compileAndDiagnose(spec);
     expect(d11.filter((d) => d.severity === "error")).toEqual([]);
     expect(r11.outputs["app/v11/Shape.java"]).not.toContain("sealed ");
     expect(r11.outputs["app/v11/Shape.java"]).toContain("public interface Shape");
@@ -149,7 +162,7 @@ describe("@abhigyakrishna/tspgen-java", () => {
       }
     `);
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    const item = outputs["com/acme/custom/CustomItem.java"]!;
+    const item = outputs["com/acme/custom/CustomItem.java"];
     expect(item).toContain('@java.lang.SuppressWarnings("unused")');
     expect(item).toContain("private java.util.UUID id;");
     expect(item).toContain("OptionalValue<java.lang.String> note");
@@ -224,7 +237,14 @@ describe("@abhigyakrishna/tspgen-java", () => {
         package: `com.acme.v${ver}.models`,
         "java-version": ver,
         serializer: "gson",
-        targets: [{ [TARGETS.httpclient]: { package: `com.acme.v${ver}.client`, features: { retry: true, "head-as-boolean": true } } }],
+        targets: [
+          {
+            [TARGETS.httpclient]: {
+              package: `com.acme.v${ver}.client`,
+              features: { retry: true, "head-as-boolean": true },
+            },
+          },
+        ],
       }).compileAndDiagnose(spec);
       expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
       if (hostJdk === undefined || Number(ver) > hostJdk) continue;

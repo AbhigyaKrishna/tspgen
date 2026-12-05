@@ -1,6 +1,6 @@
-import { buildApiIR, loadSseLibraries } from "@abhigyakrishna/tspgen-core";
 import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
+import { buildApiIR, loadSseLibraries } from "@abhigyakrishna/tspgen-core";
 import { transformToKotlin } from "../src/transform/index.js";
 import { emitter, SseTester, Tester } from "./tester.js";
 
@@ -27,7 +27,11 @@ const spec = `
 const SSE = await loadSseLibraries();
 
 function kotlinIR(program: Parameters<typeof buildApiIR>[0]) {
-  return transformToKotlin(program, buildApiIR(program, { sse: SSE! }), { package: "com.acme", enumMemberNaming: "UPPER_SNAKE", dateTime: "java.time" });
+  return transformToKotlin(program, buildApiIR(program, { sse: SSE! }), {
+    package: "com.acme",
+    enumMemberNaming: "UPPER_SNAKE",
+    dateTime: "java.time",
+  });
 }
 
 describe("kotlin server-sent events", () => {
@@ -86,9 +90,28 @@ sealed interface ChannelEvents {
     });
     const { events } = (op.result as { stream: { events: { events: unknown[] } } }).stream.events;
     expect(events).toEqual([
-      { name: "UserConnectEvent", event: "userConnect", data: expect.objectContaining({ text: "UserConnect" }), json: true, terminal: false, docs: "A user joined" },
-      { name: "NoteEvent", event: "note", data: expect.objectContaining({ text: "Note" }), json: true, terminal: false },
-      { name: "StringEvent", event: "string", data: expect.objectContaining({ text: "String" }), json: false, terminal: false },
+      {
+        name: "UserConnectEvent",
+        event: "userConnect",
+        data: expect.objectContaining({ text: "UserConnect" }),
+        json: true,
+        terminal: false,
+        docs: "A user joined",
+      },
+      {
+        name: "NoteEvent",
+        event: "note",
+        data: expect.objectContaining({ text: "Note" }),
+        json: true,
+        terminal: false,
+      },
+      {
+        name: "StringEvent",
+        event: "string",
+        data: expect.objectContaining({ text: "String" }),
+        json: false,
+        terminal: false,
+      },
       { name: "Seen", event: "seen", data: expect.objectContaining({ text: "Instant" }), json: true, terminal: false },
       { name: "Done", event: "message", literal: "[done]", json: false, terminal: true },
     ]);
@@ -138,16 +161,20 @@ data class SseMessage(
   });
 
   it("reports a model generated as SseMessage when untyped streams need it", async () => {
-    const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-kotlin", { package: "com.acme" }).compileAndDiagnose(`
+    const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-kotlin", { package: "com.acme" })
+      .compileAndDiagnose(`
       @service namespace S;
       model SseMessage { text: string }
       @route("/m") op m(): SseMessage;
       @route("/a") op a(): { @header contentType: "text/event-stream"; @body body: string };
     `);
-    expectDiagnostics(diagnostics.filter((d) => d.code.endsWith("sse-message-conflict")), {
-      code: "@abhigyakrishna/tspgen-kotlin/sse-message-conflict",
-      message: /Model 'S.SseMessage' is generated as 'com.acme.models.SseMessage'/,
-    });
+    expectDiagnostics(
+      diagnostics.filter((d) => d.code.endsWith("sse-message-conflict")),
+      {
+        code: "@abhigyakrishna/tspgen-kotlin/sse-message-conflict",
+        message: /Model 'S.SseMessage' is generated as 'com.acme.models.SseMessage'/,
+      },
+    );
   });
 
   it("generates nothing new for APIs without streams", async () => {
@@ -156,9 +183,10 @@ data class SseMessage(
       model Pet { name: string }
       @route("/p") op get(): Pet;
     `);
-    expect(Object.keys(outputs).filter((k) => k.endsWith(".kt")).sort()).toEqual([
-      "models/com/acme/api/ApiException.kt",
-      "models/com/acme/models/Pet.kt",
-    ]);
+    expect(
+      Object.keys(outputs)
+        .filter((k) => k.endsWith(".kt"))
+        .toSorted(),
+    ).toEqual(["models/com/acme/api/ApiException.kt", "models/com/acme/models/Pet.kt"]);
   });
 });

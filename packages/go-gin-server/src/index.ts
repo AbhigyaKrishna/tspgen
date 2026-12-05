@@ -1,6 +1,6 @@
+import { resolve } from "node:path";
 import type { Target } from "@abhigyakrishna/tspgen-core";
 import { goServerFeatures, goServerOptionsSchema, planServerFiles, type GoIR } from "@abhigyakrishna/tspgen-go";
-import { resolve } from "node:path";
 import { ginTransport } from "./transport.js";
 
 export const goGinServerTarget: Target<GoIR> = {

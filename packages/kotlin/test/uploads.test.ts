@@ -1,6 +1,6 @@
-import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
+import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { transformToKotlin } from "../src/transform/index.js";
 import { emitter, Tester } from "./tester.js";
 
@@ -71,11 +71,16 @@ data class UploadRequest(
 
   it("describes multipart parts and file bodies on the operation", async () => {
     const { program } = await Tester.compile(spec);
-    const ir = transformToKotlin(program, buildApiIR(program), { package: "com.acme", enumMemberNaming: "UPPER_SNAKE" });
+    const ir = transformToKotlin(program, buildApiIR(program), {
+      package: "com.acme",
+      enumMemberNaming: "UPPER_SNAKE",
+    });
     const [upload, raw] = ir.services[0].groups[0].operations;
     expect(upload.params).toEqual([]);
     expect(upload.body).toMatchObject({ name: "body", kind: "multipart", type: { text: "UploadRequest" } });
-    expect(upload.body?.parts?.map((p) => [p.name, p.wireName, p.kind, p.multi, p.optional, p.type.text, p.contentTypes])).toEqual([
+    expect(
+      upload.body?.parts?.map((p) => [p.name, p.wireName, p.kind, p.multi, p.optional, p.type.text, p.contentTypes]),
+    ).toEqual([
       ["name", "name", "text", false, false, "String", ["text/plain"]],
       ["count", "count", "text", false, true, "Int", ["text/plain"]],
       ["meta", "meta", "json", false, false, "Meta", ["application/json"]],
@@ -99,7 +104,9 @@ data class UploadRequest(
       model Up { ...Base; blob: HttpPart<bytes>; }
       @post op up(@header contentType: "multipart/form-data", @multipartBody body: Up): void;
     `);
-    expect(outputs["models/com/acme/models/Up.kt"]).toContain("data class Up(\n    val f: HttpFile,\n    val blob: HttpFile,\n)");
+    expect(outputs["models/com/acme/models/Up.kt"]).toContain(
+      "data class Up(\n    val f: HttpFile,\n    val blob: HttpFile,\n)",
+    );
     expect(outputs["models/com/acme/models/Base.kt"]).not.toContain("@Serializable");
   });
 

@@ -1,5 +1,14 @@
-import { isXmlMediaType, type ApiIR, type ModelIR, type PropertyIR, type TypeIR, type TypeRef, type UnionIR, type XmlIR } from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
+import {
+  isXmlMediaType,
+  type ApiIR,
+  type ModelIR,
+  type PropertyIR,
+  type TypeIR,
+  type TypeRef,
+  type UnionIR,
+  type XmlIR,
+} from "@abhigyakrishna/tspgen-core";
 import { reportDiagnostic } from "../lib.js";
 import type { DeclarationBuilder } from "./declarations.js";
 import type { TsXml, TsXmlField, TsXmlName, TsXmlType, TsXmlValue } from "./model.js";
@@ -89,7 +98,9 @@ export class XmlBuilder {
         if (!item) return this.unsupported(where, "its array items have no element name");
         return { list: this.value(ref.of, env, where), item };
       case "map":
-        return ref.of.kind === "nullable" ? this.unsupported(where, "a map value cannot be null") : { map: this.value(ref.of, env, where) };
+        return ref.of.kind === "nullable"
+          ? this.unsupported(where, "a map value cannot be null")
+          : { map: this.value(ref.of, env, where) };
       case "named":
         return this.named(ref, env, where);
       case "file":
@@ -104,32 +115,50 @@ export class XmlBuilder {
     if (!type) return this.unsupported(where, "its type is unknown");
     if (type.kind === "enum") {
       const kinds = new Set(type.members.map((m) => typeof m.value));
-      return kinds.size > 1 ? this.unsupported(where, "an enum mixing numbers and strings has no XML form") : kinds.has("number") ? "number" : "string";
+      return kinds.size > 1
+        ? this.unsupported(where, "an enum mixing numbers and strings has no XML form")
+        : kinds.has("number")
+          ? "number"
+          : "string";
     }
     if (type.kind === "union" && !type.discriminator) return this.scalars(type, env, where);
     const args = (ref.args ?? []).map((arg) => (arg.kind === "typeParam" ? (env.get(arg.name) ?? arg) : arg));
     const key = args.length > 0 ? `${ref.id}<${args.map((arg) => this.builder.typeUse(arg).text).join(", ")}>` : ref.id;
     if (Object.hasOwn(this.types, key)) return { type: key };
     if (type.kind === "union") {
-      if (type.discriminator!.envelope === "object") return this.unsupported(where, "a discriminated union with an envelope has no XML form");
-      this.variants(key, type.discriminator!.property, type.variants.map((v, i) => [v.name ?? String(i), v.type]), env);
+      if (type.discriminator!.envelope === "object")
+        return this.unsupported(where, "a discriminated union with an envelope has no XML form");
+      this.variants(
+        key,
+        type.discriminator!.property,
+        type.variants.map((v, i) => [v.name ?? String(i), v.type]),
+        env,
+      );
       return { type: key };
     }
     if (type.tuple) return this.unsupported(where, "a tuple has no XML form");
     const mapping = Object.entries(type.discriminator?.mapping ?? {});
     if (mapping.length > 0) {
-      this.variants(key, type.discriminator!.property, mapping.map(([value, id]) => [value, { kind: "named", id }]), env, type.id);
+      this.variants(
+        key,
+        type.discriminator!.property,
+        mapping.map(([value, id]) => [value, { kind: "named", id }]),
+        env,
+        type.id,
+      );
       return { type: key };
     }
-    this.model(key, type, new Map((type.typeParameters ?? []).map((name, i) => [name, args[i]!])));
+    this.model(key, type, new Map((type.typeParameters ?? []).map((name, i) => [name, args[i]])));
     return { type: key };
   }
 
   /** A union without a discriminator: scalars read the same way only. */
   private scalars(type: UnionIR, env: Env, where: string): TsXmlValue {
-    const values = type.variants.filter((v) => !(v.type.kind === "literal" && v.type.value === null)).map((v) => this.value(v.type, env, where));
+    const values = type.variants
+      .filter((v) => !(v.type.kind === "literal" && v.type.value === null))
+      .map((v) => this.value(v.type, env, where));
     const kinds = new Set(values.map((v) => (typeof v === "string" ? v : "")));
-    if (kinds.size === 1 && !kinds.has("")) return values[0]!;
+    if (kinds.size === 1 && !kinds.has("")) return values[0];
     const failed = values.find((v) => typeof v === "object" && "unsupported" in v);
     return failed ?? this.unsupported(where, "XML cannot tell the variants of this union apart");
   }
@@ -163,7 +192,7 @@ export class XmlBuilder {
     const properties = new Map<string, PropertyIR>();
     for (const m of chain) for (const p of m.properties) properties.set(p.name, p);
     for (const p of properties.values()) fields.push(this.field(p, env, `${model.id}.${p.name}`));
-    const rest = [...chain].reverse().find((m) => m.additionalProperties)?.additionalProperties;
+    const rest = chain.toReversed().find((m) => m.additionalProperties)?.additionalProperties;
     if (rest) type.rest = this.value(rest, env, `${model.id} (additional properties)`);
     const texts = fields.filter((f) => f.text);
     if (texts.length > 1 || (texts.length === 1 && (type.rest || fields.some((f) => !f.text && !f.attribute)))) {
@@ -189,7 +218,10 @@ export class XmlBuilder {
     };
     const failed = typeof field.value === "object" && "unsupported" in field.value;
     if ((field.attribute || field.text) && typeof field.value !== "string" && !failed) {
-      field.value = this.unsupported(where, field.attribute ? "an attribute must be a scalar" : "only arrays and scalars can be unwrapped");
+      field.value = this.unsupported(
+        where,
+        field.attribute ? "an attribute must be a scalar" : "only arrays and scalars can be unwrapped",
+      );
     }
     return field;
   }

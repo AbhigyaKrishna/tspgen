@@ -1,5 +1,5 @@
-import { emitLanguage } from "@abhigyakrishna/tspgen-core";
 import type { EmitContext } from "@typespec/compiler";
+import { emitLanguage } from "@abhigyakrishna/tspgen-core";
 import { typescriptLanguage } from "./language.js";
 import type { TypeScriptEmitterOptions } from "./lib.js";
 import { tsModelsTarget } from "./models-target.js";

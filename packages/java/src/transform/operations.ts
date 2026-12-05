@@ -1,3 +1,4 @@
+import { NoTarget, type Program } from "@typespec/compiler";
 import {
   authDocs,
   authKind,
@@ -21,7 +22,6 @@ import {
   type StreamIR,
   type TypeRef,
 } from "@abhigyakrishna/tspgen-core";
-import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic } from "../lib.js";
 import {
   getterName,
@@ -55,9 +55,27 @@ import { Unsupported } from "./unsupported.js";
 import type { XmlBuilder } from "./xml.js";
 
 const RESERVED_ARGS = new Set([
-  "ctx", "request", "response", "service", "authenticator", "result", "error", "args", "spec", "websocket",
-  "session", "conditions", "nullProperties", "listener",
-  "java", "javax", "jakarta", "org", "com", "io", "net",
+  "ctx",
+  "request",
+  "response",
+  "service",
+  "authenticator",
+  "result",
+  "error",
+  "args",
+  "spec",
+  "websocket",
+  "session",
+  "conditions",
+  "nullProperties",
+  "listener",
+  "java",
+  "javax",
+  "jakarta",
+  "org",
+  "com",
+  "io",
+  "net",
 ]);
 
 function isJson(contentType: string | undefined): boolean {
@@ -81,7 +99,8 @@ function isString(ref: TypeRef): boolean {
 /** Dates in headers are HTTP dates unless `@encode` says otherwise. */
 function headerDate(ref: TypeRef): TypeRef {
   if (ref.kind === "nullable") return { ...ref, of: headerDate(ref.of) };
-  if (ref.kind !== "scalar" || !/^(utc|offset)DateTime$/.test(ref.name) || ref.wireEncoding || ref.custom?.wireEncoding) return ref;
+  if (ref.kind !== "scalar" || !/^(utc|offset)DateTime$/.test(ref.name) || ref.wireEncoding || ref.custom?.wireEncoding)
+    return ref;
   return { ...ref, wireEncoding: { name: "rfc7231", type: "string" } };
 }
 
@@ -95,7 +114,10 @@ function literals(ref: TypeRef, types: ApiIR["types"]): string[] | undefined {
   if (ref.kind === "literal") return typeof ref.value === "string" ? [ref.value] : undefined;
   if (ref.kind !== "named") return undefined;
   const type = types.find((t) => t.id === ref.id);
-  if (type?.kind === "enum") return type.members.every((m) => typeof m.value === "string") ? type.members.map((m) => String(m.value)) : undefined;
+  if (type?.kind === "enum")
+    return type.members.every((m) => typeof m.value === "string")
+      ? type.members.map((m) => String(m.value))
+      : undefined;
   if (type?.kind !== "union") return undefined;
   const values = type.variants.map((v) => literals(v.type, types));
   return values.every((v) => v !== undefined) ? values.flat() : undefined;
@@ -108,7 +130,7 @@ export function isStreamKind(kind: JavaBodyKind | undefined): boolean {
 }
 
 export function routeKey(op: { verb: string; path: string }): string {
-  return `${op.verb} ${op.path.replace(/\{[^}]*\}/g, "{}")}`;
+  return `${op.verb} ${op.path.replaceAll(/\{[^}]*\}/g, "{}")}`;
 }
 
 /** Builds HTTP operations, multipart forms, paging metadata and auth tables shared by all Java targets. */
@@ -141,7 +163,16 @@ export class OperationBuilder {
       const prefix = api.services.length > 1 ? `${javaConstName(service.name)}_` : "";
       const auth = new Map<string, JavaAuth>();
       const usedAuth = new Set<string>([
-        "baseUrl", "headers", "timeout", "httpClient", "onUnauthorized", "customAuth", "sseReconnect", "retryPolicy", "apiVersion", "openTelemetry",
+        "baseUrl",
+        "headers",
+        "timeout",
+        "httpClient",
+        "onUnauthorized",
+        "customAuth",
+        "sseReconnect",
+        "retryPolicy",
+        "apiVersion",
+        "openTelemetry",
       ]);
       for (const scheme of service.auth) {
         if (scheme.type === "noAuth") continue;
@@ -162,7 +193,11 @@ export class OperationBuilder {
             return [operation];
           } catch (error) {
             if (!(error instanceof Unsupported)) throw error;
-            reportDiagnostic(this.program, { code: "unsupported-operation", format: { id: op.id, reason: error.message }, target: NoTarget });
+            reportDiagnostic(this.program, {
+              code: "unsupported-operation",
+              format: { id: op.id, reason: error.message },
+              target: NoTarget,
+            });
             return [];
           }
         });
@@ -255,11 +290,19 @@ export class OperationBuilder {
     };
   }
 
-  private operation(op: OperationIR, group: OperationGroupIR, groupName: string, auth: Map<string, JavaAuth>, usedOps: Set<string>): JavaOperation {
+  private operation(
+    op: OperationIR,
+    group: OperationGroupIR,
+    groupName: string,
+    auth: Map<string, JavaAuth>,
+    usedOps: Set<string>,
+  ): JavaOperation {
     const usedArgs = new Set<string>(RESERVED_ARGS);
     const rootPkgSeg = this.modelsPkg.split(".")[0];
     if (rootPkgSeg) usedArgs.add(rootPkgSeg);
-    const declared = op.params.filter((p) => !(p.location === "header" && p.wireName.toLowerCase() === "content-type" && op.body));
+    const declared = op.params.filter(
+      (p) => !(p.location === "header" && p.wireName.toLowerCase() === "content-type" && op.body),
+    );
     const params = declared.map((p) => this.param(p, usedArgs));
     const name = uniqueName(javaMethodName(op.name, "call"), usedOps);
     const webSocket = this.webSocket(op, group);
@@ -294,11 +337,7 @@ export class OperationBuilder {
       ),
     ];
     const successType =
-      bodyTypes.length === 0
-        ? "java.lang.Void"
-        : bodyTypes.length === 1
-          ? bodyTypes[0]!
-          : "java.lang.Object";
+      bodyTypes.length === 0 ? "java.lang.Void" : bodyTypes.length === 1 ? bodyTypes[0] : "java.lang.Object";
 
     const reply =
       mixed ||
@@ -325,7 +364,7 @@ export class OperationBuilder {
       defaultStatus,
       successType,
       reply,
-      ...(streamed.length && !mixed ? { stream: streamed[0]!.body!.kind } : {}),
+      ...(streamed.length && !mixed ? { stream: streamed[0].body!.kind } : {}),
       ...(webSocket ? { webSocket: true } : {}),
       ...(paging ? { paging } : {}),
       ...(op.body ? { consumes: [...new Set(op.body.contentTypes), ...(op.body.optional ? [null] : [])] } : {}),
@@ -341,13 +380,16 @@ export class OperationBuilder {
   }
 
   private webSocket(op: OperationIR, group: OperationGroupIR): boolean {
-    const scopes = mergeScopes(declarationScopes(group.decorators, group.namespaceDecorators), metaScopes(op.decorators));
+    const scopes = mergeScopes(
+      declarationScopes(group.decorators, group.namespaceDecorators),
+      metaScopes(op.decorators),
+    );
     const value = resolveMeta(scopes, "java").webSocket;
     if (value === undefined || value === false) return false;
     if (value !== true) throw new Unsupported("webSocket metadata must be a boolean");
     if (op.verb !== "get") throw new Unsupported("a WebSocket operation must be a GET operation");
     if (op.body) throw new Unsupported("a WebSocket operation cannot have a request body");
-    if (op.responses.some((r) => !r.isError && (r.body || r.headers.length))) {
+    if (op.responses.some((r) => !r.isError && (r.body !== undefined || r.headers.length > 0))) {
       throw new Unsupported("a WebSocket operation cannot have a success body or success headers");
     }
     return true;
@@ -382,7 +424,7 @@ export class OperationBuilder {
     };
 
     const items = toField(paging.items);
-    if (!items || items.kind !== "body") return warn("its items are not in the response body");
+    if (items?.kind !== "body") return warn("its items are not in the response body");
     const nextLink = paging.nextLink ? toField(paging.nextLink) : undefined;
 
     let token: JavaPaging["token"];
@@ -396,7 +438,8 @@ export class OperationBuilder {
     const offset = findParam(paging.offset);
     const pageIndex = findParam(paging.pageIndex);
     const pageSize = findParam(paging.pageSize);
-    if (offset === null || pageIndex === null || pageSize === null) return warn("a paging parameter is in the request body");
+    if (offset === null || pageIndex === null || pageSize === null)
+      return warn("a paging parameter is in the request body");
 
     const prevLink = paging.prevLink ? toField(paging.prevLink) : undefined;
     const firstLink = paging.firstLink ? toField(paging.firstLink) : undefined;
@@ -426,9 +469,15 @@ export class OperationBuilder {
       }
       const elementType = part.kind === "file" ? `${this.runtimePkg}.ApiFile` : this.mapper.javaType(part.type);
       const fieldType = part.multi ? `java.util.List<${elementType}>` : elementType;
-      const codecExpr = part.kind === "file" ? `${this.runtimePkg}.ModelJson.API_FILE` : this.mapper.codecExpr(part.type, `${id}.${part.name}`);
+      const codecExpr =
+        part.kind === "file"
+          ? `${this.runtimePkg}.ModelJson.API_FILE`
+          : this.mapper.codecExpr(part.type, `${id}.${part.name}`);
       const wire = part.name || `part${idx + 1}`;
-      const fName = uniqueName(tuple && !part.property ? `item${idx + 1}` : javaFieldName(part.property || wire), usedFields);
+      const fName = uniqueName(
+        tuple && !part.property ? `item${idx + 1}` : javaFieldName(part.property || wire),
+        usedFields,
+      );
       return {
         field: fName,
         getter: getterName(fName),
@@ -532,7 +581,8 @@ export class OperationBuilder {
     const contentType = mediaType(b.contentTypes, "application/json");
     const kind = this.payloadKind(b.type, contentType);
     const type = kind === "bytes" ? "byte[]" : this.mapper.javaType(b.type);
-    const codecExpr = kind === "bytes" ? `${this.runtimePkg}.ModelJson.BYTES_BASE64` : this.mapper.codecExpr(b.type, `${stem}.body`);
+    const codecExpr =
+      kind === "bytes" ? `${this.runtimePkg}.ModelJson.BYTES_BASE64` : this.mapper.codecExpr(b.type, `${stem}.body`);
     return {
       name,
       type,
@@ -572,7 +622,7 @@ export class OperationBuilder {
     if (b?.stream) {
       const events = this.events(b.stream);
       const uniqueTypes = events?.length ? [...new Set(events.map((e) => e.type))] : ["java.lang.String"];
-      const payloadType = uniqueTypes.length === 1 ? uniqueTypes[0]! : "java.lang.Object";
+      const payloadType = uniqueTypes.length === 1 ? uniqueTypes[0] : "java.lang.Object";
       body = {
         type: `${this.runtimePkg}.SseEvent<${payloadType}>`,
         codecExpr: `${this.runtimePkg}.ModelJson.ANY`,
@@ -616,7 +666,10 @@ export class OperationBuilder {
       const contentType = mediaType(b.contentTypes, "application/json");
       const kind = this.payloadKind(b.type, contentType);
       const type = kind === "bytes" ? "byte[]" : this.mapper.javaType(b.type);
-      const codecExpr = kind === "bytes" ? `${this.runtimePkg}.ModelJson.BYTES_BASE64` : this.mapper.codecExpr(b.type, `${stem}.response`);
+      const codecExpr =
+        kind === "bytes"
+          ? `${this.runtimePkg}.ModelJson.BYTES_BASE64`
+          : this.mapper.codecExpr(b.type, `${stem}.response`);
       body = {
         type,
         codecExpr,
@@ -651,7 +704,7 @@ export class OperationBuilder {
     const segments = pathTemplateSegments(op.uriTemplate ?? op.path);
     const pieces: JavaPathPiece[] = [];
     for (const segment of segments) {
-      const own = segment.length === 1 && segment[0]!.kind === "param" && segment[0]!.operator === "/";
+      const own = segment.length === 1 && segment[0].kind === "param" && segment[0].operator === "/";
       if (!own) pieces.push({ kind: "literal", text: "/" });
       for (const piece of segment) {
         if (piece.kind === "literal") {
@@ -667,7 +720,9 @@ export class OperationBuilder {
           continued: piece.continued,
           wire: piece.name,
           optional: param.optional,
-          ...(param.explode && (param.array || param.json) ? { exploded: param.json ? ("record" as const) : ("array" as const) } : {}),
+          ...(param.explode && (param.array || param.json)
+            ? { exploded: param.json ? ("record" as const) : ("array" as const) }
+            : {}),
         });
       }
     }

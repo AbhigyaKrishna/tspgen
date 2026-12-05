@@ -1,4 +1,9 @@
-import { constantCase, declaresApiVersionParam, type ApiVersionOption, type FileSpec } from "@abhigyakrishna/tspgen-core";
+import {
+  constantCase,
+  declaresApiVersionParam,
+  type ApiVersionOption,
+  type FileSpec,
+} from "@abhigyakrishna/tspgen-core";
 import {
   camel,
   codecImports,
@@ -141,14 +146,26 @@ export const UPLOAD_SUPPORT: Record<SupportNeed, { imports: (ir: KotlinIR) => st
   },
 };
 
-export const SUPPORT_NEEDS: readonly SupportNeed[] = ["limit", "parts", "json", "buffered", "files", "streaming", "channel", "file"];
+export const SUPPORT_NEEDS: readonly SupportNeed[] = [
+  "limit",
+  "parts",
+  "json",
+  "buffered",
+  "files",
+  "streaming",
+  "channel",
+  "file",
+];
 
 /** Typed error bodies written with an explicit serializer: exception simple name → serializer expression. */
 export function errorSerializers(ops: ServerOperation[]): Map<string, { serializer: string; imports: string[] }> {
   const found = new Map<string, { serializer: string; imports: string[] }>();
   for (const op of ops) {
     for (const error of op.errors) {
-      const serializer = error.body && !error.body.xml && error.exception.text !== "ApiException" ? serializerExpr(error.body) : undefined;
+      const serializer =
+        error.body && !error.body.xml && error.exception.text !== "ApiException"
+          ? serializerExpr(error.body)
+          : undefined;
       if (serializer) found.set(error.exception.text, { serializer, imports: serializerImports(error.body!) });
     }
   }
@@ -165,7 +182,11 @@ export function typeImports(ops: ServerOperation[], file: "service" | "routes" =
         : []
       : (op.body?.type.imports ?? [])),
     ...(file === "routes" && op.sse && op.result.kind === "single" ? [] : op.result.type.imports),
-    ...(file === "routes" ? op.responses.flatMap((r) => (r.isError ? [] : r.headers.flatMap((h) => (h.type.encodedParam ? codecImports(h.type) : [])))) : []),
+    ...(file === "routes"
+      ? op.responses.flatMap((r) =>
+          r.isError ? [] : r.headers.flatMap((h) => (h.type.encodedParam ? codecImports(h.type) : [])),
+        )
+      : []),
     ...op.context.flatMap((c) => c.type.imports),
   ]);
 }
@@ -209,7 +230,11 @@ export interface ServerApiVersion extends ApiVersionOption {
   mismatch: string;
 }
 
-export function apiVersionPlan(ir: KotlinIR, options: KtorServerOptions, service: KtService): ServerApiVersion | undefined {
+export function apiVersionPlan(
+  ir: KotlinIR,
+  options: KtorServerOptions,
+  service: KtService,
+): ServerApiVersion | undefined {
   const option = options["api-version"];
   const version = ir.api.services.find((s) => s.id === service.id)?.version;
   if (!option || !version) return undefined;
@@ -225,21 +250,41 @@ export function apiVersionPlan(ir: KotlinIR, options: KtorServerOptions, service
   };
 }
 
-export function apiVersionUnit(version: ServerApiVersion | undefined, unit: ServerUnit, options: KtorServerOptions): Pick<ServerUnit, "apiVersion"> {
+export function apiVersionUnit(
+  version: ServerApiVersion | undefined,
+  unit: ServerUnit,
+  options: KtorServerOptions,
+): Pick<ServerUnit, "apiVersion"> {
   if (!version) return {};
   const option = options["api-version"]!;
-  return { apiVersion: { fn: version.fn, skip: unit.operations.filter((op) => declaresApiVersionParam(op.params, option)).map((op) => op.id) } };
+  return {
+    apiVersion: {
+      fn: version.fn,
+      skip: unit.operations.filter((op) => declaresApiVersionParam(op.params, option)).map((op) => op.id),
+    },
+  };
 }
 
 /** `<Service>ApiVersion.kt`: the validation attribute, the served version and the per-call check. */
-export function apiVersionFile(service: KtService, version: ServerApiVersion, pkg: string, dir: string, versionSegment?: string): FileSpec {
+export function apiVersionFile(
+  service: KtService,
+  version: ServerApiVersion,
+  pkg: string,
+  dir: string,
+  versionSegment?: string,
+): FileSpec {
   return {
     path: `${dir}/${service.name}ApiVersion.kt`,
     template: "kotlin/file",
     data: {
       package: pkg,
       imports: organizeImports(
-        ["io.ktor.server.application.ApplicationCall", "io.ktor.server.application.application", "io.ktor.server.plugins.BadRequestException", "io.ktor.util.AttributeKey"],
+        [
+          "io.ktor.server.application.ApplicationCall",
+          "io.ktor.server.application.application",
+          "io.ktor.server.plugins.BadRequestException",
+          "io.ktor.util.AttributeKey",
+        ],
         pkg,
       ),
       body: "ktor-server/api-version",
@@ -266,33 +311,75 @@ export function routesFile(
       ? [...new Set(unit.operations.filter((op) => !needsDslRoute(op)).flatMap(resourceSerializedClasses))]
       : [];
   const serializers = resourceSerialized.map((fqn) => `${ir.modelsPackage}.${simpleName(fqn)}Serializer`);
-  const unitCombinations = [...new Set(unit.operations.flatMap((operation) => (extras[operation.id].combination ? [extras[operation.id].combination!.name] : [])))];
+  const unitCombinations = [
+    ...new Set(
+      unit.operations.flatMap((operation) =>
+        extras[operation.id].combination ? [extras[operation.id].combination!.name] : [],
+      ),
+    ),
+  ];
   const imports = [
     ...typeImports(unit.operations, "routes"),
-    ...(unit.operations.some((operation) => operation.responses.some((response) => response.body?.multipart)) ? [
-      "kotlinx.serialization.builtins.serializer", "kotlinx.serialization.builtins.nullable",
-      "kotlinx.serialization.builtins.ListSerializer", "kotlinx.serialization.builtins.MapSerializer",
-      ...ir.serializers.map((fqn) => `${ir.modelsPackage}.${simpleName(fqn)}Serializer`),
-    ] : []),
-    ...(ir.modelCheckException && unit.operations.some((operation) => operation.params.some((parameter) => parameter.checks?.length) || !operation.upload && operation.body?.checks?.length) ? [ir.modelCheckException] : []),
-    ...(unit.operations.some((operation) => operation.body?.jsonLines || operation.responses.some((response) => response.stream?.protocol === "jsonl")) ? [
-      "kotlinx.serialization.builtins.serializer", "kotlinx.serialization.builtins.nullable",
-      "kotlinx.serialization.builtins.ListSerializer", "kotlinx.serialization.builtins.MapSerializer",
-      ...ir.serializers.map((fqn) => `${ir.modelsPackage}.${fqn.slice(fqn.lastIndexOf(".") + 1)}Serializer`),
-      ...unit.operations.flatMap((operation) => [operation.body?.jsonLines, ...operation.responses.flatMap((response) => (response.stream?.protocol === "jsonl" ? [response.stream.type] : []))].flatMap((type) => (type ? serializerImports(type) : []))),
-    ] : []),
+    ...(unit.operations.some((operation) => operation.responses.some((response) => response.body?.multipart))
+      ? [
+          "kotlinx.serialization.builtins.serializer",
+          "kotlinx.serialization.builtins.nullable",
+          "kotlinx.serialization.builtins.ListSerializer",
+          "kotlinx.serialization.builtins.MapSerializer",
+          ...ir.serializers.map((fqn) => `${ir.modelsPackage}.${simpleName(fqn)}Serializer`),
+        ]
+      : []),
+    ...(ir.modelCheckException &&
+    unit.operations.some(
+      (operation) =>
+        operation.params.some((parameter) => parameter.checks?.length) ||
+        (!operation.upload && operation.body?.checks?.length),
+    )
+      ? [ir.modelCheckException]
+      : []),
+    ...(unit.operations.some(
+      (operation) =>
+        operation.body?.jsonLines !== undefined ||
+        operation.responses.some((response) => response.stream?.protocol === "jsonl"),
+    )
+      ? [
+          "kotlinx.serialization.builtins.serializer",
+          "kotlinx.serialization.builtins.nullable",
+          "kotlinx.serialization.builtins.ListSerializer",
+          "kotlinx.serialization.builtins.MapSerializer",
+          ...ir.serializers.map((fqn) => `${ir.modelsPackage}.${fqn.slice(fqn.lastIndexOf(".") + 1)}Serializer`),
+          ...unit.operations.flatMap((operation) =>
+            [
+              operation.body?.jsonLines,
+              ...operation.responses.flatMap((response) =>
+                response.stream?.protocol === "jsonl" ? [response.stream.type] : [],
+              ),
+            ].flatMap((type) => (type ? serializerImports(type) : [])),
+          ),
+        ]
+      : []),
     ...unit.operations.flatMap(bodySerializerImports),
     ...style.imports(unit, options),
-    ...(unit.operations.some((operation) => operation.webSocket && (operation.params.length > 0 || Boolean(unit.apiVersion && !unit.apiVersion.skip.includes(operation.id)))) ? ["io.ktor.server.routing.route", "io.ktor.server.application.install"] : []),
+    ...(unit.operations.some(
+      (operation) =>
+        operation.webSocket &&
+        (operation.params.length > 0 || Boolean(unit.apiVersion && !unit.apiVersion.skip.includes(operation.id))),
+    )
+      ? ["io.ktor.server.routing.route", "io.ktor.server.application.install"]
+      : []),
     ...support,
     ...unit.operations.flatMap((op) => extras[op.id].imports),
     ...(unit.operations.some((op) => extras[op.id].auth.length > 0) ? ["io.ktor.server.auth.authenticate"] : []),
     ...(unit.operations.some((op) => extras[op.id].authStrategy) ? ["io.ktor.server.auth.AuthenticationStrategy"] : []),
     ...(functions.some((f) => f.prefix) ? ["io.ktor.server.routing.route"] : []),
-    ...(unitCombinations.length > 0 ? [
-      "io.ktor.server.routing.application", "io.ktor.server.application.plugin", "io.ktor.server.auth.Authentication",
-      `${options.package ?? `${ir.basePackage}.server`}.installAuthCombinations`,
-    ] : []),
+    ...(unitCombinations.length > 0
+      ? [
+          "io.ktor.server.routing.application",
+          "io.ktor.server.application.plugin",
+          "io.ktor.server.auth.Authentication",
+          `${options.package ?? `${ir.basePackage}.server`}.installAuthCombinations`,
+        ]
+      : []),
     ...(serializers.length > 0 ? ["kotlinx.serialization.UseSerializers", ...serializers] : []),
   ];
   return {
@@ -329,17 +416,22 @@ export function moduleFile(
   const sse = units.some((u) => u.operations.some((op) => op.sse === "plugin")) ? ["io.ktor.server.sse.SSE"] : [];
   const webSockets = units.some((unit) => unit.operations.some((operation) => operation.webSocket));
   const installs = [...(style.plugins ?? []), ...sse, ...(webSockets ? ["io.ktor.server.websocket.WebSockets"] : [])];
-  const unitImports = units
-    .filter((u) => u.package && u.package !== pkg)
-    .flatMap((u) => [`${u.package}.${u.serviceName}`, ...functions.get(u)!.map((f) => `${u.package}.${f.name}`)]);
+  const unitImports = units.flatMap((u) =>
+    u.package && u.package !== pkg
+      ? [`${u.package}.${u.serviceName}`, ...functions.get(u)!.map((f) => `${u.package}.${f.name}`)]
+      : [],
+  );
   const imports = [
     ...MODULE_IMPORTS,
     ...(webSockets ? ["io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter"] : []),
     ...(runtime.statusPages ? ["io.ktor.server.plugins.statuspages.StatusPages"] : []),
-    ...(runtime.openTelemetry ? [
-      "io.opentelemetry.api.GlobalOpenTelemetry", "io.opentelemetry.api.OpenTelemetry",
-      "io.opentelemetry.instrumentation.ktor.v3_0.KtorServerTelemetry",
-    ] : []),
+    ...(runtime.openTelemetry
+      ? [
+          "io.opentelemetry.api.GlobalOpenTelemetry",
+          "io.opentelemetry.api.OpenTelemetry",
+          "io.opentelemetry.instrumentation.ktor.v3_0.KtorServerTelemetry",
+        ]
+      : []),
     ...installs,
     ...unitImports,
   ];
@@ -367,7 +459,14 @@ export function moduleFile(
 }
 
 /** `<Service>Errors.kt`: `StatusPagesConfig.<svc>Errors(responder)`, emitted unless `features.errors: false`. */
-export function errorsFile(ir: KotlinIR, service: KtService, units: ServerUnit[], pkg: string, dir: string, runtime: ServerRuntime): FileSpec {
+export function errorsFile(
+  ir: KotlinIR,
+  service: KtService,
+  units: ServerUnit[],
+  pkg: string,
+  dir: string,
+  runtime: ServerRuntime,
+): FileSpec {
   const exceptions = new Map<string, string>();
   for (const unit of units) {
     for (const op of unit.operations) {
@@ -378,21 +477,39 @@ export function errorsFile(ir: KotlinIR, service: KtService, units: ServerUnit[]
   }
   const problem = runtime.errorBody === "problem";
   const serializers = errorSerializers(units.flatMap((u) => u.operations));
-  const encodedErrors = units.flatMap((unit) => unit.operations.flatMap((operation) => operation.errors))
-    .filter((error) => error.body?.file || error.body?.multipart || error.body?.xml);
-  const responses = Object.fromEntries(encodedErrors.map((error) => [error.exception.text,
-    ktorServerHelpers.respond("HttpStatusCode.fromValue(cause.status)", error.body!, "cause.error")]));
+  const encodedErrors = units
+    .flatMap((unit) => unit.operations.flatMap((operation) => operation.errors))
+    .filter(
+      (error) => error.body?.file === true || error.body?.multipart !== undefined || error.body?.xml !== undefined,
+    );
+  const responses = Object.fromEntries(
+    encodedErrors.map((error) => [
+      error.exception.text,
+      ktorServerHelpers.respond("HttpStatusCode.fromValue(cause.status)", error.body!, "cause.error"),
+    ]),
+  );
   const plainErrors = [...exceptions.values()].filter((name) => !serializers.has(name) && !responses[name]);
   const imports = [
     `${ir.apiPackage}.ApiException`,
     ...[...serializers.values()].flatMap((s) => s.imports),
-    ...encodedErrors.flatMap((error) => [...(error.body?.xml?.imports ?? []), ...(error.body?.xml ? serializerImports(error.body) : [])]),
-    ...encodedErrors.flatMap((error) => error.body?.multipart?.parts.flatMap((part) => [...codecImports(part.type), ...serializerImports(part.type)]) ?? []),
-    ...(encodedErrors.some((error) => error.body?.multipart) ? [
-      "kotlinx.serialization.builtins.serializer", "kotlinx.serialization.builtins.nullable",
-      "kotlinx.serialization.builtins.ListSerializer", "kotlinx.serialization.builtins.MapSerializer",
-      ...ir.serializers.map((fqn) => `${ir.modelsPackage}.${simpleName(fqn)}Serializer`),
-    ] : []),
+    ...encodedErrors.flatMap((error) => [
+      ...(error.body?.xml?.imports ?? []),
+      ...(error.body?.xml ? serializerImports(error.body) : []),
+    ]),
+    ...encodedErrors.flatMap(
+      (error) =>
+        error.body?.multipart?.parts.flatMap((part) => [...codecImports(part.type), ...serializerImports(part.type)]) ??
+        [],
+    ),
+    ...(encodedErrors.some((error) => error.body?.multipart)
+      ? [
+          "kotlinx.serialization.builtins.serializer",
+          "kotlinx.serialization.builtins.nullable",
+          "kotlinx.serialization.builtins.ListSerializer",
+          "kotlinx.serialization.builtins.MapSerializer",
+          ...ir.serializers.map((fqn) => `${ir.modelsPackage}.${simpleName(fqn)}Serializer`),
+        ]
+      : []),
     ...(exceptions.size > 0 ? ["io.ktor.http.HttpStatusCode"] : []),
     "io.ktor.server.plugins.BadRequestException",
     "io.ktor.server.plugins.ContentTransformationException",

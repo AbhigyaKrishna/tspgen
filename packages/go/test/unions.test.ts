@@ -1,6 +1,6 @@
-import { createTester } from "@typespec/compiler/testing";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import type { ApiIR } from "@abhigyakrishna/tspgen-core";
 import { goType } from "../src/transform/type-map.js";
@@ -8,7 +8,9 @@ import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
   libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
-}).importLibraries().using("Http");
+})
+  .importLibraries()
+  .using("Http");
 const module = "example.com/unions/models";
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
 const client = resolve(import.meta.dirname, "../../go-nethttp-client/dist/index.js");
@@ -16,7 +18,10 @@ const server = resolve(import.meta.dirname, "../../go-nethttp-server/dist/index.
 
 describe("Go unions", () => {
   it("generates open enums for string literals widened by string", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module, features: { validator: true, "enum-unknown": true } }).compile(`
+    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      module,
+      features: { validator: true, "enum-unknown": true },
+    }).compile(`
       @service namespace S;
       union Color { red: "red", blue: "blue", string }
       model Paint { color: Color; }
@@ -158,20 +163,25 @@ func TestEncodedDiscriminator(t *testing.T) {
       model Box { pet: Pet; u: U; }
       @get op read(): Box;
     `);
-    const duplicates = diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-go/duplicate-name").map((d) => d.message);
+    const duplicates = diagnostics
+      .filter((d) => d.code === "@abhigyakrishna/tspgen-go/duplicate-name")
+      .map((d) => d.message);
     expect(duplicates).toHaveLength(2);
     expect(duplicates.some((message) => message.includes("MarshalJSON") && message.includes("S.Cat"))).toBe(true);
     expect(duplicates.some((message) => message.includes("S.U.a") && message.includes("S.U.A"))).toBe(true);
   });
 
   it("does not reference undeclared event stream unions", () => {
-    const api = { types: [{ kind: "union", id: "S.Stream", name: "Stream", namespace: ["S"], variants: [], events: [] }] };
+    const api = {
+      types: [{ kind: "union", id: "S.Stream", name: "Stream", namespace: ["S"], variants: [], events: [] }],
+    };
     expect(goType({ kind: "named", id: "S.Stream" }, api as unknown as ApiIR).text).toBe("any");
   });
 
   it("captures unknown variants with enum-unknown", async () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, features: { "enum-unknown": true },
+      module,
+      features: { "enum-unknown": true },
     }).compile(fixture("unions.tsp"));
     expect(outputs["models/models.go"]).toContain("Unknown json.RawMessage");
     runGo(outputs, { "models/unions_unknown_test.go": fixture("unions-unknown_test.go") });
@@ -179,7 +189,8 @@ func TestEncodedDiscriminator(t *testing.T) {
 
   it("sends and receives union bodies over net/http", async () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, targets: [
+      module,
+      targets: [
         { [client]: { module: "example.com/unions/client" } },
         { [server]: { module: "example.com/unions/server" } },
       ],
@@ -193,7 +204,9 @@ func TestEncodedDiscriminator(t *testing.T) {
   }, 180000);
 
   it("keeps union variant constructors when an anonymous variant model shares their name", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", { module: "example.com/anon/models" }).compileAndDiagnose(`
+    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      module: "example.com/anon/models",
+    }).compileAndDiagnose(`
       @service namespace S;
       union U { obj: { x: int32 = 1 }, s: string }
       model H { u: U }

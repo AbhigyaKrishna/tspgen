@@ -1,6 +1,11 @@
-import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption, type TargetContext } from "@abhigyakrishna/tspgen-core";
-import { atLeastGo, goVersionSchema, supportedGoVersion } from "../version.js";
+import {
+  apiVersionOptionSchema,
+  defineFeatures,
+  type ApiVersionOption,
+  type TargetContext,
+} from "@abhigyakrishna/tspgen-core";
 import type { GoIR } from "../transform/model.js";
+import { atLeastGo, goVersionSchema, supportedGoVersion } from "../version.js";
 
 export interface GoHTTPOptions {
   module: string;
@@ -34,13 +39,15 @@ export const goHTTPOptionsSchemaProperties = {
   "go-version": {
     ...goVersionSchema,
     default: undefined,
-    description: "Target Go version; inherits the models version, with the target's runtime minimum applied. Explicit values must satisfy both minima.",
+    description:
+      "Target Go version; inherits the models version, with the target's runtime minimum applied. Explicit values must satisfy both minima.",
   },
   grouping: {
     type: "string",
     enum: ["single-file", "per-interface", "per-namespace"],
     default: "single-file",
-    description: "Organize operation declarations and implementations into one file, or files per TypeSpec interface/namespace. Files stay in one Go package.",
+    description:
+      "Organize operation declarations and implementations into one file, or files per TypeSpec interface/namespace. Files stay in one Go package.",
   },
   "request-suffix": {
     type: "string",
@@ -64,11 +71,13 @@ export const wireFeatures = {
   },
   "encode-defaults": {
     default: false,
-    description: "Include optional properties equal to their declared default and unset optional properties as null in emitted JSON.",
+    description:
+      "Include optional properties equal to their declared default and unset optional properties as null in emitted JSON.",
   },
   "explicit-nulls": {
     default: true,
-    description: "Include nullable model properties whose value is null; false omits null struct properties (including required nullable ones).",
+    description:
+      "Include nullable model properties whose value is null; false omits null struct properties (including required nullable ones).",
   },
 };
 
@@ -86,19 +95,23 @@ export const goServerFeatures = defineFeatures({
   ...packageFiles,
   mocks: {
     default: false,
-    description: "Generate MockService, which answers every operation with sample values, and a runnable cmd/mockserver (needs the handler feature).",
+    description:
+      "Generate MockService, which answers every operation with sample values, and a runnable cmd/mockserver (needs the handler feature).",
   },
   opentelemetry: {
     default: false,
-    description: "Trace and measure NewHandler's requests with OpenTelemetry (otelhttp; spans named by route). Requires Go 1.26 or newer.",
+    description:
+      "Trace and measure NewHandler's requests with OpenTelemetry (otelhttp; spans named by route). Requires Go 1.26 or newer.",
   },
   "swagger-ui": {
     default: false,
-    description: "Serve the OpenAPI document (openapi-path) and a Swagger UI page loading swagger-ui-dist from a CDN. NewHandler adds both routes; other routers call RegisterDocs. Neither route requires credentials.",
+    description:
+      "Serve the OpenAPI document (openapi-path) and a Swagger UI page loading swagger-ui-dist from a CDN. NewHandler adds both routes; other routers call RegisterDocs. Neither route requires credentials.",
   },
   handler: {
     default: true,
-    description: "Generate NewHandler; RegisterRoutes is always available for application-owned routers and middleware.",
+    description:
+      "Generate NewHandler; RegisterRoutes is always available for application-owned routers and middleware.",
   },
   "call-access": {
     default: false,
@@ -144,12 +157,14 @@ export const goServerOptionsSchema = {
       type: "string",
       enum: ["json", "problem", "none"],
       default: "json",
-      description: "Fallback error response: JSON {error}, RFC 9457 application/problem+json, or an empty body. Explicit service error bodies are preserved.",
+      description:
+        "Fallback error response: JSON {error}, RFC 9457 application/problem+json, or an empty body. Explicit service error bodies are preserved.",
     },
     "openapi-path": {
       type: "string",
       minLength: 1,
-      description: "OpenAPI document of features.swagger-ui: a file the server reads on each request (relative to its working directory), or an http(s) URL it redirects to.",
+      description:
+        "OpenAPI document of features.swagger-ui: a file the server reads on each request (relative to its working directory), or an http(s) URL it redirects to.",
     },
     "docs-route": {
       ...routeSchema,
@@ -182,14 +197,15 @@ export interface GoWireOptions {
 }
 
 export function wireOptions(ctx: TargetContext, ir: GoIR): GoWireOptions {
-  const hasValidation = ir.options.validation
-    || ir.declarations.some((decl) => (decl.kind === "struct" || decl.kind === "union") && decl.validation);
+  const hasValidation =
+    ir.options.validation ||
+    ir.declarations.some((decl) => (decl.kind === "struct" || decl.kind === "union") && decl.validation);
   const hasDefaults = ir.options.defaults || ir.declarations.some((decl) => decl.kind === "struct" && decl.defaults);
   return {
-    ignoreUnknown: ctx.features.values["ignore-unknown-keys"] === true,
-    validate: hasValidation && ctx.features.values.validate === true,
+    ignoreUnknown: ctx.features.values["ignore-unknown-keys"],
+    validate: hasValidation && ctx.features.values.validate,
     defaults: hasDefaults,
-    encodeDefaults: ctx.features.values["encode-defaults"] === true,
-    explicitNulls: ctx.features.values["explicit-nulls"] !== false,
+    encodeDefaults: ctx.features.values["encode-defaults"],
+    explicitNulls: ctx.features.values["explicit-nulls"],
   };
 }

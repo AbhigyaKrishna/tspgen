@@ -49,8 +49,24 @@ print("PASS")
 
 describe("every version at once", () => {
   it("names packages after their version only when every version is generated", async () => {
-    const all = (await emitter({ package: "app.models", version: "all", features: { "package-files": true }, "package-name": "pets", targets: TARGET_LIST }).compile(SPEC)).outputs;
-    expect(Object.keys(all)).toEqual(expect.arrayContaining(["v1/app/models_v1/models.py", "2024-01/app/models_v2024_01/models.py", "v1/app/client_v1/client.py", "2024-01/app/fast_v2024_01/routes.py", "v1/app/dj_v1/urls.py"]));
+    const all = (
+      await emitter({
+        package: "app.models",
+        version: "all",
+        features: { "package-files": true },
+        "package-name": "pets",
+        targets: TARGET_LIST,
+      }).compile(SPEC)
+    ).outputs;
+    expect(Object.keys(all)).toEqual(
+      expect.arrayContaining([
+        "v1/app/models_v1/models.py",
+        "2024-01/app/models_v2024_01/models.py",
+        "v1/app/client_v1/client.py",
+        "2024-01/app/fast_v2024_01/routes.py",
+        "v1/app/dj_v1/urls.py",
+      ]),
+    );
     expect(all["v1/pyproject.toml"]).toContain('name = "pets-v1"');
     expect(all["2024-01/README.md"]).toContain("app.client_v2024_01");
     const one = (await emitter({ package: "app.models", version: "v1", targets: TARGET_LIST }).compile(SPEC)).outputs;
@@ -58,10 +74,14 @@ describe("every version at once", () => {
     expect(Object.keys(one).some((p) => p.includes("_v1"))).toBe(false);
   });
 
-  it.skipIf(!pythonInterpreter())("imports and serves two versions in one process", async () => {
-    const { outputs } = await emitter({ package: "app.models", version: "all", targets: TARGET_LIST }).compile(SPEC);
-    expect(runPython({ ...outputs, "versions_check.py": CHECK }, "versions_check.py")).toContain("PASS");
-  }, 180000);
+  it.skipIf(!pythonInterpreter())(
+    "imports and serves two versions in one process",
+    async () => {
+      const { outputs } = await emitter({ package: "app.models", version: "all", targets: TARGET_LIST }).compile(SPEC);
+      expect(runPython({ ...outputs, "versions_check.py": CHECK }, "versions_check.py")).toContain("PASS");
+    },
+    180000,
+  );
 });
 
 describe("version names", () => {
@@ -72,12 +92,22 @@ describe("version names", () => {
     op ping(): void;
   `;
   const diagnose = async (version: string, ...names: string[]) =>
-    (await emitter({ version, targets: TARGET_LIST }).compileAndDiagnose(spec(...names)))[1].filter((d) => d.code.endsWith("/duplicate-version"));
+    (await emitter({ version, targets: TARGET_LIST }).compileAndDiagnose(spec(...names)))[1].filter((d) =>
+      d.code.endsWith("/duplicate-version"),
+    );
 
   it("reports two versions with one Python name", async () => {
-    for (const [first, second, name] of [["1.0", "v1.0", "v1_0"], ["fooBar", "foo-bar", "foo_bar"]] as const) {
+    for (const [first, second, name] of [
+      ["1.0", "v1.0", "v1_0"],
+      ["fooBar", "foo-bar", "foo_bar"],
+    ] as const) {
       const found = await diagnose("all", first, second);
-      expect(found.map((d) => [d.severity, d.message])).toEqual([["error", `Versions '${first}' and '${second}' both become '${name}' in Python package names; rename one, or generate a single version.`]]);
+      expect(found.map((d) => [d.severity, d.message])).toEqual([
+        [
+          "error",
+          `Versions '${first}' and '${second}' both become '${name}' in Python package names; rename one, or generate a single version.`,
+        ],
+      ]);
     }
   });
 
@@ -100,20 +130,27 @@ describe("same-named types", () => {
 
   it("qualifies only the colliding names", async () => {
     const { outputs } = await emitter().compile(SAME);
-    const models = outputs["models/models.py"]!;
+    const models = outputs["models/models.py"];
     for (const name of ["ACat", "BCat", "APetCat", "BPetCat", "Alone"]) expect(models).toContain(`class ${name}(`);
     for (const name of ["APet", "BPet"]) expect(models).toMatch(new RegExp(`^${name}\\b`, "m"));
     expect(models).not.toMatch(/class Cat\(|SAlone/);
   });
 
-  it.skipIf(!pythonInterpreter())("keeps them apart at runtime", async () => {
-    const { outputs } = await emitter().compile(SAME);
-    const check = 'import pydantic, models\nfrom models import operations as o\nv = pydantic.TypeAdapter(models.BPet).validate_python({"kind": "cat", "b": "x"})\nassert isinstance(v, models.BCat) and not isinstance(v, models.ACat), v\nprint("PASS")';
-    expect(runPython({ ...outputs, "same_check.py": check }, "same_check.py")).toContain("PASS");
-  }, 180000);
+  it.skipIf(!pythonInterpreter())(
+    "keeps them apart at runtime",
+    async () => {
+      const { outputs } = await emitter().compile(SAME);
+      const check =
+        'import pydantic, models\nfrom models import operations as o\nv = pydantic.TypeAdapter(models.BPet).validate_python({"kind": "cat", "b": "x"})\nassert isinstance(v, models.BCat) and not isinstance(v, models.ACat), v\nprint("PASS")';
+      expect(runPython({ ...outputs, "same_check.py": check }, "same_check.py")).toContain("PASS");
+    },
+    180000,
+  );
 
   it("still reports names no namespace tells apart", async () => {
-    const [, diagnostics] = await emitter().compileAndDiagnose('@service namespace S; model Cat { a: string; } model cat { b: string; } op a(): Cat; @route("/b") op b(): cat;');
+    const [, diagnostics] = await emitter().compileAndDiagnose(
+      '@service namespace S; model Cat { a: string; } model cat { b: string; } op a(): Cat; @route("/b") op b(): cat;',
+    );
     expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-python/duplicate-name");
   });
 });

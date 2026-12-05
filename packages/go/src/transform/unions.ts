@@ -1,14 +1,18 @@
-import {
-  declarationScopes, resolveMeta,
-  type ApiIR, type ModelIR, type TypeRef, type UnionIR,
-} from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
+import {
+  declarationScopes,
+  resolveMeta,
+  type ApiIR,
+  type ModelIR,
+  type TypeRef,
+  type UnionIR,
+} from "@abhigyakrishna/tspgen-core";
+import { goDocs } from "../docs.js";
 import { reportDiagnostic } from "../lib.js";
 import { goName } from "../naming.js";
 import type { GoOptions } from "../options.js";
 import { nullShape } from "../validation.js";
 import { unsupported } from "./diagnostics.js";
-import { goDocs } from "../docs.js";
 import type { GoUnion, GoUnionTag, GoUnionVariant } from "./model.js";
 import { delimitedType, goType, goTypeName, isEnumUnion, pointer, typeIndex } from "./type-map.js";
 
@@ -38,9 +42,10 @@ function discriminatorWireName(model: Discriminated, api: ApiIR): string {
   const types = typeIndex(api);
   for (const id of [model.id, ...Object.values(model.discriminator.mapping)]) {
     const candidate = types.get(id);
-    const property = candidate?.kind === "model"
-      ? candidate.properties.find((item) => item.name === model.discriminator.property)
-      : undefined;
+    const property =
+      candidate?.kind === "model"
+        ? candidate.properties.find((item) => item.name === model.discriminator.property)
+        : undefined;
     if (property) return property.wireName;
   }
   return model.discriminator.property;
@@ -92,14 +97,22 @@ export function discriminatorTags(api: ApiIR, program: Program): Map<string, GoU
 
 function jsonKind(ref: TypeRef, api: ApiIR, options: GoOptions): string {
   switch (ref.kind) {
-    case "array": return delimitedType(ref.delimiter) ? "\"" : "[";
-    case "map": return "{";
-    case "nullable": return jsonKind(ref.of, api, options);
-    case "literal": return typeof ref.value === "string" ? "\"" : typeof ref.value === "boolean" ? "t" : "0";
+    case "array":
+      return delimitedType(ref.delimiter) ? '"' : "[";
+    case "map":
+      return "{";
+    case "nullable":
+      return jsonKind(ref.of, api, options);
+    case "literal":
+      return typeof ref.value === "string" ? '"' : typeof ref.value === "boolean" ? "t" : "0";
     case "scalar": {
       const text = goType({ ...ref, custom: undefined }, api, "", undefined, "", options).text;
       if (text === "bool") return "t";
-      return /^(?:u?int\d*|float\d+|json\.Number|UnixTime|DurationSeconds|DurationMilliseconds|decimal\.Decimal)$/.test(text) ? "0" : "\"";
+      return /^(?:u?int\d*|float\d+|json\.Number|UnixTime|DurationSeconds|DurationMilliseconds|decimal\.Decimal)$/.test(
+        text,
+      )
+        ? "0"
+        : '"';
     }
     case "named": {
       const decl = typeIndex(api).get(ref.id);
@@ -107,18 +120,22 @@ function jsonKind(ref: TypeRef, api: ApiIR, options: GoOptions): string {
       if (decl?.kind === "enum") {
         const kinds = new Set(decl.members.map((member) => typeof member.value));
         if (kinds.size > 1) return "*";
-        return kinds.has("string") ? "\"" : "0";
+        return kinds.has("string") ? '"' : "0";
       }
       return "*";
     }
-    default: return "*";
+    case "file":
+    case "typeParam":
+    case "unknown":
+      return "*";
   }
 }
 
 /** Parameter text rank and exact texts (see `GoUnionVariant.text`); rank 0 cannot be a parameter. */
 function textRank(ref: TypeRef, api: ApiIR, options: GoOptions): { text: number; members: string[] } {
   switch (ref.kind) {
-    case "literal": return { text: 1, members: [String(ref.value)] };
+    case "literal":
+      return { text: 1, members: [String(ref.value)] };
     case "scalar": {
       // Rank by the TypeSpec std root: `integer` stays an integer as `json.Number`, decimal a number as a string.
       if (ref.name === "bytes") return { text: 0, members: [] };
@@ -135,11 +152,22 @@ function textRank(ref: TypeRef, api: ApiIR, options: GoOptions): { text: number;
       if (decl && isEnumUnion(decl) && decl.kind === "union") {
         // Open enums (literals widened by string) accept any text.
         if (decl.variants.some((variant) => variant.type.kind === "scalar")) return { text: 6, members: [] };
-        return { text: 1, members: decl.variants.flatMap((variant) => variant.type.kind === "literal" ? [String(variant.type.value)] : []) };
+        return {
+          text: 1,
+          members: decl.variants.flatMap((variant) =>
+            variant.type.kind === "literal" ? [String(variant.type.value)] : [],
+          ),
+        };
       }
       return { text: 0, members: [] };
     }
-    default: return { text: 0, members: [] };
+    case "array":
+    case "file":
+    case "map":
+    case "nullable":
+    case "typeParam":
+    case "unknown":
+      return { text: 0, members: [] };
   }
 }
 
@@ -149,27 +177,42 @@ function variantName(ref: TypeRef, api: ApiIR, options: GoOptions): string {
       const decl = typeIndex(api).get(ref.id);
       return decl ? goTypeName(decl, options) : "Value";
     }
-    case "scalar": return goName(ref.custom?.name ?? ref.name, options.naming);
-    case "array": return `${variantName(ref.of, api, options)}Array`;
-    case "map": return `${variantName(ref.of, api, options)}Map`;
-    case "nullable": return variantName(ref.of, api, options);
+    case "scalar":
+      return goName(ref.custom?.name ?? ref.name, options.naming);
+    case "array":
+      return `${variantName(ref.of, api, options)}Array`;
+    case "map":
+      return `${variantName(ref.of, api, options)}Map`;
+    case "nullable":
+      return variantName(ref.of, api, options);
     case "literal":
       return typeof ref.value === "string" && ref.value
         ? goName(ref.value, options.naming)
         : goName(`literal ${String(ref.value)}`, options.naming);
-    default: return "Any";
+    case "file":
+    case "typeParam":
+    case "unknown":
+      return "Any";
   }
 }
 
 function unionVariant(
-  ref: TypeRef, name: string, values: string[], where: string,
-  api: ApiIR, program: Program, options: GoOptions, docs?: string,
+  ref: TypeRef,
+  name: string,
+  values: string[],
+  where: string,
+  api: ApiIR,
+  program: Program,
+  options: GoOptions,
+  docs?: string,
 ): GoUnionVariant {
   const resolved = goType(ref, api, "", program, where, options);
-  const bytes = ref.kind === "scalar" && goType({ ...ref, custom: undefined }, api, "", undefined, "", options).text === "[]byte";
+  const bytes =
+    ref.kind === "scalar" && goType({ ...ref, custom: undefined }, api, "", undefined, "", options).text === "[]byte";
   const nilable = ref.kind === "array" || ref.kind === "map" || bytes;
   return {
-    name, values,
+    name,
+    values,
     type: nilable ? resolved : pointer(resolved),
     kind: jsonKind(ref, api, options),
     ...textRank(ref, api, options),
@@ -206,33 +249,49 @@ function declaredVariants(source: UnionIR, api: ApiIR, program: Program, options
 }
 
 export function unionDeclaration(
-  source: UnionSource, api: ApiIR, program: Program, options: GoOptions, reserve: ReserveName,
+  source: UnionSource,
+  api: ApiIR,
+  program: Program,
+  options: GoOptions,
+  reserve: ReserveName,
 ): GoUnion {
   const name = goTypeName(source, options);
   const meta = resolveMeta(declarationScopes(source.decorators, source.namespaceDecorators), "go");
   const validation = options.features?.at("validation", meta, source.kind) ?? options.validation;
   const unknown = options.features?.at("enum-unknown", meta, source.kind) ?? options.enumUnknown;
-  const labeled = source.kind === "model"
-    ? hierarchyVariants(source, api, program, options)
-    : declaredVariants(source, api, program, options);
+  const labeled =
+    source.kind === "model"
+      ? hierarchyVariants(source, api, program, options)
+      : declaredVariants(source, api, program, options);
   if (!labeled.length) unsupported(program, source.id, "unions need at least one variant");
   const owners = new Map(UNION_MEMBERS.map((member) => [member, `${source.id} method`]));
   if (unknown) owners.set("Unknown", `${source.id} unknown payload`);
   for (const { label, variant } of labeled) {
     const first = owners.get(variant.name);
     if (first) {
-      reportDiagnostic(program, { code: "duplicate-name", format: { name: variant.name, first, second: label }, target: NoTarget });
+      reportDiagnostic(program, {
+        code: "duplicate-name",
+        format: { name: variant.name, first, second: label },
+        target: NoTarget,
+      });
       continue;
     }
     owners.set(variant.name, label);
     reserve(`New${name}${variant.name}`, `${label} constructor`);
   }
   const variants = labeled.map((item) => item.variant);
-  const discriminator = source.kind === "model"
-    ? { property: discriminatorWireName(source, api), envelope: "none" as const, envelopeProperty: "" }
-    : source.discriminator;
+  const discriminator =
+    source.kind === "model"
+      ? { property: discriminatorWireName(source, api), envelope: "none" as const, envelopeProperty: "" }
+      : source.discriminator;
   return {
-    kind: "union", id: source.id, name, namespace: source.namespace.join("."), variants, unknown, validation,
+    kind: "union",
+    id: source.id,
+    name,
+    namespace: source.namespace.join("."),
+    variants,
+    unknown,
+    validation,
     text: !discriminator && variants.length > 0 && variants.every((variant) => variant.text > 0),
     ...(discriminator ? { discriminator } : {}),
     ...(goDocs(source) ? { docs: goDocs(source) } : {}),

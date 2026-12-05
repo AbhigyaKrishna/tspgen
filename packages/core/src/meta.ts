@@ -1,6 +1,6 @@
 import { NoTarget, type Program } from "@typespec/compiler";
-import type { DecoratorData } from "./ir/types.js";
 import { isRecord } from "./features.js";
+import type { DecoratorData } from "./ir/types.js";
 import { reportDiagnostic } from "./lib.js";
 
 export type MetaData = Record<string, unknown>;
@@ -9,7 +9,7 @@ export type MetaScopes = Record<string, MetaData>;
 
 export const META_DECORATOR = "TspGen.meta";
 
-function setOwn<T extends Record<string, unknown>>(obj: T, key: string, value: unknown): void {
+function setOwn(obj: Record<string, unknown>, key: string, value: unknown): void {
   Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
@@ -23,7 +23,8 @@ export function mergeMeta(a: MetaData, b: MetaData): MetaData {
   for (const [key, value] of Object.entries(a)) setOwn(out, key, value);
   for (const [key, value] of Object.entries(b)) {
     const current = getOwn(out, key);
-    if (Array.isArray(current) && Array.isArray(value)) setOwn(out, key, [...current, ...value]);
+    if (Array.isArray(current) && Array.isArray(value))
+      setOwn(out, key, [...(current as unknown[]), ...(value as unknown[])]);
     else if (key === "features" && isRecord(current) && isRecord(value)) {
       const merged: MetaData = {};
       for (const [fk, fv] of Object.entries(current)) setOwn(merged, fk, fv);
@@ -67,7 +68,7 @@ export function metaStrings(program: Program, meta: MetaData, key: string, where
   const value = getOwn(meta, key);
   if (value === undefined) return [];
   if (typeof value === "string") return [value];
-  if (Array.isArray(value) && value.every((v) => typeof v === "string")) return value as string[];
+  if (Array.isArray(value) && value.every((v) => typeof v === "string")) return value;
   invalid(program, key, where, "a string or a list of strings");
   return [];
 }

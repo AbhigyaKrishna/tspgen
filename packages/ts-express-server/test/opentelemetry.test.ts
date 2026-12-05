@@ -8,12 +8,14 @@ describe("features.opentelemetry", () => {
     const all = Object.values(outputs).join("\n");
     expect(all).not.toContain("@opentelemetry/api");
     expect(all).not.toContain("serverSpan");
-    expect(outputs["server/petStore.ts"]!).toContain('router.get("/pets/:petId", async (req, res) => {');
+    expect(outputs["server/petStore.ts"]).toContain('router.get("/pets/:petId", async (req, res) => {');
   });
 
   it("starts a SERVER span before body parsing and runs each handler in its context", async () => {
-    const { outputs } = await express({ features: { opentelemetry: true } }, { features: { zod: true } }).compile(petSpec);
-    const service = outputs["server/petStore.ts"]!;
+    const { outputs } = await express({ features: { opentelemetry: true } }, { features: { zod: true } }).compile(
+      petSpec,
+    );
+    const service = outputs["server/petStore.ts"];
     expect(service).toContain('router.get("/pets/:petId", serverSpan("/pets/{petId}"), inSpan(async (req, res) => {');
     expect(service).toContain('router.post("/pets", serverSpan("/pets"), parsers.json, inSpan(async (req, res) => {');
     expect(service).toContain("}));");

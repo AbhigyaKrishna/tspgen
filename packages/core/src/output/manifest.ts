@@ -43,10 +43,17 @@ export async function writeOutputs(
   const owner = options.owner ?? "";
   const manifest = await readManifest(program, outputDir);
   // A manifest without owners was written by 0.1.2 or earlier for a single emitter: it belongs to whoever writes next.
-  const previous: ManifestEntry = manifest.owners ? (manifest.owners[owner] ?? { files: [] }) : { files: manifest.files };
+  const previous: ManifestEntry = manifest.owners
+    ? (manifest.owners[owner] ?? { files: [] })
+    : { files: manifest.files };
   if (program.compilerOptions.noEmit) return previous;
   const others = Object.entries(manifest.owners ?? {}).filter(([name]) => name !== owner);
-  if (files.length === 0 && previous.files.length === 0 && !options.outputDirs?.length && !previous.outputDirs?.length) {
+  if (
+    files.length === 0 &&
+    previous.files.length === 0 &&
+    !options.outputDirs?.length &&
+    !previous.outputDirs?.length
+  ) {
     return previous;
   }
   const normalized = files.map((file) => {
@@ -56,7 +63,7 @@ export async function writeOutputs(
     }
     return { path, content: file.content };
   });
-  const current = normalized.map((f) => f.path).sort();
+  const current = normalized.map((f) => f.path).toSorted();
   for (const file of normalized) {
     await emitFile(program, { path: resolvePath(outputDir, file.path), content: file.content });
   }
@@ -66,26 +73,30 @@ export async function writeOutputs(
     if (keep.has(normalizedStale) || !isSafeRelative(stale) || !isSafeRelative(normalizedStale)) continue;
     await program.host.rm(resolvePath(outputDir, normalizedStale), { recursive: false }).catch(() => {});
   }
-  const entry: ManifestEntry = { files: current, ...(options.outputDirs?.length ? { outputDirs: options.outputDirs } : {}) };
+  const entry: ManifestEntry = {
+    files: current,
+    ...(options.outputDirs?.length ? { outputDirs: options.outputDirs } : {}),
+  };
   const owners = Object.fromEntries(
     [...others, [owner, entry] as const]
       .filter(([, e]) => e.files.length > 0 || e.outputDirs?.length)
-      .sort(([a], [b]) => a.localeCompare(b)),
+      .toSorted(([a], [b]) => a.localeCompare(b)),
   );
-  const all = [...new Set(Object.values(owners).flatMap((e) => e.files))].sort();
+  const all = [...new Set(Object.values(owners).flatMap((e) => e.files))].toSorted();
   const path = resolvePath(outputDir, MANIFEST_FILE);
   if (Object.keys(owners).length === 0) {
     await program.host.rm(path, { recursive: false }).catch(() => {});
   } else if (options.owner === undefined && !manifest.owners) {
-    await emitFile(program, { path, content: JSON.stringify({ files: all }, null, 2) + "\n" });
+    await emitFile(program, { path, content: `${JSON.stringify({ files: all }, null, 2)}\n` });
   } else {
-    await emitFile(program, { path, content: JSON.stringify({ files: all, owners }, null, 2) + "\n" });
+    await emitFile(program, { path, content: `${JSON.stringify({ files: all, owners }, null, 2)}\n` });
   }
   return previous;
 }
 
 async function readManifest(program: Program, outputDir: string): Promise<Manifest> {
-  const strings = (list: unknown) => (Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : []);
+  const strings = (list: unknown) =>
+    Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
   try {
     const file = await program.host.readFile(resolvePath(outputDir, MANIFEST_FILE));
     const parsed = JSON.parse(file.text) as { files?: unknown; owners?: unknown };
@@ -106,7 +117,7 @@ async function readManifest(program: Program, outputDir: string): Promise<Manife
 
 function normalizeRelativePath(path: string): string {
   const parts: string[] = [];
-  for (const segment of path.replace(/\\/g, "/").split("/")) {
+  for (const segment of path.replaceAll("\\", "/").split("/")) {
     if (!segment || segment === ".") continue;
     parts.push(segment);
   }

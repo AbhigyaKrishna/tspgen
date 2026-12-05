@@ -1,30 +1,45 @@
-import type { LanguageModule } from "@abhigyakrishna/tspgen-core";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
+import type { LanguageModule } from "@abhigyakrishna/tspgen-core";
 import { GO_EMITTER, goFeatures } from "./lib.js";
-import { transformToGo, type GoIR } from "./transform.js";
 import { versionedModule, versionedPackage } from "./naming.js";
 import { resolveGoOptions } from "./options.js";
+import { transformToGo, type GoIR } from "./transform.js";
 
 export const goLanguage: LanguageModule<GoIR> = {
   name: "go",
   emitter: GO_EMITTER,
   features: goFeatures,
-  ir: { tuples: true, wireEncodings: true, stringEncodings: true, fileResponses: true, multipartResponses: true, jsonLines: true, streamingResponses: true, rawStreams: true, payloadVisibility: true, xml: true, uniqueGroups: true },
+  ir: {
+    tuples: true,
+    wireEncodings: true,
+    stringEncodings: true,
+    fileResponses: true,
+    multipartResponses: true,
+    jsonLines: true,
+    streamingResponses: true,
+    rawStreams: true,
+    payloadVisibility: true,
+    xml: true,
+    uniqueGroups: true,
+  },
   templates: resolve(import.meta.dirname, "../templates"),
   transform: (api, ctx) => {
-    const name = String(ctx.options.package ?? "models");
+    const name = typeof ctx.options.package === "string" ? ctx.options.package : "models";
     const version = ctx.options["all-versions"] as string | undefined;
     return transformToGo(
       ctx.program,
       api,
       versionedPackage(name, version),
-      versionedModule(String(ctx.options.module ?? ""), name, version),
+      versionedModule(typeof ctx.options.module === "string" ? ctx.options.module : "", name, version),
       resolveGoOptions(ctx.options, ctx.features),
     );
   },
   format: (path, content) => {
-    const normalized = content.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+    const normalized = `${content
+      .replaceAll(/[ \t]+$/gm, "")
+      .replaceAll(/\n{3,}/g, "\n\n")
+      .trim()}\n`;
     return path.endsWith(".go") ? gofmt(path, pruneImports(normalized)) : normalized;
   },
 };
@@ -36,7 +51,7 @@ export const goLanguage: LanguageModule<GoIR> = {
 export function pruneImports(source: string): string {
   const match = /^import \(\n([\s\S]*?)\n\)\n/m.exec(source);
   if (!match) return source;
-  const body = source.slice(match.index + match[0].length).replace(/`[^`]*`|"(?:[^"\\\n]|\\.)*"|\/\/[^\n]*/g, "");
+  const body = source.slice(match.index + match[0].length).replaceAll(/`[^`]*`|"(?:[^"\\\n]|\\.)*"|\/\/[^\n]*/g, "");
   const kept = match[1].split("\n").filter((line) => {
     const spec = /^\s*(?:([A-Za-z_][A-Za-z0-9_]*|_|\.)\s+)?"([^"]+)"\s*$/.exec(line);
     if (!spec) return true;
@@ -62,7 +77,8 @@ function gofmt(path: string, source: string): string {
     return execFileSync("gofmt", { input: source, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
   } catch (error) {
     const failure = error as NodeJS.ErrnoException & { stderr?: string };
-    if (failure.code === "ENOENT") throw new Error("gofmt was not found on PATH; the Go emitter requires a Go toolchain.", { cause: error });
+    if (failure.code === "ENOENT")
+      throw new Error("gofmt was not found on PATH; the Go emitter requires a Go toolchain.", { cause: error });
     throw new Error(`gofmt rejected generated ${path}:\n${failure.stderr ?? failure.message}`, { cause: error });
   }
 }

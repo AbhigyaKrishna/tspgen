@@ -11,7 +11,6 @@ import {
   isNullType,
   isRecordModelType,
   isTemplateDeclaration,
-  isTemplateInstance,
   navigateTypesInNamespace,
   NoTarget,
   resolveEncodedName,
@@ -28,13 +27,25 @@ import {
   type Union,
   type UnionVariant,
 } from "@typespec/compiler";
-import { createMetadataInfo, getHttpPart, getVisibilitySuffix, HttpVisibilityProvider, isBody, isBodyRoot, isMetadata, isOrExtendsHttpFile, resolveRequestVisibility, Visibility, type HttpVerb } from "@typespec/http";
+import {
+  createMetadataInfo,
+  getHttpPart,
+  getVisibilitySuffix,
+  HttpVisibilityProvider,
+  isBody,
+  isBodyRoot,
+  isMetadata,
+  isOrExtendsHttpFile,
+  resolveRequestVisibility,
+  Visibility,
+  type HttpVerb,
+} from "@typespec/http";
 import { reportDiagnostic } from "../lib.js";
 import { pascal } from "../naming.js";
 import { collectConstraints, propertyConstraints } from "./constraints.js";
 import { collectDecorators, namespaceDecoratorsField } from "./decorators.js";
-import { docInfo } from "./docs.js";
 import { collectDefault } from "./defaults.js";
+import { docInfo } from "./docs.js";
 import { EncodingResolver } from "./encodings.js";
 import { GenericAnalyzer } from "./generics.js";
 import { isEventsUnion, type SseLibraries } from "./sse.js";
@@ -55,9 +66,20 @@ import {
   templateArgTypes,
   typeId,
 } from "./type-helpers.js";
-import type { ConstraintsIR, CustomScalarIR, EnumIR, EventIR, ModelIR, PartIR, PropertyIR, TypeIR, TypeRef, UnionIR } from "./types.js";
-import { xmlInfo, xmlProperty, type XmlLibrary } from "./xml.js";
+import type {
+  ConstraintsIR,
+  CustomScalarIR,
+  EnumIR,
+  EventIR,
+  ModelIR,
+  PartIR,
+  PropertyIR,
+  TypeIR,
+  TypeRef,
+  UnionIR,
+} from "./types.js";
 import type { ResolvedService } from "./versioning.js";
+import { xmlInfo, xmlProperty, type XmlLibrary } from "./xml.js";
 
 export { hasParts, isBytes, isPartType, splitNamespace };
 
@@ -93,7 +115,10 @@ export class TypeCollector {
   private get ids(): Map<Type, string> {
     const visibility = this.options.payloadVisibility ? this.visibility : Visibility.Read;
     let ids = this.idMaps.get(visibility);
-    if (!ids) this.idMaps.set(visibility, ids = new Map());
+    if (!ids) {
+      ids = new Map<Type, string>();
+      this.idMaps.set(visibility, ids);
+    }
     return ids;
   }
 
@@ -152,9 +177,19 @@ export class TypeCollector {
     if (!this.options.payloadVisibility) return build();
     const filter = getReturnTypeVisibilityFilter(this.program, operation, HttpVisibilityProvider());
     const lifecycle = getLifecycleVisibilityEnum(this.program);
-    const flags: Record<string, Visibility> = { Read: Visibility.Read, Create: Visibility.Create, Update: Visibility.Update, Delete: Visibility.Delete, Query: Visibility.Query };
-    const visibility = filter.any ? [...filter.any].reduce((result, member) =>
-      member.enum === lifecycle ? result | (flags[member.name] ?? Visibility.None) : result, Visibility.None) : Visibility.All;
+    const flags: Record<string, Visibility> = {
+      Read: Visibility.Read,
+      Create: Visibility.Create,
+      Update: Visibility.Update,
+      Delete: Visibility.Delete,
+      Query: Visibility.Query,
+    };
+    const visibility: Visibility = filter.any
+      ? [...filter.any].reduce<Visibility>(
+          (result, member) => (member.enum === lifecycle ? result | (flags[member.name] ?? Visibility.None) : result),
+          Visibility.None,
+        )
+      : Visibility.All;
     return this.withVisibility(visibility, build);
   }
 
@@ -173,31 +208,58 @@ export class TypeCollector {
     return getVisibilitySuffix(this.visibility, Visibility.Read) + (this.visibility & Visibility.Patch ? "Patch" : "");
   }
 
-  get exactLiterals(): boolean { return this.options.exactLiterals === true; }
-  get fileResponses(): boolean { return this.options.fileResponses === true; }
-  get multipartResponses(): boolean { return this.options.multipartResponses === true; }
-  get jsonLines(): boolean { return this.options.jsonLines === true; }
-  get streamingResponses(): boolean { return this.options.streamingResponses === true; }
-  get rawStreams(): boolean { return this.options.rawStreams === true; }
-  get uniqueGroups(): boolean { return this.options.uniqueGroups === true; }
-  get wireEncodings(): boolean { return this.options.wireEncodings === true; }
+  get exactLiterals(): boolean {
+    return this.options.exactLiterals === true;
+  }
+  get fileResponses(): boolean {
+    return this.options.fileResponses === true;
+  }
+  get multipartResponses(): boolean {
+    return this.options.multipartResponses === true;
+  }
+  get jsonLines(): boolean {
+    return this.options.jsonLines === true;
+  }
+  get streamingResponses(): boolean {
+    return this.options.streamingResponses === true;
+  }
+  get rawStreams(): boolean {
+    return this.options.rawStreams === true;
+  }
+  get uniqueGroups(): boolean {
+    return this.options.uniqueGroups === true;
+  }
+  get wireEncodings(): boolean {
+    return this.options.wireEncodings === true;
+  }
   /** Whether a property, or a scalar along its type's base chain, has an `@encode`. */
   declaresEncoding(prop: ModelProperty): boolean {
     if (getEncode(this.program, prop)) return true;
     const scalar = constrainedScalar(prop.type);
     return scalar !== undefined && scalarChain(scalar).some((s) => getEncode(this.program, s) !== undefined);
   }
-  get tuples(): boolean { return this.options.tuples === true; }
+  get tuples(): boolean {
+    return this.options.tuples === true;
+  }
 
   multipartRef(operation: string, hint: string, parts: PartIR[]): TypeRef {
     const id = `$multipart.${operation}`;
-    if (!this.types.has(id)) this.types.set(id, {
-      kind: "model", id, name: hint, namespace: [], decorators: {}, multipart: true,
-      properties: parts.map((part) => ({
-        name: part.property, wireName: part.property, decorators: {}, optional: part.optional,
-        type: part.multi ? { kind: "array", of: part.type } : part.type,
-      })),
-    });
+    if (!this.types.has(id))
+      this.types.set(id, {
+        kind: "model",
+        id,
+        name: hint,
+        namespace: [],
+        decorators: {},
+        multipart: true,
+        properties: parts.map((part) => ({
+          name: part.property,
+          wireName: part.property,
+          decorators: {},
+          optional: part.optional,
+          type: part.multi ? { kind: "array", of: part.type } : part.type,
+        })),
+      });
     return { kind: "named", id };
   }
 
@@ -206,18 +268,27 @@ export class TypeCollector {
     const suffix = this.visibilitySuffix(type);
     const id = `$jsonl.${typeId(type)}${suffix ? `#${this.visibility}` : ""}`;
     if (this.types.has(id)) return { kind: "named", id };
-    const union: UnionIR = { kind: "union", id, name: pascal(hint) + suffix, namespace: [], decorators: {}, variants: [], jsonLines: true };
+    const union: UnionIR = {
+      kind: "union",
+      id,
+      name: pascal(hint) + suffix,
+      namespace: [],
+      decorators: {},
+      variants: [],
+      jsonLines: true,
+    };
     this.types.set(id, union);
     union.variants = [...type.variants.values()].map((variant, index) => ({
       ...(typeof variant.name === "string" ? { name: variant.name } : {}),
       type: this.ref(variant.type, `${hint}Variant${index + 1}`),
     }));
     const [discriminated] = getDiscriminatedUnion(this.program, type);
-    if (discriminated) union.discriminator = {
-      property: discriminated.options.discriminatorPropertyName,
-      envelope: discriminated.options.envelope,
-      envelopeProperty: discriminated.options.envelopePropertyName,
-    };
+    if (discriminated)
+      union.discriminator = {
+        property: discriminated.options.discriminatorPropertyName,
+        envelope: discriminated.options.envelope,
+        envelopeProperty: discriminated.options.envelopePropertyName,
+      };
     return { kind: "named", id };
   }
 
@@ -251,12 +322,12 @@ export class TypeCollector {
   }
 
   getTypes(): TypeIR[] {
-    return [...this.types.values()].sort((a, b) => a.id.localeCompare(b.id));
+    return [...this.types.values()].toSorted((a, b) => a.id.localeCompare(b.id));
   }
 
   /** Every distinct custom scalar referenced so far (see `customScalars`), one entry per `Scalar`. */
   getCustomScalars(): CustomScalarIR[] {
-    return [...this.customScalars.values()].sort((a, b) => a.id.localeCompare(b.id));
+    return [...this.customScalars.values()].toSorted((a, b) => a.id.localeCompare(b.id));
   }
 
   /**
@@ -303,7 +374,8 @@ export class TypeCollector {
       },
       union: (u) => {
         // An @events union is generated only when a stream (or a JSON use) refers to it.
-        if (u.name && !isTemplateDeclaration(u) && !isEventsUnion(this.program, u, this.options.sse)) this.unionRef(u, u.name);
+        if (u.name && !isTemplateDeclaration(u) && !isEventsUnion(this.program, u, this.options.sse))
+          this.unionRef(u, u.name);
       },
     });
   }
@@ -328,8 +400,13 @@ export class TypeCollector {
       case "Boolean":
         return { kind: "literal", value: type.value };
       case "Number":
-        return { kind: "literal", value: type.value, ...(this.options.exactLiterals && type.numericValue.asNumber() === null
-          ? { numericText: type.numericValue.asBigInt()?.toString() ?? type.numericValue.toString() } : {}) };
+        return {
+          kind: "literal",
+          value: type.value,
+          ...(this.options.exactLiterals && type.numericValue.asNumber() === null
+            ? { numericText: type.numericValue.asBigInt()?.toString() ?? type.numericValue.toString() }
+            : {}),
+        };
       case "Intrinsic":
         if (isNullType(type)) return { kind: "literal", value: null };
         if (type.name === "unknown") return UNKNOWN;
@@ -338,6 +415,18 @@ export class TypeCollector {
         return { kind: "typeParam", name: (type.node as { id: { sv: string } }).id.sv };
       case "Tuple":
         if (this.options.tuples) return this.tupleRef(type, hint);
+        break;
+      case "Decorator":
+      case "FunctionParameter":
+      case "FunctionType":
+      case "Interface":
+      case "Namespace":
+      case "Operation":
+      case "ScalarConstructor":
+      case "StringTemplate":
+      case "StringTemplateSpan":
+      case "TemplateParameterAccess":
+        break;
     }
     reportDiagnostic(this.program, { code: "unsupported-type", format: { kind: type.kind }, target: type ?? NoTarget });
     return UNKNOWN;
@@ -353,8 +442,11 @@ export class TypeCollector {
       const tuple: ModelIR = { kind: "model", id, name, namespace: [], decorators: {}, properties: [], tuple: true };
       this.types.set(id, tuple);
       tuple.properties = type.values.map((value, index) => ({
-        name: `item${index + 1}`, wireName: `item${index + 1}`, optional: false,
-        type: this.ref(value, `${name}Item${index + 1}`), decorators: {},
+        name: `item${index + 1}`,
+        wireName: `item${index + 1}`,
+        optional: false,
+        type: this.ref(value, `${name}Item${index + 1}`),
+        decorators: {},
       }));
     }
     return { kind: "named", id };
@@ -413,7 +505,7 @@ export class TypeCollector {
     const part = getHttpPart(this.program, model);
     if (part) {
       // A part declared with an envelope (`HttpPart<{ @header contentType: …; @body value: T }>`) carries T.
-      const value = (part.type.kind === "Model" && this.envelopeBody(part.type)) || part.type;
+      const value = (part.type.kind === "Model" ? this.envelopeBody(part.type) : undefined) ?? part.type;
       return isBytes(value) ? FILE : this.ref(value, hint);
     }
     if (isArrayModelType(model)) return { kind: "array", of: this.collectionRef(model.indexer.value, `${hint}Item`) };
@@ -442,7 +534,9 @@ export class TypeCollector {
   private stdCollectionArgs(model: Model): Type[] {
     if ((model.name !== "Array" && model.name !== "Record") || !model.namespace) return [];
     if (getNamespaceFullName(model.namespace) !== "TypeSpec") return [];
-    return (model.templateMapper?.args ?? []).filter((a): a is Type => (a as { entityKind?: string }).entityKind === "Type");
+    return (model.templateMapper?.args ?? []).filter(
+      (a): a is Type => (a as { entityKind?: string }).entityKind === "Type",
+    );
   }
 
   /** `Page<Pet>` → the generic `Page` (collected once) with args [Pet], when the template can be generic. */
@@ -473,7 +567,8 @@ export class TypeCollector {
 
   private scalarRef(scalar: Scalar): TypeRef {
     const name = stdScalarName(scalar, this.options.wireEncodings);
-    if (isStdScalar(scalar) && !(this.options.wireEncodings && scalar.name === "unixTimestamp32")) return { kind: "scalar", name };
+    if (isStdScalar(scalar) && !(this.options.wireEncodings && scalar.name === "unixTimestamp32"))
+      return { kind: "scalar", name };
     // The nearest @encode along the user scalar chain (starting at this scalar itself) applies.
     const encoding = this.nearestEncoding(scalar, name);
     let wireEncoding;
@@ -573,7 +668,7 @@ export class TypeCollector {
       ...namespaceDecoratorsField(model),
       properties: [],
     };
-    if (isTemplateDeclaration(model)) ir.typeParameters = model.node!.templateParameters.map((p) => p.id.sv);
+    if (isTemplateDeclaration(model)) ir.typeParameters = model.node.templateParameters.map((p) => p.id.sv);
     if (hasParts(this.program, model)) ir.multipart = true;
     if (this.describeXml) ir.xml = xmlInfo(this.program, this.options.xmlLibrary, model);
     this.types.set(id, ir);
@@ -581,7 +676,12 @@ export class TypeCollector {
       const stateProp = state?.properties.get(prop.name) ?? prop;
       // A `never` property does not exist.
       if (prop.type.kind === "Intrinsic" && prop.type.name === "never") continue;
-      if (this.options.payloadVisibility ? !this.metadata.isPayloadProperty(stateProp, this.visibility) : isMetadata(this.program, stateProp)) continue;
+      if (
+        this.options.payloadVisibility
+          ? !this.metadata.isPayloadProperty(stateProp, this.visibility)
+          : isMetadata(this.program, stateProp)
+      )
+        continue;
       ir.properties.push(this.property(prop, name, stateProp));
     }
     if (model.baseModel) ir.baseId = this.collectModel(model.baseModel, `${name}Base`);
@@ -615,7 +715,12 @@ export class TypeCollector {
           if (values.length > 0) {
             const id = this.collectModel(derived, derived.name);
             for (const value of values) {
-              Object.defineProperty(mapping, String(value), { value: id, enumerable: true, writable: true, configurable: true });
+              Object.defineProperty(mapping, String(value), {
+                value: id,
+                enumerable: true,
+                writable: true,
+                configurable: true,
+              });
             }
           }
         }
@@ -641,8 +746,10 @@ export class TypeCollector {
       ? collectConstraints(this.program, [state], this.options.exactLiterals === true)
       : this.constraints(state);
     if (constraints) ir.constraints = constraints;
-    if (state.defaultValue) ir.default = this.options.exactLiterals ? collectDefault(this.program, state.defaultValue, state.type)
-      : serializeValueAsJson(this.program, state.defaultValue, state.type);
+    if (state.defaultValue)
+      ir.default = this.options.exactLiterals
+        ? collectDefault(this.program, state.defaultValue, state.type)
+        : serializeValueAsJson(this.program, state.defaultValue, state.type);
     return ir;
   }
 
@@ -671,9 +778,11 @@ export class TypeCollector {
       members: [...e.members.values()].map((member) => {
         const numericText = this.enumNumericText(member);
         return {
-          name: member.name, value: member.value ?? member.name,
+          name: member.name,
+          value: member.value ?? member.name,
           ...(numericText ? { numericText } : {}),
-          ...docInfo(this.program, member), decorators: collectDecorators(member),
+          ...docInfo(this.program, member),
+          decorators: collectDecorators(member),
         };
       }),
     };
@@ -693,7 +802,8 @@ export class TypeCollector {
   }
 
   private unionRef(union: Union, hint: string): TypeRef {
-    if (isEventsUnion(this.program, union, this.options.sse)) return { kind: "named", id: this.collectEvents(union, hint) };
+    if (isEventsUnion(this.program, union, this.options.sse))
+      return { kind: "named", id: this.collectEvents(union, hint) };
     const variants = [...union.variants.values()];
     const nonNull = variants.filter((v) => !isNullType(v.type));
     const single = !union.name && nonNull.length === 1;
@@ -725,10 +835,13 @@ export class TypeCollector {
     const isDiscriminated = getDiscriminatedUnion(this.program, union)[0] !== undefined;
     ir.variants = variants.map((v) => {
       const variantName = typeof v.name === "string" ? v.name : undefined;
-      const hint = `${name}${variantName ? pascal(variantName) : "Variant"}`;
+      const variantHint = `${name}${variantName ? pascal(variantName) : "Variant"}`;
       return {
         ...(variantName ? { name: variantName } : {}),
-        type: isDiscriminated && v.type.kind === "Model" ? this.modelRef(v.type, hint, false) : this.ref(v.type, hint),
+        type:
+          isDiscriminated && v.type.kind === "Model"
+            ? this.modelRef(v.type, variantHint, false)
+            : this.ref(v.type, variantHint),
         ...docInfo(this.program, v),
         ...(this.options.exactLiterals ? { decorators: collectDecorators(v) } : {}),
       };
@@ -773,8 +886,14 @@ export class TypeCollector {
       const variantName = typeof variant.name === "string" ? variant.name : undefined;
       const payload = this.ref(definition.payloadType, `${name}${pascal(variantName ?? "Message")}`);
       const { docs } = docInfo(this.program, variant);
-      ir.variants.push({ ...(variantName ? { name: variantName } : {}), type: payload, ...(docs ? { docs } : {}),
-        ...(this.options.exactLiterals ? { ...docInfo(this.program, variant), decorators: collectDecorators(variant) } : {}) });
+      ir.variants.push({
+        ...(variantName ? { name: variantName } : {}),
+        type: payload,
+        ...(docs ? { docs } : {}),
+        ...(this.options.exactLiterals
+          ? { ...docInfo(this.program, variant), decorators: collectDecorators(variant) }
+          : {}),
+      });
       const event: EventIR = {
         name: definition.eventType ?? "message",
         payload,

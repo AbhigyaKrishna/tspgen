@@ -1,13 +1,14 @@
-import { SWAGGER_UI } from "@abhigyakrishna/tspgen-core";
 import { posix } from "node:path";
+import { SWAGGER_UI } from "@abhigyakrishna/tspgen-core";
 import type { GoServerOptions } from "../options.js";
 import type { GoIR } from "../transform.js";
 import type { GoServerRoute } from "./routes.js";
 import type { GoServerTransport } from "./transport.js";
 
-const escapeHTML = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+const escapeHTML = (value: string) => value.replaceAll(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 /** A JavaScript string literal safe inside a script element. */
-const scriptString = (value: string) => JSON.stringify(value).replace(/[<>&]/g, (char) => `\\x${char.charCodeAt(0).toString(16)}`);
+const scriptString = (value: string) =>
+  JSON.stringify(value).replaceAll(/[<>&]/g, (char) => `\\x${char.charCodeAt(0).toString(16)}`);
 
 export interface ServerDocs {
   docsRoute: string;
@@ -19,7 +20,12 @@ export interface ServerDocs {
 }
 
 /** `features.swagger-ui`: the documentation routes, checked against the API's. */
-export function serverDocs(options: GoServerOptions, ir: GoIR, routes: GoServerRoute[], transport: GoServerTransport): ServerDocs {
+export function serverDocs(
+  options: GoServerOptions,
+  ir: GoIR,
+  routes: GoServerRoute[],
+  transport: GoServerTransport,
+): ServerDocs {
   const path = options["openapi-path"];
   if (!path) throw new Error("features.swagger-ui needs the openapi-path option (a file path or URL).");
   const docsRoute = options["docs-route"] ?? "/docs";
@@ -27,8 +33,13 @@ export function serverDocs(options: GoServerOptions, ir: GoIR, routes: GoServerR
   if (docsRoute === openapiRoute) throw new Error("docs-route and openapi-route must differ.");
   for (const route of [docsRoute, openapiRoute]) {
     const candidate = { op: { verb: "GET" }, path: route } as GoServerRoute;
-    const conflict = routes.find((item) => item.op.verb === "GET" && (item.path === route || transport.conflicts?.(item, candidate)));
-    if (conflict) throw new Error(`The swagger-ui route ${route} conflicts with ${conflict.op.id} (${conflict.path}); set docs-route and openapi-route.`);
+    const conflict = routes.find(
+      (item) => item.op.verb === "GET" && (item.path === route || transport.conflicts?.(item, candidate)),
+    );
+    if (conflict)
+      throw new Error(
+        `The swagger-ui route ${route} conflicts with ${conflict.op.id} (${conflict.path}); set docs-route and openapi-route.`,
+      );
   }
   const title = escapeHTML(ir.api.services[0]?.title ?? ir.api.services[0]?.name ?? "API");
   // Relative to the page, so that a mounted prefix applies to both.
@@ -50,5 +61,11 @@ export function serverDocs(options: GoServerOptions, ir: GoIR, routes: GoServerR
     "</html>",
     "",
   ].join("\n");
-  return { docsRoute, openapiRoute, page: JSON.stringify(page), path: JSON.stringify(path), url: /^https?:\/\//i.test(path) };
+  return {
+    docsRoute,
+    openapiRoute,
+    page: JSON.stringify(page),
+    path: JSON.stringify(path),
+    url: /^https?:\/\//i.test(path),
+  };
 }

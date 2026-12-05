@@ -1,6 +1,6 @@
-import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
+import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { transformToKotlin, type KotlinIR, type KtDecl } from "../src/transform/index.js";
 import { Tester } from "./tester.js";
 
@@ -179,8 +179,12 @@ describe("transformToKotlin", () => {
       ["pageSize", "page-size", "query", "Int?"],
       ["trace", "x-trace", "header", "String?"],
     ]);
-    expect(getPet.responses).toMatchObject([{ statusCodes: 200, body: { text: "Pet" }, contentType: "application/json" }]);
+    expect(getPet.responses).toMatchObject([
+      { statusCodes: 200, body: { text: "Pet" }, contentType: "application/json" },
+    ]);
     expect(create.body).toMatchObject({ name: "body", type: { text: "Pet" }, contentType: "application/json" });
-    expect(create.responses[0].headers).toMatchObject([{ name: "location", wireName: "location", type: { text: "String" } }]);
+    expect(create.responses[0].headers).toMatchObject([
+      { name: "location", wireName: "location", type: { text: "String" } },
+    ]);
   });
 });

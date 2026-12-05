@@ -2,8 +2,14 @@
   "name": "@abhigyakrishna/tspgen-go",
   "version": "0.6.0",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/AbhigyaKrishna/tspgen.git", "directory": "packages/go" },
-  "publishConfig": { "registry": "https://npm.pkg.github.com" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AbhigyaKrishna/tspgen.git",
+    "directory": "packages/go"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -15,7 +21,11 @@
       "default": "./dist/index.js"
     }
   },
-  "files": ["dist", "lib", "templates"],
+  "files": [
+    "dist",
+    "lib",
+    "templates"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",

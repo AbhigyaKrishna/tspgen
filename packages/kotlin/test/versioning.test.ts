@@ -12,7 +12,7 @@ const VersionedTester = createTester(resolvePath(import.meta.dirname, ".."), {
 
 /** Pinned to the pre-0.3.2 model shapes: these tests are about version projection, not optional-field encoding. */
 function versioned(options: Record<string, unknown> = {}) {
-  const features = { ...LEGACY_FEATURES, ...((options.features as object) ?? {}) };
+  const features = { ...LEGACY_FEATURES, ...(options.features as object | undefined) };
   return VersionedTester.emit("@abhigyakrishna/tspgen-kotlin", { package: "com.acme", ...options, features });
 }
 
@@ -33,7 +33,11 @@ const spec = `
 describe("versioning", () => {
   it("emits the latest version and its API_VERSION constant", async () => {
     const { outputs } = await versioned().compile(spec);
-    expect(Object.keys(outputs).filter((f) => f.endsWith(".kt")).sort()).toEqual([
+    expect(
+      Object.keys(outputs)
+        .filter((f) => f.endsWith(".kt"))
+        .toSorted(),
+    ).toEqual([
       "models/com/acme/models/ApiVersionConstants.kt",
       "models/com/acme/models/Pet.kt",
       "models/com/acme/models/Toy.kt",
@@ -76,7 +80,9 @@ const val API_VERSION: String = "2024-06-01"
   it("emits the version chosen by the version option", async () => {
     const { outputs } = await versioned({ version: "v1" }).compile(spec);
     expect(outputs["models/com/acme/models/Toy.kt"]).toBeUndefined();
-    expect(outputs["models/com/acme/models/ApiVersionConstants.kt"]).toContain(`const val API_VERSION: String = "2024-01-01"`);
+    expect(outputs["models/com/acme/models/ApiVersionConstants.kt"]).toContain(
+      `const val API_VERSION: String = "2024-01-01"`,
+    );
     expect(outputs["models/com/acme/models/Pet.kt"]).toContain(`data class Pet(
     val id: Long,
     val title: String,
@@ -107,8 +113,14 @@ const val API_VERSION: String = "2024-06-01"
 
 describe("version: all", () => {
   it("ends every package with the version", async () => {
-    const { outputs } = await versioned({ version: "all", features: { "package-files": true }, "package-name": "com.acme:pets" }).compile(
-      spec.replace("namespace PetStore;", "namespace PetStore; op list(): Pet;").replace("model Toy", '@Kotlin.packageName("org.toys") model Toy'),
+    const { outputs } = await versioned({
+      version: "all",
+      features: { "package-files": true },
+      "package-name": "com.acme:pets",
+    }).compile(
+      spec
+        .replace("namespace PetStore;", "namespace PetStore; op list(): Pet;")
+        .replace("model Toy", '@Kotlin.packageName("org.toys") model Toy'),
     );
     expect(outputs["v1/models/com/acme/v1/models/Pet.kt"]).toContain("package com.acme.v1.models\n");
     expect(outputs["v2/models/com/acme/v2/models/Pet.kt"]).toContain("package com.acme.v2.models\n");
@@ -118,7 +130,12 @@ describe("version: all", () => {
 });
 
 describe("versionSegment", () => {
-  it.each([["v1", "v1"], ["2024-01-01", "v2024_01_01"], ["V1.0", "v1_0"], ["preview", "vpreview"]])("%s", (version, segment) => {
+  it.each([
+    ["v1", "v1"],
+    ["2024-01-01", "v2024_01_01"],
+    ["V1.0", "v1_0"],
+    ["preview", "vpreview"],
+  ])("%s", (version, segment) => {
     expect(versionSegment(version)).toBe(segment);
   });
 });

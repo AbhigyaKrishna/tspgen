@@ -6,10 +6,17 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import expressApp from "express";
 import { afterAll, describe, expect, it } from "vitest";
-import WebSocket from "ws";
+import { type RawData, WebSocket } from "ws";
 import { compareRoutes } from "../src/paths.js";
 import { express, streamExpress, versionedExpress } from "./tester.js";
 import { typecheck } from "./typecheck.js";
+
+const rawText = (d: RawData): string =>
+  Buffer.isBuffer(d)
+    ? d.toString("utf8")
+    : Array.isArray(d)
+      ? Buffer.concat(d).toString("utf8")
+      : Buffer.from(d).toString("utf8");
 
 const dirs: string[] = [];
 const servers: Server[] = [];
@@ -90,8 +97,10 @@ describe("Express server audit regression tests", () => {
           return { count };
         },
         multi: ({ body }: { body: { items: string[] } }) => ({ count: body.items.length }),
-        bundle: () => ({ file: new File([new Uint8Array([1, 2])], "bad\r\nInjected: yes\0.txt", { type: "text/plain" }) }),
-        sse: async function* () {
+        bundle: () => ({
+          file: new File([new Uint8Array([1, 2])], "bad\r\nInjected: yes\0.txt", { type: "text/plain" }),
+        }),
+        async *sse() {
           yield { event: "ok\r\nevent: forged\ndata: evil", data: "hello" };
         },
         rawText: async ({ body }: { body: AsyncIterable<string> }) => {
@@ -118,7 +127,8 @@ describe("Express server audit regression tests", () => {
       mod.createAuditRouter(handlers, {
         auth: {
           ApiKeyAuth: (key: string) => key === "good-key",
-          BasicAuth: ({ username, password }: { username: string; password: string }) => username === "u" && password === "p",
+          BasicAuth: ({ username, password }: { username: string; password: string }) =>
+            username === "u" && password === "p",
         },
       }),
     );
@@ -126,16 +136,25 @@ describe("Express server audit regression tests", () => {
     mod.attachAuditWebSockets(server, handlers);
 
     // Sec 4.11: Structured JSON param containing Date codec validates constraints AND decodes Date
-    const badFilter = await fetch(`${base}/a/filter?f=${encodeURIComponent(JSON.stringify({ tag: "x", since: "2024-01-01T00:00:00.000Z" }))}`);
+    const badFilter = await fetch(
+      `${base}/a/filter?f=${encodeURIComponent(JSON.stringify({ tag: "x", since: "2024-01-01T00:00:00.000Z" }))}`,
+    );
     expect(badFilter.status).toBe(400);
-    const badDateFilter = await fetch(`${base}/a/filter?f=${encodeURIComponent(JSON.stringify({ tag: "ok", since: "not-a-date" }))}`);
+    const badDateFilter = await fetch(
+      `${base}/a/filter?f=${encodeURIComponent(JSON.stringify({ tag: "ok", since: "not-a-date" }))}`,
+    );
     expect(badDateFilter.status).toBe(400);
-    const okFilter = await fetch(`${base}/a/filter?f=${encodeURIComponent(JSON.stringify({ tag: "ok", since: "2024-01-01T00:00:00.000Z" }))}`);
+    const okFilter = await fetch(
+      `${base}/a/filter?f=${encodeURIComponent(JSON.stringify({ tag: "ok", since: "2024-01-01T00:00:00.000Z" }))}`,
+    );
     expect(okFilter.status).toBe(200);
     expect(await okFilter.json()).toEqual({ tag: "ok", isDate: true });
 
     // Sec 4.11: Date[] preserves @minItems/@maxItems constraints
-    expect((await fetch(`${base}/a/dates?ds=2024-01-01T00:00:00.000Z,2024-01-02T00:00:00.000Z,2024-01-03T00:00:00.000Z`)).status).toBe(400);
+    expect(
+      (await fetch(`${base}/a/dates?ds=2024-01-01T00:00:00.000Z,2024-01-02T00:00:00.000Z,2024-01-03T00:00:00.000Z`))
+        .status,
+    ).toBe(400);
     expect((await fetch(`${base}/a/dates?ds=2024-01-01T00:00:00.000Z`)).status).toBe(200);
 
     // Bug 4.10: Date[] with unixTimestamp decodes unix timestamps
@@ -171,7 +190,7 @@ describe("Express server audit regression tests", () => {
     });
     expect(emptyBoundary.status).toBe(400);
 
-    const manyParts = "--b\r\n\r\n".repeat(10_005) + "--b--\r\n";
+    const manyParts = `${"--b\r\n\r\n".repeat(10_005)}--b--\r\n`;
     const tooMany = await fetch(`${base}/a/multi`, {
       method: "POST",
       headers: { "content-type": "multipart/form-data; boundary=b" },
@@ -182,13 +201,13 @@ describe("Express server audit regression tests", () => {
     // Sec 4.12: compound [ApiKey, Basic] | NoAuth rejects invalid Basic even when ApiKey is absent
     expect((await fetch(`${base}/a/compound`)).status).toBe(200);
     const badCompound = await fetch(`${base}/a/compound`, {
-      headers: { authorization: "Basic " + Buffer.from("u:wrong").toString("base64") },
+      headers: { authorization: `Basic ${Buffer.from("u:wrong").toString("base64")}` },
     });
     expect(badCompound.status).toBe(401);
     const goodCompound = await fetch(`${base}/a/compound`, {
       headers: {
         "x-key": "good-key",
-        authorization: "Basic " + Buffer.from("u:p").toString("base64"),
+        authorization: `Basic ${Buffer.from("u:p").toString("base64")}`,
       },
     });
     expect(goodCompound.status).toBe(200);
@@ -217,18 +236,18 @@ describe("Express server audit regression tests", () => {
       yield Buffer.from("a".repeat(200));
     }
     await expect(async () => {
-      for await (const _ of mod.jsonLinesBody(hugeChunk() as never, undefined, 100)) {
+      for await (const _ of mod.jsonLinesBody(hugeChunk(), undefined, 100)) {
         // should throw
       }
     }).rejects.toMatchObject({ status: 413 });
 
     // Bug 4.9 & Bug 4.10: WebSocket routes sorted (/ws/special wins over /ws/{id}) and single-var allows commas
     const wsSpecial = new WebSocket(`${wsBase}/ws/special`);
-    const specialMsg = await new Promise<string>((r) => wsSpecial.once("message", (d) => r(String(d))));
+    const specialMsg = await new Promise<string>((r) => wsSpecial.once("message", (d) => r(rawText(d))));
     expect(specialMsg).toBe("special");
 
     const wsComma = new WebSocket(`${wsBase}/ws/a,b`);
-    const commaMsg = await new Promise<string>((r) => wsComma.once("message", (d) => r(String(d))));
+    const commaMsg = await new Promise<string>((r) => wsComma.once("message", (d) => r(rawText(d))));
     expect(commaMsg).toBe("id:a,b");
 
     // Perf 4.1: stream() does not leak "close" listeners across backpressure drains
@@ -303,7 +322,9 @@ describe("Express server audit regression tests", () => {
   it("Sec 4.12 & Bug 4.9: WebSocket enforces apiVersion and compareRoutes ranks root optional wildcards after params", async () => {
     // Bug 4.9: compareRoutes ranks root optional groups properly
     expect(compareRoutes({ path: "/:id", groups: new Map() }, { path: "{/*path}", groups: new Map() })).toBeLessThan(0);
-    expect(compareRoutes({ path: "/special", groups: new Map() }, { path: "{/:id}", groups: new Map() })).toBeLessThan(0);
+    expect(compareRoutes({ path: "/special", groups: new Map() }, { path: "{/:id}", groups: new Map() })).toBeLessThan(
+      0,
+    );
 
     const spec = `
       @service @versioned(Versions) namespace V;
@@ -313,7 +334,9 @@ describe("Express server audit regression tests", () => {
         @get @route("/echo") echo(): { @statusCode status: 101 };
       }
     `;
-    const { outputs } = await versionedExpress({ "api-version": { in: "header", name: "x-api-version" } }).compile(spec);
+    const { outputs } = await versionedExpress({ "api-version": { in: "header", name: "x-api-version" } }).compile(
+      spec,
+    );
     expect(typecheck(outputs, { types: ["node"] })).toBe("");
     const root = writeOutputs(outputs);
     const mod = await import(pathToFileURL(join(root, "server/index.ts")).href);
@@ -338,7 +361,7 @@ describe("Express server audit regression tests", () => {
     // Valid api-version header -> upgrade succeeds
     const msg = await new Promise<string>((resolveMsg, rejectMsg) => {
       const ws = new WebSocket(`${wsBase}/ws/echo`, { headers: { "x-api-version": "2024-01-01" } });
-      ws.once("message", (d) => resolveMsg(String(d)));
+      ws.once("message", (d) => resolveMsg(rawText(d)));
       ws.once("error", rejectMsg);
     });
     expect(msg).toBe("ok");

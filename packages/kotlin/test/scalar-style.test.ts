@@ -52,7 +52,9 @@ value class PetId(val value: String) {
     expect(outputs[`${M}/Seen.kt`]).toContain("value class Seen(val value: Instant)");
     const pet = outputs[`${M}/Pet.kt`];
     expect(pet).toContain('    val id: PetId = PetId("abc"),\n');
-    expect(pet).toContain('if (!(alias == null || alias.value.length <= 10)) throw ModelCheckException("alias must be at most 10 characters")');
+    expect(pet).toContain(
+      'if (!(alias == null || alias.value.length <= 10)) throw ModelCheckException("alias must be at most 10 characters")',
+    );
     expect(pet).not.toContain("length >= 3");
     expect(pet).not.toContain("UseSerializers");
   });
@@ -106,7 +108,8 @@ value class PetId(val value: String) {
     val opt: Hits? = null,
 )`);
     const serializers = outputs[`${M}/ModelSerializers.kt`];
-    expect(serializers).toContain(`/** Writes \`Hits\` as its wrapped ULong, as a JSON string (\`@encode(string)\` on a use). */
+    expect(serializers)
+      .toContain(`/** Writes \`Hits\` as its wrapped ULong, as a JSON string (\`@encode(string)\` on a use). */
 object HitsAsStringSerializer : KSerializer<Hits> {
     private val delegate = ULongAsStringSerializer
 

@@ -1,8 +1,8 @@
 /** Convert an arbitrary identifier-ish string to PascalCase: "get pet_by-id" → "GetPetById". */
 export function pascal(value: string): string {
   return value
-    .replace(/(^|[^A-Za-z0-9]+)([A-Za-z0-9])/g, (_m, _sep, c: string) => c.toUpperCase())
-    .replace(/[^A-Za-z0-9]+$/g, "");
+    .replaceAll(/(^|[^A-Za-z0-9]+)([A-Za-z0-9])/g, (_m, _sep, c: string) => c.toUpperCase())
+    .replaceAll(/[^A-Za-z0-9]+$/g, "");
 }
 
 /** PascalCase type name; a leading digit gets a `T` prefix: "pet store" → "PetStore", "2fa" → "T2fa". */
@@ -20,10 +20,10 @@ export function camel(value: string): string {
 /** "PetStore" → "PET_STORE", "petStore v2" → "PET_STORE_V2". */
 export function constantCase(value: string): string {
   return value
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
-    .replace(/[^A-Za-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
+    .replaceAll(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replaceAll(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .replaceAll(/[^A-Za-z0-9]+/g, "_")
+    .replaceAll(/^_+|_+$/g, "")
     .toUpperCase();
 }
 
@@ -36,7 +36,9 @@ export interface ApiVersionConstant {
 }
 
 /** The version constants the language emitters generate: one per versioned service. */
-export function apiVersionConstants(api: { services: { id: string; name: string; version?: { value: string } }[] }): ApiVersionConstant[] {
+export function apiVersionConstants(api: {
+  services: { id: string; name: string; version?: { value: string } }[];
+}): ApiVersionConstant[] {
   const versioned = api.services.filter((s) => s.version);
   // Services with the same name in different namespaces are told apart by their full name.
   const prefix = (s: { id: string; name: string }) =>

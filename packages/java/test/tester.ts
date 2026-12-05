@@ -1,9 +1,15 @@
+import { resolve } from "node:path";
 import { resolvePath } from "@typespec/compiler";
 import { createTester } from "@typespec/compiler/testing";
-import { resolve } from "node:path";
 
 export const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@typespec/streams", "@typespec/versioning", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-java"],
+  libraries: [
+    "@typespec/http",
+    "@typespec/streams",
+    "@typespec/versioning",
+    "@abhigyakrishna/tspgen-core",
+    "@abhigyakrishna/tspgen-java",
+  ],
 })
   .importLibraries()
   .using("Http");

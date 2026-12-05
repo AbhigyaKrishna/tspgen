@@ -1,14 +1,14 @@
-import { selectApi, type SelectionOptions } from "../ir/selection.js";
 import type { Model, Program } from "@typespec/compiler";
 import { defaultHeaderText } from "../comments.js";
 import { coreFeatures, defineFeatures, emitterFeatures, type ResolvedFeatures } from "../features.js";
 import { buildApiIR } from "../ir/build.js";
 import { collectDecorators, enclosingNamespaceDecorators } from "../ir/decorators.js";
 import { checkMetaFeatures, declarationScopes, stripDocs } from "../ir/feature-meta.js";
+import { selectApi, type SelectionOptions } from "../ir/selection.js";
 import type { SseLibraries } from "../ir/sse.js";
 import type { ApiIR } from "../ir/types.js";
-import type { XmlLibrary } from "../ir/xml.js";
 import type { ResolvedService } from "../ir/versioning.js";
+import type { XmlLibrary } from "../ir/xml.js";
 import { resolveMeta } from "../meta.js";
 import type { TspGenPlugin } from "../plugins/plugin.js";
 import type { IrCapabilities, LanguageModule } from "../targets/target.js";
@@ -22,7 +22,7 @@ export function resolveRunFeatures<L>(
   language: LanguageModule<L>,
   plugins: readonly TspGenPlugin<L>[],
   configured: unknown,
-): ResolvedFeatures<string> | undefined {
+): ResolvedFeatures | undefined {
   return emitterFeatures(
     program,
     language.emitter ?? language.name,
@@ -38,7 +38,7 @@ export function resolveRunFeatures<L>(
  */
 export function buildFeaturedApiIR(
   program: Program,
-  features: ResolvedFeatures<string>,
+  features: ResolvedFeatures,
   language: string,
   capabilities: IrCapabilities,
   services: ResolvedService[],
@@ -46,20 +46,27 @@ export function buildFeaturedApiIR(
   selection: SelectionOptions = {},
   xmlLibrary?: XmlLibrary,
 ): ApiIR {
-  const api = selectApi(program, buildApiIR(program, {
-    ...capabilities,
-    payloadVisibility: capabilities.payloadVisibility === true && features.values["lifecycle-models"] === true,
-    rawStreams: capabilities.rawStreams === true && features.values["raw-streams"] === true,
-    generics: (declaration: Model) =>
-      features.at(
-        "generics",
-        resolveMeta(declarationScopes(collectDecorators(declaration), enclosingNamespaceDecorators(declaration)), language),
-        "model",
-      ),
-    services,
-    ...(sse ? { sse } : {}),
-    ...(xmlLibrary ? { xmlLibrary } : {}),
-  }), selection);
+  const api = selectApi(
+    program,
+    buildApiIR(program, {
+      ...capabilities,
+      payloadVisibility: capabilities.payloadVisibility === true && features.values["lifecycle-models"],
+      rawStreams: capabilities.rawStreams === true && features.values["raw-streams"],
+      generics: (declaration: Model) =>
+        features.at(
+          "generics",
+          resolveMeta(
+            declarationScopes(collectDecorators(declaration), enclosingNamespaceDecorators(declaration)),
+            language,
+          ),
+          "model",
+        ),
+      services,
+      ...(sse ? { sse } : {}),
+      ...(xmlLibrary ? { xmlLibrary } : {}),
+    }),
+    selection,
+  );
   checkMetaFeatures(program, api, features, language);
   stripDocs(api, features, language);
   return api;
@@ -71,11 +78,11 @@ export function buildFeaturedApiIR(
  * set; the emitter's default (`defaultHeaderText`) otherwise.
  */
 export function resolveHeaderText(
-  features: ResolvedFeatures<string>,
+  features: ResolvedFeatures,
   options: Record<string, unknown>,
   emitter: string,
 ): string {
-  if (features.values.header === false) return "";
+  if (!features.values.header) return "";
   const text = options["header-text"];
   return typeof text === "string" && text.trim() !== "" ? text : defaultHeaderText(emitter);
 }

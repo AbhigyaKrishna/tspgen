@@ -1,6 +1,6 @@
+import { resolve } from "node:path";
 import { resolvePath } from "@typespec/compiler";
 import { createTester } from "@typespec/compiler/testing";
-import { resolve } from "node:path";
 
 export const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
   libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-typescript"],
@@ -11,7 +11,10 @@ export const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
 export const TARGET = resolve(import.meta.dirname, "../dist/index.js");
 
 export function nextjs(targetOptions: Record<string, unknown> = {}, emitterOptions: Record<string, unknown> = {}) {
-  return Tester.emit("@abhigyakrishna/tspgen-typescript", { targets: [{ [TARGET]: targetOptions }], ...emitterOptions });
+  return Tester.emit("@abhigyakrishna/tspgen-typescript", {
+    targets: [{ [TARGET]: targetOptions }],
+    ...emitterOptions,
+  });
 }
 
 export const petSpec = `
@@ -45,18 +48,32 @@ export const SseTester = createTester(resolvePath(import.meta.dirname, ".."), {
   .using("Http", "SSE", "Events");
 
 export function sseNextjs(targetOptions: Record<string, unknown> = {}, emitterOptions: Record<string, unknown> = {}) {
-  return SseTester.emit("@abhigyakrishna/tspgen-typescript", { targets: [{ [TARGET]: targetOptions }], ...emitterOptions });
+  return SseTester.emit("@abhigyakrishna/tspgen-typescript", {
+    targets: [{ [TARGET]: targetOptions }],
+    ...emitterOptions,
+  });
 }
 
 /** Tester with the optional `@typespec/versioning` library. */
 export const VersionedTester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@typespec/versioning", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-typescript"],
+  libraries: [
+    "@typespec/http",
+    "@typespec/versioning",
+    "@abhigyakrishna/tspgen-core",
+    "@abhigyakrishna/tspgen-typescript",
+  ],
 })
   .importLibraries()
   .using("Http", "Versioning");
 
-export function versionedNextjs(targetOptions: Record<string, unknown> = {}, emitterOptions: Record<string, unknown> = {}) {
-  return VersionedTester.emit("@abhigyakrishna/tspgen-typescript", { targets: [{ [TARGET]: targetOptions }], ...emitterOptions });
+export function versionedNextjs(
+  targetOptions: Record<string, unknown> = {},
+  emitterOptions: Record<string, unknown> = {},
+) {
+  return VersionedTester.emit("@abhigyakrishna/tspgen-typescript", {
+    targets: [{ [TARGET]: targetOptions }],
+    ...emitterOptions,
+  });
 }
 
 /** A service using utcDateTime in bodies, query/path/header parameters, response headers and an error body. */

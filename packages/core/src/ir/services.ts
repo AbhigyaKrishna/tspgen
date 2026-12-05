@@ -23,16 +23,14 @@ import {
   type HttpOperationResponse,
   type HttpService,
 } from "@typespec/http";
-import { reportDiagnostic } from "../lib.js";
 import { isDefaultStatus, isFixedStatus } from "../http.js";
+import { reportDiagnostic } from "../lib.js";
 import { pascal } from "../naming.js";
 import { collectDecorators, enclosingNamespaceDecorators } from "./decorators.js";
 import { docInfo } from "./docs.js";
-import { declaresStream, isEventStream, streamElement, streamEvents, type SseLibraries } from "./sse.js";
 import { buildPaging } from "./paging.js";
-import { hasXmlBody } from "./xml.js";
+import { declaresStream, isEventStream, streamElement, streamEvents, type SseLibraries } from "./sse.js";
 import { hasParts, isBytes, splitNamespace, type TypeCollector } from "./type-collector.js";
-import type { ResolvedService } from "./versioning.js";
 import type {
   AuthIR,
   AuthRequirementIR,
@@ -46,6 +44,8 @@ import type {
   StatusCodes,
   TypeRef,
 } from "./types.js";
+import type { ResolvedService } from "./versioning.js";
+import { hasXmlBody } from "./xml.js";
 
 type BuiltOperation = [HttpOperation, OperationIR];
 
@@ -101,7 +101,8 @@ function buildService(
       });
       continue;
     }
-    const base = body?.bodyKind === "multipart" && body.type.kind === "Model" ? partsBase(program, body.type) : undefined;
+    const base =
+      body?.bodyKind === "multipart" && body.type.kind === "Model" ? partsBase(program, body.type) : undefined;
     if (base) {
       reportDiagnostic(program, {
         code: "unsupported-multipart-base",
@@ -147,11 +148,13 @@ function buildService(
     namespace: splitNamespace(fullName),
     ...docInfo(program, ns),
     // Decorators run bottom-up, so getServers lists the last @server first.
-    servers: [...(getServers(program, ns) ?? [])].reverse().map((s) => ({
+    servers: (getServers(program, ns) ?? []).toReversed().map((s) => ({
       url: s.url,
       ...(s.description ? { description: s.description } : {}),
       parameters: [...s.parameters.keys()],
-      ...(s.parameters.size > 0 ? { variables: [...s.parameters.values()].map((p) => serverVariable(program, p)) } : {}),
+      ...(s.parameters.size > 0
+        ? { variables: [...s.parameters.values()].map((p) => serverVariable(program, p)) }
+        : {}),
     })),
     auth: schemes.all(),
     ...(version ? { version } : {}),
@@ -167,7 +170,8 @@ function headerRef(collector: TypeCollector, location: string, prop: ModelProper
 
 function httpDate(ref: TypeRef): TypeRef {
   if (ref.kind === "nullable" || ref.kind === "array") return { ...ref, of: httpDate(ref.of) };
-  const date = ref.kind === "scalar" && !ref.wireEncoding && (ref.name === "utcDateTime" || ref.name === "offsetDateTime");
+  const date =
+    ref.kind === "scalar" && !ref.wireEncoding && (ref.name === "utcDateTime" || ref.name === "offsetDateTime");
   return date ? { ...ref, wireEncoding: { name: "rfc7231", type: "string" } } : ref;
 }
 
@@ -176,7 +180,9 @@ function serverVariable(program: Program, prop: ModelProperty): ServerVariableIR
   const values = stringValues(prop.type);
   return {
     name: prop.name,
-    ...(value !== undefined && value !== null && typeof value !== "object" ? { default: String(value) } : {}),
+    ...(typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+      ? { default: String(value) }
+      : {}),
     ...(values.length > 0 ? { values } : {}),
     ...docInfo(program, prop),
   };
@@ -184,22 +190,15 @@ function serverVariable(program: Program, prop: ModelProperty): ServerVariableIR
 
 /** The closed set of values of an enum, literal or union of literals; [] for an open type. */
 function stringValues(type: Type): string[] {
-  switch (type.kind) {
-    case "String":
-      return [type.value];
-    case "EnumMember":
-      return [String(type.value ?? type.name)];
-    case "Enum":
-      return [...type.members.values()].map((m) => String(m.value ?? m.name));
-    case "UnionVariant":
-      return stringValues(type.type);
-    case "Union": {
-      const values = [...type.variants.values()].map((v) => stringValues(v.type));
-      return values.some((v) => v.length === 0) ? [] : values.flat();
-    }
-    default:
-      return [];
+  if (type.kind === "String") return [type.value];
+  if (type.kind === "EnumMember") return [String(type.value ?? type.name)];
+  if (type.kind === "Enum") return [...type.members.values()].map((m) => String(m.value ?? m.name));
+  if (type.kind === "UnionVariant") return stringValues(type.type);
+  if (type.kind === "Union") {
+    const values = [...type.variants.values()].map((v) => stringValues(v.type));
+    return values.some((v) => v.length === 0) ? [] : values.flat();
   }
+  return [];
 }
 
 /**
@@ -217,7 +216,8 @@ function disambiguate(groups: OperationGroupIR[]): void {
     const depth = Math.max(...same.map((g) => outer(g).length));
     for (let n = 1; n <= depth; n++) {
       const names = same.map((g) => [...outer(g).slice(-n), name].map(pascal).join(""));
-      if (n < depth && (new Set(names).size < names.length || names.some((candidate) => others.has(candidate)))) continue;
+      if (n < depth && (new Set(names).size < names.length || names.some((candidate) => others.has(candidate))))
+        continue;
       same.forEach((g, i) => (g.name = names[i]));
       break;
     }
@@ -293,23 +293,28 @@ function buildOperation(
   const base = pascal(opName);
   const body = op.parameters.body;
   // Upload and stream media types are set by the HTTP runtime, not by a parameter.
-  const contentTypeParam = body && (body.bodyKind !== "single" || collector.jsonLines && isJsonLines(body.contentTypes)
-    || collector.rawStreams && streamElement(program, body, sse)) ? body.contentTypeProperty : undefined;
+  const contentTypeParam =
+    body &&
+    (body.bodyKind !== "single" ||
+      (collector.jsonLines && isJsonLines(body.contentTypes)) ||
+      (collector.rawStreams && streamElement(program, body, sse)))
+      ? body.contentTypeProperty
+      : undefined;
   const params: ParamIR[] = op.parameters.parameters
     .filter((p) => p.param !== contentTypeParam)
     .map((p) => {
-    const constraints = collector.constraints(p.param);
-    return {
-      name: p.param.name,
-      wireName: p.name,
-      location: p.type,
-      type: headerRef(collector, p.type, p.param, `${base}${pascal(p.param.name)}`),
-      optional: p.param.optional,
-      explode: "explode" in p ? Boolean(p.explode) : false,
-      ...(constraints ? { constraints } : {}),
-      ...docInfo(program, p.param),
-    };
-  });
+      const constraints = collector.constraints(p.param);
+      return {
+        name: p.param.name,
+        wireName: p.name,
+        location: p.type,
+        type: headerRef(collector, p.type, p.param, `${base}${pascal(p.param.name)}`),
+        optional: p.param.optional,
+        explode: "explode" in p ? Boolean(p.explode) : false,
+        ...(constraints ? { constraints } : {}),
+        ...docInfo(program, p.param),
+      };
+    });
   const ir: OperationIR = {
     id: `${groupId}.${opName}`,
     name: opName,
@@ -323,7 +328,9 @@ function buildOperation(
   };
   const streams = { sse, streamable: streamable(program, op), rejected: false };
   collector.response(op.operation, () => {
-    ir.responses = op.responses.flatMap((r) => buildResponses(program, collector, op, r, base, op.responses.length > 1, streams));
+    ir.responses = op.responses.flatMap((r) =>
+      buildResponses(program, collector, op, r, base, op.responses.length > 1, streams),
+    );
     // After the responses: their models are collected under their own names first, still under response visibility.
     const paging = buildPaging(program, collector, op, base);
     if (paging) ir.paging = paging;
@@ -338,16 +345,21 @@ function buildOperation(
   if (body) {
     const property = "property" in body ? body.property : undefined;
     const bodyInfo = property ? docInfo(program, property) : {};
-    const tupleParts = body.bodyKind === "multipart" && body.multipartKind === "tuple"
-      ? buildTupleParts(program, collector, body.parts, base) : undefined;
+    const tupleParts =
+      body.bodyKind === "multipart" && body.multipartKind === "tuple"
+        ? buildTupleParts(program, collector, body.parts, base)
+        : undefined;
     ir.body = {
       ...(property ? { name: property.name } : {}),
       ...(bodyInfo.docs ? { docs: bodyInfo.docs } : {}),
       ...(collector.exactLiterals && bodyInfo.deprecated !== undefined ? { deprecated: bodyInfo.deprecated } : {}),
       // `propertyRef` (rather than `ref`) so an explicit `@body`/`@bodyRoot` property's own `@encode` applies to a
       // scalar body; an implicit body (no `property`, the whole params model) has no property to carry `@encode`.
-      type: tupleParts ? collector.multipartRef(ir.id, `${pascal(groupId)}${base}Multipart`, tupleParts)
-        : property ? collector.propertyRef(property, `${base}Request`) : collector.ref(body.type, `${base}Request`),
+      type: tupleParts
+        ? collector.multipartRef(ir.id, `${pascal(groupId)}${base}Multipart`, tupleParts)
+        : property
+          ? collector.propertyRef(property, `${base}Request`)
+          : collector.ref(body.type, `${base}Request`),
       contentTypes: body.contentTypes,
       optional: property?.optional ?? false,
       kind: body.bodyKind,
@@ -361,15 +373,25 @@ function buildOperation(
     if (body.bodyKind === "file") {
       ir.body.file = { isText: body.isText, contentTypes: declaredContentTypes(body.contentTypes) };
     }
-    const inspectStream = collector.streamingResponses || collector.rawStreams || collector.jsonLines && isJsonLines(body.contentTypes);
+    const inspectStream =
+      collector.streamingResponses || collector.rawStreams || (collector.jsonLines && isJsonLines(body.contentTypes));
     const item = inspectStream ? streamElement(program, body, sse) : undefined;
     if (item && (collector.streamingResponses || collector.rawStreams) && isEventStream(body.contentTypes)) {
-      reportDiagnostic(program, { code: "unsupported-request-stream", format: { operation: getTypeName(op.operation) }, target: op.operation });
+      reportDiagnostic(program, {
+        code: "unsupported-request-stream",
+        format: { operation: getTypeName(op.operation) },
+        target: op.operation,
+      });
     } else if (item && collector.jsonLines && isJsonLines(body.contentTypes)) {
       ir.body.jsonLines = collector.jsonLinesRef(item, `${base}Item`);
     } else if (item && collector.rawStreams) {
       ir.body.rawStream = isBytes(body.type) ? "bytes" : "text";
-      if (property?.optional) reportDiagnostic(program, { code: "optional-raw-stream", format: { operation: getTypeName(op.operation) }, target: op.operation });
+      if (property?.optional)
+        reportDiagnostic(program, {
+          code: "optional-raw-stream",
+          format: { operation: getTypeName(op.operation) },
+          target: op.operation,
+        });
     }
   }
   return ir;
@@ -377,14 +399,24 @@ function buildOperation(
 
 type ModelPart = Extract<HttpOperationPart, { partKind: "model" }>;
 
-function buildTupleParts(program: Program, collector: TypeCollector, parts: Extract<HttpOperationPart, { partKind: "tuple" }>[], base: string): PartIR[] {
-  const taken = new Set(parts.flatMap((part) => part.name === undefined ? [] : [part.name]));
+function buildTupleParts(
+  program: Program,
+  collector: TypeCollector,
+  parts: Extract<HttpOperationPart, { partKind: "tuple" }>[],
+  base: string,
+): PartIR[] {
+  const taken = new Set(parts.flatMap((part) => (part.name === undefined ? [] : [part.name])));
   for (const [index, part] of parts.entries()) {
-    const repeatedName = part.name !== undefined && parts.slice(0, index).some((previous) => previous.name === part.name);
-    const ambiguous = part.multi && part.name === undefined && parts.slice(index + 1).some((next) => next.name === undefined);
-    if (repeatedName || ambiguous) reportDiagnostic(program, {
-      code: "ambiguous-multipart-parts", format: { part: String(index + 1), operation: base }, target: part.body.type,
-    });
+    const repeatedName =
+      part.name !== undefined && parts.slice(0, index).some((previous) => previous.name === part.name);
+    const ambiguous =
+      part.multi && part.name === undefined && parts.slice(index + 1).some((next) => next.name === undefined);
+    if (repeatedName || ambiguous)
+      reportDiagnostic(program, {
+        code: "ambiguous-multipart-parts",
+        format: { part: String(index + 1), operation: base },
+        target: part.body.type,
+      });
   }
   return parts.map((part, index) => {
     let name = part.name ?? `part${index + 1}`;
@@ -396,11 +428,19 @@ function buildTupleParts(program: Program, collector: TypeCollector, parts: Extr
   });
 }
 
-function buildTuplePart(collector: TypeCollector, part: Extract<HttpOperationPart, { partKind: "tuple" }>, index: number, base: string): PartIR {
+function buildTuplePart(
+  collector: TypeCollector,
+  part: Extract<HttpOperationPart, { partKind: "tuple" }>,
+  index: number,
+  base: string,
+): PartIR {
   const file = part.body.bodyKind === "file" || isBytes(part.body.type);
   const json = !file && part.body.contentTypes.some(isJsonMediaType) && isStructured(part.body.type);
   return {
-    name: part.name ?? `part${index + 1}`, property: `item${index + 1}`, optional: part.optional, multi: part.multi,
+    name: part.name ?? `part${index + 1}`,
+    property: `item${index + 1}`,
+    optional: part.optional,
+    multi: part.multi,
     kind: file ? "file" : json ? "json" : "text",
     type: file ? { kind: "file" } : collector.ref(part.body.type, `${base}Part${index + 1}`),
     contentTypes: file ? declaredContentTypes(part.body.contentTypes) : [...part.body.contentTypes],
@@ -413,7 +453,9 @@ function declaredContentTypes(types: readonly string[]): string[] {
 }
 
 function isJsonLines(contentTypes: readonly string[]): boolean {
-  return contentTypes.some((type) => ["application/jsonl", "application/x-ndjson"].includes(type.split(";")[0].trim().toLowerCase()));
+  return contentTypes.some((type) =>
+    ["application/jsonl", "application/x-ndjson"].includes(type.split(";")[0].trim().toLowerCase()),
+  );
 }
 
 function isJsonMediaType(type: string): boolean {
@@ -422,15 +464,9 @@ function isJsonMediaType(type: string): boolean {
 
 /** Whether a JSON part of this type is a JSON document rather than a text value: not a scalar, enum or literal. */
 function isStructured(type: Type): boolean {
-  switch (type.kind) {
-    case "Model":
-    case "Tuple":
-      return true;
-    case "Union":
-      return [...type.variants.values()].some((v) => isStructured(v.type));
-    default:
-      return false;
-  }
+  if (type.kind === "Model" || type.kind === "Tuple") return true;
+  if (type.kind === "Union") return [...type.variants.values()].some((v) => isStructured(v.type));
+  return false;
 }
 
 function buildPart(program: Program, collector: TypeCollector, part: ModelPart, base: string): PartIR {
@@ -465,7 +501,10 @@ function holdsFile(ref: TypeRef): boolean {
       return holdsFile(ref.of);
     case "named":
       return (ref.args ?? []).some(holdsFile);
-    default:
+    case "literal":
+    case "scalar":
+    case "typeParam":
+    case "unknown":
       return false;
   }
 }
@@ -479,7 +518,11 @@ function namedIds(ref: TypeRef): string[] {
     case "map":
     case "nullable":
       return namedIds(ref.of);
-    default:
+    case "file":
+    case "literal":
+    case "scalar":
+    case "typeParam":
+    case "unknown":
       return [];
   }
 }
@@ -516,7 +559,12 @@ function checkJsonUses(program: Program, collector: TypeCollector, built: BuiltO
         : t.variants.map((v) => v.type);
     const target = () => collector.sourceOf(t.id) ?? NoTarget;
     if (refs.some(holdsFile)) {
-      reportDiagnostic(program, { code: "file-in-json", messageId: "default", format: { model: t.id }, target: target() });
+      reportDiagnostic(program, {
+        code: "file-in-json",
+        messageId: "default",
+        format: { model: t.id },
+        target: target(),
+      });
     }
     warnMultipart(refs, `in '${t.id}'`, target);
     if (!(t.kind === "union" && t.events)) warnEvents(refs, `in '${t.id}'`, target);
@@ -548,7 +596,10 @@ function checkJsonUses(program: Program, collector: TypeCollector, built: BuiltO
       [
         ...ir.params.map((p) => p.type),
         ...(ir.body ? [ir.body.type, ...(ir.body.parts ?? []).map((p) => p.type)] : []),
-        ...ir.responses.flatMap((r) => [...r.headers.map((h) => h.type), ...(r.body && !r.body.stream ? [r.body.type] : [])]),
+        ...ir.responses.flatMap((r) => [
+          ...r.headers.map((h) => h.type),
+          ...(r.body && !r.body.stream ? [r.body.type] : []),
+        ]),
       ],
       `'${name}'`,
       () => op.operation,
@@ -586,8 +637,11 @@ function buildResponses(
   const codes = response.statusCodes;
   const statusCodes: StatusCodes =
     typeof codes === "number" ? codes : codes === "*" ? "default" : { start: codes.start, end: codes.end };
-  const suffix =
-    isFixedStatus(statusCodes) ? String(statusCodes) : isDefaultStatus(statusCodes) ? "Default" : String(statusCodes.start);
+  const suffix = isFixedStatus(statusCodes)
+    ? String(statusCodes)
+    : isDefaultStatus(statusCodes)
+      ? "Default"
+      : String(statusCodes.start);
   const isError = isErrorModel(program, response.type);
   return response.responses.map((content, contentIndex) => {
     const ir: ResponseIR = {
@@ -609,15 +663,17 @@ function buildResponses(
     };
     if (content.body) {
       const eventStream = !isError && isEventStream(content.body.contentTypes);
-      const streamable = collector.streamingResponses || streams.streamable;
-      if (eventStream && !streamable) streams.rejected = true;
-      const stream = eventStream && streamable;
+      const canStream = collector.streamingResponses || streams.streamable;
+      if (eventStream && !canStream) streams.rejected = true;
+      const stream = eventStream && canStream;
       // Rejected streams keep their declared (string) body: their events union is not collected for them.
       const events = stream ? streamEvents(program, content, streams.sse) : undefined;
       const hint = `${base}Response${multiple ? suffix : ""}${contentIndex > 0 ? String(contentIndex + 1) : ""}`;
       ir.body = {
-        type: collector.multipartResponses && content.body.bodyKind === "multipart" ? { kind: "unknown" }
-          : collector.ref(events ?? content.body.type, events ? `${base}Events` : hint),
+        type:
+          collector.multipartResponses && content.body.bodyKind === "multipart"
+            ? { kind: "unknown" }
+            : collector.ref(events ?? content.body.type, events ? `${base}Events` : hint),
         contentTypes: content.body.contentTypes,
       };
       if (collector.multipartResponses && content.body.bodyKind === "multipart") {
@@ -635,23 +691,40 @@ function buildResponses(
             target: op.operation,
           });
         }
-        const parts = body.multipartKind === "model" ? body.parts.map((part) => buildPart(program, collector, part, hint))
-          : buildTupleParts(program, collector, body.parts, hint);
+        const parts =
+          body.multipartKind === "model"
+            ? body.parts.map((part) => buildPart(program, collector, part, hint))
+            : buildTupleParts(program, collector, body.parts, hint);
         const refId = `${getTypeName(op.operation)}:response:${suffix}${contentIndex > 0 ? `:${contentIndex}` : ""}`;
-        ir.body.type = body.multipartKind === "model" ? collector.ref(body.type, hint)
-          : collector.multipartRef(refId, `${hint}Multipart`, parts);
+        ir.body.type =
+          body.multipartKind === "model"
+            ? collector.ref(body.type, hint)
+            : collector.multipartRef(refId, `${hint}Multipart`, parts);
         ir.body.multipart = { parts, tuple: body.multipartKind === "tuple" };
       }
       if (collector.fileResponses && content.body.bodyKind === "file") {
         ir.body.file = { isText: content.body.isText, contentTypes: declaredContentTypes(content.body.contentTypes) };
       }
-      const item = collector.jsonLines && isJsonLines(content.body.contentTypes) ? streamElement(program, content.body, streams.sse) : undefined;
+      const item =
+        collector.jsonLines && isJsonLines(content.body.contentTypes)
+          ? streamElement(program, content.body, streams.sse)
+          : undefined;
       if (item) {
-        if (!isError && streamable) ir.body.jsonLines = collector.jsonLinesRef(item, `${base}Item`);
-        else reportDiagnostic(program, { code: "unsupported-json-lines", format: { operation: getTypeName(op.operation) }, target: op.operation });
+        if (!isError && canStream) ir.body.jsonLines = collector.jsonLinesRef(item, `${base}Item`);
+        else
+          reportDiagnostic(program, {
+            code: "unsupported-json-lines",
+            format: { operation: getTypeName(op.operation) },
+            target: op.operation,
+          });
       }
-      if (collector.rawStreams && !isError && !eventStream && !isJsonLines(content.body.contentTypes)
-        && streamElement(program, content.body, streams.sse)) {
+      if (
+        collector.rawStreams &&
+        !isError &&
+        !eventStream &&
+        !isJsonLines(content.body.contentTypes) &&
+        streamElement(program, content.body, streams.sse)
+      ) {
         ir.body.rawStream = isBytes(content.body.type) ? "bytes" : "text";
       }
       if (stream) {

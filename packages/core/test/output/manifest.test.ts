@@ -30,8 +30,24 @@ describe("writeOutputs", () => {
     const out = resolveVirtualPath("shared");
     const read = async (p: string) => (await program.host.readFile(resolvePath(out, p))).text;
 
-    await writeOutputs(program, out, [{ path: "kotlin.txt", content: "K" }, { path: "both.txt", content: "K" }], { owner: "kotlin" });
-    await writeOutputs(program, out, [{ path: "ts.txt", content: "T" }, { path: "both.txt", content: "T" }], { owner: "typescript" });
+    await writeOutputs(
+      program,
+      out,
+      [
+        { path: "kotlin.txt", content: "K" },
+        { path: "both.txt", content: "K" },
+      ],
+      { owner: "kotlin" },
+    );
+    await writeOutputs(
+      program,
+      out,
+      [
+        { path: "ts.txt", content: "T" },
+        { path: "both.txt", content: "T" },
+      ],
+      { owner: "typescript" },
+    );
     await writeOutputs(program, out, [{ path: "kotlin.txt", content: "K2" }], { owner: "kotlin" });
     expect(await read("ts.txt")).toBe("T");
     // Still listed by typescript, so kotlin dropping it does not delete it.

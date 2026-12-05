@@ -176,10 +176,15 @@ describe("type IR", () => {
       { minLength: 4, maxLength: 12, pattern: "^p" },
       { minValue: 5, maxValue: 50 },
     ]);
-    expect(ir.customScalars.find((scalar) => scalar.id === "Pets.PetId")?.constraints)
-      .toEqual({ minLength: 4, maxLength: 12, pattern: "^p" });
-    expect(ir.customScalars.find((scalar) => scalar.id === "Pets.Count")?.constraints)
-      .toEqual({ minValue: 0, maxValue: 50 });
+    expect(ir.customScalars.find((scalar) => scalar.id === "Pets.PetId")?.constraints).toEqual({
+      minLength: 4,
+      maxLength: 12,
+      pattern: "^p",
+    });
+    expect(ir.customScalars.find((scalar) => scalar.id === "Pets.Count")?.constraints).toEqual({
+      minValue: 0,
+      maxValue: 50,
+    });
   });
 
   it("gives a custom scalar its ultimate std root and own @encode, independent of a property's own @encode", async () => {
@@ -285,7 +290,14 @@ describe("type IR", () => {
     expect(holder.properties.map((p) => p.type)).toEqual([
       { kind: "named", id: page.id, args: [{ kind: "named", id: "Pets.Pet" }] },
       { kind: "named", id: page.id, args: [{ kind: "scalar", name: "string" }] },
-      { kind: "named", id: pair.id, args: [{ kind: "scalar", name: "string" }, { kind: "named", id: "Pets.Pet" }] },
+      {
+        kind: "named",
+        id: pair.id,
+        args: [
+          { kind: "scalar", name: "string" },
+          { kind: "named", id: "Pets.Pet" },
+        ],
+      },
     ]);
     expect(ir.types.some((t) => t.name === "PagePet")).toBe(false);
   });
@@ -346,7 +358,9 @@ describe("type IR", () => {
     const generic = ir.types.filter((t) => t.kind === "model" && t.typeParameters).map((t) => t.name);
     expect(generic).toEqual(["Fine"]);
     const all = JSON.stringify(ir.types);
-    expect(ir.types.filter((t) => t.name !== "Fine").some((t) => JSON.stringify(t).includes('"typeParam"'))).toBe(false);
+    expect(ir.types.filter((t) => t.name !== "Fine").some((t) => JSON.stringify(t).includes('"typeParam"'))).toBe(
+      false,
+    );
     expect(all).toContain('"InlinePet"');
   });
 

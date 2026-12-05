@@ -1,8 +1,13 @@
+import { resolve } from "node:path";
 import type { Target } from "@abhigyakrishna/tspgen-core";
 import type { TsIR } from "@abhigyakrishna/tspgen-typescript";
-import { resolve } from "node:path";
 import { nextjsHelpers } from "./helpers.js";
-import { nextClientFeatures, nextClientMovedOptions, nextClientOptionsSchema, type NextClientOptions } from "./options.js";
+import {
+  nextClientFeatures,
+  nextClientMovedOptions,
+  nextClientOptionsSchema,
+  type NextClientOptions,
+} from "./options.js";
 import { planNextFiles } from "./plan.js";
 
 export const nextClientTarget: Target<TsIR> = {
@@ -22,6 +27,12 @@ export default nextClientTarget;
 export { nextjsHelpers, type Field } from "./helpers.js";
 export { planFlatFiles, type FlatErrorClass, type FlatMethod } from "./flat.js";
 export { names } from "./names.js";
-export { nextClientFeatures, nextClientMovedOptions, nextClientOptionsSchema, type NextClientFeatures, type NextClientOptions } from "./options.js";
+export {
+  nextClientFeatures,
+  nextClientMovedOptions,
+  nextClientOptionsSchema,
+  type NextClientFeatures,
+  type NextClientOptions,
+} from "./options.js";
 export { planNextFiles, type NextOpExtras } from "./plan.js";
 export { $lib } from "./lib.js";

@@ -1,11 +1,13 @@
-import { createTester } from "@typespec/compiler/testing";
 import { resolve } from "node:path";
+import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
   libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
-}).importLibraries().using("Http");
+})
+  .importLibraries()
+  .using("Http");
 
 const target = (name: string) => resolve(import.meta.dirname, `../../${name}/dist/index.js`);
 
@@ -159,7 +161,10 @@ func TestLibrariesAndTracing(t *testing.T) {
 
 describe("Go optional libraries", () => {
   it("maps uuid, decimal and plain dates to library types with their wire forms", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", { module: "example.com/lib/models", ...libraries }).compileAndDiagnose(spec);
+    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      module: "example.com/lib/models",
+      ...libraries,
+    }).compileAndDiagnose(spec);
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
     expect(outputs["models/go.mod"]).toContain("github.com/shopspring/decimal v1.4.0");
     expect(outputs["models/go.mod"]).toContain("github.com/google/uuid v1.6.0");
@@ -168,28 +173,54 @@ describe("Go optional libraries", () => {
   }, 180000);
 
   it("leaves go.mod without requirements when the options are off", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module: "example.com/lib/models" }).compile(spec);
+    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module: "example.com/lib/models" }).compile(
+      spec,
+    );
     expect(outputs["models/go.mod"]).not.toContain("require");
     expect(outputs["models/models.go"]).toMatch(/Total\s+json\.Number/);
   });
 
-  it.each([["net/http", "go-nethttp-server"], ["Gin", "go-gin-server"]])("traces client and %s server with OpenTelemetry", async (_name, server) => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module: "example.com/lib/models",
-      ...libraries,
-      "models-output-dir": "{emitter-output-dir}/shared",
-      targets: [
-        { [target("go-nethttp-client")]: { module: "example.com/lib/client", "output-dir": "{emitter-output-dir}/http", features: { opentelemetry: true } } },
-        { [target(server)]: { module: "example.com/lib/server", "output-dir": "{emitter-output-dir}/http", features: { opentelemetry: true } } },
-      ],
-    }).compileAndDiagnose(spec);
-    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    for (const kind of ["client", "server"]) {
-      expect(outputs[`http/${kind}/go.mod`]).toContain("go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0");
-      expect(outputs[`http/${kind}/go.mod`]).toMatch(/^go 1\.2[6-9]/m);
-    }
-    runGo({ ...outputs, "http/client/go.mod": outputs["http/client/go.mod"] + otelSdk }, {
-      "http/client/tracing_test.go": roundTrip("example.com/lib/server"),
-    });
-  }, 300000);
+  it.each([
+    ["net/http", "go-nethttp-server"],
+    ["Gin", "go-gin-server"],
+  ])(
+    "traces client and %s server with OpenTelemetry",
+    async (_name, server) => {
+      const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+        module: "example.com/lib/models",
+        ...libraries,
+        "models-output-dir": "{emitter-output-dir}/shared",
+        targets: [
+          {
+            [target("go-nethttp-client")]: {
+              module: "example.com/lib/client",
+              "output-dir": "{emitter-output-dir}/http",
+              features: { opentelemetry: true },
+            },
+          },
+          {
+            [target(server)]: {
+              module: "example.com/lib/server",
+              "output-dir": "{emitter-output-dir}/http",
+              features: { opentelemetry: true },
+            },
+          },
+        ],
+      }).compileAndDiagnose(spec);
+      expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+      for (const kind of ["client", "server"]) {
+        expect(outputs[`http/${kind}/go.mod`]).toContain(
+          "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0",
+        );
+        expect(outputs[`http/${kind}/go.mod`]).toMatch(/^go 1\.2[6-9]/m);
+      }
+      runGo(
+        { ...outputs, "http/client/go.mod": outputs["http/client/go.mod"] + otelSdk },
+        {
+          "http/client/tracing_test.go": roundTrip("example.com/lib/server"),
+        },
+      );
+    },
+    300000,
+  );
 });

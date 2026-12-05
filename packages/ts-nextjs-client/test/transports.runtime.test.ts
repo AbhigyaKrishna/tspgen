@@ -36,7 +36,10 @@ function write(sub: string, outputs: Record<string, string>): string {
   return join(dir, sub);
 }
 
-interface Call { url: URL; init: RequestInit & { duplex?: string } }
+interface Call {
+  url: URL;
+  init: RequestInit & { duplex?: string };
+}
 
 function stub(respond: (call: Call) => Response | Promise<Response>) {
   const calls: Call[] = [];
@@ -49,13 +52,32 @@ function stub(respond: (call: Call) => Response | Promise<Response>) {
 }
 
 async function load(emitterOptions: Record<string, unknown>) {
-  const { outputs } = await sseNextjs({ features: { "react-query": false, "server-actions": false } }, emitterOptions).compile(spec);
-  return { outputs, module: await import(pathToFileURL(join(write(JSON.stringify(emitterOptions).replace(/\W/g, ""), outputs), "client/index.ts")).href) };
+  const { outputs } = await sseNextjs(
+    { features: { "react-query": false, "server-actions": false } },
+    emitterOptions,
+  ).compile(spec);
+  return {
+    outputs,
+    module: await import(
+      pathToFileURL(join(write(JSON.stringify(emitterOptions).replaceAll(/\W/g, ""), outputs), "client/index.ts")).href
+    ),
+  };
 }
 
 async function loadFlat(emitterOptions: Record<string, unknown>) {
-  const { outputs } = await sseNextjs({ "client-style": "flat", features: { "react-query": false } }, { layout: "single-file", ...emitterOptions }).compile(spec.replace(/    @post @route\("\/parts"\)[^\n]*\n/, "").replace(/    @get @route\("\/search"\)[\s\S]*?\};\n/, ""));
-  return { outputs, module: await import(pathToFileURL(join(write(`flat${JSON.stringify(emitterOptions).replace(/\W/g, "")}`, outputs), "client.ts")).href) };
+  const { outputs } = await sseNextjs(
+    { "client-style": "flat", features: { "react-query": false } },
+    { layout: "single-file", ...emitterOptions },
+  ).compile(
+    spec.replace(/    @post @route\("\/parts"\)[^\n]*\n/, "").replace(/    @get @route\("\/search"\)[\s\S]*?\};\n/, ""),
+  );
+  return {
+    outputs,
+    module: await import(
+      pathToFileURL(join(write(`flat${JSON.stringify(emitterOptions).replaceAll(/\W/g, "")}`, outputs), "client.ts"))
+        .href
+    ),
+  };
 }
 
 describe("flat client transports", () => {
@@ -72,7 +94,9 @@ describe("flat client transports", () => {
     const { calls, fetch } = stub(async ({ url, init }) => {
       switch (url.pathname) {
         case "/media/raw":
-          return init.method === "GET" ? new Response(new Uint8Array([7]), { headers: { "content-type": "application/octet-stream" } }) : new Response(null, { status: 204 });
+          return init.method === "GET"
+            ? new Response(new Uint8Array([7]), { headers: { "content-type": "application/octet-stream" } })
+            : new Response(null, { status: 204 });
         case "/media/file":
           return new Response("f", { headers: { "content-disposition": "attachment; filename*=UTF-8''r%C3%A9.txt" } });
         case "/media/form": {
@@ -83,9 +107,13 @@ describe("flat client transports", () => {
           return new Response(form);
         }
         case "/media/lines":
-          return new Response(encoder.encode('{"name":"a"}\n{"name":"b"}\n'), { headers: { "content-type": "application/jsonl" } });
+          return new Response(encoder.encode('{"name":"a"}\n{"name":"b"}\n'), {
+            headers: { "content-type": "application/jsonl" },
+          });
         case "/media/ingest":
-          return Response.json({ count: (await new Response(init.body as ReadableStream).text()).split("\n").filter(Boolean).length });
+          return Response.json({
+            count: (await new Response(init.body as ReadableStream).text()).split("\n").filter(Boolean).length,
+          });
         default:
           return Response.json([], { headers: { "last-modified": "Sun, 06 Nov 1994 08:49:37 GMT" } });
       }
@@ -107,7 +135,11 @@ describe("flat client transports", () => {
 
 describe("binary, file, multipart and JSON Lines transports", () => {
   it("type-checks with and without zod", async () => {
-    for (const options of [{}, { features: { zod: true } }, { features: { zod: true, effect: true }, "date-type": "date" }]) {
+    for (const options of [
+      {},
+      { features: { zod: true } },
+      { features: { zod: true, effect: true }, "date-type": "date" },
+    ]) {
       const { outputs } = await sseNextjs({ features: { effect: true } }, options).compile(spec);
       expect(typecheck(outputs, { exactOptionalPropertyTypes: true, types: ["node"] })).toBe("");
     }
@@ -116,8 +148,11 @@ describe("binary, file, multipart and JSON Lines transports", () => {
   it("sends and reads raw bytes and files", async () => {
     const { module } = await load({ features: { zod: true } });
     const { calls, fetch } = stub(({ url }) => {
-      if (url.pathname.endsWith("/raw")) return new Response(new Uint8Array([1, 2, 255]), { headers: { "content-type": "application/octet-stream" } });
-      return new Response("hello", { headers: { "content-type": "text/plain", "content-disposition": 'attachment; filename="a b.txt"' } });
+      if (url.pathname.endsWith("/raw"))
+        return new Response(new Uint8Array([1, 2, 255]), { headers: { "content-type": "application/octet-stream" } });
+      return new Response("hello", {
+        headers: { "content-type": "text/plain", "content-disposition": 'attachment; filename="a b.txt"' },
+      });
     });
     const api = module.createMediaClient({ baseUrl: "http://x", fetch });
     const bytes = await api.media.raw();
@@ -156,8 +191,8 @@ describe("binary, file, multipart and JSON Lines transports", () => {
   it("reads positional multipart/mixed responses", async () => {
     const { module } = await load({});
     const wire = [
-      "--b1\r\nContent-Type: application/json\r\n\r\n{\"name\":\"rex\"}\r\n",
-      "--b1\r\nContent-Type: image/png\r\nContent-Disposition: attachment; filename=\"p.png\"\r\n\r\nimg\r\n",
+      '--b1\r\nContent-Type: application/json\r\n\r\n{"name":"rex"}\r\n',
+      '--b1\r\nContent-Type: image/png\r\nContent-Disposition: attachment; filename="p.png"\r\n\r\nimg\r\n',
       "--b1--\r\n",
     ].join("");
     const { fetch } = stub(() => new Response(wire, { headers: { "content-type": 'multipart/mixed; boundary="b1"' } }));
@@ -174,7 +209,7 @@ describe("binary, file, multipart and JSON Lines transports", () => {
     const { calls, fetch } = stub(() => new Response(null, { status: 204 }));
     const api = module.createMediaClient({ baseUrl: "http://x", fetch });
     await api.media.parts({ body: { item1: "note", item2: new Blob(["x"]) } });
-    const form = calls[0]!.init.body as FormData;
+    const form = calls[0].init.body as FormData;
     expect(form.get("part1")).toBe("note");
     expect(await (form.get("part2") as Blob).text()).toBe("x");
   });
@@ -185,12 +220,15 @@ describe("binary, file, multipart and JSON Lines transports", () => {
     const chunks = ['{"name":"a"}\r\n{"na', 'me":"b"}\n\n{"name":"c"}'];
     const { calls, fetch } = stub(async ({ url, init }) => {
       if (url.pathname.endsWith("/lines")) {
-        return new Response(new ReadableStream({
-          start(controller) {
-            for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
-            controller.close();
-          },
-        }), { headers: { "content-type": "application/jsonl" } });
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+              controller.close();
+            },
+          }),
+          { headers: { "content-type": "application/jsonl" } },
+        );
       }
       const text = await new Response(init.body as ReadableStream).text();
       return Response.json({ count: text.split("\n").filter(Boolean).length });
@@ -199,18 +237,20 @@ describe("binary, file, multipart and JSON Lines transports", () => {
     const names: string[] = [];
     for await (const pet of api.media.lines()) names.push(pet.name);
     expect(names).toEqual(["a", "b", "c"]);
-    expect(new Headers(calls[0]!.init.headers).get("accept")).toBe("application/jsonl");
+    expect(new Headers(calls[0].init.headers).get("accept")).toBe("application/jsonl");
     async function* pets() {
       yield { name: "x" };
       yield { name: "y" };
     }
     expect(await api.media.ingest({ body: pets() })).toEqual({ count: 2 });
-    expect(calls[1]!.init.duplex).toBe("half");
-    expect(new Headers(calls[1]!.init.headers).get("content-type")).toBe("application/jsonl");
+    expect(calls[1].init.duplex).toBe("half");
+    expect(new Headers(calls[1].init.headers).get("content-type")).toBe("application/jsonl");
     // invalid items fail validation
     chunks.splice(0, chunks.length, '{"nope":1}\n');
     await expect(async () => {
-      for await (const _ of api.media.lines()) void _;
+      for await (const _ of api.media.lines()) {
+        // consume stream to trigger validation error
+      }
     }).rejects.toThrow();
   });
 
@@ -221,8 +261,8 @@ describe("binary, file, multipart and JSON Lines transports", () => {
     const api = module.createMediaClient({ baseUrl: "http://x", fetch });
     const since = new Date(Date.UTC(1994, 10, 6, 8, 49, 37));
     const result = await api.media.search({ tags: ["a", "b"], since });
-    expect(calls[0]!.url.searchParams.get("tags")).toBe("a|b");
-    expect(new Headers(calls[0]!.init.headers).get("since")).toBe(modified);
+    expect(calls[0].url.searchParams.get("tags")).toBe("a|b");
+    expect(new Headers(calls[0].init.headers).get("since")).toBe(modified);
     expect(result.headers.lastModified.getTime()).toBe(since.getTime());
   });
 });

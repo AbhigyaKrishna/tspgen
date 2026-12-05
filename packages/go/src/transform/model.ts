@@ -1,4 +1,15 @@
-import type { ApiIR, AuthRequirementIR, ConstraintsIR, FileBodyIR, PagingIR, ParamIR, PartIR, ResponseIR, TypeRef, XmlPropertyIR } from "@abhigyakrishna/tspgen-core";
+import type {
+  ApiIR,
+  AuthRequirementIR,
+  ConstraintsIR,
+  FileBodyIR,
+  PagingIR,
+  ParamIR,
+  PartIR,
+  ResponseIR,
+  TypeRef,
+  XmlPropertyIR,
+} from "@abhigyakrishna/tspgen-core";
 import type { GoOptions } from "../options.js";
 
 export interface GoType {
@@ -129,7 +140,17 @@ export interface GoStringScalar {
 }
 
 /** How an HTTP body travels: JSON, scalar text, raw bytes, a file, multipart parts, or a stream. */
-export type GoBodyKind = "json" | "xml" | "text" | "bytes" | "file" | "multipart" | "sse" | "jsonl" | "raw-bytes" | "raw-text";
+export type GoBodyKind =
+  | "json"
+  | "xml"
+  | "text"
+  | "bytes"
+  | "file"
+  | "multipart"
+  | "sse"
+  | "jsonl"
+  | "raw-bytes"
+  | "raw-text";
 
 export interface GoBody {
   kind: GoBodyKind;

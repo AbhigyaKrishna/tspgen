@@ -57,9 +57,15 @@ describe("Kotlin audit regression tests", () => {
     const serializers = outputs[`${DIR}/ModelSerializers.kt`];
     expect(serializers).toContain("import java.time.DateTimeException\n");
     expect(serializers).toContain("import kotlinx.serialization.SerializationException\n");
-    expect(serializers).toContain('catch (cause: DateTimeException) {\n        throw SerializationException("Invalid Instant", cause)');
-    expect(serializers).toContain('catch (cause: IllegalArgumentException) {\n        throw SerializationException("Invalid BigDecimal", cause)');
-    expect(serializers).toContain('catch (cause: NumberFormatException) {\n        throw SerializationException("Invalid ULong", cause)');
+    expect(serializers).toContain(
+      'catch (cause: DateTimeException) {\n        throw SerializationException("Invalid Instant", cause)',
+    );
+    expect(serializers).toContain(
+      'catch (cause: IllegalArgumentException) {\n        throw SerializationException("Invalid BigDecimal", cause)',
+    );
+    expect(serializers).toContain(
+      'catch (cause: NumberFormatException) {\n        throw SerializationException("Invalid ULong", cause)',
+    );
   });
 
   it("avoids invalid TSerializer.nullable on unconstrained generic json-class models and hoists knownKeys (Bug 3.7, Perf 3.2)", async () => {

@@ -26,7 +26,8 @@ const SCALARS: Record<string, string> = {
   numeric: "_rt.JsonDecimal",
   decimal: "_rt.JsonDecimal",
   decimal128: "_rt.JsonDecimal",
-  utcDateTime: '_t.Annotated[_p.AwareDatetime, _p.WrapSerializer(lambda value, handler: handler(_rt._utc(value)), when_used="json")]',
+  utcDateTime:
+    '_t.Annotated[_p.AwareDatetime, _p.WrapSerializer(lambda value, handler: handler(_rt._utc(value)), when_used="json")]',
   offsetDateTime: "_p.AwareDatetime",
   plainDate: "_dt.date",
   plainTime: "_dt.time",
@@ -122,7 +123,10 @@ export function constraintMetadata(c: ConstraintsIR | undefined, isArray: boolea
 }
 
 function hasConstraints(c: ConstraintsIR | undefined): boolean {
-  return c !== undefined && Object.keys(c).some((k) => k !== "scalarBounds" && (c as Record<string, unknown>)[k] !== undefined);
+  return (
+    c !== undefined &&
+    Object.keys(c).some((k) => k !== "scalarBounds" && (c as Record<string, unknown>)[k] !== undefined)
+  );
 }
 
 export interface TypeNames {

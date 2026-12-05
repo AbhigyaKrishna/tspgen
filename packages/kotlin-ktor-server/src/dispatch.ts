@@ -1,8 +1,8 @@
-import { reportDiagnostic } from "@abhigyakrishna/tspgen-kotlin";
 import { NoTarget, type Program } from "@typespec/compiler";
+import { reportDiagnostic } from "@abhigyakrishna/tspgen-kotlin";
 import type { ServerOperation } from "./context.js";
-import type { ServerUnit } from "./units.js";
 import type { RoutedOperation } from "./paths.js";
+import type { ServerUnit } from "./units.js";
 
 function mediaType(type: string): string {
   return type.split(";")[0].trim().toLowerCase();
@@ -10,8 +10,11 @@ function mediaType(type: string): string {
 
 /** Media types an operation answers with: its success bodies', else those of a literal Accept header. */
 function produced(op: ServerOperation): Set<string> {
-  const types = op.responses.flatMap((r) => (r.isError || !r.body ? [] : (r.contentTypes ?? [r.contentType ?? "application/json"])));
-  const accept = op.params.find((p) => p.location === "header" && p.wireName.toLowerCase() === "accept")?.literals ?? [];
+  const types = op.responses.flatMap((r) =>
+    r.isError || !r.body ? [] : (r.contentTypes ?? [r.contentType ?? "application/json"]),
+  );
+  const accept =
+    op.params.find((p) => p.location === "header" && p.wireName.toLowerCase() === "accept")?.literals ?? [];
   return new Set((types.length > 0 ? types : accept).map(mediaType));
 }
 
@@ -32,7 +35,7 @@ export function withDispatch(program: Program, units: ServerUnit[]): ServerUnit[
   for (const op of units.flatMap((u) => u.operations)) {
     if (op.webSocket) continue;
     for (const path of (op as RoutedOperation).routePaths ?? [op.path]) {
-      const key = `${op.verb} ${path.replace(/\{[^}]*\}/g, "{}")}`;
+      const key = `${op.verb} ${path.replaceAll(/\{[^}]*\}/g, "{}")}`;
       groups.set(key, [...(groups.get(key) ?? []), op]);
     }
   }

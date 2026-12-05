@@ -1,3 +1,4 @@
+import { NoTarget, type Program } from "@typespec/compiler";
 import {
   ExactNumericDefault,
   decoratorArg,
@@ -6,18 +7,40 @@ import {
   type TypeRef,
   type WireEncodingIR,
 } from "@abhigyakrishna/tspgen-core";
-import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic, type JavaUuidMode } from "../lib.js";
 import { javaString } from "../naming.js";
 
 const KNOWN_WIRE_ENCODINGS = new Set([
-  "string", "rfc3339", "rfc7231", "unixTimestamp", "ISO8601", "seconds", "milliseconds",
-  "base64", "base64url", "int32", "int64", "float32", "float64",
-  "commaDelimited", "pipeDelimited", "spaceDelimited", "newlineDelimited",
+  "string",
+  "rfc3339",
+  "rfc7231",
+  "unixTimestamp",
+  "ISO8601",
+  "seconds",
+  "milliseconds",
+  "base64",
+  "base64url",
+  "int32",
+  "int64",
+  "float32",
+  "float64",
+  "commaDelimited",
+  "pipeDelimited",
+  "spaceDelimited",
+  "newlineDelimited",
 ]);
 
 const INTEGER_SCALARS = new Set([
-  "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "safeint", "integer",
+  "int8",
+  "int16",
+  "int32",
+  "int64",
+  "uint8",
+  "uint16",
+  "uint32",
+  "uint64",
+  "safeint",
+  "integer",
 ]);
 
 const FLOAT_SCALARS = new Set(["float32", "float64", "float"]);
@@ -192,7 +215,12 @@ export class TypeMapper {
         return true;
       case "named":
         return this.named.get(inner.id)?.textual ?? false;
-      default:
+      case "array":
+      case "file":
+      case "map":
+      case "nullable":
+      case "typeParam":
+      case "unknown":
         return false;
     }
   }
@@ -220,8 +248,10 @@ export class TypeMapper {
         const asString = (inner.encoding ?? inner.custom?.encoding) === "string" || wire?.name === "string";
         if (asString) return "string";
         if (inner.name === "boolean") return "boolean";
-        if (INTEGER_SCALARS.has(inner.name) || FLOAT_SCALARS.has(inner.name) || DECIMAL_SCALARS.has(inner.name)) return "number";
-        if ((inner.name === "utcDateTime" || inner.name === "offsetDateTime") && wire?.name === "unixTimestamp") return "number";
+        if (INTEGER_SCALARS.has(inner.name) || FLOAT_SCALARS.has(inner.name) || DECIMAL_SCALARS.has(inner.name))
+          return "number";
+        if ((inner.name === "utcDateTime" || inner.name === "offsetDateTime") && wire?.name === "unixTimestamp")
+          return "number";
         if (inner.name === "duration" && (wire?.name === "seconds" || wire?.name === "milliseconds")) return "number";
         return "string";
       }
@@ -385,7 +415,13 @@ export class TypeMapper {
       const info = this.named.get(inner.id);
       if (!t || !info) return undefined;
       if (t.kind === "enum") {
-        const match = t.members.find((m) => m.value === value || (m.numericText !== undefined && m.numericText === String(value)));
+        const match = t.members.find(
+          (m) =>
+            m.value === value ||
+            (m.numericText !== undefined &&
+              (typeof value === "number" || typeof value === "string" || typeof value === "bigint") &&
+              m.numericText === String(value)),
+        );
         if (match) {
           // Member constant lookup via fromValue or direct constant — use fromValue to stay independent of constant name tweaks
           if (typeof match.value === "string") return `${info.fqn}.fromValue(${javaString(match.value)})`;
@@ -479,7 +515,7 @@ export class TypeMapper {
       case "int32":
       case "uint8":
       case "uint16":
-        return `${text}`;
+        return text;
       case "int64":
       case "uint32":
       case "safeint":
@@ -513,9 +549,13 @@ export class TypeMapper {
 
     if (inner.kind === "literal") {
       if (typeof inner.value === "string") {
-        checks.push(`if (!${javaString(inner.value)}.equals(${varName})) throw new ${this.rt("ModelCheckException")}(${javaString(`${label} must be ${JSON.stringify(inner.value)}`)});`);
+        checks.push(
+          `if (!${javaString(inner.value)}.equals(${varName})) throw new ${this.rt("ModelCheckException")}(${javaString(`${label} must be ${JSON.stringify(inner.value)}`)});`,
+        );
       } else if (typeof inner.value === "boolean") {
-        checks.push(`if (!java.lang.Boolean.valueOf(${inner.value}).equals(${varName})) throw new ${this.rt("ModelCheckException")}(${javaString(`${label} must be ${inner.value}`)});`);
+        checks.push(
+          `if (!java.lang.Boolean.valueOf(${inner.value}).equals(${varName})) throw new ${this.rt("ModelCheckException")}(${javaString(`${label} must be ${inner.value}`)});`,
+        );
       } else if (typeof inner.value === "number") {
         const expected = inner.numericText ?? String(inner.value);
         const isFloat = !Number.isInteger(inner.value) || expected.includes(".") || /[eE]/.test(expected);
@@ -524,7 +564,9 @@ export class TypeMapper {
           : fitsInJavaLong(expected)
             ? `java.lang.Long.valueOf(${expected}L)`
             : `new java.math.BigInteger(${javaString(expected)})`;
-        checks.push(`if (!${lit}.equals(${varName})) throw new ${this.rt("ModelCheckException")}(${javaString(`${label} must be ${expected}`)});`);
+        checks.push(
+          `if (!${lit}.equals(${varName})) throw new ${this.rt("ModelCheckException")}(${javaString(`${label} must be ${expected}`)});`,
+        );
       }
       return checks;
     }
@@ -576,21 +618,30 @@ export class TypeMapper {
     const c: ConstraintsIR = { ...inner.custom?.constraints, ...ownConstraints };
     // Unsigned / safeint fixed-width range checks
     if (inner.name === "uint8") checks.push(`${chk}.checkLongRange(${varName}, 0L, 255L, ${javaString(label)});`);
-    else if (inner.name === "uint16") checks.push(`${chk}.checkLongRange(${varName}, 0L, 65535L, ${javaString(label)});`);
-    else if (inner.name === "uint32") checks.push(`${chk}.checkLongRange(${varName}, 0L, 4294967295L, ${javaString(label)});`);
-    else if (inner.name === "safeint") checks.push(`${chk}.checkLongRange(${varName}, -9007199254740991L, 9007199254740991L, ${javaString(label)});`);
-    else if (inner.name === "uint64") checks.push(`${chk}.checkBigIntRange(${varName}, "0", "18446744073709551615", ${javaString(label)});`);
+    else if (inner.name === "uint16")
+      checks.push(`${chk}.checkLongRange(${varName}, 0L, 65535L, ${javaString(label)});`);
+    else if (inner.name === "uint32")
+      checks.push(`${chk}.checkLongRange(${varName}, 0L, 4294967295L, ${javaString(label)});`);
+    else if (inner.name === "safeint")
+      checks.push(`${chk}.checkLongRange(${varName}, -9007199254740991L, 9007199254740991L, ${javaString(label)});`);
+    else if (inner.name === "uint64")
+      checks.push(`${chk}.checkBigIntRange(${varName}, "0", "18446744073709551615", ${javaString(label)});`);
 
     // String / bytes length & pattern
     if (inner.name === "bytes") {
-      if (c.minLength !== undefined) checks.push(`${chk}.checkMinBytes(${varName}, ${c.minLength}, ${javaString(label)});`);
-      if (c.maxLength !== undefined) checks.push(`${chk}.checkMaxBytes(${varName}, ${c.maxLength}, ${javaString(label)});`);
+      if (c.minLength !== undefined)
+        checks.push(`${chk}.checkMinBytes(${varName}, ${c.minLength}, ${javaString(label)});`);
+      if (c.maxLength !== undefined)
+        checks.push(`${chk}.checkMaxBytes(${varName}, ${c.maxLength}, ${javaString(label)});`);
     } else if (inner.name === "string" || inner.name === "url") {
       const isUuid = inner.name === "string" && this.uuid === "java" && inner.custom?.format === "uuid";
       const strExpr = isUuid ? `${varName}.toString()` : varName;
-      if (c.minLength !== undefined) checks.push(`${chk}.checkMinLength(${strExpr}, ${c.minLength}, ${javaString(label)});`);
-      if (c.maxLength !== undefined) checks.push(`${chk}.checkMaxLength(${strExpr}, ${c.maxLength}, ${javaString(label)});`);
-      if (c.pattern !== undefined) checks.push(`${chk}.checkPattern(${strExpr}, ${javaString(c.pattern)}, ${javaString(label)});`);
+      if (c.minLength !== undefined)
+        checks.push(`${chk}.checkMinLength(${strExpr}, ${c.minLength}, ${javaString(label)});`);
+      if (c.maxLength !== undefined)
+        checks.push(`${chk}.checkMaxLength(${strExpr}, ${c.maxLength}, ${javaString(label)});`);
+      if (c.pattern !== undefined)
+        checks.push(`${chk}.checkPattern(${strExpr}, ${javaString(c.pattern)}, ${javaString(label)});`);
     }
 
     // Numeric bounds (exact BigDecimal comparison handles all numeric types losslessly!)
@@ -598,12 +649,18 @@ export class TypeMapper {
       const nb = c.numericBounds ?? {};
       const minV = nb.minValue ?? (c.minValue !== undefined ? String(c.minValue) : undefined);
       const maxV = nb.maxValue ?? (c.maxValue !== undefined ? String(c.maxValue) : undefined);
-      const minEx = nb.minValueExclusive ?? (c.minValueExclusive !== undefined ? String(c.minValueExclusive) : undefined);
-      const maxEx = nb.maxValueExclusive ?? (c.maxValueExclusive !== undefined ? String(c.maxValueExclusive) : undefined);
-      if (minV !== undefined) checks.push(`${chk}.checkMinValue(${varName}, ${javaString(minV)}, false, ${javaString(label)});`);
-      if (maxV !== undefined) checks.push(`${chk}.checkMaxValue(${varName}, ${javaString(maxV)}, false, ${javaString(label)});`);
-      if (minEx !== undefined) checks.push(`${chk}.checkMinValue(${varName}, ${javaString(minEx)}, true, ${javaString(label)});`);
-      if (maxEx !== undefined) checks.push(`${chk}.checkMaxValue(${varName}, ${javaString(maxEx)}, true, ${javaString(label)});`);
+      const minEx =
+        nb.minValueExclusive ?? (c.minValueExclusive !== undefined ? String(c.minValueExclusive) : undefined);
+      const maxEx =
+        nb.maxValueExclusive ?? (c.maxValueExclusive !== undefined ? String(c.maxValueExclusive) : undefined);
+      if (minV !== undefined)
+        checks.push(`${chk}.checkMinValue(${varName}, ${javaString(minV)}, false, ${javaString(label)});`);
+      if (maxV !== undefined)
+        checks.push(`${chk}.checkMaxValue(${varName}, ${javaString(maxV)}, false, ${javaString(label)});`);
+      if (minEx !== undefined)
+        checks.push(`${chk}.checkMinValue(${varName}, ${javaString(minEx)}, true, ${javaString(label)});`);
+      if (maxEx !== undefined)
+        checks.push(`${chk}.checkMaxValue(${varName}, ${javaString(maxEx)}, true, ${javaString(label)});`);
     }
 
     // Logical date/time/duration bounds
@@ -611,25 +668,73 @@ export class TypeMapper {
       const sb = c.scalarBounds;
       if (inner.name === "utcDateTime" || inner.name === "offsetDateTime") {
         const asInst = inner.name === "offsetDateTime" ? `${varName}.toInstant()` : varName;
-        if (sb.minValue) checks.push(`${chk}.checkInstantBound(${asInst}, ${javaString(sb.minValue)}, true, false, ${javaString(label)});`);
-        if (sb.maxValue) checks.push(`${chk}.checkInstantBound(${asInst}, ${javaString(sb.maxValue)}, false, false, ${javaString(label)});`);
-        if (sb.minValueExclusive) checks.push(`${chk}.checkInstantBound(${asInst}, ${javaString(sb.minValueExclusive)}, true, true, ${javaString(label)});`);
-        if (sb.maxValueExclusive) checks.push(`${chk}.checkInstantBound(${asInst}, ${javaString(sb.maxValueExclusive)}, false, true, ${javaString(label)});`);
+        if (sb.minValue)
+          checks.push(
+            `${chk}.checkInstantBound(${asInst}, ${javaString(sb.minValue)}, true, false, ${javaString(label)});`,
+          );
+        if (sb.maxValue)
+          checks.push(
+            `${chk}.checkInstantBound(${asInst}, ${javaString(sb.maxValue)}, false, false, ${javaString(label)});`,
+          );
+        if (sb.minValueExclusive)
+          checks.push(
+            `${chk}.checkInstantBound(${asInst}, ${javaString(sb.minValueExclusive)}, true, true, ${javaString(label)});`,
+          );
+        if (sb.maxValueExclusive)
+          checks.push(
+            `${chk}.checkInstantBound(${asInst}, ${javaString(sb.maxValueExclusive)}, false, true, ${javaString(label)});`,
+          );
       } else if (inner.name === "plainDate") {
-        if (sb.minValue) checks.push(`${chk}.checkComparableBound(${varName}, java.time.LocalDate.parse(${javaString(sb.minValue)}), true, false, ${javaString(label)});`);
-        if (sb.maxValue) checks.push(`${chk}.checkComparableBound(${varName}, java.time.LocalDate.parse(${javaString(sb.maxValue)}), false, false, ${javaString(label)});`);
-        if (sb.minValueExclusive) checks.push(`${chk}.checkComparableBound(${varName}, java.time.LocalDate.parse(${javaString(sb.minValueExclusive)}), true, true, ${javaString(label)});`);
-        if (sb.maxValueExclusive) checks.push(`${chk}.checkComparableBound(${varName}, java.time.LocalDate.parse(${javaString(sb.maxValueExclusive)}), false, true, ${javaString(label)});`);
+        if (sb.minValue)
+          checks.push(
+            `${chk}.checkComparableBound(${varName}, java.time.LocalDate.parse(${javaString(sb.minValue)}), true, false, ${javaString(label)});`,
+          );
+        if (sb.maxValue)
+          checks.push(
+            `${chk}.checkComparableBound(${varName}, java.time.LocalDate.parse(${javaString(sb.maxValue)}), false, false, ${javaString(label)});`,
+          );
+        if (sb.minValueExclusive)
+          checks.push(
+            `${chk}.checkComparableBound(${varName}, java.time.LocalDate.parse(${javaString(sb.minValueExclusive)}), true, true, ${javaString(label)});`,
+          );
+        if (sb.maxValueExclusive)
+          checks.push(
+            `${chk}.checkComparableBound(${varName}, java.time.LocalDate.parse(${javaString(sb.maxValueExclusive)}), false, true, ${javaString(label)});`,
+          );
       } else if (inner.name === "plainTime") {
-        if (sb.minValue) checks.push(`${chk}.checkComparableBound(${varName}, java.time.LocalTime.parse(${javaString(sb.minValue)}), true, false, ${javaString(label)});`);
-        if (sb.maxValue) checks.push(`${chk}.checkComparableBound(${varName}, java.time.LocalTime.parse(${javaString(sb.maxValue)}), false, false, ${javaString(label)});`);
-        if (sb.minValueExclusive) checks.push(`${chk}.checkComparableBound(${varName}, java.time.LocalTime.parse(${javaString(sb.minValueExclusive)}), true, true, ${javaString(label)});`);
-        if (sb.maxValueExclusive) checks.push(`${chk}.checkComparableBound(${varName}, java.time.LocalTime.parse(${javaString(sb.maxValueExclusive)}), false, true, ${javaString(label)});`);
+        if (sb.minValue)
+          checks.push(
+            `${chk}.checkComparableBound(${varName}, java.time.LocalTime.parse(${javaString(sb.minValue)}), true, false, ${javaString(label)});`,
+          );
+        if (sb.maxValue)
+          checks.push(
+            `${chk}.checkComparableBound(${varName}, java.time.LocalTime.parse(${javaString(sb.maxValue)}), false, false, ${javaString(label)});`,
+          );
+        if (sb.minValueExclusive)
+          checks.push(
+            `${chk}.checkComparableBound(${varName}, java.time.LocalTime.parse(${javaString(sb.minValueExclusive)}), true, true, ${javaString(label)});`,
+          );
+        if (sb.maxValueExclusive)
+          checks.push(
+            `${chk}.checkComparableBound(${varName}, java.time.LocalTime.parse(${javaString(sb.maxValueExclusive)}), false, true, ${javaString(label)});`,
+          );
       } else if (inner.name === "duration") {
-        if (sb.minValue) checks.push(`${chk}.checkComparableBound(${varName}, java.time.Duration.parse(${javaString(sb.minValue)}), true, false, ${javaString(label)});`);
-        if (sb.maxValue) checks.push(`${chk}.checkComparableBound(${varName}, java.time.Duration.parse(${javaString(sb.maxValue)}), false, false, ${javaString(label)});`);
-        if (sb.minValueExclusive) checks.push(`${chk}.checkComparableBound(${varName}, java.time.Duration.parse(${javaString(sb.minValueExclusive)}), true, true, ${javaString(label)});`);
-        if (sb.maxValueExclusive) checks.push(`${chk}.checkComparableBound(${varName}, java.time.Duration.parse(${javaString(sb.maxValueExclusive)}), false, true, ${javaString(label)});`);
+        if (sb.minValue)
+          checks.push(
+            `${chk}.checkComparableBound(${varName}, java.time.Duration.parse(${javaString(sb.minValue)}), true, false, ${javaString(label)});`,
+          );
+        if (sb.maxValue)
+          checks.push(
+            `${chk}.checkComparableBound(${varName}, java.time.Duration.parse(${javaString(sb.maxValue)}), false, false, ${javaString(label)});`,
+          );
+        if (sb.minValueExclusive)
+          checks.push(
+            `${chk}.checkComparableBound(${varName}, java.time.Duration.parse(${javaString(sb.minValueExclusive)}), true, true, ${javaString(label)});`,
+          );
+        if (sb.maxValueExclusive)
+          checks.push(
+            `${chk}.checkComparableBound(${varName}, java.time.Duration.parse(${javaString(sb.maxValueExclusive)}), false, true, ${javaString(label)});`,
+          );
       }
     }
 
@@ -640,10 +745,13 @@ export class TypeMapper {
 function serializeDefaultJson(value: unknown): string {
   if (value === null) return "null";
   if (value instanceof ExactNumericDefault) return value.text;
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return JSON.stringify(value);
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
+    return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(serializeDefaultJson).join(",")}]`;
   if (typeof value === "object") {
-    return `{${Object.entries(value as Record<string, unknown>).map(([k, v]) => `${JSON.stringify(k)}:${serializeDefaultJson(v)}`).join(",")}}`;
+    return `{${Object.entries(value as Record<string, unknown>)
+      .map(([k, v]) => `${JSON.stringify(k)}:${serializeDefaultJson(v)}`)
+      .join(",")}}`;
   }
   throw new Error("unserializable default");
 }

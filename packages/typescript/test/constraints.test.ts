@@ -14,9 +14,15 @@ describe("constrain", () => {
   it("compiles @pattern with the u flag when valid, else without flags, else skips it", () => {
     const invalid: string[] = [];
     const onInvalid = (p: string) => invalid.push(p);
-    expect(schema(scalarUse("string"), { pattern: "^\\p{L}+$" }, false, onInvalid)).toBe(`z.string().regex(new RegExp("^\\\\p{L}+$", "u"))`);
-    expect(schema(scalarUse("string"), { pattern: "^a\\-b$" }, false, onInvalid)).toBe(`z.string().regex(new RegExp("^a\\\\-b$"))`);
-    expect(schema(scalarUse("string"), { pattern: "(?i)abc", maxLength: 3 }, false, onInvalid)).toBe("z.string().max(3)");
+    expect(schema(scalarUse("string"), { pattern: "^\\p{L}+$" }, false, onInvalid)).toBe(
+      `z.string().regex(new RegExp("^\\\\p{L}+$", "u"))`,
+    );
+    expect(schema(scalarUse("string"), { pattern: "^a\\-b$" }, false, onInvalid)).toBe(
+      `z.string().regex(new RegExp("^a\\\\-b$"))`,
+    );
+    expect(schema(scalarUse("string"), { pattern: "(?i)abc", maxLength: 3 }, false, onInvalid)).toBe(
+      "z.string().max(3)",
+    );
     expect(invalid).toEqual(["(?i)abc"]);
   });
 
@@ -26,7 +32,9 @@ describe("constrain", () => {
   });
 
   it("adds item bounds to arrays", () => {
-    expect(schema(arrayOf(scalarUse("string")), { minItems: 1, maxItems: 3 })).toBe("z.array(z.string()).min(1).max(3)");
+    expect(schema(arrayOf(scalarUse("string")), { minItems: 1, maxItems: 3 })).toBe(
+      "z.array(z.string()).min(1).max(3)",
+    );
   });
 
   it("refines before .nullable()", () => {
@@ -61,10 +69,14 @@ describe("constrain", () => {
   it("reports unsupported bounds instead of silently dropping @minValue/@maxValue on a decimal", () => {
     const reasons: void[] = [];
     const onUnsupportedBounds = () => reasons.push(undefined);
-    expect(schema(scalarUse("decimal"), { minValue: 0 }, false, undefined, onUnsupportedBounds)).toBe(scalarUse("decimal").schema);
+    expect(schema(scalarUse("decimal"), { minValue: 0 }, false, undefined, onUnsupportedBounds)).toBe(
+      scalarUse("decimal").schema,
+    );
     expect(reasons).toHaveLength(1);
     // An @encode(string) decimal is the same base schema (decimal is already a wire string) and is also reported.
-    expect(schema(scalarUse("decimal", "string"), { maxValue: 10 }, false, undefined, onUnsupportedBounds)).toBe(scalarUse("decimal").schema);
+    expect(schema(scalarUse("decimal", "string"), { maxValue: 10 }, false, undefined, onUnsupportedBounds)).toBe(
+      scalarUse("decimal").schema,
+    );
     expect(reasons).toHaveLength(2);
     // No callback and no @minValue/@maxValue: unrelated constraints (@minLength) don't call it.
     expect(() => schema(scalarUse("decimal"), { minValue: 0 })).not.toThrow();

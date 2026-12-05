@@ -1,11 +1,13 @@
-import { createTester } from "@typespec/compiler/testing";
 import { join, resolve } from "node:path";
+import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
   libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
-}).importLibraries().using("Http");
+})
+  .importLibraries()
+  .using("Http");
 
 const custom = join(import.meta.dirname, "fixtures/custom-target/index.js");
 const client = resolve(import.meta.dirname, "../../go-nethttp-client/dist/index.js");
@@ -28,8 +30,11 @@ describe("Go server kit", () => {
       }
     `);
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    expect(outputs["http/server/server.go"]).toContain("func RegisterRoutes(router Router, service Service, opts ...Option)");
-    runGo(outputs, { "http/client/kit_test.go": `package client_test
+    expect(outputs["http/server/server.go"]).toContain(
+      "func RegisterRoutes(router Router, service Service, opts ...Option)",
+    );
+    runGo(outputs, {
+      "http/client/kit_test.go": `package client_test
 
 import (
   "context"
@@ -74,6 +79,7 @@ func TestKit(t *testing.T) {
     t.Fatalf("create: %+v %v", created, err)
   }
 }
-` });
+`,
+    });
   }, 180000);
 });

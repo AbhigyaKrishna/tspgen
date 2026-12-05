@@ -128,9 +128,13 @@ fun Route.petStoreApiRoutes(petsService: PetsService) {
       @route("/items") op list(@query kind: Kind, @query since?: utcDateTime, @query ids: int32[]): void;
     `);
     const routes = outputs[`${DIR}/SRoutes.kt`];
-    expect(routes).toContain(`val kind = call.queryParam("kind").required("kind").convertParam("kind") { decodeParam<Kind>(it) }`);
+    expect(routes).toContain(
+      `val kind = call.queryParam("kind").required("kind").convertParam("kind") { decodeParam<Kind>(it) }`,
+    );
     expect(routes).toContain(`val since = call.queryParam("since")?.convertParam("since") { Instant.parse(it) }`);
-    expect(routes).toContain(`val ids = (call.queryParam("ids")?.split(",")?.map { it.convertParam("ids") { it.toInt() } }).required("ids")`);
+    expect(routes).toContain(
+      `val ids = (call.queryParam("ids")?.split(",")?.map { it.convertParam("ids") { it.toInt() } }).required("ids")`,
+    );
   });
 
   it("decodes structured parameter JSON without interpreting enum text as a JSON document", async () => {
@@ -161,8 +165,12 @@ fun Route.petStoreApiRoutes(petsService: PetsService) {
     const java = (await server().compile(spec)).outputs[`${DIR}/SRoutes.kt`];
     expect(java).toContain(`val day = call.pathParam("day").convertParam("day") { LocalDate.parse(it) }`);
     expect(java).toContain(`?.map { it.convertParam("at") { Instant.parse(it) } }`);
-    expect(java).toContain(`val length = call.headerParam("x-length")?.convertParam("x-length") { Duration.parse(it) }`);
-    expect(java).toContain(`call.response.header("x-next", encodeParam(result.next, java_time_Instant_rfc7231_stringSerializer))`);
+    expect(java).toContain(
+      `val length = call.headerParam("x-length")?.convertParam("x-length") { Duration.parse(it) }`,
+    );
+    expect(java).toContain(
+      `call.response.header("x-next", encodeParam(result.next, java_time_Instant_rfc7231_stringSerializer))`,
+    );
     const clash = (
       await server().compile(`
         @service namespace S;
@@ -177,6 +185,8 @@ fun Route.petStoreApiRoutes(petsService: PetsService) {
     expect(module).not.toContain("modelSerializersModule");
     const kotlin = (await server({}, { "date-time": "kotlin.time" }).compile(spec)).outputs[`${DIR}/SRoutes.kt`];
     expect(kotlin).toContain(`{ decodeParam<LocalDate>(it) }`);
-    expect(kotlin).toContain(`call.response.header("x-next", encodeParam(result.next, kotlin_time_Instant_rfc7231_stringSerializer))`);
+    expect(kotlin).toContain(
+      `call.response.header("x-next", encodeParam(result.next, kotlin_time_Instant_rfc7231_stringSerializer))`,
+    );
   });
 });

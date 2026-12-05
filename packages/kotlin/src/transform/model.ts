@@ -8,7 +8,7 @@ import type {
   ServerIR,
   StatusCodes,
 } from "@abhigyakrishna/tspgen-core";
-
+import type { EncodingSerializer } from "./encodings.js";
 import type { XmlBodyUse, XmlShapeDecl } from "./xml.js";
 
 /** A Kotlin type as written at a use site, with the imports it needs. */
@@ -151,7 +151,15 @@ export interface KtEnum extends KtDeclBase {
 
 export interface KtUntaggedUnion extends KtDeclBase {
   kind: "untagged-union";
-  variants: { name: string; type: KtTypeUse; guard: string; literal?: string; after?: string[]; docs?: string; annotations?: string[] }[];
+  variants: {
+    name: string;
+    type: KtTypeUse;
+    guard: string;
+    literal?: string;
+    after?: string[];
+    docs?: string;
+    annotations?: string[];
+  }[];
   discriminator?: { property: string; envelopeProperty: string };
 }
 
@@ -391,7 +399,7 @@ export interface KotlinIR {
   numberSerializers?: string[];
   /** XML support (XmlSupport.kt), when an operation has an XML body: its package and the models' shapes. */
   xml?: { package: string; shapes: XmlShapeDecl[] };
-  encodingSerializers?: import("./encodings.js").EncodingSerializer[];
+  encodingSerializers?: EncodingSerializer[];
   /** `@encode(string)` on uint64 is used: ModelSerializers.kt declares `ULongAsStringSerializer`. */
   ulongAsString?: boolean;
   /**

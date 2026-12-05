@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import expressApp from "express";
@@ -21,7 +21,11 @@ const dir = mkdtempSync(join(resolve(import.meta.dirname, ".."), ".tmp-run-"));
 const servers: Server[] = [];
 const bases: Record<string, string> = {};
 
-async function start(name: string, targetOptions: Record<string, unknown>, routerOptions: Record<string, unknown> = {}) {
+async function start(
+  name: string,
+  targetOptions: Record<string, unknown>,
+  routerOptions: Record<string, unknown> = {},
+) {
   const { outputs } = await versionedExpress(targetOptions).compile(spec);
   for (const [path, content] of Object.entries(outputs)) {
     mkdirSync(dirname(join(dir, name, path)), { recursive: true });
@@ -34,7 +38,7 @@ async function start(name: string, targetOptions: Record<string, unknown>, route
   const server = app.listen(0);
   await new Promise((r) => server.once("listening", r));
   servers.push(server);
-  bases[name] = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  bases[name] = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
 beforeAll(async () => {
@@ -50,35 +54,35 @@ afterAll(() => {
 
 describe("generated Express server api-version (runtime)", () => {
   it("accepts the served version in the header", async () => {
-    const res = await fetch(bases.header + "/books", { headers: { "x-api-version": "2024-06-01" } });
+    const res = await fetch(`${bases.header}/books`, { headers: { "x-api-version": "2024-06-01" } });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual([{ id: 1, title: "Dune" }]);
   });
 
   it("answers 400 with a clear message when the header is missing or different", async () => {
-    const missing = await fetch(bases.header + "/books");
+    const missing = await fetch(`${bases.header}/books`);
     expect(missing.status).toBe(400);
     expect(await missing.json()).toEqual({ message: 'Missing X-Api-Version header: expected "2024-06-01"' });
-    const other = await fetch(bases.header + "/books", { headers: { "x-api-version": "2024-01-01" } });
+    const other = await fetch(`${bases.header}/books`, { headers: { "x-api-version": "2024-01-01" } });
     expect(other.status).toBe(400);
     expect(await other.json()).toEqual({ message: 'Unsupported X-Api-Version header: expected "2024-06-01"' });
   });
 
   it("leaves operations that declare the header parameter themselves alone", async () => {
-    const res = await fetch(bases.header + "/books/1");
+    const res = await fetch(`${bases.header}/books/1`);
     expect(res.status).toBe(200);
   });
 
   it("validates the query parameter", async () => {
-    expect((await fetch(bases.query + "/books?api-version=2024-06-01&limit=1")).status).toBe(200);
-    const missing = await fetch(bases.query + "/books");
+    expect((await fetch(`${bases.query}/books?api-version=2024-06-01&limit=1`)).status).toBe(200);
+    const missing = await fetch(`${bases.query}/books`);
     expect(missing.status).toBe(400);
     expect(await missing.json()).toEqual({ message: 'Missing api-version query parameter: expected "2024-06-01"' });
-    expect((await fetch(bases.query + "/books?api-version=nope")).status).toBe(400);
+    expect((await fetch(`${bases.query}/books?api-version=nope`)).status).toBe(400);
   });
 
   it("can be switched off through the router options", async () => {
-    expect((await fetch(bases.off + "/books")).status).toBe(200);
-    expect((await fetch(bases.off + "/books", { headers: { "x-api-version": "other" } })).status).toBe(200);
+    expect((await fetch(`${bases.off}/books`)).status).toBe(200);
+    expect((await fetch(`${bases.off}/books`, { headers: { "x-api-version": "other" } })).status).toBe(200);
   });
 });

@@ -4,32 +4,36 @@ import { stringEncoded, typeIndex } from "./transform/type-map.js";
 /** Compact recursive nullability description consumed by the generated runtime. */
 export function nullShape(ref: TypeRef, api?: ApiIR): string {
   switch (ref.kind) {
-    case "nullable": return `?${nullShape(ref.of, api)}`;
+    case "nullable":
+      return `?${nullShape(ref.of, api)}`;
     // A delimited array (`@encode(ArrayEncoding.…)`) is one JSON string.
-    case "array": return ref.delimiter ? "_" : `a${nullShape(ref.of, api)}`;
-    case "map": return `m${nullShape(ref.of, api)}`;
-    case "typeParam": return `t${ref.name}`;
-    case "unknown": return "?_";
+    case "array":
+      return ref.delimiter ? "_" : `a${nullShape(ref.of, api)}`;
+    case "map":
+      return `m${nullShape(ref.of, api)}`;
+    case "typeParam":
+      return `t${ref.name}`;
+    case "unknown":
+      return "?_";
     // A string-encoded integer is checked by its runtime codec, not as a JSON number.
-    case "scalar": return ref.name === "integer" && !stringEncoded(ref) ? "i" : "_";
+    case "scalar":
+      return ref.name === "integer" && !stringEncoded(ref) ? "i" : "_";
     case "named": {
       const model = api && typeIndex(api).get(ref.id);
       const args = ref.args;
       if (model?.kind !== "model" || !model.typeParameters?.length || !args) return "_";
-      const argumentsByName = Object.fromEntries(model.typeParameters.map((name, index) => [
-        name, nullShape(args[index], api),
-      ]));
+      const argumentsByName = Object.fromEntries(
+        model.typeParameters.map((name, index) => [name, nullShape(args[index], api)]),
+      );
       return `g${JSON.stringify(argumentsByName)}`;
     }
-    default: return "_";
+    case "file":
+    case "literal":
+      return "_";
   }
 }
 
-export function constraintsLiteral(
-  constraints: ConstraintsIR = {},
-  ref?: TypeRef,
-  qualifier = "models.",
-): string {
+export function constraintsLiteral(constraints: ConstraintsIR = {}, ref?: TypeRef, qualifier = "models."): string {
   const fields = {
     MinLength: constraints.minLength ?? -1,
     MaxLength: constraints.maxLength ?? -1,
@@ -61,7 +65,13 @@ export function propertyCheck(
   qualifier = "models.",
   api?: ApiIR,
 ): GoPropertyCheck {
-  return { name, value, optional, shape: nullShape(ref, api), constraints: constraintsLiteral(constraints, ref, qualifier) };
+  return {
+    name,
+    value,
+    optional,
+    shape: nullShape(ref, api),
+    constraints: constraintsLiteral(constraints, ref, qualifier),
+  };
 }
 
 export function propertyCheckCall(check: GoPropertyCheck, qualifier = "models."): string {

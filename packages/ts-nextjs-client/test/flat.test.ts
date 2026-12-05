@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { nextjs, versionedNextjs } from "./tester.js";
@@ -62,7 +63,9 @@ describe("flat client", () => {
       model Node { id: string }
       @route("/nodes") interface Nodes { @get read(@path id: string): Node; }
     `;
-    const { outputs } = await versionedNextjs({ "client-style": "flat" }, { features: { barrel: false } }).compile(versionedSpec);
+    const { outputs } = await versionedNextjs({ "client-style": "flat" }, { features: { barrel: false } }).compile(
+      versionedSpec,
+    );
     expect(outputs["models/index.ts"]).toBeUndefined();
     expect(outputs["models/api-version.ts"]).toContain(`export const API_VERSION = "2024-01-01";`);
     expect(outputs["index.ts"]).toContain(`export * from "./models/api-version";`);
@@ -87,7 +90,8 @@ describe("flat client", () => {
     );
     expectDiagnostics(diagnostics, {
       code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash",
-      message: "Generated type 'Omit' clashes with a name the flat client uses internally ('Omit'); rename it with @TS.name.",
+      message:
+        "Generated type 'Omit' clashes with a name the flat client uses internally ('Omit'); rename it with @TS.name.",
     });
   });
 
@@ -333,7 +337,11 @@ export * from "./types";
   it("reports flat-style limitations instead of generating partial clients", async () => {
     const cases: [Record<string, unknown>, string, string][] = [
       [flat, `${shopSpec}\n@route("/other") interface Other { @get listNodes(): void; }`, "duplicate-operation-name"],
-      [flat, `${shopSpec}\n@route("/csv") op csv(): { @header contentType: "text/csv"; @body body: { a: string } };`, "flat-client-unsupported"],
+      [
+        flat,
+        `${shopSpec}\n@route("/csv") op csv(): { @header contentType: "text/csv"; @body body: { a: string } };`,
+        "flat-client-unsupported",
+      ],
       [{ ...flat, "error-model": "Nope" }, shopSpec, "unknown-error-model"],
     ];
     for (const [options, spec, code] of cases) {
@@ -357,7 +365,11 @@ export * from "./types";
       [flat, `${shopSpec}\nmodel ClientOptions { x: string }`, "ClientOptions"],
       [flat, `${shopSpec}\nmodel ShopClient { x: string }`, "ShopClient"],
       // Even as the error model: index.ts re-exports both, so the name would be ambiguous.
-      [{ "client-style": "flat", "error-model": "ShopError" }, `${shopSpec}\nmodel ShopError { message: string }`, "ShopError"],
+      [
+        { "client-style": "flat", "error-model": "ShopError" },
+        `${shopSpec}\nmodel ShopError { message: string }`,
+        "ShopError",
+      ],
     ];
     for (const [options, spec, name] of cases) {
       const [result, diagnostics] = await nextjs(options, house).compileAndDiagnose(spec);
@@ -374,7 +386,8 @@ export * from "./types";
     const [result, diagnostics] = await nextjs(flat, house).compileAndDiagnose(spec);
     expectDiagnostics(diagnostics, {
       code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash",
-      message: "Generated type 'Response' clashes with a name the flat client uses internally ('Response'); rename it with @TS.name.",
+      message:
+        "Generated type 'Response' clashes with a name the flat client uses internally ('Response'); rename it with @TS.name.",
     });
     expect(result.outputs["client.ts"]).toBeUndefined();
   });
@@ -411,13 +424,21 @@ export * from "./types";
       '  tagged(query: { tags?: string[]; labels?: string[]; limit?: number } = {}, init?: RequestOptions): Promise<Node[]> {\n    return this.send("GET", `/graph/nodes/tagged${toQuery(query, ["labels"])}`, undefined, init);',
     );
     expect(client).toContain('    return this.send("GET", `/graph/nodes${toQuery(query)}`, undefined, init);');
-    expect(client).toContain("function toQuery(params: Record<string, unknown>, explode: readonly string[] = []): string {");
+    expect(client).toContain(
+      "function toQuery(params: Record<string, unknown>, explode: readonly string[] = []): string {",
+    );
     expect(client).toContain('    else search.append(key, value.map(String).join(","));');
     expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
 
     // The emitted toQuery, run as-is (its body is plain JavaScript once the signature is stripped).
-    const body = client.slice(client.indexOf("function toQuery(")).replace(/^function toQuery\([^)]*\): string \{/, "").replace(/\}\n$/, "");
-    const toQuery = new Function("params", "explode = []", body) as (p: Record<string, unknown>, e?: string[]) => string;
+    const body = client
+      .slice(client.indexOf("function toQuery("))
+      .replace(/^function toQuery\([^)]*\): string \{/, "")
+      .replace(/\}\n$/, "");
+    const toQuery = runInNewContext(`(params, explode = []) => {${body}}`, { URLSearchParams }) as (
+      p: Record<string, unknown>,
+      e?: string[],
+    ) => string;
     expect(toQuery({ tags: ["a", "b"] })).toBe("?tags=a%2Cb");
     expect(decodeURIComponent(toQuery({ tags: ["a", "b"] }))).toBe("?tags=a,b");
     expect(toQuery({ tags: ["a", "b"] }, ["tags"])).toBe("?tags=a&tags=b");
@@ -470,12 +491,16 @@ export * from "./types";
     expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
   });
 
-  const validatedSpec = "using TspGen;\n" + shopSpec
-    .replace("model CreateNodeRequest { name: string }", "model CreateNodeRequest { @maxLength(64) name: string }")
-    + `@@meta(Shop.Graph.CreateNodeRequest.name, "*", #{ notBlank: true });`;
+  const validatedSpec = `using TspGen;\n${shopSpec.replace(
+    "model CreateNodeRequest { name: string }",
+    "model CreateNodeRequest { @maxLength(64) name: string }",
+  )}@@meta(Shop.Graph.CreateNodeRequest.name, "*", #{ notBlank: true });`;
 
   it("validates body and query with zod before fetch when validate is on", async () => {
-    const { outputs } = await nextjs({ ...flat, features: { validate: true } }, { ...house, features: { zod: true } }).compile(validatedSpec);
+    const { outputs } = await nextjs(
+      { ...flat, features: { validate: true } },
+      { ...house, features: { zod: true } },
+    ).compile(validatedSpec);
     const client = outputs["client.ts"];
     expect(client).toContain(`import { z } from "zod";`);
     expect(client).toContain(`import { CreateNodeRequestSchema, KindSchema } from "./types";`);
@@ -495,8 +520,13 @@ export * from "./types";
   });
 
   it("makes checked methods async so validation errors reject", async () => {
-    const { outputs } = await nextjs({ ...flat, features: { validate: true } }, { ...house, features: { zod: true } }).compile(validatedSpec);
-    expect(outputs["client.ts"]).toContain(`  async createNode(request: CreateNodeRequest, init?: RequestOptions): Promise<Node> {\n`);
+    const { outputs } = await nextjs(
+      { ...flat, features: { validate: true } },
+      { ...house, features: { zod: true } },
+    ).compile(validatedSpec);
+    expect(outputs["client.ts"]).toContain(
+      `  async createNode(request: CreateNodeRequest, init?: RequestOptions): Promise<Node> {\n`,
+    );
     // no checks: stays a plain method returning the promise
     expect(outputs["client.ts"]).toContain(`  readNode(id: string, init?: RequestOptions): Promise<Node> {\n`);
   });
@@ -508,10 +538,17 @@ export * from "./types";
         @post @route("/tags") tag(@body @maxItems(2) items: string[]): void;
         @put @route("/nodes/{id}") upsert(@path id: string, @body body?: Graph.CreateNodeRequest): Graph.Node;
       }`;
-    const { outputs } = await nextjs({ ...flat, features: { validate: true } }, { ...house, features: { zod: true } }).compile(spec);
+    const { outputs } = await nextjs(
+      { ...flat, features: { validate: true } },
+      { ...house, features: { zod: true } },
+    ).compile(spec);
     const client = outputs["client.ts"];
-    expect(client).toContain(`  async readCode(id: string, init?: RequestOptions): Promise<Node> {\n    z.string().min(3).parse(id);\n    return this.send(`);
-    expect(client).toContain(`  async tag(items: string[], init?: RequestOptions): Promise<void> {\n    z.array(z.string()).max(2).parse(withoutUndefined(items));\n`);
+    expect(client).toContain(
+      `  async readCode(id: string, init?: RequestOptions): Promise<Node> {\n    z.string().min(3).parse(id);\n    return this.send(`,
+    );
+    expect(client).toContain(
+      `  async tag(items: string[], init?: RequestOptions): Promise<void> {\n    z.array(z.string()).max(2).parse(withoutUndefined(items));\n`,
+    );
     expect(client).toContain(
       `  async upsert(id: string, body?: CreateNodeRequest, init?: RequestOptions): Promise<Node> {\n` +
         `    if (body !== undefined) z.lazy(() => CreateNodeRequestSchema).parse(withoutUndefined(body));\n    return this.send(`,
@@ -522,13 +559,21 @@ export * from "./types";
   it("checks a @bodyRoot array body against its constraints", async () => {
     const spec = `${validatedSpec}
       @route("/labels") op label(@bodyRoot @maxItems(2) items: string[]): void;`;
-    const { outputs } = await nextjs({ ...flat, features: { validate: true } }, { ...house, features: { zod: true } }).compile(spec);
-    expect(outputs["client.ts"]).toContain(`  async label(items: string[], init?: RequestOptions): Promise<void> {\n    z.array(z.string()).max(2).parse(withoutUndefined(items));\n`);
+    const { outputs } = await nextjs(
+      { ...flat, features: { validate: true } },
+      { ...house, features: { zod: true } },
+    ).compile(spec);
+    expect(outputs["client.ts"]).toContain(
+      `  async label(items: string[], init?: RequestOptions): Promise<void> {\n    z.array(z.string()).max(2).parse(withoutUndefined(items));\n`,
+    );
     expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
   });
 
   it("validates bodies without their undefined-valued keys, emitting the helper only when used", async () => {
-    const { outputs } = await nextjs({ ...flat, features: { validate: true } }, { ...house, features: { zod: true } }).compile(validatedSpec);
+    const { outputs } = await nextjs(
+      { ...flat, features: { validate: true } },
+      { ...house, features: { zod: true } },
+    ).compile(validatedSpec);
     expect(outputs["client.ts"]).toContain(`
 
 /** A copy without \`undefined\`-valued keys (as JSON would send it), for validation only. */
@@ -549,11 +594,18 @@ function withoutUndefined(value: unknown): unknown {
     const queryOnly = `using TspGen;
       @service namespace Q;
       @route("/q") op find(@query @maxValue(5) limit?: int32): void;`;
-    const plain = await nextjs({ "client-style": "flat", features: { validate: true } }, { ...house, features: { zod: true } }).compile(queryOnly);
+    const plain = await nextjs(
+      { "client-style": "flat", features: { validate: true } },
+      { ...house, features: { zod: true } },
+    ).compile(queryOnly);
     expect(plain.outputs["client.ts"]).toContain(".parse(query);");
     expect(plain.outputs["client.ts"]).not.toContain("withoutUndefined");
     expect(
-      (await nextjs({ ...flat, features: { validate: false } }, { ...house, features: { zod: true } }).compile(validatedSpec)).outputs["client.ts"],
+      (
+        await nextjs({ ...flat, features: { validate: false } }, { ...house, features: { zod: true } }).compile(
+          validatedSpec,
+        )
+      ).outputs["client.ts"],
     ).not.toContain("withoutUndefined");
   });
 
@@ -565,18 +617,25 @@ function withoutUndefined(value: unknown): unknown {
         @get @route("/{z}/{x}/{y}") tile(@path z: int32, @path x: int32, @path y: int32, @query format?: string): Tile;
         @post @route("/{zValue}") put(@path zValue: string, @body z: Z): void;
       }`;
-    const { outputs } = await nextjs({ ...flat, features: { validate: true } }, { ...house, features: { zod: true } }).compile(spec);
+    const { outputs } = await nextjs(
+      { ...flat, features: { validate: true } },
+      { ...house, features: { zod: true } },
+    ).compile(spec);
     const client = outputs["client.ts"];
     expect(client).not.toContain("z: number");
     expect(client).toContain(
       "  async tile(zValue: number, x: number, y: number, query: { format?: string } = {}, init?: RequestOptions): Promise<Tile> {\n",
     );
     expect(client).toContain("`/tiles/${encodeURIComponent(String(zValue))}/");
-    expect(client).toContain("  async put(zValue: string, zValue2: Z, init?: RequestOptions): Promise<void> {\n    z.lazy(() => ZSchema).parse(withoutUndefined(zValue2));\n");
+    expect(client).toContain(
+      "  async put(zValue: string, zValue2: Z, init?: RequestOptions): Promise<void> {\n    z.lazy(() => ZSchema).parse(withoutUndefined(zValue2));\n",
+    );
     expect(client).toContain(", zValue2, init);\n");
     expect(typecheck(outputs, SHIPYARD_FLAGS)).toBe("");
     // without validate there is no zod import to shadow
-    const plain = (await nextjs({ ...flat, features: { validate: false } }, { ...house, features: { zod: true } }).compile(spec)).outputs["client.ts"];
+    const plain = (
+      await nextjs({ ...flat, features: { validate: false } }, { ...house, features: { zod: true } }).compile(spec)
+    ).outputs["client.ts"];
     expect(plain).toContain("  tile(z: number, x: number, y: number,");
   });
 
@@ -584,7 +643,10 @@ function withoutUndefined(value: unknown): unknown {
     const spec = `${validatedSpec}
       @TS.name("z") model Zed { v: string }
       @route("/zed") op zed(): Zed;`;
-    const diagnostics = await nextjs({ ...flat, features: { validate: true } }, { ...house, features: { zod: true } }).diagnose(spec);
+    const diagnostics = await nextjs(
+      { ...flat, features: { validate: true } },
+      { ...house, features: { zod: true } },
+    ).diagnose(spec);
     expectDiagnostics(diagnostics, {
       code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash",
       message: "Generated type 'z' clashes with a name the flat client uses internally ('z'); rename it with @TS.name.",
@@ -594,7 +656,10 @@ function withoutUndefined(value: unknown): unknown {
   it("validates by default when zod is on, and not with features.validate false", async () => {
     const on = (await nextjs(flat, { ...house, features: { zod: true } }).compile(validatedSpec)).outputs["client.ts"];
     expect(on).toContain(`from "zod"`);
-    const { outputs } = await nextjs({ ...flat, features: { validate: false } }, { ...house, features: { zod: true } }).compile(validatedSpec);
+    const { outputs } = await nextjs(
+      { ...flat, features: { validate: false } },
+      { ...house, features: { zod: true } },
+    ).compile(validatedSpec);
     // Matches the validation check calls (z.object(...).parse(...) / z.lazy(...).parse(...)) without
     // false-positiving on the unrelated `JSON.parse(text)` in the client's private send() helper.
     expect(outputs["client.ts"]).not.toMatch(/z\.(object|lazy)\(/);
@@ -602,7 +667,9 @@ function withoutUndefined(value: unknown): unknown {
   });
 
   it("ignores validate without zod, warning only when it is set explicitly", async () => {
-    const [{ outputs }, explicit] = await nextjs({ ...flat, features: { validate: true } }, house).compileAndDiagnose(validatedSpec);
+    const [{ outputs }, explicit] = await nextjs({ ...flat, features: { validate: true } }, house).compileAndDiagnose(
+      validatedSpec,
+    );
     expectDiagnostics(explicit, {
       code: "@abhigyakrishna/tspgen-core/unsupported-feature",
       severity: "warning",
@@ -614,7 +681,10 @@ function withoutUndefined(value: unknown): unknown {
   });
 
   it("ignores server-actions, warning only when it is set explicitly", async () => {
-    const [{ outputs }, explicit] = await nextjs({ ...flat, features: { "server-actions": true } }, house).compileAndDiagnose(shopSpec);
+    const [{ outputs }, explicit] = await nextjs(
+      { ...flat, features: { "server-actions": true } },
+      house,
+    ).compileAndDiagnose(shopSpec);
     expectDiagnostics(explicit, {
       code: "@abhigyakrishna/tspgen-core/unsupported-feature",
       severity: "warning",
@@ -628,12 +698,18 @@ function withoutUndefined(value: unknown): unknown {
 
   it("reports operations the flat client cannot express", async () => {
     const cases: [string, string][] = [
-      [`@route("/csv") op csv(): { @header contentType: "text/csv"; @body body: { a: string } };`, "a non-JSON response"],
+      [
+        `@route("/csv") op csv(): { @header contentType: "text/csv"; @body body: { a: string } };`,
+        "a non-JSON response",
+      ],
       [`@route("/csv") op csv(@header contentType: "text/csv", @body body: { a: string }): void;`, "a non-JSON body"],
     ];
     for (const [op, reason] of cases) {
       const [result, diagnostics] = await nextjs(flat, house).compileAndDiagnose(`${shopSpec}\n${op}`);
-      expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-unsupported", message: new RegExp(`: ${reason}\\.$`) });
+      expectDiagnostics(diagnostics, {
+        code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-unsupported",
+        message: new RegExp(`: ${reason}\\.$`),
+      });
       expect(result.outputs["client.ts"]).toBeUndefined();
     }
   });

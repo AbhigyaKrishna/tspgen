@@ -26,7 +26,7 @@ export function constrain(
   const isNullable = type.schema.endsWith(NULLABLE);
   const rawBase = isNullable ? type.schema.slice(0, -NULLABLE.length) : type.schema;
   const exactArrayMatch = /^exactKeys\((z\.array\([\s\S]*\)), "\*"\)$/.exec(rawBase);
-  const base = exactArrayMatch ? exactArrayMatch[1]! : rawBase;
+  const base = exactArrayMatch ? exactArrayMatch[1] : rawBase;
   const rules = refinements(base, c ?? {}, notBlank, onInvalidPattern, onUnsupportedBounds);
   if (rules.length === 0) return type;
   const constrainedBase = `${base}${rules.join("")}`;
@@ -58,7 +58,10 @@ function refinements(
         const rule = bigintBound(op, value, exact);
         if (rule) rules.push(rule);
       }
-    } else if (base === DECIMAL_STRING && BOUNDS.some(([key]) => c[key] !== undefined || c.numericBounds?.[key] !== undefined)) {
+    } else if (
+      base === DECIMAL_STRING &&
+      BOUNDS.some(([key]) => c[key] !== undefined || c.numericBounds?.[key] !== undefined)
+    ) {
       onUnsupportedBounds?.();
     }
     if (notBlank) rules.push(`.regex(/\\S/, "must not be blank")`);
@@ -114,7 +117,12 @@ function constrainBig(type: TsTypeUse, c: ConstraintsIR): TsTypeUse {
     ...type,
     schema: `${base}${zod.join("")}${isNullable ? NULLABLE : ""}`,
     schemaImports: [...type.schemaImports, ...helper],
-    ...(type.effectSchema ? { effectSchema: nullOr ? `Schema.NullOr(${checked})` : checked, effectImports: [...(type.effectImports ?? []), ...helper] } : {}),
+    ...(type.effectSchema
+      ? {
+          effectSchema: nullOr ? `Schema.NullOr(${checked})` : checked,
+          effectImports: [...(type.effectImports ?? []), ...helper],
+        }
+      : {}),
   };
 }
 
@@ -150,8 +158,7 @@ function regexExpression(pattern: string): string | undefined {
 
 function compiles(pattern: string, flags: string): boolean {
   try {
-    new RegExp(pattern, flags);
-    return true;
+    return Boolean(new RegExp(pattern, flags));
   } catch {
     return false;
   }

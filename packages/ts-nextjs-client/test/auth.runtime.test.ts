@@ -35,12 +35,16 @@ function write(sub: string, outputs: Record<string, string>): string {
 }
 
 type Call = [URL | string, RequestInit];
-const ok = () => vi.fn(async () => new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } }));
+const ok = () =>
+  vi.fn(async () => new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } }));
 /** Answers with the given statuses in turn (the last one repeats). */
 const statuses = (...codes: number[]) =>
   vi.fn(async () => {
-    const status = codes.length > 1 ? codes.shift()! : codes[0]!;
-    return new Response(JSON.stringify(status === 401 ? { message: "no" } : []), { status, headers: { "content-type": "application/json" } });
+    const status = codes.length > 1 ? codes.shift()! : codes[0];
+    return new Response(JSON.stringify(status === 401 ? { message: "no" } : []), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
   });
 const sent = (fetch: ReturnType<typeof vi.fn>, i = 0) => {
   const [url, init] = fetch.mock.calls[i] as unknown as Call;
@@ -71,7 +75,9 @@ describe.each([
   it("sends a bearer token from an async provider, over config headers", async () => {
     const client = await load();
     const fetch = ok();
-    await client(fetch, { BearerAuth: async () => "tok" }, { authorization: "old", "x-other": "1" }).list(...query("a b"));
+    await client(fetch, { BearerAuth: async () => "tok" }, { authorization: "old", "x-other": "1" }).list(
+      ...query("a b"),
+    );
     const { url, headers } = sent(fetch);
     expect(url).toBe("http://x/items?q=a+b");
     expect(headers.get("authorization")).toBe("Bearer tok");
@@ -90,7 +96,9 @@ describe.each([
   it("picks the first satisfied alternative: basic (UTF-8), else an API key merged into the query", async () => {
     const client = await load();
     const fetch = ok();
-    await client(fetch, { BasicAuth: () => ({ username: "ü", password: "p:w" }), Key: () => "k" }).either(...query("x"));
+    await client(fetch, { BasicAuth: () => ({ username: "ü", password: "p:w" }), Key: () => "k" }).either(
+      ...query("x"),
+    );
     await client(fetch, { BasicAuth: () => undefined, Key: async () => "k&1" }).either(...query("x"));
     await client(fetch, {}).either();
     expect(sent(fetch, 0).headers.get("authorization")).toBe(`Basic ${Buffer.from("ü:p:w").toString("base64")}`);
@@ -117,7 +125,9 @@ describe.each([
     const client = await load();
     const fetch = ok();
     // Grouped params use the parameter name, the flat query object the wire name.
-    await client(fetch, { Key: () => "k" }).dup(style === "grouped" ? { apiKey: "old", q: "x" } : { "api-key": "old", q: "x" });
+    await client(fetch, { Key: () => "k" }).dup(
+      style === "grouped" ? { apiKey: "old", q: "x" } : { "api-key": "old", q: "x" },
+    );
     expect(sent(fetch).url).toBe("http://x/items/dup?api-key=k&q=x");
   });
 
@@ -170,11 +180,13 @@ describe.each([
     const client = await load();
     const fetch = statuses(401, 200);
     let token = "old";
-    const onUnauthorized = vi.fn(async (context: { response: Response; method: string; url: string; schemes: string[] }) => {
-      expect(context.response.status).toBe(401);
-      expect(context).toMatchObject({ method: "GET", url: "http://x/items", schemes: ["BearerAuth"] });
-      token = "new";
-    });
+    const onUnauthorized = vi.fn(
+      async (context: { response: Response; method: string; url: string; schemes: string[] }) => {
+        expect(context.response.status).toBe(401);
+        expect(context).toMatchObject({ method: "GET", url: "http://x/items", schemes: ["BearerAuth"] });
+        token = "new";
+      },
+    );
     await client(fetch, { BearerAuth: () => token }, {}, { onUnauthorized }).list();
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -186,17 +198,23 @@ describe.each([
     const client = await load();
     const always = statuses(401);
     const onUnauthorized = vi.fn(() => true);
-    await expect(client(always, { BearerAuth: () => "t" }, {}, { onUnauthorized }).list()).rejects.toMatchObject({ status: 401 });
+    await expect(client(always, { BearerAuth: () => "t" }, {}, { onUnauthorized }).list()).rejects.toMatchObject({
+      status: 401,
+    });
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
     expect(always).toHaveBeenCalledTimes(2);
 
     const refused = statuses(401);
-    await expect(client(refused, { BearerAuth: () => "t" }, {}, { onUnauthorized: () => false }).list()).rejects.toMatchObject({ status: 401 });
+    await expect(
+      client(refused, { BearerAuth: () => "t" }, {}, { onUnauthorized: () => false }).list(),
+    ).rejects.toMatchObject({ status: 401 });
     expect(refused).toHaveBeenCalledTimes(1);
 
     const open = statuses(401);
     const unused = vi.fn();
-    await expect(client(open, { BearerAuth: () => "t" }, {}, { onUnauthorized: unused }).open()).rejects.toMatchObject({ status: 401 });
+    await expect(client(open, { BearerAuth: () => "t" }, {}, { onUnauthorized: unused }).open()).rejects.toMatchObject({
+      status: 401,
+    });
     expect(unused).not.toHaveBeenCalled();
     expect(open).toHaveBeenCalledTimes(1);
   });
@@ -204,10 +222,12 @@ describe.each([
   it("sends a custom scheme through customAuth, falling back to the next alternative when it has none", async () => {
     const client = await load();
     const fetch = ok();
-    const customAuth = vi.fn((scheme: string, request: { method: string; url: string; headers: Headers; query: URLSearchParams }) => {
-      request.headers.set("authorization", `Signature ${scheme} ${request.method} ${request.url}`);
-      request.query.set("sig", "1");
-    });
+    const customAuth = vi.fn(
+      (scheme: string, request: { method: string; url: string; headers: Headers; query: URLSearchParams }) => {
+        request.headers.set("authorization", `Signature ${scheme} ${request.method} ${request.url}`);
+        request.query.set("sig", "1");
+      },
+    );
     await client(fetch, { BearerAuth: () => "tok" }, {}, { customAuth }).signed();
     expect(customAuth).toHaveBeenCalledTimes(1);
     expect(sent(fetch, 0).headers.get("authorization")).toBe("Signature Sig GET http://x/items/signed");
@@ -222,7 +242,10 @@ describe.each([
   it("lets per-call headers override credentials, which override config headers", async () => {
     const client = await load();
     const fetch = ok();
-    await client(fetch, { BearerAuth: () => "tok" }, { authorization: "config" }).list({}, { headers: { Authorization: "Bearer mine" } });
+    await client(fetch, { BearerAuth: () => "tok" }, { authorization: "config" }).list(
+      {},
+      { headers: { Authorization: "Bearer mine" } },
+    );
     await client(fetch, { BearerAuth: () => "tok" }, { authorization: "config" }).list();
     expect(sent(fetch, 0).headers.get("authorization")).toBe("Bearer mine");
     expect(sent(fetch, 1).headers.get("authorization")).toBe("Bearer tok");
@@ -233,12 +256,14 @@ describe("grouped client auth (runtime)", () => {
   it("lets per-call headers override generated credentials", async () => {
     const client = await grouped();
     const fetch = ok();
-    await client(fetch, { BearerAuth: () => "tok" }, { authorization: "config" }).list({}, { headers: { Authorization: "Bearer mine" } });
+    await client(fetch, { BearerAuth: () => "tok" }, { authorization: "config" }).list(
+      {},
+      { headers: { Authorization: "Bearer mine" } },
+    );
     await client(fetch, { Session: () => "s", Partner: () => "p" }).both({ headers: { "x-partner": "call" } });
     expect(sent(fetch, 0).headers.get("authorization")).toBe("Bearer mine");
     expect(sent(fetch, 1).headers.get("x-partner")).toBe("call");
   });
-
 
   it("merges an API key cookie with cookie parameters into one header", async () => {
     const client = await grouped();

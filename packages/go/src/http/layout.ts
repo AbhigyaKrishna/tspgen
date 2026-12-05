@@ -1,10 +1,10 @@
-import { ensureRelativePrefix, relativeOutputPath, type TargetContext } from "@abhigyakrishna/tspgen-core";
-import { NoTarget } from "@typespec/compiler";
 import { resolve } from "node:path";
+import { NoTarget } from "@typespec/compiler";
+import { ensureRelativePrefix, relativeOutputPath, type TargetContext } from "@abhigyakrishna/tspgen-core";
 import { reportDiagnostic } from "../lib.js";
-import { effectiveGoVersion, type GoHTTPOptions } from "./options.js";
 import { fileName, goName, validModule, validPackage, versionedModule, versionedPackage } from "../naming.js";
 import type { GoIR, GoOperation } from "../transform/model.js";
+import { effectiveGoVersion, type GoHTTPOptions } from "./options.js";
 
 export interface OperationUnit {
   name: string;
@@ -29,17 +29,27 @@ export function operationUnits(ops: GoOperation[], ir: GoIR, grouping: GoHTTPOpt
 }
 
 /** A target's options; `version: all` qualifies its package and module with the version. */
-export function httpTargetOptions<T extends GoHTTPOptions>(ctx: TargetContext, defaultPackage: string): T {
-  const options = ctx.options as unknown as T;
+export function httpTargetOptions(ctx: TargetContext, defaultPackage: string): GoHTTPOptions {
+  const options = ctx.options as unknown as GoHTTPOptions;
   const version = ctx.emitterOptions["all-versions"] as string | undefined;
   if (version === undefined) return options;
   const name = options.package ?? defaultPackage;
-  return { ...options, package: versionedPackage(name, version), module: versionedModule(options.module, name, version) };
+  return {
+    ...options,
+    package: versionedPackage(name, version),
+    module: versionedModule(options.module, name, version),
+  };
 }
 
-export function checkHTTPConfiguration(ir: GoIR, ctx: TargetContext, options: GoHTTPOptions, packageName: string, minimum: string): string {
+export function checkHTTPConfiguration(
+  ir: GoIR,
+  ctx: TargetContext,
+  options: GoHTTPOptions,
+  packageName: string,
+  minimum: string,
+): string {
   if (!validModule(options.module)) {
-    reportDiagnostic(ctx.program, { code: "invalid-module", format: { name: String(options.module) }, target: NoTarget });
+    reportDiagnostic(ctx.program, { code: "invalid-module", format: { name: options.module }, target: NoTarget });
   }
   if (!validPackage(packageName)) {
     reportDiagnostic(ctx.program, { code: "invalid-package", format: { name: packageName }, target: NoTarget });

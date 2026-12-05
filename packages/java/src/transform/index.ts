@@ -1,13 +1,19 @@
-import { apiVersionConstants, type ApiIR, type ResolvedFeatures } from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
-import { reportDiagnostic, type ExtraPolicy, type JavaSerializer, type JavaUuidMode, type JavaVersion } from "../lib.js";
+import { apiVersionConstants, type ApiIR, type ResolvedFeatures } from "@abhigyakrishna/tspgen-core";
+import {
+  reportDiagnostic,
+  type ExtraPolicy,
+  type JavaSerializer,
+  type JavaUuidMode,
+  type JavaVersion,
+} from "../lib.js";
 import { packagePath, validPackage } from "../naming.js";
 import { DeclarationBuilder } from "./declarations.js";
 import type { JavaIR } from "./model.js";
 import { OperationBuilder } from "./operations.js";
 import { XmlBuilder } from "./xml.js";
 
-export * from "./model.js";
+export type * from "./model.js";
 export { isStreamKind, routeKey } from "./operations.js";
 
 export interface JavaTransformOptions {
@@ -26,8 +32,8 @@ export function transformToJava(program: Program, api: ApiIR, options: JavaTrans
     reportDiagnostic(program, { code: "invalid-package", format: { name: pkg }, target: NoTarget });
   }
   const runtimePackage = `${pkg}.runtime`;
-  const docs = options.features.values.docs !== false;
-  const validation = options.features.values.validation !== false;
+  const docs = options.features.values.docs;
+  const validation = options.features.values.validation;
 
   const decls = new DeclarationBuilder(
     program,
@@ -46,18 +52,23 @@ export function transformToJava(program: Program, api: ApiIR, options: JavaTrans
   const services = ops.services(api);
   const allOps = services.flatMap((s) => s.groups.flatMap((g) => g.operations));
 
-  const apiVersions = options.features.values["api-version"] === false
+  const apiVersions = !options.features.values["api-version"]
     ? []
     : apiVersionConstants(api).map((v) => ({ name: v.name, value: v.value, serviceId: v.serviceId }));
 
   const uses = {
     xml: xml.models.length > 0,
     optionalPresence: decls.usesOptionalPresence,
-    replyPaging: allOps.some((o) => o.paging && (o.reply || o.paging.nextLink?.kind === "header" || o.paging.token?.response.kind === "header")),
-    pageLinks: allOps.some((o) => o.paging && (o.paging.prevLink || o.paging.firstLink || o.paging.lastLink)),
+    replyPaging: allOps.some(
+      (o) =>
+        o.paging && (o.reply || o.paging.nextLink?.kind === "header" || o.paging.token?.response.kind === "header"),
+    ),
+    pageLinks: allOps.some((o) => Boolean(o.paging?.prevLink ?? o.paging?.firstLink ?? o.paging?.lastLink)),
     accept: allOps.some((o) => o.accept !== undefined),
-    shared: allOps.some((o) => o.accept !== undefined && allOps.filter((x) => x.verb === o.verb && x.path === o.path).length > 1),
-    pathExpansion: allOps.some((o) => o.pieces.some((p) => p.kind === "param" && (p.operator || p.exploded))),
+    shared: allOps.some(
+      (o) => o.accept !== undefined && allOps.filter((x) => x.verb === o.verb && x.path === o.path).length > 1,
+    ),
+    pathExpansion: allOps.some((o) => o.pieces.some((p) => p.kind === "param" && (Boolean(p.operator) || p.exploded))),
     mergePatch: allOps.some((o) => o.body?.mergePatch),
     webSocket: allOps.some((o) => o.webSocket),
   };

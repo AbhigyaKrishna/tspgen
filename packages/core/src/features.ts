@@ -58,7 +58,8 @@ export function overrideAllowed(def: FeatureDef, kind: FeatureNodeKind): boolean
       return !TYPE_KINDS.has(kind);
     case "model":
       return kind === "model" || kind === "namespace";
-    default:
+    case false:
+    case undefined:
       return false;
   }
 }
@@ -83,7 +84,10 @@ function resolvedFeatures<K extends string>(
 
 function booleanProperties(defs: Readonly<Record<string, FeatureDef>>): Record<string, object> {
   return Object.fromEntries(
-    Object.entries(defs).map(([key, def]) => [key, { type: "boolean", default: def.default, description: def.description }]),
+    Object.entries(defs).map(([key, def]) => [
+      key,
+      { type: "boolean", default: def.default, description: def.description },
+    ]),
   );
 }
 
@@ -123,8 +127,8 @@ export function mergeFeatures<A extends string, B extends string>(
 ): ResolvedFeatures<A | B> {
   const own = new Set<string>(Object.keys(over.defs));
   return resolvedFeatures<A | B>(
-    { ...base.defs, ...over.defs } as Record<A | B, FeatureDef>,
-    { ...base.values, ...over.values } as Record<A | B, boolean>,
+    { ...base.defs, ...over.defs },
+    { ...base.values, ...over.values },
     new Set<A | B>([...[...base.explicit].filter((key) => !own.has(key)), ...over.explicit]),
   );
 }
@@ -156,10 +160,10 @@ export const coreFeatures = {
 export function emitterFeatures(
   program: Program,
   emitter: string,
-  base: FeatureSet<string>,
+  base: FeatureSet,
   plugins: readonly { name: string; features?: Readonly<Record<string, FeatureDef>> }[],
   configured: unknown,
-): ResolvedFeatures<string> | undefined {
+): ResolvedFeatures | undefined {
   const defs: Record<string, FeatureDef> = { ...base.defs };
   const owners = new Map<string, string>(Object.keys(base.defs).map((key) => [key, emitter]));
   let failed = false;
@@ -168,7 +172,11 @@ export function emitterFeatures(
       const owner = `plugin '${plugin.name}'`;
       const first = owners.get(key);
       if (first !== undefined) {
-        reportDiagnostic(program, { code: "duplicate-feature", format: { key, first, second: owner }, target: NoTarget });
+        reportDiagnostic(program, {
+          code: "duplicate-feature",
+          format: { key, first, second: owner },
+          target: NoTarget,
+        });
         failed = true;
         continue;
       }
@@ -177,7 +185,7 @@ export function emitterFeatures(
     }
   }
   const unknown = isRecord(configured) ? Object.keys(configured).filter((key) => !Object.hasOwn(defs, key)) : [];
-  const known = Object.keys(defs).sort().join(", ");
+  const known = Object.keys(defs).toSorted().join(", ");
   for (const key of unknown) {
     reportDiagnostic(program, { code: "unknown-feature", format: { key, emitter, known }, target: NoTarget });
   }
@@ -191,10 +199,10 @@ export function emitterFeatures(
  */
 export function reportUnsupportedFeature(
   program: Program,
-  features: ResolvedFeatures<string>,
+  features: ResolvedFeatures,
   key: string,
   reason: string,
 ): void {
-  if (!features.explicit.has(key) || features.values[key] !== true) return;
+  if (!features.explicit.has(key) || !features.values[key]) return;
   reportDiagnostic(program, { code: "unsupported-feature", format: { key, reason }, target: NoTarget });
 }

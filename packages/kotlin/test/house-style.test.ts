@@ -1,5 +1,5 @@
-import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { describe, expect, it } from "vitest";
+import { buildApiIR } from "@abhigyakrishna/tspgen-core";
 import { transformToKotlin, type KotlinIR, type KotlinTransformOptions, type KtDecl } from "../src/transform/index.js";
 import { legacyEmitter as emitter, Tester } from "./tester.js";
 
@@ -89,7 +89,11 @@ describe("kotlin house-style options", () => {
   });
 
   it("accepts the new emitter options", async () => {
-    const { outputs } = await emitter({ packages: [{ namespace: "S.Graph", package: "com.acme.graph" }], errors: "thrown", features: { validation: true } }).compile(`
+    const { outputs } = await emitter({
+      packages: [{ namespace: "S.Graph", package: "com.acme.graph" }],
+      errors: "thrown",
+      features: { validation: true },
+    }).compile(`
       @service namespace S;
       namespace Graph { model Node { id: string } }
     `);
@@ -161,7 +165,11 @@ describe("kotlin house-style options", () => {
     `);
     const node = decl(ir, "Node");
     if (node.kind !== "data-class") throw new Error("expected data class");
-    expect(node.properties[1].type).toEqual({ text: "IsoInstant", imports: ["com.acme.core.IsoInstant"], nullable: false });
+    expect(node.properties[1].type).toEqual({
+      text: "IsoInstant",
+      imports: ["com.acme.core.IsoInstant"],
+      nullable: false,
+    });
     const holder = decl(ir, "Holder");
     if (holder.kind !== "data-class") throw new Error("expected data class");
     expect(holder.properties.map((p) => p.type.text)).toEqual(["Page<Node>", "Page<Page<Node>>"]);
@@ -240,7 +248,9 @@ data class Req(
       model Req { @pattern("[0-9]") code: string }
     `);
     const req = outputs["models/com/acme/models/Req.kt"];
-    expect(req).toContain(`if (!(Regex("[0-9]").containsMatchIn(code))) throw ModelCheckException("code must match [0-9]")`);
+    expect(req).toContain(
+      `if (!(Regex("[0-9]").containsMatchIn(code))) throw ModelCheckException("code must match [0-9]")`,
+    );
     expect(req).not.toContain(".matches(");
   });
 

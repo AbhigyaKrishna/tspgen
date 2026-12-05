@@ -1,9 +1,10 @@
-import { resolvePath } from "@typespec/compiler";
-import { createTester, expectDiagnostics, resolveVirtualPath } from "@typespec/compiler/testing";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { resolvePath } from "@typespec/compiler";
+import { createTester, expectDiagnostics, resolveVirtualPath } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
+import { emitterFeatures } from "../../src/features.js";
 import {
   coreFeatures,
   defineFeatures,
@@ -16,7 +17,6 @@ import {
   type ModelIR,
   type Target,
 } from "../../src/index.js";
-import { emitterFeatures } from "../../src/features.js";
 import { Tester } from "../tester.js";
 
 function dirWith(files: Record<string, string>): string {
@@ -62,7 +62,7 @@ function flagsTarget(seen: Record<string, unknown>): Target<FakeIR> {
     language: "fake",
     files: (_ir, ctx) => {
       seen.target = ctx.features.values;
-      seen.explicit = [...ctx.features.explicit].sort();
+      seen.explicit = [...ctx.features.explicit].toSorted();
       return [{ path: "server.txt", template: "fake/flags", data: {} }];
     },
   };
@@ -135,8 +135,14 @@ describe("features in the pipeline", () => {
       plugins: [a, b1, b2],
     });
     expectDiagnostics(program.diagnostics, [
-      { code: "@abhigyakrishna/tspgen-core/duplicate-feature", message: "Feature 'lang' is declared by both fake-emitter and plugin 'a'." },
-      { code: "@abhigyakrishna/tspgen-core/duplicate-feature", message: "Feature 'twice' is declared by both plugin 'b1' and plugin 'b2'." },
+      {
+        code: "@abhigyakrishna/tspgen-core/duplicate-feature",
+        message: "Feature 'lang' is declared by both fake-emitter and plugin 'a'.",
+      },
+      {
+        code: "@abhigyakrishna/tspgen-core/duplicate-feature",
+        message: "Feature 'twice' is declared by both plugin 'b1' and plugin 'b2'.",
+      },
     ]);
   });
 
@@ -151,10 +157,14 @@ describe("features in the pipeline", () => {
     `);
     await runPipeline({ program, outputDir: resolveVirtualPath("out"), language, targets: [] });
     expectDiagnostics(program.diagnostics, [
-      { code: "@abhigyakrishna/tspgen-core/invalid-meta", message: "Metadata key 'features.docs' on 'S.A' must be a boolean; it is ignored." },
       {
         code: "@abhigyakrishna/tspgen-core/invalid-meta",
-        message: "Metadata key 'features.header' on 'S.A' must be set in tspconfig (this feature has no @meta override); it is ignored.",
+        message: "Metadata key 'features.docs' on 'S.A' must be a boolean; it is ignored.",
+      },
+      {
+        code: "@abhigyakrishna/tspgen-core/invalid-meta",
+        message:
+          "Metadata key 'features.header' on 'S.A' must be set in tspconfig (this feature has no @meta override); it is ignored.",
       },
       {
         code: "@abhigyakrishna/tspgen-core/invalid-meta",
@@ -162,7 +172,8 @@ describe("features in the pipeline", () => {
       },
       {
         code: "@abhigyakrishna/tspgen-core/invalid-meta",
-        message: "Metadata key 'features.scoped' on 'S.B' must be set on a namespace, interface or operation; it is ignored.",
+        message:
+          "Metadata key 'features.scoped' on 'S.B' must be set on a namespace, interface or operation; it is ignored.",
       },
     ]);
   });
@@ -238,13 +249,21 @@ describe("features in the pipeline", () => {
     );
     expect(result).toBeUndefined();
     expectDiagnostics(program.diagnostics, [
-      { code: "@abhigyakrishna/tspgen-core/duplicate-feature", message: "Feature 'shared' is declared by both fake-emitter and plugin 'a'." },
-      { code: "@abhigyakrishna/tspgen-core/unknown-feature", message: "Unknown feature 'nope' for fake-emitter; known: shared." },
+      {
+        code: "@abhigyakrishna/tspgen-core/duplicate-feature",
+        message: "Feature 'shared' is declared by both fake-emitter and plugin 'a'.",
+      },
+      {
+        code: "@abhigyakrishna/tspgen-core/unknown-feature",
+        message: "Unknown feature 'nope' for fake-emitter; known: shared.",
+      },
     ]);
   });
 
   it("merges features objects key by key across meta scopes", () => {
-    expect(mergeMeta({ features: { docs: false }, list: ["a"] }, { features: { generics: false }, list: ["b"] })).toEqual({
+    expect(
+      mergeMeta({ features: { docs: false }, list: ["a"] }, { features: { generics: false }, list: ["b"] }),
+    ).toEqual({
       features: { docs: false, generics: false },
       list: ["a", "b"],
     });

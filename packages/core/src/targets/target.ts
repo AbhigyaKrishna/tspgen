@@ -29,7 +29,7 @@ export interface LanguageContext {
   program: Program;
   options: Record<string, unknown>;
   /** Core, language and plugin features. */
-  features: ResolvedFeatures<string>;
+  features: ResolvedFeatures;
 }
 
 /**
@@ -60,7 +60,7 @@ export interface LanguageModule<L = unknown> {
   /** Package name of the language emitter (diagnostics, default header text); `name` when absent. */
   emitter?: string;
   /** The language's features (spread `coreFeatures` into them); core features only when absent. */
-  features?: FeatureSet<string>;
+  features?: FeatureSet;
   /** The optional ApiIR shapes this language represents; none when absent. */
   ir?: IrCapabilities;
   /** The language emitter's option keys moved in 0.2.0 (core's are checked too). */
@@ -79,7 +79,7 @@ export interface TargetContext {
   options: Record<string, unknown>;
   registry: ExtensionRegistry;
   /** Language (with core and plugin) features merged with this target's own; the target's keys win. */
-  features: ResolvedFeatures<string>;
+  features: ResolvedFeatures;
   /** Absolute directory this target's files are written to (its `output-dir`, else the emitter output dir). */
   outputDir: string;
   /**
@@ -113,7 +113,7 @@ export interface Target<L = unknown> {
    * On/off gates under this target's `features` option; their schema (`FeatureSet.schema`) is merged into
    * `optionsSchema`'s `properties.features`, replacing any `features` property `optionsSchema` already declares.
    */
-  features?: FeatureSet<string>;
+  features?: FeatureSet;
   /** This target's option keys moved in 0.2.0; reported as `option-moved` before its options are validated. */
   movedOptions?: MovedOptions;
   files(ir: L, ctx: TargetContext): FileSpec[];

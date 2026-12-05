@@ -1,5 +1,19 @@
-import { pagingStrategy, type PagingStrategy, type PagingFieldIR, type PagingIR, type PagingParamIR, type TypeRef } from "@abhigyakrishna/tspgen-core";
-import { goName, typeUse, type GoField, type GoHTTPOperation, type GoIR, type GoOperation } from "@abhigyakrishna/tspgen-go";
+import {
+  pagingStrategy,
+  type PagingStrategy,
+  type PagingFieldIR,
+  type PagingIR,
+  type PagingParamIR,
+  type TypeRef,
+} from "@abhigyakrishna/tspgen-core";
+import {
+  goName,
+  typeUse,
+  type GoField,
+  type GoHTTPOperation,
+  type GoIR,
+  type GoOperation,
+} from "@abhigyakrishna/tspgen-go";
 import { authLiteral, errorMapping, successBranch, type ClientMethodContext, type ClientOperation } from "./method.js";
 
 export interface GoPaging {
@@ -28,10 +42,14 @@ function access(field: PagingFieldIR, op: ClientOperation, root: TypeRef, ir: Go
   if (!op.simple) {
     guards.push("page != nil");
     if (field.location === "header") {
-      const header = op.successes[0]!.headers.find((item) => item.wireName.toLowerCase() === field.header?.toLowerCase());
-      return header && header.codec === "text" ? { guards, expr: `page.${header.field}`, pointer: header.type.startsWith("*") } : undefined;
+      const header = op.successes[0].headers.find(
+        (item) => item.wireName.toLowerCase() === field.header?.toLowerCase(),
+      );
+      return header?.codec === "text"
+        ? { guards, expr: `page.${header.field}`, pointer: header.type.startsWith("*") }
+        : undefined;
     }
-    expr = `page.${op.successes[0]!.body!.field}`;
+    expr = `page.${op.successes[0].body!.field}`;
   }
   if (field.location !== "body") return undefined;
   let ref: TypeRef | undefined = root;
@@ -63,14 +81,28 @@ function requestField(op: GoHTTPOperation, input: PagingParamIR): GoHTTPOperatio
 
 /** Pages/Items iterators (and FromLink for next links) of a @list operation, or a reason it gets none. */
 export function pagingMethods(
-  source: GoOperation, op: ClientOperation, ir: GoIR, client: string, ctx: ClientMethodContext,
+  source: GoOperation,
+  op: ClientOperation,
+  ir: GoIR,
+  client: string,
+  ctx: ClientMethodContext,
 ): GoPaging | undefined {
   const paging: PagingIR | undefined = source.paging;
   if (!paging) return undefined;
   const strategy: Strategy | undefined = pagingStrategy(paging);
-  const success = source.successes[0]!;
-  const pageLinks = ctx.pageLinks ? ([["Prev", paging.prevLink], ["First", paging.firstLink], ["Last", paging.lastLink]] as const).filter(([, field]) => field) : [];
-  const inHeaders = [paging.nextLink, paging.continuationToken?.response, ...pageLinks.map(([, field]) => field)].some((field) => field?.location === "header");
+  const success = source.successes[0];
+  const pageLinks = ctx.pageLinks
+    ? (
+        [
+          ["Prev", paging.prevLink],
+          ["First", paging.firstLink],
+          ["Last", paging.lastLink],
+        ] as const
+      ).filter(([, field]) => field)
+    : [];
+  const inHeaders = [paging.nextLink, paging.continuationToken?.response, ...pageLinks.map(([, field]) => field)].some(
+    (field) => field?.location === "header",
+  );
   if (source.successes.length !== 1 || (!op.simple && !inHeaders)) return undefined;
   if (!strategy || (success.body?.kind !== "json" && success.body?.kind !== "xml")) return undefined;
   const root = success.body.type;
@@ -80,7 +112,12 @@ export function pagingMethods(
   const itemType = typeUse(paging.itemType, ir).text;
   const pages = `${op.name}Pages`;
   const lines: string[] = [];
-  const itemsOf = [`func ${goName(op.name, ir.options.naming)}PageItems(page ${pageType}) (items []${itemType}) {`, ...read("items", items), "return", "}"];
+  const itemsOf = [
+    `func ${goName(op.name, ir.options.naming)}PageItems(page ${pageType}) (items []${itemType}) {`,
+    ...read("items", items),
+    "return",
+    "}",
+  ];
   const step: string[] = [];
   let input: GoHTTPOperation["params"][number] | undefined;
   if (strategy === "link" || strategy === "token") {
@@ -91,13 +128,26 @@ export function pagingMethods(
       input = requestField(op, paging.continuationToken!.request);
       if (!input) return undefined;
     }
-    step.push("var next string", ...read("next", found, "fmt.Sprint"), 'if next == "" {', "return", "}",
-      "if seen[next] {", `var zero ${pageType}`, `yield(zero, fmt.Errorf("${op.name}: the ${strategy === "link" ? "next link" : "continuation token"} %s was returned twice", next))`, "return", "}",
-      "seen[next] = true");
+    step.push(
+      "var next string",
+      ...read("next", found, "fmt.Sprint"),
+      'if next == "" {',
+      "return",
+      "}",
+      "if seen[next] {",
+      `var zero ${pageType}`,
+      `yield(zero, fmt.Errorf("${op.name}: the ${strategy === "link" ? "next link" : "continuation token"} %s was returned twice", next))`,
+      "return",
+      "}",
+      "seen[next] = true",
+    );
     if (strategy === "link") step.push("link = next");
     else {
       const type = typeUse(sourceParamType(source, input!.wireName, input!.location), ir).text;
-      step.push(`token := ${type}(next)`, input!.optional ? `request.${input!.field} = &token` : `request.${input!.field} = token`);
+      step.push(
+        `token := ${type}(next)`,
+        input!.optional ? `request.${input!.field} = &token` : `request.${input!.field} = token`,
+      );
     }
   } else {
     input = requestField(op, (strategy === "offset" ? paging.offset : paging.pageIndex)!);
@@ -112,30 +162,36 @@ export function pagingMethods(
     if (size) {
       if (numericSize) {
         sizeCheck.push(
-          size.optional ? `if request.${size.field} != nil && count < int(*request.${size.field}) {` : `if count < int(request.${size.field}) {`,
-          "return", "}",
+          size.optional
+            ? `if request.${size.field} != nil && count < int(*request.${size.field}) {`
+            : `if count < int(request.${size.field}) {`,
+          "return",
+          "}",
         );
       } else {
         const valueExpr = size.optional ? `*request.${size.field}` : `request.${size.field}`;
         sizeCheck.push(
           ...(size.optional ? [`if request.${size.field} != nil {`] : []),
           `if limit, parseErr := strconv.Atoi(fmt.Sprint(${valueExpr})); parseErr == nil && count < limit {`,
-          "return", "}",
+          "return",
+          "}",
           ...(size.optional ? ["}"] : []),
         );
       }
     }
     const current = input.optional ? `request.${input.field}` : `&request.${input.field}`;
     const delta = strategy === "offset" ? "count" : "1";
-    const overflowCheck = isFloat
-      ? "next <= current"
-      : `int(delta) != ${delta} || next <= current`;
+    const overflowCheck = isFloat ? "next <= current" : `int(delta) != ${delta} || next <= current`;
     step.push(
       "count := len(pageItems(page))",
-      "if count == 0 {", "return", "}",
+      "if count == 0 {",
+      "return",
+      "}",
       ...sizeCheck,
       `var current ${type}`,
-      `if value := ${current}; value != nil {`, "current = *value", "}",
+      `if value := ${current}; value != nil {`,
+      "current = *value",
+      "}",
       `delta := ${type}(${delta})`,
       "next := current + delta",
       `if ${overflowCheck} {`,
@@ -146,9 +202,12 @@ export function pagingMethods(
       input.optional ? `request.${input.field} = &next` : `request.${input.field} = next`,
     );
   }
-  const describe = strategy === "link" ? "following each page's next link until a page has none (a repeated link fails)"
-    : strategy === "token" ? "sending each page's continuation token back until a page has none (a repeated token fails)"
-      : `advancing the ${strategy === "offset" ? "offset by each page's item count" : "page index by one"} until a page is empty`;
+  const describe =
+    strategy === "link"
+      ? "following each page's next link until a page has none (a repeated link fails)"
+      : strategy === "token"
+        ? "sending each page's continuation token back until a page has none (a repeated token fails)"
+        : `advancing the ${strategy === "offset" ? "offset by each page's item count" : "page index by one"} until a page is empty`;
   lines.push(
     `// ${pages} iterates the pages of ${op.name}, ${describe}. A failure is yielded last.`,
     `func (c *${client}) ${pages}(ctx context.Context, request ${op.request.name}) func(yield func(${pageType}, error) bool) {`,
@@ -161,10 +220,21 @@ export function pagingMethods(
     `var page ${pageType}`,
     "var err error",
     ...(strategy === "link"
-      ? ['if link == "" {', `page, err = c.${op.name}(ctx, request)`, "} else {", `page, err = c.${op.name}FromLink(ctx, link, request)`, "}"]
+      ? [
+          'if link == "" {',
+          `page, err = c.${op.name}(ctx, request)`,
+          "} else {",
+          `page, err = c.${op.name}FromLink(ctx, link, request)`,
+          "}",
+        ]
       : [`page, err = c.${op.name}(ctx, request)`]),
-    "if err != nil {", "yield(page, err)", "return", "}",
-    "if !yield(page, nil) {", "return", "}",
+    "if err != nil {",
+    "yield(page, err)",
+    "return",
+    "}",
+    "if !yield(page, nil) {",
+    "return",
+    "}",
     ...step,
     "}",
     "}",
@@ -174,8 +244,16 @@ export function pagingMethods(
     `func (c *${client}) ${op.name}Items(ctx context.Context, request ${op.request.name}) func(yield func(${itemType}, error) bool) {`,
     `return func(yield func(${itemType}, error) bool) {`,
     `c.${pages}(ctx, request)(func(page ${pageType}, err error) bool {`,
-    "if err != nil {", `var zero ${itemType}`, "yield(zero, err)", "return false", "}",
-    `for _, item := range ${goName(op.name, ir.options.naming)}PageItems(page) {`, "if !yield(item, nil) {", "return false", "}", "}",
+    "if err != nil {",
+    `var zero ${itemType}`,
+    "yield(zero, err)",
+    "return false",
+    "}",
+    `for _, item := range ${goName(op.name, ir.options.naming)}PageItems(page) {`,
+    "if !yield(item, nil) {",
+    "return false",
+    "}",
+    "}",
     "return true",
     "})",
     "}",
@@ -196,7 +274,10 @@ export function pagingMethods(
       `func (c *${client}) ${name}(ctx context.Context, page ${pageType}, request ${op.request.name}) (result ${pageType}, err error) {`,
       "var link string",
       ...read("link", found, "fmt.Sprint"),
-      'if link == "" {', "err = ErrNoPage", "return", "}",
+      'if link == "" {',
+      "err = ErrNoPage",
+      "return",
+      "}",
       `return c.${op.name}FromLink(ctx, link, request)`,
       "}",
     );
@@ -209,11 +290,18 @@ export function pagingMethods(
       `// ${link} fetches the page of ${op.name} at link (absolute, or relative to BaseURL); credentials are sent only to the same origin.`,
       `func (c *${client}) ${link}(ctx context.Context, link string, request ${op.request.name}) (result ${pageType}, err error) {`,
       `req, err := c.new${op.name}Request(ctx, request)`,
-      "if err != nil {", "return", "}",
+      "if err != nil {",
+      "return",
+      "}",
       "target, err := url.Parse(link)",
-      "if err != nil {", "return", "}",
+      "if err != nil {",
+      "return",
+      "}",
       'base, parseErr := url.Parse(strings.TrimRight(c.BaseURL, "/") + "/")',
-      "if parseErr != nil {", "err = parseErr", "return", "}",
+      "if parseErr != nil {",
+      "err = parseErr",
+      "return",
+      "}",
       "if !target.IsAbs() {",
       'if target.Host != "" {',
       "target = base.ResolveReference(target)",
@@ -222,32 +310,42 @@ export function pagingMethods(
       "}",
       "}",
       "trusted := sameOrigin(base, target)",
-      'getReq, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)',
-      "if err != nil {", "return", "}",
+      "getReq, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)",
+      "if err != nil {",
+      "return",
+      "}",
       "for name, values := range req.Header {",
-      'if strings.EqualFold(name, "Content-Type") {', "continue", "}",
-      'if !trusted && (strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Cookie")) {', "continue", "}",
+      'if strings.EqualFold(name, "Content-Type") {',
+      "continue",
+      "}",
+      'if !trusted && (strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Cookie")) {',
+      "continue",
+      "}",
       "getReq.Header[name] = append([]string(nil), values...)",
       "}",
-      ...(auth !== "nil" ? [
-        "var sendAuth [][]string",
-        "if trusted {",
-        `sendAuth = ${auth}`,
-        "}",
-        "resp, err := c.send(getReq, sendAuth)",
-      ] : [
-        "resp, err := c.send(getReq, nil)",
-      ]),
-      "if err != nil {", "return", "}",
+      ...(auth !== "nil"
+        ? [
+            "var sendAuth [][]string",
+            "if trusted {",
+            `sendAuth = ${auth}`,
+            "}",
+            "resp, err := c.send(getReq, sendAuth)",
+          ]
+        : ["resp, err := c.send(getReq, nil)"]),
+      "if err != nil {",
+      "return",
+      "}",
       `payload, err := readResponse(resp, ${ctx.maxResponseSize})`,
-      "if err != nil {", "return", "}",
+      "if err != nil {",
+      "return",
+      "}",
       ...(op.simple ? [] : ["status := resp.StatusCode"]),
-      op.simple ? `if resp.StatusCode != ${op.status} {` : `if !(${op.successes[0]!.condition}) {`,
+      op.simple ? `if resp.StatusCode != ${op.status} {` : `if !(${op.successes[0].condition}) {`,
       "err = &HTTPError{StatusCode: resp.StatusCode, Body: payload, Header: resp.Header}",
       ...errorMapping(op, ctx),
       "return",
       "}",
-      ...successBranch(op, op.successes[0]!, ctx, false),
+      ...successBranch(op, op.successes[0], ctx, false),
       "return",
       "}",
     );

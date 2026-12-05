@@ -22,7 +22,7 @@ export const LEGACY_FEATURES = {
 
 /** Emitter pinned to the pre-0.3.2 defaults; explicit `features` still win. */
 export function legacyEmitter(options: Record<string, unknown> = {}) {
-  return emitter({ ...options, features: { ...LEGACY_FEATURES, ...((options.features as object) ?? {}) } });
+  return emitter({ ...options, features: { ...LEGACY_FEATURES, ...(options.features as object | undefined) } });
 }
 
 /** Tester with the optional SSE libraries (`@typespec/streams`, `@typespec/events`, `@typespec/sse`). */

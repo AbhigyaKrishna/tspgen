@@ -1,7 +1,7 @@
-import { expectDiagnostics } from "@typespec/compiler/testing";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { expectDiagnostics } from "@typespec/compiler/testing";
 import { afterAll, describe, expect, it } from "vitest";
 import { emitter } from "./tester.js";
 
@@ -39,7 +39,10 @@ describe("features.format-checks", () => {
   });
 
   it("checks uuid / email / url in zod and Effect schemas; TypeScript types stay string", async () => {
-    const { outputs } = await emitter({ features: { zod: true, effect: true, "format-checks": true }, layout: "single-file" }).compile(spec);
+    const { outputs } = await emitter({
+      features: { zod: true, effect: true, "format-checks": true },
+      layout: "single-file",
+    }).compile(spec);
     const types = outputs["types.ts"];
     expect(types).toContain("id: string;");
     expect(types).toContain("id: z.string().check(z.uuid()),");
@@ -51,19 +54,31 @@ describe("features.format-checks", () => {
     expect(types).toContain("contact: z.string().check(z.email()).min(8).exactOptional(),");
     expect(types).toContain("plain: z.string(),");
     expect(types).toContain("id: Schema.mutableKey(Schema.String.check(Schema.isUUID())),");
-    expect(types).toContain('Schema.String.check(Schema.isPattern(');
+    expect(types).toContain("Schema.String.check(Schema.isPattern(");
     expect(types).toContain('{ expected: "a URL" }');
   });
 
   it("rejects malformed values at runtime (zod and Effect)", async () => {
-    const { outputs } = await emitter({ features: { zod: true, effect: true, "format-checks": true }, layout: "single-file" }).compile(spec);
+    const { outputs } = await emitter({
+      features: { zod: true, effect: true, "format-checks": true },
+      layout: "single-file",
+    }).compile(spec);
     writeFileSync(join(dir, "types.ts"), outputs["types.ts"]);
     const { MemberSchema, MemberEffectSchema } = await import(pathToFileURL(join(dir, "types.ts")).href);
     const { Schema } = await import("effect");
     const effectOk = (value: unknown) => Schema.is(MemberEffectSchema)(value);
     const cases: [unknown, boolean][] = [
       [valid, true],
-      [{ ...valid, manager: null, aliases: ["b@example.org"], home: "https://example.com/a", contact: "abc@example.com" }, true],
+      [
+        {
+          ...valid,
+          manager: null,
+          aliases: ["b@example.org"],
+          home: "https://example.com/a",
+          contact: "abc@example.com",
+        },
+        true,
+      ],
       [{ ...valid, id: "not-a-uuid" }, false],
       [{ ...valid, email: "nope" }, false],
       [{ ...valid, aliases: ["ok@example.com", "bad"] }, false],

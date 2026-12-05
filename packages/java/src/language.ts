@@ -1,5 +1,5 @@
-import type { LanguageModule } from "@abhigyakrishna/tspgen-core";
 import { resolve } from "node:path";
+import type { LanguageModule } from "@abhigyakrishna/tspgen-core";
 import { javaClientHelpers, javaHelpers, javaServerHelpers } from "./helpers.js";
 import {
   JAVA_EMITTER,
@@ -15,7 +15,11 @@ import { transformToJava, type JavaIR } from "./transform/index.js";
 /** Normalizes trailing whitespace and excess blank lines in `.java` files. */
 export function formatJava(path: string, content: string): string {
   if (!path.endsWith(".java")) return content;
-  const normalized = content.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").trimEnd();
+  const normalized = content
+    .replaceAll(/[ \t]+$/gm, "")
+    .replaceAll(/\n{3,}/g, "\n\n")
+    .replace(/^\n+/, "")
+    .trimEnd();
   return normalized ? `${normalized}\n` : "";
 }
 
@@ -39,13 +43,17 @@ export const javaLanguage: LanguageModule<JavaIR> = {
   templates: resolve(import.meta.dirname, "../templates"),
   helpers: { j: javaHelpers, jServer: javaServerHelpers, jClient: javaClientHelpers },
   transform: (api, ctx) => {
-    const rawVer = String(ctx.options["java-version"] ?? "17");
+    const rawVer = typeof ctx.options["java-version"] === "string" ? ctx.options["java-version"] : "17";
     const javaVersion: JavaVersion = rawVer === "11" || rawVer === "21" ? rawVer : "17";
     const serializer: JavaSerializer = ctx.options.serializer === "gson" ? "gson" : "jackson";
-    const extra: ExtraPolicy = ctx.options.extra === "allow" || ctx.options.extra === "forbid" ? ctx.options.extra : "ignore";
+    const extra: ExtraPolicy =
+      ctx.options.extra === "allow" || ctx.options.extra === "forbid" ? ctx.options.extra : "ignore";
     const uuid: JavaUuidMode = ctx.options.uuid === "java" ? "java" : "string";
     const allVersions = typeof ctx.options["all-versions"] === "string" ? ctx.options["all-versions"] : undefined;
-    const pkg = versionedPackage(String(ctx.options.package ?? "generated.models"), allVersions);
+    const pkg = versionedPackage(
+      typeof ctx.options.package === "string" ? ctx.options.package : "generated.models",
+      allVersions,
+    );
     return transformToJava(ctx.program, api, {
       package: pkg,
       javaVersion,

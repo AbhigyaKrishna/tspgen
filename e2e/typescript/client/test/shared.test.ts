@@ -1,17 +1,9 @@
 import { once } from "node:events";
-import {
-  createServer,
-  type IncomingMessage,
-  type Server,
-  type ServerResponse,
-} from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NotFoundError } from "../generated/shared/api";
-import {
-  createPetStoreClient,
-  type PetStoreApiClient,
-} from "../generated/shared/client";
+import { createPetStoreClient, type PetStoreApiClient } from "../generated/shared/client";
 import { PetSchema, type Pet } from "../generated/shared/models";
 
 const pet: Pet = {
@@ -34,11 +26,7 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString()) as unknown;
 }
 
-async function serve(
-  request: IncomingMessage,
-  response: ServerResponse,
-  pets: Map<number, Pet>,
-): Promise<void> {
+async function serve(request: IncomingMessage, response: ServerResponse, pets: Map<number, Pet>): Promise<void> {
   const url = new URL(request.url!, "http://localhost");
   if (url.pathname === "/pets" && request.method === "POST") {
     const value = PetSchema.parse(await readBody(request));
@@ -56,16 +44,11 @@ async function serve(
   if (url.pathname.startsWith("/pets/names/")) {
     return send(response, 200, {
       name: decodeURIComponent(url.pathname.slice("/pets/names/".length)),
-      ...(url.searchParams.has("active")
-        ? { active: url.searchParams.get("active") === "true" }
-        : {}),
-      ...(request.headers["x-trace"] !== undefined
-        ? { trace: request.headers["x-trace"] }
-        : {}),
+      ...(url.searchParams.has("active") ? { active: url.searchParams.get("active") === "true" } : {}),
+      ...(request.headers["x-trace"] !== undefined ? { trace: request.headers["x-trace"] } : {}),
     });
   }
-  if (request.method === "POST")
-    return send(response, 200, await readBody(request));
+  if (request.method === "POST") return send(response, 200, await readBody(request));
   const id = Number(url.pathname.slice("/pets/".length));
   if (!pets.has(id)) return send(response, 404, { message: "pet not found" });
   if (request.method === "DELETE") {
@@ -84,9 +67,7 @@ describe("shared TypeSpec feature contract", () => {
     const pets = new Map<number, Pet>();
     server = createServer((request, response) => {
       requests.push(`${request.method} ${request.url}`);
-      serve(request, response, pets).catch((error: unknown) =>
-        send(response, 500, { message: String(error) }),
-      );
+      serve(request, response, pets).catch((error: unknown) => send(response, 500, { message: String(error) }));
     });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
@@ -95,12 +76,7 @@ describe("shared TypeSpec feature contract", () => {
     });
   });
 
-  afterAll(
-    () =>
-      new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
-      ),
-  );
+  afterAll(() => new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))));
 
   it("round-trips models, generic pages, and typed errors", async () => {
     expect(await api.pets.create({ pet })).toEqual(pet);
@@ -110,17 +86,13 @@ describe("shared TypeSpec feature contract", () => {
       total: 1,
     });
     await api.pets.remove({ id: pet.id });
-    await expect(api.pets.read({ id: pet.id })).rejects.toBeInstanceOf(
-      NotFoundError,
-    );
+    await expect(api.pets.read({ id: pet.id })).rejects.toBeInstanceOf(NotFoundError);
     expect(await api.pets.list()).toEqual({ items: [], total: 0 });
   });
 
   it("binds escaped paths, optional query and header values, and collection bodies", async () => {
     for (const name of ["a/b", "雪 ?#%", "literal%2Fslash"]) {
-      expect(await api.pets.lookup({ name, active: false, trace: "" })).toEqual(
-        { name, active: false, trace: "" },
-      );
+      expect(await api.pets.lookup({ name, active: false, trace: "" })).toEqual({ name, active: false, trace: "" });
     }
     expect(await api.pets.lookup({ name: "absent" })).toEqual({
       name: "absent",
@@ -131,9 +103,11 @@ describe("shared TypeSpec feature contract", () => {
   });
 
   it("round-trips discriminated variants and scalar union parameters", async () => {
-    expect(
-      await api.toys.echo({ toy: { kind: "ball", label: "red", bounce: 3 } }),
-    ).toEqual({ kind: "ball", label: "red", bounce: 3 });
+    expect(await api.toys.echo({ toy: { kind: "ball", label: "red", bounce: 3 } })).toEqual({
+      kind: "ball",
+      label: "red",
+      bounce: 3,
+    });
     expect(
       await api.toys.echo({
         toy: { kind: "kite", label: "blue", length: 2.5 },

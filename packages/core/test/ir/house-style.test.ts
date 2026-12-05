@@ -23,7 +23,10 @@ describe("IR facts for house-style features", () => {
     `);
     const groups = buildApiIR(program).services[0].groups;
     const nodes = groups.find((g) => g.name === "Nodes")!;
-    expect(nodes.namespaceDecorators.map(metaScopes)).toEqual([{ "*": { level: "root" } }, { "*": { level: "graph" } }]);
+    expect(nodes.namespaceDecorators.map(metaScopes)).toEqual([
+      { "*": { level: "root" } },
+      { "*": { level: "graph" } },
+    ]);
     const root = groups.find((g) => g.name === "S")!;
     expect(root.namespaceDecorators).toEqual([]);
   });

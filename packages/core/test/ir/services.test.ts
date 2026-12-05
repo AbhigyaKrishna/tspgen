@@ -70,7 +70,9 @@ describe("service IR", () => {
     expect(create.responses).toMatchObject([
       {
         statusCodes: 201,
-        headers: [{ name: "location", wireName: "location", type: { kind: "scalar", name: "string" }, optional: false }],
+        headers: [
+          { name: "location", wireName: "location", type: { kind: "scalar", name: "string" }, optional: false },
+        ],
         body: { type: { kind: "named", id: "PetStore.Pet" } },
       },
     ]);
@@ -106,7 +108,11 @@ describe("service IR", () => {
     `);
     const ir = buildApiIR(program);
     const responses = ir.services[0].groups[0].operations[0].responses;
-    expect(responses[1]).toMatchObject({ statusCodes: 404, isError: true, body: { type: { kind: "named", id: "S.NotFound" } } });
+    expect(responses[1]).toMatchObject({
+      statusCodes: 404,
+      isError: true,
+      body: { type: { kind: "named", id: "S.NotFound" } },
+    });
     expect(ir.types.find((t) => t.id === "S.NotFound")).toMatchObject({ properties: [{ name: "message" }] });
   });
 

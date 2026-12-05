@@ -1,5 +1,5 @@
-import { movedOptionSchemas, type MovedOptions } from "./moved-options.js";
 import type { SelectionOptions } from "./ir/selection.js";
+import { movedOptionSchemas, type MovedOptions } from "./moved-options.js";
 
 export interface CoreEmitterOptions extends SelectionOptions {
   "template-dir"?: string;
@@ -28,11 +28,14 @@ export const coreEmitterOptionsSchemaProperties = {
     description: "Generate all declarations, or only the transitive types of selected operations and include-types.",
   },
   ...Object.fromEntries(
-    ["include-services", "include-operations", "include-types"].map((key) => [key, {
-      type: "array",
-      items: { type: "string" },
-      description: "Exact fully qualified TypeSpec ids to include. Unknown ids are errors.",
-    }]),
+    ["include-services", "include-operations", "include-types"].map((key) => [
+      key,
+      {
+        type: "array",
+        items: { type: "string" },
+        description: "Exact fully qualified TypeSpec ids to include. Unknown ids are errors.",
+      },
+    ]),
   ),
   "template-dir": {
     type: "string",
@@ -57,7 +60,7 @@ export const coreEmitterOptionsSchemaProperties = {
     nullable: true,
     description:
       "Version of @versioned services to generate: a version enum member's name or value (default: the latest), or " +
-      "\"all\" to generate each version in a subdirectory named after it.",
+      '"all" to generate each version in a subdirectory named after it.',
   },
   "header-text": {
     type: "string",

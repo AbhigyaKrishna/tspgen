@@ -7,7 +7,7 @@ export interface PluginContext {
   options: Record<string, unknown>;
   registry: ExtensionRegistry;
   /** Core, language and plugin features, resolved against the language's `features` option. */
-  features: ResolvedFeatures<string>;
+  features: ResolvedFeatures;
 }
 
 export interface TspGenPlugin<L = unknown> {

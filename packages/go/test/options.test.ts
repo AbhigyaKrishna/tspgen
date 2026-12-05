@@ -1,15 +1,16 @@
-import { resolvePath } from "@typespec/compiler";
-import { createTester } from "@typespec/compiler/testing";
-import { resolve } from "node:path";
-import { join } from "node:path";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { resolve, join } from "node:path";
+import { resolvePath } from "@typespec/compiler";
+import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
   libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
-}).importLibraries().using("Http");
+})
+  .importLibraries()
+  .using("Http");
 const client = resolve(import.meta.dirname, "../../go-nethttp-client/dist/index.js");
 const server = resolve(import.meta.dirname, "../../go-nethttp-server/dist/index.js");
 const gin = resolve(import.meta.dirname, "../../go-gin-server/dist/index.js");
@@ -36,8 +37,13 @@ describe("Go configuration", () => {
   });
   it("configures naming, layout, scalar aliases and wire type mappings", async () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, "go-version": "1.27", layout: "per-type", "date-time": "time.Time", decimal: "string",
-      "scalar-style": "alias", naming: { initialisms: ["ID"], "enum-members": "UPPER_SNAKE" },
+      module,
+      "go-version": "1.27",
+      layout: "per-type",
+      "date-time": "time.Time",
+      decimal: "string",
+      "scalar-style": "alias",
+      naming: { initialisms: ["ID"], "enum-members": "UPPER_SNAKE" },
       "type-names": { "Config.Pet": "Animal" },
     }).compile(spec);
     expect(outputs["models/go.mod"]).toContain("go 1.27");
@@ -51,7 +57,8 @@ describe("Go configuration", () => {
 
   it("generates opt-in generic client methods only with a compatible Go version", async () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, "go-version": "1.27",
+      module,
+      "go-version": "1.27",
       targets: [{ [client]: { module: "example.com/config/client", features: { "generic-methods": true } } }],
     }).compile(spec);
     expect(outputs["client/client.go"]).toContain("func (c *Client) Do[T any]");
@@ -63,10 +70,17 @@ describe("Go configuration", () => {
     const dir = mkdtempSync(join(tmpdir(), "tspgen-go-templates-"));
     try {
       mkdirSync(join(dir, "nethttp-client"));
-      const method = readFileSync(join(import.meta.dirname, "../../go-nethttp-client/templates/nethttp-client/method.eta"), "utf8");
-      writeFileSync(join(dir, "nethttp-client/method.eta"), `// Custom <%= it.ctx.language %> method: <%= it.op.name %>\n${method}`);
+      const method = readFileSync(
+        join(import.meta.dirname, "../../go-nethttp-client/templates/nethttp-client/method.eta"),
+        "utf8",
+      );
+      writeFileSync(
+        join(dir, "nethttp-client/method.eta"),
+        `// Custom <%= it.ctx.language %> method: <%= it.op.name %>\n${method}`,
+      );
       const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-        module, "template-dir": dir,
+        module,
+        "template-dir": dir,
         targets: [{ [client]: { module: "example.com/config/client" } }],
       }).compile(spec);
       expect(outputs["client/client.go"]).toContain("// Custom go method: ConfigRead");
@@ -78,9 +92,15 @@ describe("Go configuration", () => {
   it("compiles grouped Gin collection body handlers with validation disabled", async () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
       module,
-      targets: [{ [gin]: {
-        module: "example.com/config/server", grouping: "per-namespace", features: { validate: false },
-      } }],
+      targets: [
+        {
+          [gin]: {
+            module: "example.com/config/server",
+            grouping: "per-namespace",
+            features: { validate: false },
+          },
+        },
+      ],
     }).compile(`@service namespace S; @post op write(@body value: int32[]): void;`);
     const operations = outputs["server/s_operations.go"];
     expect(operations).not.toContain(`models "${module}"`);
@@ -89,7 +109,8 @@ describe("Go configuration", () => {
 
   it("rejects generic methods below Go 1.27 without writing partial output", async () => {
     const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, "go-version": "1.26",
+      module,
+      "go-version": "1.26",
       targets: [{ [client]: { module: "example.com/config/client", features: { "generic-methods": true } } }],
     }).compileAndDiagnose(spec);
     expect(diagnostics.map((d) => d.message)).toEqual(expect.arrayContaining([expect.stringContaining("Go 1.27")]));
@@ -101,26 +122,58 @@ describe("Go configuration", () => {
     { modelsVersion: "1.22", targetVersion: "1.27", generic: true, expected: "1.27" },
   ])("uses the effective target Go version %j", async ({ modelsVersion, targetVersion, generic, expected }) => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, "go-version": modelsVersion,
-      targets: [{ [client]: { module: "example.com/config/client", ...(targetVersion ? { "go-version": targetVersion } : {}), features: { "generic-methods": generic } } }],
+      module,
+      "go-version": modelsVersion,
+      targets: [
+        {
+          [client]: {
+            module: "example.com/config/client",
+            ...(targetVersion ? { "go-version": targetVersion } : {}),
+            features: { "generic-methods": generic },
+          },
+        },
+      ],
     }).compile(spec);
     expect(outputs["client/go.mod"]).toContain(`go ${expected}`);
     expect(outputs["client/client.go"].includes("Do[T any]")).toBe(generic);
   });
 
-  it.each([client, server, gin])("rejects explicit target versions below the models/runtime minimum for %s", async (target) => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, "go-version": "1.27", targets: [{ [target]: { module: "example.com/config/http", "go-version": "1.26" } }],
-    }).compileAndDiagnose(spec);
-    expect(diagnostics.map((d) => d.message)).toEqual(expect.arrayContaining([expect.stringContaining("at least Go 1.27")]));
-    expect(Object.keys(outputs).some((path) => path.startsWith(target === client ? "client/" : "server/"))).toBe(false);
-  });
+  it.each([client, server, gin])(
+    "rejects explicit target versions below the models/runtime minimum for %s",
+    async (target) => {
+      const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+        module,
+        "go-version": "1.27",
+        targets: [{ [target]: { module: "example.com/config/http", "go-version": "1.26" } }],
+      }).compileAndDiagnose(spec);
+      expect(diagnostics.map((d) => d.message)).toEqual(
+        expect.arrayContaining([expect.stringContaining("at least Go 1.27")]),
+      );
+      expect(Object.keys(outputs).some((path) => path.startsWith(target === client ? "client/" : "server/"))).toBe(
+        false,
+      );
+    },
+  );
 
   it("honors disabled model features, value fields, alternative numbers and specialized generic models", async () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, layout: "per-type", integer: "int64", decimal: "float64", "optional-fields": "values",
-      features: { "go-mod": false, validation: false, defaults: false, "omit-empty": false, generics: false, header: false, docs: false },
-    }).compile(`@service namespace S; model Box<T> { value: T } model Pet { count?: integer; amount?: decimal = 1.5 } @get op read(): Box<Pet>;`);
+      module,
+      layout: "per-type",
+      integer: "int64",
+      decimal: "float64",
+      "optional-fields": "values",
+      features: {
+        "go-mod": false,
+        validation: false,
+        defaults: false,
+        "omit-empty": false,
+        generics: false,
+        header: false,
+        docs: false,
+      },
+    }).compile(
+      `@service namespace S; model Box<T> { value: T } model Pet { count?: integer; amount?: decimal = 1.5 } @get op read(): Box<Pet>;`,
+    );
     const source = Object.values(outputs).join("\n");
     expect(outputs["models/go.mod"]).toBeUndefined();
     expect(source).not.toContain("func NewPet");
@@ -152,7 +205,9 @@ describe("Go configuration", () => {
 
   it("can enable model validation and defaults through metadata when the global gates are off", async () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, features: { validation: false, defaults: false }, targets: [{ [server]: { module: "example.com/config/server" } }],
+      module,
+      features: { validation: false, defaults: false },
+      targets: [{ [server]: { module: "example.com/config/server" } }],
     }).compile(`using TspGen; @service namespace S;
       @meta("go", #{ features: #{ validation: true, defaults: true } }) model Enabled { @minLength(2) name: string = "ok" }
       @post op create(@body value: Enabled): Enabled;
@@ -165,17 +220,40 @@ describe("Go configuration", () => {
 
   it.each([server, gin])("runs relaxed JSON policies and namespace grouping for %s", async (target) => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, targets: [
-        { [client]: { module: "example.com/config/client", grouping: "per-namespace", features: { "encode-defaults": true, "explicit-nulls": false } } },
-        { [target]: { module: "example.com/config/server", grouping: "per-namespace", "error-body": "none", features: { validate: false, "ignore-unknown-keys": true, "encode-defaults": true, "explicit-nulls": false } } },
+      module,
+      targets: [
+        {
+          [client]: {
+            module: "example.com/config/client",
+            grouping: "per-namespace",
+            features: { "encode-defaults": true, "explicit-nulls": false },
+          },
+        },
+        {
+          [target]: {
+            module: "example.com/config/server",
+            grouping: "per-namespace",
+            "error-body": "none",
+            features: {
+              validate: false,
+              "ignore-unknown-keys": true,
+              "encode-defaults": true,
+              "explicit-nulls": false,
+            },
+          },
+        },
       ],
     }).compile(`@service namespace S; model Value { id: int32; count?: int32 = 4; note: string | null; }
       @post @route("/echo") op echo(@body value: Value): Value;
       @get @route("/fail") op fail(): Value;
     `);
-    const code = Object.entries(outputs).filter(([path]) => path.startsWith("client/")).map(([, value]) => value).join("\n");
+    const code = Object.entries(outputs)
+      .filter(([path]) => path.startsWith("client/"))
+      .map(([, value]) => value)
+      .join("\n");
     expect(code).toContain("models.EncodeJSON(request.Body, true, false)");
-    runGo(outputs, { "server/policy_test.go": `package server_test
+    runGo(outputs, {
+      "server/policy_test.go": `package server_test
       import ("context"; "errors"; "net/http/httptest"; "strings"; "testing"; models "${module}"; server "example.com/config/server")
       type service struct{}
       func (service) SEcho(_ context.Context, r server.SEchoRequest) (*models.Value, error) { return r.Body, nil }
@@ -188,18 +266,33 @@ describe("Go configuration", () => {
         result = httptest.NewRecorder(); router.ServeHTTP(result, httptest.NewRequest("GET", "/fail", nil))
         if result.Code != 500 || result.Body.Len() != 0 { t.Fatalf("empty fallback: %d %s", result.Code, result.Body.String()) }
       }
-    ` });
+    `,
+    });
   });
 
-  it.each([client, server, gin])("supports independently disabling module and constructor output for %s", async (target) => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, targets: [{ [target]: { module: "example.com/config/http", features: { "go-mod": false, ...(target === client ? { "client-constructor": false } : { handler: false }) } } }],
-    }).compile(spec);
-    const kind = target === client ? "client" : "server";
-    expect(outputs[`${kind}/go.mod`]).toBeUndefined();
-    expect(outputs[`${kind}/${kind}.go`]).not.toContain(target === client ? "func NewClient" : "func NewHandler");
-    if (target !== client) expect(outputs["server/server.go"]).toContain("func RegisterRoutes");
-  });
+  it.each([client, server, gin])(
+    "supports independently disabling module and constructor output for %s",
+    async (target) => {
+      const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+        module,
+        targets: [
+          {
+            [target]: {
+              module: "example.com/config/http",
+              features: {
+                "go-mod": false,
+                ...(target === client ? { "client-constructor": false } : { handler: false }),
+              },
+            },
+          },
+        ],
+      }).compile(spec);
+      const kind = target === client ? "client" : "server";
+      expect(outputs[`${kind}/go.mod`]).toBeUndefined();
+      expect(outputs[`${kind}/${kind}.go`]).not.toContain(target === client ? "func NewClient" : "func NewHandler");
+      expect(outputs[`${kind}/${kind}.go`].includes("func RegisterRoutes")).toBe(target !== client);
+    },
+  );
 
   it.each([
     [{ "type-names": { "Config.Pet": "ValidationError" } }, {}, "ValidationError"],
@@ -207,18 +300,28 @@ describe("Go configuration", () => {
     [{ naming: { "operation-prefix": "none" } }, { "client-name": "ReadRequest" }, "ReadRequest"],
   ])("diagnoses generated identifier collisions %j", async (emitterOptions, targetOptions, name) => {
     const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, ...emitterOptions, targets: [{ [client]: { module: "example.com/config/client", ...targetOptions } }],
+      module,
+      ...emitterOptions,
+      targets: [{ [client]: { module: "example.com/config/client", ...targetOptions } }],
     }).compileAndDiagnose(spec);
     expect(diagnostics.map((d) => d.message)).toEqual(expect.arrayContaining([expect.stringContaining(name)]));
   });
 
   it.each([server, gin])("configures server handler contracts and JSON policy for %s", async (target) => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, targets: [{ [target]: {
-        module: "example.com/config/server", "service-name": "API", "handler-shape": "params",
-        "error-body": "problem", "max-body-size": 128,
-        features: { "call-access": true, handler: false, "ignore-unknown-keys": false },
-      } }],
+      module,
+      targets: [
+        {
+          [target]: {
+            module: "example.com/config/server",
+            "service-name": "API",
+            "handler-shape": "params",
+            "error-body": "problem",
+            "max-body-size": 128,
+            features: { "call-access": true, handler: false, "ignore-unknown-keys": false },
+          },
+        },
+      ],
     }).compile(spec);
     expect(outputs["server/server.go"]).toContain("type API interface");
     expect(outputs["server/server.go"]).not.toContain("func NewHandler(");
@@ -226,27 +329,62 @@ describe("Go configuration", () => {
     expect(outputs["server/server.go"]).toContain("128");
   });
 
-  it.each([server, gin])("runs configured models, generic client methods and grouped server contracts for %s", async (target) => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module, "go-version": "1.27", layout: "per-namespace", "date-time": "time.Time", decimal: "string",
-      "scalar-style": "alias", naming: { initialisms: ["ID"] }, "type-names": { "Config.Pet": "Animal" },
-      features: { "enum-unknown": true },
-      targets: [
-        { [client]: { module: "example.com/config/client", grouping: "per-interface", "client-name": "Gateway", "request-suffix": "Input", errors: "typed", "timeout-ms": 100, "max-response-size": 512, features: { "generic-methods": true, validate: true, "ignore-unknown-keys": false } } },
-        { [target]: { module: "example.com/config/server", grouping: "per-interface", "service-name": "API", "handler-shape": "params", "request-suffix": "Input", errors: "typed", "max-body-size": 512, "error-body": "problem", features: { handler: false, "call-access": true } } },
-      ],
-    }).compile(configuredSpec);
-    expect(outputs["models/config.go"]).toContain("type Page[T any]");
-    expect(outputs["server/server.go"]).not.toContain("func NewHandler(");
-    const isGin = target === gin;
-    const fixture = readFileSync(join(import.meta.dirname, "fixtures/http_test.go"), "utf8")
-      .replaceAll("CALL_TYPE", isGin ? "gin.Context" : "http.Request")
-      .replace("// GIN_IMPORT", isGin ? '"github.com/gin-gonic/gin"' : "")
-      .replaceAll("// ROUTER", isGin ? "router := gin.New(); router.UseEscapedPath = true" : "router := http.NewServeMux()")
-      .replace("CALL_CHECK", isGin ? 'call.Request.Header.Get("x-test")' : 'call.Header.Get("x-test")');
-    runGo(outputs, {
-      "models/models_test.go": readFileSync(join(import.meta.dirname, "fixtures/models_test.go"), "utf8"),
-      "server/server_test.go": fixture,
-    });
-  });
+  it.each([server, gin])(
+    "runs configured models, generic client methods and grouped server contracts for %s",
+    async (target) => {
+      const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+        module,
+        "go-version": "1.27",
+        layout: "per-namespace",
+        "date-time": "time.Time",
+        decimal: "string",
+        "scalar-style": "alias",
+        naming: { initialisms: ["ID"] },
+        "type-names": { "Config.Pet": "Animal" },
+        features: { "enum-unknown": true },
+        targets: [
+          {
+            [client]: {
+              module: "example.com/config/client",
+              grouping: "per-interface",
+              "client-name": "Gateway",
+              "request-suffix": "Input",
+              errors: "typed",
+              "timeout-ms": 100,
+              "max-response-size": 512,
+              features: { "generic-methods": true, validate: true, "ignore-unknown-keys": false },
+            },
+          },
+          {
+            [target]: {
+              module: "example.com/config/server",
+              grouping: "per-interface",
+              "service-name": "API",
+              "handler-shape": "params",
+              "request-suffix": "Input",
+              errors: "typed",
+              "max-body-size": 512,
+              "error-body": "problem",
+              features: { handler: false, "call-access": true },
+            },
+          },
+        ],
+      }).compile(configuredSpec);
+      expect(outputs["models/config.go"]).toContain("type Page[T any]");
+      expect(outputs["server/server.go"]).not.toContain("func NewHandler(");
+      const isGin = target === gin;
+      const fixture = readFileSync(join(import.meta.dirname, "fixtures/http_test.go"), "utf8")
+        .replaceAll("CALL_TYPE", isGin ? "gin.Context" : "http.Request")
+        .replace("// GIN_IMPORT", isGin ? '"github.com/gin-gonic/gin"' : "")
+        .replaceAll(
+          "// ROUTER",
+          isGin ? "router := gin.New(); router.UseEscapedPath = true" : "router := http.NewServeMux()",
+        )
+        .replace("CALL_CHECK", isGin ? 'call.Request.Header.Get("x-test")' : 'call.Header.Get("x-test")');
+      runGo(outputs, {
+        "models/models_test.go": readFileSync(join(import.meta.dirname, "fixtures/models_test.go"), "utf8"),
+        "server/server_test.go": fixture,
+      });
+    },
+  );
 });

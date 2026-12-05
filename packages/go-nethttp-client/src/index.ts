@@ -1,7 +1,7 @@
+import { resolve } from "node:path";
 import type { Target } from "@abhigyakrishna/tspgen-core";
 import type { GoIR } from "@abhigyakrishna/tspgen-go";
 import { goClientFeatures, goClientOptionsSchema } from "./options.js";
-import { resolve } from "node:path";
 import { planClientFiles } from "./plan.js";
 
 export const goNethttpClientTarget: Target<GoIR> = {

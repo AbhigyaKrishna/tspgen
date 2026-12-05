@@ -1,7 +1,7 @@
-import { resolvePath } from "@typespec/compiler";
-import { createTester } from "@typespec/compiler/testing";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { resolvePath } from "@typespec/compiler";
+import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { pythonInterpreter, runPython } from "./python.js";
 import { TARGETS } from "./tester.js";
@@ -27,7 +27,9 @@ function emitter(server: "fastapi" | "django", options: Record<string, unknown> 
 describe("XML bodies", () => {
   it("emits an XML codec and XML body specs only for APIs with XML bodies", async () => {
     const { outputs } = await emitter("fastapi").compile(SPEC);
-    expect(outputs["app/models/operations.py"]).toContain('_api.Body("xml", "application/xml", lambda: _m.Book, xml=_xml.Root("{http://example.com/schema}XmlBook", ("model", "S.Book")))');
+    expect(outputs["app/models/operations.py"]).toContain(
+      '_api.Body("xml", "application/xml", lambda: _m.Book, xml=_xml.Root("{http://example.com/schema}XmlBook", ("model", "S.Book")))',
+    );
     expect(outputs["app/models/operations.py"]).toContain('accept="application/xml"');
     expect(outputs["app/models/_xml.py"]).toContain('("id", "book-id", "attribute", ("text", "int"))');
     expect(outputs["app/models/_xml.py"]).toContain('("authors", "Author", "items", ("text", "str"))');
@@ -38,7 +40,9 @@ describe("XML bodies", () => {
 
   it("describes generic models per type argument", async () => {
     const { outputs } = await emitter("fastapi", { features: {} }).compile(SPEC);
-    expect(outputs["app/models/_xml.py"]).toContain('("items", "Items", "element", ("list", "Tag", ("model", "S.Tag")))');
+    expect(outputs["app/models/_xml.py"]).toContain(
+      '("items", "Items", "element", ("list", "Tag", ("model", "S.Tag")))',
+    );
   });
 
   it("reports what XML cannot carry and never sends it as JSON", async () => {
@@ -56,7 +60,8 @@ describe("XML bodies", () => {
       "(unknown) without an XML form": "{ a: unknown }",
     };
     for (const [reason, body] of Object.entries(bodies)) {
-      const source = body.startsWith("{") ? `model M ${body.replace(/, @/g, "; @")} op read(): { @header contentType: "application/xml"; @body b: M };`
+      const source = body.startsWith("{")
+        ? `model M ${body.replaceAll(", @", "; @")} op read(): { @header contentType: "application/xml"; @body b: M };`
         : `op read(): { @header contentType: "application/xml"; @body b: ${body} };`;
       const [{ outputs }, diagnostics] = await emitter("fastapi").compileAndDiagnose(`@service namespace S; ${source}`);
       const found = diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-python/unsupported-operation");
@@ -72,9 +77,13 @@ describe("XML bodies", () => {
   });
 
   for (const server of ["fastapi", "django"] as const) {
-    it.skipIf(!pythonInterpreter())(`round-trips XML through the client and ${server}`, async () => {
-      const { outputs } = await emitter(server).compile(SPEC);
-      expect(runPython(outputs, "xml_roundtrip.py", [server])).toContain("PASS");
-    }, 180000);
+    it.skipIf(!pythonInterpreter())(
+      `round-trips XML through the client and ${server}`,
+      async () => {
+        const { outputs } = await emitter(server).compile(SPEC);
+        expect(runPython(outputs, "xml_roundtrip.py", [server])).toContain("PASS");
+      },
+      180000,
+    );
   }
 });

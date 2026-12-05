@@ -1,14 +1,16 @@
-import { resolvePath } from "@typespec/compiler";
-import { createTester } from "@typespec/compiler/testing";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { resolvePath } from "@typespec/compiler";
+import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 
 const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
   libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
-}).importLibraries().using("Http");
+})
+  .importLibraries()
+  .using("Http");
 
 const target = resolve(import.meta.dirname, "../dist/index.js");
 const clientTarget = resolve(import.meta.dirname, "../../go-nethttp-client/dist/index.js");
@@ -26,14 +28,19 @@ function runGo(outputs: Record<string, string>, fixture?: string): string {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, content);
     }
-    if (fixture) writeFileSync(join(dir, "server/server_test.go"), readFileSync(join(import.meta.dirname, "fixtures", fixture)));
-    const modules = Object.keys(outputs).filter((path) => path.endsWith("/go.mod")).map((path) => `\t./${dirname(path)}`);
+    if (fixture)
+      writeFileSync(join(dir, "server/server_test.go"), readFileSync(join(import.meta.dirname, "fixtures", fixture)));
+    const modules = Object.keys(outputs)
+      .filter((path) => path.endsWith("/go.mod"))
+      .map((path) => `\t./${dirname(path)}`);
     writeFileSync(join(dir, "go.work"), `go 1.25.0\n\nuse (\n${modules.join("\n")}\n)\n`);
     try {
       return execFileSync("go", ["test", "-v", "./..."], {
         cwd: join(dir, "server"),
         env: { ...process.env, GOWORK: join(dir, "go.work"), GOTOOLCHAIN: "local" },
-        encoding: "utf8", stdio: "pipe", timeout: 150000,
+        encoding: "utf8",
+        stdio: "pipe",
+        timeout: 150000,
       });
     } catch (error) {
       const failure = error as Error & { stdout?: string; stderr?: string };
@@ -51,11 +58,15 @@ describe("Go Gin server", () => {
     expect(outputs["server/go.mod"]).toContain("go 1.25.0");
     expect(outputs["server/go.mod"]).toContain("example.com/pets/models/v2 v2.0.0");
     expect(outputs["server/go.mod"]).toContain("replace example.com/pets/models/v2 => ../models");
-    expect(outputs["server/server.go"]).toContain("func RegisterRoutes(router gin.IRoutes, service Service, opts ...Option)");
+    expect(outputs["server/server.go"]).toContain(
+      "func RegisterRoutes(router gin.IRoutes, service Service, opts ...Option)",
+    );
     expect(outputs["server/server.go"]).toContain("func NewHandler(service Service, opts ...Option) *gin.Engine");
-    expect(outputs["server/server.go"]).toContain("router.Handle(\"GET\", escapedRoute(\"/pets/:p2/details\")");
+    expect(outputs["server/server.go"]).toContain('router.Handle("GET", escapedRoute("/pets/:p2/details")');
     expect(outputs["server/server.go"]).toMatch(/PetsRead\(ctx context.Context, request PetsReadRequest\)/);
-    expect(execFileSync("gofmt", { input: outputs["server/server.go"], encoding: "utf8" })).toBe(outputs["server/server.go"]);
+    expect(execFileSync("gofmt", { input: outputs["server/server.go"], encoding: "utf8" })).toBe(
+      outputs["server/server.go"],
+    );
   });
 
   it("skips routes that Gin cannot represent", async () => {
@@ -65,7 +76,9 @@ describe("Go Gin server", () => {
       @get @route("/files:list/{name}") op read(@path name: string): Result;
     `);
     expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-go/unsupported-operation");
-    expect(diagnostics.map((d) => d.message)).toEqual(expect.arrayContaining([expect.stringContaining("whole segment")]));
+    expect(diagnostics.map((d) => d.message)).toEqual(
+      expect.arrayContaining([expect.stringContaining("whole segment")]),
+    );
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
     expect(outputs["server/server.go"]).not.toContain("SRead");
   });
@@ -77,7 +90,8 @@ describe("Go Gin server", () => {
     {},
   ])("validates target options %j", async (targetOptions) => {
     const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module: options.module, targets: [{ [target]: targetOptions }],
+      module: options.module,
+      targets: [{ [target]: targetOptions }],
     }).compileAndDiagnose(spec);
     expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-core/invalid-target-options");
   });
@@ -88,7 +102,8 @@ describe("Go Gin server", () => {
     [{ module: options.module }, "target-failed"],
   ])("rejects invalid module/package configuration %j", async (targetOptions, code) => {
     const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module: options.module, targets: [{ [target]: targetOptions }],
+      module: options.module,
+      targets: [{ [target]: targetOptions }],
     }).compileAndDiagnose(spec);
     expect(diagnostics.some((d) => d.code.endsWith(`/${code}`))).toBe(true);
     expect(outputs["server/server.go"]).toBeUndefined();
@@ -98,7 +113,15 @@ describe("Go Gin server", () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
       module: options.module,
       "models-output-dir": "{emitter-output-dir}/shared",
-      targets: [{ [target]: { module: "example.com/pets/server", package: "handlers", "output-dir": "{emitter-output-dir}/http" } }],
+      targets: [
+        {
+          [target]: {
+            module: "example.com/pets/server",
+            package: "handlers",
+            "output-dir": "{emitter-output-dir}/http",
+          },
+        },
+      ],
     }).compile(spec);
     expect(outputs["http/server/go.mod"]).toContain("replace example.com/pets/models/v2 => ../../shared/models");
     expect(outputs["http/server/server.go"]).toContain("package handlers");

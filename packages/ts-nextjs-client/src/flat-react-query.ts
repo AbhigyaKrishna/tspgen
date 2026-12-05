@@ -1,10 +1,15 @@
 import type { FileSpec } from "@abhigyakrishna/tspgen-core";
-import { renderImports, type TsImport, type TsIR, type TsOperation, type TsService } from "@abhigyakrishna/tspgen-typescript";
+import {
+  renderImports,
+  type TsImport,
+  type TsIR,
+  type TsOperation,
+  type TsService,
+} from "@abhigyakrishna/tspgen-typescript";
 import type { NextOpExtras } from "./extras.js";
 import { nextjsHelpers as h, queryObjectType } from "./helpers.js";
 import { names } from "./names.js";
-import { flatShape, infiniteOptions } from "./paging.js";
-import type { PagingView } from "./plan.js";
+import { flatShape, infiniteOptions, type PagingView } from "./paging.js";
 
 /** What the React Query files contain (both client styles); queries.ts is always emitted with react-query. */
 export interface ReactQueryOutput {
@@ -111,7 +116,8 @@ export function hasReactQuery(op: TsOperation): boolean {
  */
 export function varsKeyClash(op: TsOperation): string | undefined {
   for (const p of pathParams(op)) {
-    if (p.name === "body" && op.body) return "path parameter 'body' clashes with the 'body' key of its React Query variables";
+    if (p.name === "body" && op.body)
+      return "path parameter 'body' clashes with the 'body' key of its React Query variables";
     if (p.name === "query" && queryParams(op).length > 0) {
       return "path parameter 'query' clashes with the 'query' key of its React Query variables";
     }
@@ -130,7 +136,10 @@ export function varsKeyClash(op: TsOperation): string | undefined {
  * (`shopKeys.nodes.all`, `shopKeys.nodes.readNode`), each with the TypeSpec id that produces it. Without hooks
  * (`features.hooks: false`) the provider, context, `use<Service>Client` and hook names are not generated.
  */
-export function reactQueryNames(services: readonly TsService[], hooks: boolean): { name: string; owner: string; exported: boolean }[] {
+export function reactQueryNames(
+  services: readonly TsService[],
+  hooks: boolean,
+): { name: string; owner: string; exported: boolean }[] {
   const out: { name: string; owner: string; exported: boolean }[] = [];
   for (const s of services) {
     const keys = names.keys(s);
@@ -170,10 +179,39 @@ function operation(op: TsOperation, query: boolean, staleTime: number | undefine
   const queryRequired = q.some((p) => !p.optional);
   const fields: FlatVarsField[] = [
     ...path.map((p) => ({ key: p.name, type: p.type.text, optional: p.optional, ...(p.docs ? { docs: p.docs } : {}) })),
-    ...(op.body ? [{ key: "body", type: op.body.type.text, optional: op.body.optional, ...(op.body.docs ? { docs: op.body.docs } : {}) }] : []),
-    ...(q.length > 0 ? [{ key: "query", type: queryObjectType(q), optional: !queryRequired, docs: "Query parameters." }] : []),
-    ...(headerParams(op).length > 0 ? [{ key: "headers", type: queryObjectType(headerParams(op)), optional: !headerParams(op).some((p) => !p.optional), docs: "Header parameters." }] : []),
-    ...(cookieParams(op).length > 0 ? [{ key: "cookies", type: queryObjectType(cookieParams(op)), optional: !cookieParams(op).some((p) => !p.optional), docs: "Cookie parameters." }] : []),
+    ...(op.body
+      ? [
+          {
+            key: "body",
+            type: op.body.type.text,
+            optional: op.body.optional,
+            ...(op.body.docs ? { docs: op.body.docs } : {}),
+          },
+        ]
+      : []),
+    ...(q.length > 0
+      ? [{ key: "query", type: queryObjectType(q), optional: !queryRequired, docs: "Query parameters." }]
+      : []),
+    ...(headerParams(op).length > 0
+      ? [
+          {
+            key: "headers",
+            type: queryObjectType(headerParams(op)),
+            optional: !headerParams(op).some((p) => !p.optional),
+            docs: "Header parameters.",
+          },
+        ]
+      : []),
+    ...(cookieParams(op).length > 0
+      ? [
+          {
+            key: "cookies",
+            type: queryObjectType(cookieParams(op)),
+            optional: !cookieParams(op).some((p) => !p.optional),
+            docs: "Cookie parameters.",
+          },
+        ]
+      : []),
   ];
   const vars = fields.length > 0 ? names.flatVars(op) : undefined;
   return {
@@ -197,7 +235,12 @@ function operation(op: TsOperation, query: boolean, staleTime: number | undefine
   };
 }
 
-const external = (name: string, from: string, typeOnly: boolean): TsImport => ({ name, from, typeOnly, external: true });
+const external = (name: string, from: string, typeOnly: boolean): TsImport => ({
+  name,
+  from,
+  typeOnly,
+  external: true,
+});
 const local = (name: string, from: string, typeOnly: boolean): TsImport => ({ name, from, typeOnly });
 
 /**
@@ -213,7 +256,7 @@ export function planFlatReactQuery(
   bigintKeys = ir.exactJson === true && ir.zod && ir.bigNumbers === "bigint",
 ): FileSpec[] {
   const infinite = (op: TsOperation, service: string, prop: string): FlatRqInfinite => {
-    const view = paging[op.id]!;
+    const view = paging[op.id];
     const base = operation(op, false, undefined);
     const slots = {
       path: pathParams(op).map((p) => ({ name: p.name, local: `vars.${p.name}` })),
@@ -251,9 +294,15 @@ export function planFlatReactQuery(
     useClient: names.useClient(s),
     groups: s.groups.map((g) => ({
       prop: names.groupProperty(g),
-      queries: g.operations.filter((op) => isFlatQuery(op) && hasReactQuery(op)).map((op) => operation(op, true, extras[op.id]?.staleTime)),
-      mutations: g.operations.filter((op) => !isFlatQuery(op) && hasReactQuery(op)).map((op) => operation(op, false, undefined)),
-      infinite: g.operations.filter((op) => paging[op.id] && hasReactQuery(op)).map((op) => infinite(op, s.name, names.groupProperty(g))),
+      queries: g.operations
+        .filter((op) => isFlatQuery(op) && hasReactQuery(op))
+        .map((op) => operation(op, true, extras[op.id]?.staleTime)),
+      mutations: g.operations
+        .filter((op) => !isFlatQuery(op) && hasReactQuery(op))
+        .map((op) => operation(op, false, undefined)),
+      infinite: g.operations
+        .filter((op) => paging[op.id] && hasReactQuery(op))
+        .map((op) => infinite(op, s.name, names.groupProperty(g))),
     })),
   }));
   const all = services.flatMap((s) => s.groups.flatMap((g) => g.operations.filter(hasReactQuery)));
@@ -272,14 +321,26 @@ export function planFlatReactQuery(
     ...withVars.flatMap((op) => [...op.params.flatMap((p) => p.type.imports), ...(op.body?.type.imports ?? [])]),
   ];
   const hooksImports: TsImport[] = [
-    ...(anyQuery ? [external("useQuery", "@tanstack/react-query", false), external("UseQueryOptions", "@tanstack/react-query", true)] : []),
-    ...(anyMutation ? [external("useMutation", "@tanstack/react-query", false), external("UseMutationOptions", "@tanstack/react-query", true)] : []),
+    ...(anyQuery
+      ? [
+          external("useQuery", "@tanstack/react-query", false),
+          external("UseQueryOptions", "@tanstack/react-query", true),
+        ]
+      : []),
+    ...(anyMutation
+      ? [
+          external("useMutation", "@tanstack/react-query", false),
+          external("UseMutationOptions", "@tanstack/react-query", true),
+        ]
+      : []),
     external("createContext", "react", false),
     external("createElement", "react", false),
     external("useContext", "react", false),
     external("ReactNode", "react", true),
     ...data.map((s) => local(s.client, "client", true)),
-    ...data.filter(hasQueries).flatMap((s) => [local(s.keys, "queries", false), local(s.queriesName, "queries", false)]),
+    ...data
+      .filter(hasQueries)
+      .flatMap((s) => [local(s.keys, "queries", false), local(s.queriesName, "queries", false)]),
     ...rqOps.flatMap((op) => (op.vars ? [local(op.vars, "queries", true)] : [])),
     ...all.flatMap((op) => op.result.type.imports),
     ...(infiniteOps.length > 0
@@ -291,16 +352,33 @@ export function planFlatReactQuery(
         ]
       : []),
   ];
-  const file = (path: string, imports: TsImport[], body: string, directive?: string, extra: Record<string, unknown> = {}): FileSpec => ({
+  const file = (
+    path: string,
+    imports: TsImport[],
+    body: string,
+    directive?: string,
+    extra: Record<string, unknown> = {},
+  ): FileSpec => ({
     path: `${path}.ts`,
     template: "ts/file",
-    data: { imports: renderImports(path, imports, ext, prefix), body, services: data, ...(directive ? { directive } : {}), ...extra },
+    data: {
+      imports: renderImports(path, imports, ext, prefix),
+      body,
+      services: data,
+      ...(directive ? { directive } : {}),
+      ...extra,
+    },
   });
   const queries = file("queries", queriesImports, "ts-nextjs/flat-queries", undefined, {
     keyPrefix: rq.keyPrefix,
     bigintKeys,
   });
   return rq.hooks
-    ? [queries, file("hooks", hooksImports, "ts-nextjs/flat-hooks", "use client", { bigintKeys: bigintKeys && infiniteOps.some((op) => op.vars !== undefined) })]
+    ? [
+        queries,
+        file("hooks", hooksImports, "ts-nextjs/flat-hooks", "use client", {
+          bigintKeys: bigintKeys && infiniteOps.some((op) => op.vars !== undefined),
+        }),
+      ]
     : [queries];
 }

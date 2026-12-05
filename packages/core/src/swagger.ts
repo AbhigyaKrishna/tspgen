@@ -40,6 +40,7 @@ export function validateSwaggerRoutes(
       r.op.verb.toLowerCase() === "get" &&
       [docs, openapi].includes(r.route.map((p) => (p.kind === "literal" ? p.text : "{}")).join("")),
   );
-  if (taken) throw new Error(`features.swagger-ui and '${taken.op.id}' serve the same path; change docs-route or openapi-route`);
+  if (taken)
+    throw new Error(`features.swagger-ui and '${taken.op.id}' serve the same path; change docs-route or openapi-route`);
   return { docs, openapi, source: options["openapi-path"] };
 }

@@ -41,12 +41,19 @@ beforeAll(async () => {
   const mod = await import(pathToFileURL(join(dir, "server/index.ts")).href);
   const handlers = {
     extra: {
-      tuple: async ({ body }: { body: { item1: string; item2: Blob; item3: number } }) => ({ title: body.item1, size: body.item2.size, n: body.item3 }),
+      tuple: async ({ body }: { body: { item1: string; item2: Blob; item3: number } }) => ({
+        title: body.item1,
+        size: body.item2.size,
+        n: body.item3,
+      }),
       mixed: ({ body }: { body: { item1: unknown; item2: string } }) => {
         seen.mixed = body;
         return { pet: body.item1, note: body.item2 };
       },
-      mixedOut: () => ({ item1: { name: "Rex" }, item2: new File([new Uint8Array([4, 5])], "rex.bin", { type: "application/octet-stream" }) }),
+      mixedOut: () => ({
+        item1: { name: "Rex" },
+        item2: new File([new Uint8Array([4, 5])], "rex.bin", { type: "application/octet-stream" }),
+      }),
       download: () => new File(["hello"], "hello.txt", { type: "text/plain" }),
       find: (params: Record<string, unknown>) => {
         seen.find = params;
@@ -64,7 +71,7 @@ beforeAll(async () => {
   server = createServer(app);
   server.listen(0);
   await new Promise((r) => server.once("listening", r));
-  base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/api";
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
 });
 
 afterAll(() => {
@@ -82,38 +89,41 @@ describe("generated Express server: tuple multipart, mixed multipart, files, str
     form.append("title", "cat");
     form.append("photo", new File([new Uint8Array([1, 2, 3])], "c.png", { type: "image/png" }));
     form.append("n", "7");
-    const res = await fetch(base + "/x/tuple", { method: "POST", body: form });
+    const res = await fetch(`${base}/x/tuple`, { method: "POST", body: form });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ title: "cat", size: 3, n: 7 });
   });
 
   it("reads multipart/mixed bodies with unnamed parts by position", async () => {
     const boundary = "b0undary";
-    const body =
-      "--" + boundary + "\r\ncontent-type: application/json\r\n\r\n" + JSON.stringify({ name: "Tom" }) +
-      "\r\n--" + boundary + "\r\ncontent-type: text/plain\r\n\r\nhi there" +
-      "\r\n--" + boundary + "--\r\n";
-    const res = await fetch(base + "/x/mixed", { method: "POST", headers: { "content-type": "multipart/mixed; boundary=" + boundary }, body });
+    const body = `--${boundary}\r\ncontent-type: application/json\r\n\r\n${JSON.stringify({
+      name: "Tom",
+    })}\r\n--${boundary}\r\ncontent-type: text/plain\r\n\r\nhi there\r\n--${boundary}--\r\n`;
+    const res = await fetch(`${base}/x/mixed`, {
+      method: "POST",
+      headers: { "content-type": `multipart/mixed; boundary=${boundary}` },
+      body,
+    });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ pet: { name: "Tom", age: 3, tags: ["a"], kind: "dog" }, note: "hi there" });
   });
 
   it("writes multipart/mixed responses", async () => {
-    const res = await fetch(base + "/x/mixed");
+    const res = await fetch(`${base}/x/mixed`);
     const type = res.headers.get("content-type") ?? "";
     expect(type).toMatch(/^multipart\/mixed; boundary=/);
-    const boundary = type.split("boundary=")[1]!.replace(/"/g, "");
+    const boundary = type.split("boundary=")[1].replaceAll('"', "");
     const text = Buffer.from(await res.arrayBuffer()).toString("latin1");
-    const parts = text.split("--" + boundary).slice(1, -1);
+    const parts = text.split(`--${boundary}`).slice(1, -1);
     expect(parts).toHaveLength(2);
     expect(parts[0]).toMatch(/content-type: application\/json/i);
     expect(parts[0]).toContain(JSON.stringify({ name: "Rex" }));
     expect(parts[1]).toMatch(/content-type: application\/octet-stream/i);
-    expect(parts[1]!.endsWith("\x04\x05\r\n")).toBe(true);
+    expect(parts[1].endsWith("\x04\x05\r\n")).toBe(true);
   });
 
   it("writes Http.File downloads with their type and file name", async () => {
-    const res = await fetch(base + "/x/download");
+    const res = await fetch(`${base}/x/download`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/^text\/plain/);
     expect(res.headers.get("content-disposition")).toMatch(/filename="?hello\.txt"?/);
@@ -122,24 +132,34 @@ describe("generated Express server: tuple multipart, mixed multipart, files, str
 
   it("decodes structured (model, record, tuple) parameters sent as JSON text", async () => {
     const q = new URLSearchParams({ filter: JSON.stringify({ kind: "dog", min: 2 }), pair: JSON.stringify(["a", 1]) });
-    const res = await fetch(base + "/x/find?" + q, { headers: { "x-meta": JSON.stringify({ a: "1" }) } });
+    const res = await fetch(`${base}/x/find?${q}`, { headers: { "x-meta": JSON.stringify({ a: "1" }) } });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ filter: { kind: "dog", min: 2 }, meta: { a: "1" }, pair: ["a", 1] });
-    const bad = await fetch(base + "/x/find?filter=" + encodeURIComponent(JSON.stringify({ min: 2 })), { headers: { "x-meta": "{}" } });
+    const bad = await fetch(`${base}/x/find?filter=${encodeURIComponent(JSON.stringify({ min: 2 }))}`, {
+      headers: { "x-meta": "{}" },
+    });
     expect(bad.status).toBe(400);
-    const malformed = await fetch(base + "/x/find?filter=nope", { headers: { "x-meta": "{}" } });
+    const malformed = await fetch(`${base}/x/find?filter=nope`, { headers: { "x-meta": "{}" } });
     expect(malformed.status).toBe(400);
   });
 
   it("fills property defaults when decoding request bodies (features.defaults)", async () => {
-    const res = await fetch(base + "/x/pets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Rex" }) });
+    const res = await fetch(`${base}/x/pets`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Rex" }),
+    });
     expect(res.status).toBe(200);
     expect(seen.pet).toEqual({ name: "Rex", age: 3, tags: ["a"], kind: "dog" });
     expect(await res.json()).toEqual({ name: "Rex", age: 3, tags: ["a"], kind: "dog" });
   });
 
   it("reads text request bodies", async () => {
-    const res = await fetch(base + "/x/note", { method: "POST", headers: { "content-type": "text/plain" }, body: "héllo" });
+    const res = await fetch(`${base}/x/note`, {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: "héllo",
+    });
     expect(await res.json()).toEqual({ text: "héllo" });
   });
 });

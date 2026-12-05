@@ -21,7 +21,8 @@ describe("ktor client", () => {
   it("emits a client class per group", async () => {
     const { outputs } = await client().compile(spec);
     const pets = outputs[`${DIR}/PetsClient.kt`];
-    expect(pets.startsWith(`${HEADER}
+    expect(
+      pets.startsWith(`${HEADER}
 package com.acme.client
 
 import com.acme.api.ApiErrorException
@@ -58,7 +59,8 @@ class PetsClient(
         })
     }
 
-`)).toBe(true);
+`),
+    ).toBe(true);
   });
 
   it("maps sealed results, bodies and response headers", async () => {
@@ -105,7 +107,9 @@ class PetsClient(
     expect(code).toContain(`day.toString()`);
     expect(code).toContain(`parameters.append("at", at.joinToString(",") { it.toString() })`);
     expect(code).toContain(`length?.let { header("x-length", it.toString()) }`);
-    expect(code).toContain(`decodeParam((response.headers["x-next"] ?: throw ApiException(response.status.value, "missing header x-next")), java_time_Instant_rfc7231_stringSerializer)`);
+    expect(code).toContain(
+      `decodeParam((response.headers["x-next"] ?: throw ApiException(response.status.value, "missing header x-next")), java_time_Instant_rfc7231_stringSerializer)`,
+    );
   });
 
   it("decodes model response headers as JSON while enum header values remain text", async () => {
@@ -165,7 +169,9 @@ fun HttpClientConfig<*>.petStoreDefaults(format: Json = PetStoreJson) {
     }
 }
 `);
-    expect(outputs[`${DIR}/ClientSupport.kt`]).toContain("internal inline fun <reified T> encodeParam(value: T): String =");
+    expect(outputs[`${DIR}/ClientSupport.kt`]).toContain(
+      "internal inline fun <reified T> encodeParam(value: T): String =",
+    );
   });
 
   it("honours the package option", async () => {
@@ -199,15 +205,9 @@ describe("Kotlin client wire behavior", () => {
       @put @route("/binary") op upload(@header contentType: "application/octet-stream", @body body: bytes): void;
       @get @route("/encoded") op encoded(): Encoded;
     `);
-    expect(outputs[`${DIR}/SClient.kt`]).toContain(
-      "suspend fun binary(): ByteArray",
-    );
-    expect(outputs[`${DIR}/SClient.kt`]).toContain(
-      "suspend fun upload(contentType: String, body: ByteArray)",
-    );
-    expect(outputs["models/com/acme/models/Encoded.kt"]).toContain(
-      "val value: String",
-    );
+    expect(outputs[`${DIR}/SClient.kt`]).toContain("suspend fun binary(): ByteArray");
+    expect(outputs[`${DIR}/SClient.kt`]).toContain("suspend fun upload(contentType: String, body: ByteArray)");
+    expect(outputs["models/com/acme/models/Encoded.kt"]).toContain("val value: String");
   });
 
   it("shares transport and authentication plans while resolving providers per call", async () => {
@@ -222,14 +222,11 @@ describe("Kotlin client wire behavior", () => {
     expect(group.match(/AuthCall\(this@SClient\.authPlan1, /g)).toHaveLength(2);
     expect(group.match(/return credentials\.retrying \{ executeApiRequest/g)).toHaveLength(2);
     expect(group).toContain("return@executeApiRequest response.body()");
-    expect(outputs[`${DIR}/ClientSupport.kt`]).toContain(
-      "}.execute { response -> decode(response) }",
-    );
+    expect(outputs[`${DIR}/ClientSupport.kt`]).toContain("}.execute { response -> decode(response) }");
   });
 
   it("adds scoped binary streaming without changing the buffered method", async () => {
-    const { outputs } = await client({ features: { streaming: true } })
-      .compile(`
+    const { outputs } = await client({ features: { streaming: true } }).compile(`
       @service namespace S;
       @get @route("/binary") op binary(): { @header contentType: "application/octet-stream"; @body body: bytes; };
     `);
@@ -248,9 +245,7 @@ describe("Kotlin client wire behavior", () => {
     }).compile(`
       @service namespace S; @get op value(): string;
     `);
-    expect(outputs[`${DIR}/SClient.kt`]).toContain(
-      "http.readApiBody<String>(response)",
-    );
+    expect(outputs[`${DIR}/SClient.kt`]).toContain("http.readApiBody<String>(response)");
     const runtime = outputs[`${DIR}/ClientSupport.kt`];
     expect(runtime).toContain("if (status.isSuccess()) 64 else 32");
     expect(runtime).toContain("readBuffer(limit.toLong() + 1)");
@@ -268,8 +263,7 @@ describe("Kotlin client wire behavior", () => {
   });
 
   it("disambiguates streaming methods and preserves strings containing return", async () => {
-    const { outputs } = await client({ features: { streaming: true } })
-      .compile(`
+    const { outputs } = await client({ features: { streaming: true } }).compile(`
       @service namespace S;
       @get @route("/bytes") op binary(): { @header contentType: "application/octet-stream"; @body body: bytes; };
       @get @route("/existing") op binaryStream(): { @header("return") value: string; };

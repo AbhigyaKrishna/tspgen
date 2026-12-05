@@ -12,7 +12,6 @@ import {
   targetPackage,
   validateSwaggerOptions,
   type JavaIR,
-  type SwaggerOptions,
 } from "@abhigyakrishna/tspgen-java";
 
 const WS_SESSION = "org.springframework.web.socket.WebSocketSession";
@@ -33,16 +32,14 @@ export default {
     const sets = routeSets(routes, ctx.program, "Spring");
     const wsRoutes = routes.filter((r) => r.op.webSocket);
     const groups = groupsOf(ir);
-    const swagger = features["swagger-ui"] === true
-      ? validateSwaggerOptions(ctx.options as SwaggerOptions, routes)
-      : undefined;
+    const swagger = features["swagger-ui"] ? validateSwaggerOptions(ctx.options, routes) : undefined;
 
     const apiVersionsByService: Record<string, string | undefined> = {};
     for (const s of ir.services) {
       apiVersionsByService[s.id] = apiVersionOf(ir, s.id);
     }
 
-    const controllerName = ir.services.length === 1 ? `${ir.services[0]!.name}Controller` : "ApiController";
+    const controllerName = ir.services.length === 1 ? `${ir.services[0].name}Controller` : "ApiController";
 
     const files: FileSpec[] = [
       ...serviceFiles(ir, pkg, WS_SESSION),
@@ -76,7 +73,7 @@ export default {
     ];
 
     if (wsRoutes.length > 0) {
-      const wsName = ir.services.length === 1 ? `${ir.services[0]!.name}WebSocketConfig` : "ApiWebSocketConfig";
+      const wsName = ir.services.length === 1 ? `${ir.services[0].name}WebSocketConfig` : "ApiWebSocketConfig";
       files.push({
         path: `${pkg.path}/${wsName}.java`,
         template: "java/file",
@@ -91,7 +88,7 @@ export default {
       });
     }
 
-    if (features.mocks === true) {
+    if (features.mocks) {
       files.push(...mockFiles(ir, pkg, ctx.program, WS_SESSION));
     }
 

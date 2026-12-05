@@ -24,7 +24,9 @@ package com.acme.models
 class ModelCheckException(message: String) : IllegalArgumentException(message)
 `);
     const req = outputs[`${M}/Req.kt`];
-    expect(req).toContain(`        if (!(name.length <= 5)) throw ModelCheckException("name must be at most 5 characters")\n`);
+    expect(req).toContain(
+      `        if (!(name.length <= 5)) throw ModelCheckException("name must be at most 5 characters")\n`,
+    );
     expect(req).not.toContain("require(");
     expect(req).not.toContain("import com.acme.models.ModelCheckException");
   });
@@ -44,7 +46,9 @@ class ModelCheckException(message: String) : IllegalArgumentException(message)
       @service namespace S;
       model Req { @minItems(1) tags: string[] }
     `);
-    expect(outputs[EXCEPTION]).toContain("\ninternal class ModelCheckException(message: String) : IllegalArgumentException(message)\n");
+    expect(outputs[EXCEPTION]).toContain(
+      "\ninternal class ModelCheckException(message: String) : IllegalArgumentException(message)\n",
+    );
   });
 
   it("is thrown by value-class scalar checks", async () => {
@@ -78,9 +82,15 @@ class ModelCheckException(message: String) : IllegalArgumentException(message)
       @meta("kotlin", #{ checks: #["${line}"] })
       model Req { a?: string; b?: string }
     `;
-    const throwing = (await emitter().compile(meta('if ((a == null) != (b == null)) throw ModelCheckException(\\"a and b go together\\")'))).outputs;
+    const throwing = (
+      await emitter().compile(
+        meta('if ((a == null) != (b == null)) throw ModelCheckException(\\"a and b go together\\")'),
+      )
+    ).outputs;
     expect(throwing[EXCEPTION]).toBeDefined();
-    const requiring = (await emitter().compile(meta('require((a == null) == (b == null)) { \\"a and b go together\\" }'))).outputs;
+    const requiring = (
+      await emitter().compile(meta('require((a == null) == (b == null)) { \\"a and b go together\\" }'))
+    ).outputs;
     expect(requiring[EXCEPTION]).toBeUndefined();
   });
 
@@ -89,16 +99,23 @@ class ModelCheckException(message: String) : IllegalArgumentException(message)
       @service namespace S;
       model ModelCheckException { @minLength(1) reason: string }
     `);
-    expectDiagnostics(diagnostics.filter((d) => d.code.endsWith("model-check-exception-conflict")), {
-      code: "@abhigyakrishna/tspgen-kotlin/model-check-exception-conflict",
-      message: /Model 'S.ModelCheckException' is generated as 'com.acme.models.ModelCheckException'/,
-    });
+    expectDiagnostics(
+      diagnostics.filter((d) => d.code.endsWith("model-check-exception-conflict")),
+      {
+        code: "@abhigyakrishna/tspgen-kotlin/model-check-exception-conflict",
+        message: /Model 'S.ModelCheckException' is generated as 'com.acme.models.ModelCheckException'/,
+      },
+    );
   });
 
   it("exposes its FQN on the IR only when emitted", async () => {
     const ir = async (spec: string) => {
       const { program } = await Tester.compile(spec);
-      return transformToKotlin(program, buildApiIR(program), { package: "com.acme", enumMemberNaming: "UPPER_SNAKE", validation: true });
+      return transformToKotlin(program, buildApiIR(program), {
+        package: "com.acme",
+        enumMemberNaming: "UPPER_SNAKE",
+        validation: true,
+      });
     };
     expect((await ir(`@service namespace S; model Req { @maxLength(5) name: string }`)).modelCheckException).toBe(
       "com.acme.models.ModelCheckException",

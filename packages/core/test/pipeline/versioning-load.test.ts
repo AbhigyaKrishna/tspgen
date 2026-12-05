@@ -1,8 +1,8 @@
-import { resolvePath } from "@typespec/compiler";
-import { createTester, expectDiagnostics, resolveVirtualPath } from "@typespec/compiler/testing";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolvePath } from "@typespec/compiler";
+import { createTester, expectDiagnostics, resolveVirtualPath } from "@typespec/compiler/testing";
 import { expect, it, vi } from "vitest";
 import { runPipeline, type ApiIR, type LanguageModule, type Target } from "../../src/index.js";
 

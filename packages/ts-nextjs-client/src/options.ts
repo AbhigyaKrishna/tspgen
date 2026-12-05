@@ -1,9 +1,15 @@
-import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption, type MovedOptions } from "@abhigyakrishna/tspgen-core";
+import {
+  apiVersionOptionSchema,
+  defineFeatures,
+  type ApiVersionOption,
+  type MovedOptions,
+} from "@abhigyakrishna/tspgen-core";
 
 export const nextClientFeatures = defineFeatures({
   effect: {
     default: false,
-    description: "Companion Effect 4 client (Effect methods and Stream event streams); schemas use emitter features.effect when enabled.",
+    description:
+      "Companion Effect 4 client (Effect methods and Stream event streams); schemas use emitter features.effect when enabled.",
   },
   "server-actions": { default: true, description: "Server Actions for non-GET operations (grouped style only)." },
   "server-only": {
@@ -13,7 +19,8 @@ export const nextClientFeatures = defineFeatures({
   },
   "react-query": {
     default: true,
-    description: "TanStack Query keys, queryOptions and hooks (flat style: queries.ts + hooks.ts); needs @tanstack/react-query.",
+    description:
+      "TanStack Query keys, queryOptions and hooks (flat style: queries.ts + hooks.ts); needs @tanstack/react-query.",
   },
   hooks: {
     default: true,
@@ -32,7 +39,8 @@ export const nextClientFeatures = defineFeatures({
   },
   "qualified-names": {
     default: false,
-    description: "Flat style: operations of one service sharing a name are prefixed with their interface's name (widgetsGet) instead of being an error.",
+    description:
+      "Flat style: operations of one service sharing a name are prefixed with their interface's name (widgetsGet) instead of being an error.",
   },
   "error-getters": {
     default: true,
@@ -50,7 +58,8 @@ export const nextClientFeatures = defineFeatures({
   },
   "head-as-boolean": {
     default: false,
-    description: "HEAD operations return a boolean: true for 2xx, false for 404; other statuses throw. Response headers are not returned.",
+    description:
+      "HEAD operations return a boolean: true for 2xx, false for 404; other statuses throw. Response headers are not returned.",
   },
   "request-helpers": {
     default: false,
@@ -114,7 +123,8 @@ export const nextClientOptionsSchema = {
     "api-version": apiVersionOptionSchema,
     "query-key-prefix": {
       type: "string",
-      description: 'React Query: prepended as the first element of every generated query key (e.g. "api" → ["api", "PetStore", …]).',
+      description:
+        'React Query: prepended as the first element of every generated query key (e.g. "api" → ["api", "PetStore", …]).',
     },
   },
 };

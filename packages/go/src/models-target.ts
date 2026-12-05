@@ -1,10 +1,10 @@
 import { apiVersionConstants, type FileSpec, type Target } from "@abhigyakrishna/tspgen-core";
-import { sourceFileName } from "./naming.js";
-import { goOperations, type GoDecl, type GoIR } from "./transform.js";
-import { modelDeclaration, modelImports } from "./models/declarations.js";
 import { readmeFile } from "./http/files.js";
-import { goSourceFile } from "./source.js";
 import { libraryRequirements } from "./libraries.js";
+import { modelDeclaration, modelImports } from "./models/declarations.js";
+import { sourceFileName } from "./naming.js";
+import { goSourceFile } from "./source.js";
+import { goOperations, type GoDecl, type GoIR } from "./transform.js";
 
 /** File stems of the models package's own generated files. */
 const RUNTIME_FILES = ["runtime", "api_version"];
@@ -31,22 +31,30 @@ export const goModelsTarget: Target<GoIR> = {
       throw new Error("Cannot generate Go models; see the reported diagnostics.");
     }
     const files: FileSpec[] = [];
-    if (ctx.features.values["package-files"] === true) {
+    if (ctx.features.values["package-files"]) {
       files.push(readmeFile("models", ir.module, "models", ir.module, `import models "${ir.module}"`));
     }
-    if (ctx.features.values["go-mod"] !== false) {
+    if (ctx.features.values["go-mod"]) {
       files.push({
         path: "models/go.mod",
         template: "go/mod",
         data: { module: ir.module, goVersion: ir.options.goVersion, requires: libraryRequirements(ir.libraries) },
       });
     }
-    files.push({ path: "models/runtime.go", template: "go/runtime", data: {
-      package: ir.packageName, stringScalars: ir.stringScalars, presence: ir.options.optionalPresence,
-      shopspring: ir.libraries.includes("github.com/shopspring/decimal"),
-      wireTypes: ir.wireTypes, xml: ir.xml, bytesText: ir.bytesText,
-    } });
-    const versions = ctx.features.values["api-version"] !== false ? apiVersionConstants(ir.api) : [];
+    files.push({
+      path: "models/runtime.go",
+      template: "go/runtime",
+      data: {
+        package: ir.packageName,
+        stringScalars: ir.stringScalars,
+        presence: ir.options.optionalPresence,
+        shopspring: ir.libraries.includes("github.com/shopspring/decimal"),
+        wireTypes: ir.wireTypes,
+        xml: ir.xml,
+        bytesText: ir.bytesText,
+      },
+    });
+    const versions = ctx.features.values["api-version"] ? apiVersionConstants(ir.api) : [];
     if (ir.options.layout === "single-file") {
       files.push(modelFile(ir, "models/models.go", ir.declarations, versions));
       return files;

@@ -91,15 +91,20 @@ describe("next.js fetch client", () => {
 export function createPetStoreClient(config: ClientConfig): PetStoreApiClient {
   return new PetStoreApiClient(config);
 }`);
-    expect(outputs["client/index.ts"]).toContain(`export * from "./core";\nexport * from "./petStore";\nexport * from "./pets";`);
+    expect(outputs["client/index.ts"]).toContain(
+      `export * from "./core";\nexport * from "./petStore";\nexport * from "./pets";`,
+    );
     expect(outputs["client/core.ts"]).toContain("export async function request(");
-    expect(outputs["client/petStore.ts"]).toContain("async health(options?: RequestOptions): Promise<HealthResponse> {");
+    expect(outputs["client/petStore.ts"]).toContain(
+      "async health(options?: RequestOptions): Promise<HealthResponse> {",
+    );
   });
 
   it("keeps upload machinery out of core.ts when no operation uploads", async () => {
     const { outputs } = await nextjs(fetchOnly).compile(petSpec);
     const core = outputs["client/core.ts"];
-    for (const upload of ["PartSpec", "toFormData", "multipart", "file?: boolean", "BodyInit"]) expect(core).not.toContain(upload);
+    for (const upload of ["PartSpec", "toFormData", "multipart", "file?: boolean", "BodyInit"])
+      expect(core).not.toContain(upload);
     expect(core).toContain(`  let body: string | undefined;
   if (spec.body !== undefined) {
     const contentType = spec.contentType ?? "application/json";`);
@@ -161,9 +166,10 @@ export function createPetStoreClient(config: ClientConfig): PetStoreApiClient {
   });
 
   it("warns that features.validate has no effect with the grouped style, only when set explicitly", async () => {
-    const [{ outputs }, diagnostics] = await nextjs({ features: { ...fetchOnly.features, validate: true } }, { features: { zod: true } }).compileAndDiagnose(
-      petSpec,
-    );
+    const [{ outputs }, diagnostics] = await nextjs(
+      { features: { ...fetchOnly.features, validate: true } },
+      { features: { zod: true } },
+    ).compileAndDiagnose(petSpec);
     expectDiagnostics(
       diagnostics.filter((d) => d.code.startsWith("@abhigyakrishna/")),
       {
@@ -181,17 +187,21 @@ export function createPetStoreClient(config: ClientConfig): PetStoreApiClient {
     const env = { "env.d.ts": "declare const process: { env: Record<string, string | undefined> };\n" };
     for (const zod of [false, true]) {
       const { outputs } = await nextjs({}, { features: { zod } }).compile(petSpec);
-      expect(typecheck({ ...outputs, ...env }, { exactOptionalPropertyTypes: true, noUncheckedIndexedAccess: true })).toBe("");
+      expect(
+        typecheck({ ...outputs, ...env }, { exactOptionalPropertyTypes: true, noUncheckedIndexedAccess: true }),
+      ).toBe("");
     }
   });
 
   it("types RequestOptions over RequestDefaults and spreads init and the call's options into fetch", async () => {
     const { outputs } = await nextjs(fetchOnly).compile(petSpec);
-    const core = outputs["client/core.ts"]!;
-    expect(core).toContain(`  /** Fetch options for every request (credentials, cache, next, …); per-call RequestOptions override them. */
+    const core = outputs["client/core.ts"];
+    expect(core)
+      .toContain(`  /** Fetch options for every request (credentials, cache, next, …); per-call RequestOptions override them. */
   init?: RequestDefaults;
 `);
-    expect(core).toContain(`export interface RequestDefaults extends Omit<RequestInit, "method" | "body" | "headers" | "signal" | "window"> {
+    expect(core)
+      .toContain(`export interface RequestDefaults extends Omit<RequestInit, "method" | "body" | "headers" | "signal" | "window"> {
   next?: NextFetchOptions;
 }`);
     expect(core).toContain(`export interface RequestOptions extends RequestDefaults {

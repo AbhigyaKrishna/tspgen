@@ -24,7 +24,8 @@ describe("ktor server: uuid parameters", () => {
   it("uuid: java parses path, query and header UUIDs strictly (400 on malformed values)", async () => {
     const { outputs } = await server({}, { uuid: "java" }).compile(spec);
     const routes = outputs[`${DIR}/MembersRoutes.kt`];
-    const parse = 'UUID.fromString(it).also { uuid -> require(uuid.toString().equals(it, ignoreCase = true)) { "Invalid UUID: $it" } }';
+    const parse =
+      'UUID.fromString(it).also { uuid -> require(uuid.toString().equals(it, ignoreCase = true)) { "Invalid UUID: $it" } }';
     expect(routes).toContain("import java.util.UUID\n");
     expect(routes).toContain(`val id = call.pathParam("id").convertParam("id") { ${parse} }`);
     expect(routes).toContain(`?.map { it.convertParam("ids") { ${parse} } }`);

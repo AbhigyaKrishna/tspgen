@@ -60,7 +60,11 @@ function resolveSpecifier(specifier: string, baseDir: string): string {
   try {
     return createRequire(resolve(baseDir, "package.json")).resolve(specifier);
   } catch (error) {
-    if (error != null && typeof error === "object" && (error as { code?: string }).code === "ERR_PACKAGE_PATH_NOT_EXPORTED") {
+    if (
+      error !== null &&
+      typeof error === "object" &&
+      (error as { code?: string }).code === "ERR_PACKAGE_PATH_NOT_EXPORTED"
+    ) {
       const esm = resolveEsmExport(specifier, baseDir);
       if (esm) return esm;
     }
@@ -84,23 +88,26 @@ export async function loadModuleDefault<T>(specifier: string, baseDir: string): 
       `'${specifier}' is TypeScript, which needs Node's type stripping (Node >= 22.18 or 23.6; running ${process.version})`,
     );
   }
-  let mod: Record<string, unknown>;
+  let loaded: unknown;
   try {
-    mod = await import(pathToFileURL(path).href);
+    loaded = await import(pathToFileURL(path).href);
   } catch (error) {
     if (
       typescript &&
-      error != null &&
+      error !== null &&
       typeof error === "object" &&
       (error as { code?: string }).code === "ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX"
     ) {
       throw new Error(
         `'${specifier}' uses TypeScript syntax that Node cannot strip (enum, namespace, parameter properties); ` +
           `keep to erasable syntax (tsconfig "erasableSyntaxOnly"): ${(error as Error).message}`,
+        { cause: error },
       );
     }
     throw error;
   }
-  if (!("default" in mod)) throw new Error(`Module '${specifier}' has no default export`);
-  return mod.default as T;
+  if (typeof loaded !== "object" || loaded === null || !("default" in loaded)) {
+    throw new Error(`Module '${specifier}' has no default export`);
+  }
+  return (loaded as { default: T }).default;
 }

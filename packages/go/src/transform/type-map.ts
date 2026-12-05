@@ -1,5 +1,5 @@
-import type { ApiIR, TypeIR, TypeRef } from "@abhigyakrishna/tspgen-core";
 import type { Program } from "@typespec/compiler";
+import type { ApiIR, TypeIR, TypeRef } from "@abhigyakrishna/tspgen-core";
 import { goName } from "../naming.js";
 import { resolveGoOptions, type GoOptions } from "../options.js";
 import { unsupported } from "./diagnostics.js";
@@ -54,14 +54,19 @@ export function typeIndex(api: ApiIR): Map<string, TypeIR> {
  */
 export function isEnumUnion(type: TypeIR): boolean {
   if (type.kind !== "union" || type.discriminator || !type.variants.length) return false;
-  const values = type.variants.flatMap((variant) => variant.type.kind === "literal" ? [variant.type.value] : []);
+  const values = type.variants.flatMap((variant) => (variant.type.kind === "literal" ? [variant.type.value] : []));
   if (!values.length || values.some((value) => typeof value === "boolean" || typeof value !== typeof values[0])) {
     return false;
   }
-  return type.variants.every((variant) => variant.type.kind === "literal" || (
-    typeof values[0] === "string" && variant.type.kind === "scalar" && variant.type.name === "string"
-    && !variant.type.custom && !stringEncoded(variant.type)
-  ));
+  return type.variants.every(
+    (variant) =>
+      variant.type.kind === "literal" ||
+      (typeof values[0] === "string" &&
+        variant.type.kind === "scalar" &&
+        variant.type.name === "string" &&
+        !variant.type.custom &&
+        !stringEncoded(variant.type)),
+  );
 }
 
 /** `@encode(string)` on a numeric or boolean scalar: a JSON string holding the value's JSON text. */
@@ -70,9 +75,18 @@ export function stringEncoded(ref: TypeRef): boolean {
 }
 
 const STRING_SCALAR_NAMES: Record<string, string> = {
-  int8: "StringInt8", int16: "StringInt16", int32: "StringInt32", int64: "StringInt64",
-  uint8: "StringUint8", uint16: "StringUint16", uint32: "StringUint32", uint64: "StringUint64",
-  float32: "StringFloat32", float64: "StringFloat64", bool: "StringBool", "json.Number": "StringNumber",
+  int8: "StringInt8",
+  int16: "StringInt16",
+  int32: "StringInt32",
+  int64: "StringInt64",
+  uint8: "StringUint8",
+  uint16: "StringUint16",
+  uint32: "StringUint32",
+  uint64: "StringUint64",
+  float32: "StringFloat32",
+  float64: "StringFloat64",
+  bool: "StringBool",
+  "json.Number": "StringNumber",
 };
 
 /**
@@ -105,7 +119,11 @@ export function apiTypeUsage(api: ApiIR, options: GoOptions): GoApiTypeUsage {
       if (wire && (WIRE_TYPES as readonly string[]).includes(wire)) wires.add(wire);
       if (!fromCustomScalar) {
         for (const path of libraryType(ref, options)?.imports ?? []) libs.add(path);
-        if (stringEncoded(ref) && options.decimal === "shopspring" && (ref.name === "decimal" || ref.name === "decimal128")) {
+        if (
+          stringEncoded(ref) &&
+          options.decimal === "shopspring" &&
+          (ref.name === "decimal" || ref.name === "decimal128")
+        ) {
           libs.add("github.com/shopspring/decimal");
         }
       }
@@ -126,14 +144,21 @@ export function apiTypeUsage(api: ApiIR, options: GoOptions): GoApiTypeUsage {
       for (const item of value) visit(item);
       return;
     }
-    const scalar = value as { root?: unknown; encoding?: "string"; wireEncoding?: Extract<TypeRef, { kind: "scalar" }>["wireEncoding"] };
+    const scalar = value as {
+      root?: unknown;
+      encoding?: "string";
+      wireEncoding?: Extract<TypeRef, { kind: "scalar" }>["wireEncoding"];
+    };
     if (typeof scalar.root === "string") {
-      recordRef({
-        kind: "scalar",
-        name: scalar.root,
-        ...(scalar.encoding ? { encoding: scalar.encoding } : {}),
-        ...(scalar.wireEncoding ? { wireEncoding: scalar.wireEncoding } : {}),
-      }, true);
+      recordRef(
+        {
+          kind: "scalar",
+          name: scalar.root,
+          ...(scalar.encoding ? { encoding: scalar.encoding } : {}),
+          ...(scalar.wireEncoding ? { wireEncoding: scalar.wireEncoding } : {}),
+        },
+        true,
+      );
     } else {
       recordRef(value as TypeRef, false);
     }
@@ -143,9 +168,9 @@ export function apiTypeUsage(api: ApiIR, options: GoOptions): GoApiTypeUsage {
   visit(api.types);
   visit(api.customScalars);
   return {
-    wireTypes: [...wires].sort(),
-    libraryImports: [...libs].sort(),
-    stringScalars: [...scalars.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    wireTypes: [...wires].toSorted(),
+    libraryImports: [...libs].toSorted(),
+    stringScalars: [...scalars.values()].toSorted((a, b) => a.name.localeCompare(b.name)),
   };
 }
 
@@ -193,9 +218,12 @@ export function goType(
 
 function resolveType(ref: TypeRef, ctx: TypeContext): GoType {
   switch (ref.kind) {
-    case "named": return namedType(ref, ctx);
-    case "scalar": return scalarType(ref, ctx);
-    case "typeParam": return { text: goName(ref.name, ctx.options.naming), pointer: false };
+    case "named":
+      return namedType(ref, ctx);
+    case "scalar":
+      return scalarType(ref, ctx);
+    case "typeParam":
+      return { text: goName(ref.name, ctx.options.naming), pointer: false };
     case "array": {
       const item = resolveType(ref.of, ctx);
       const delimited = delimitedType(ref.delimiter);
@@ -206,14 +234,17 @@ function resolveType(ref: TypeRef, ctx: TypeContext): GoType {
       const item = resolveType(ref.of, ctx);
       return { ...item, text: `map[string]${item.text}`, pointer: false };
     }
-    case "nullable": return pointer(resolveType(ref.of, ctx));
+    case "nullable":
+      return pointer(resolveType(ref.of, ctx));
     case "literal": {
       if (ref.value === null) return { text: "any", pointer: false };
       const text = typeof ref.value === "string" ? "string" : typeof ref.value === "boolean" ? "bool" : "float64";
       return { text, pointer: false };
     }
-    case "file": return unsupported(ctx.program, ctx.where, "Http.File is not supported yet");
-    case "unknown": return { text: "any", pointer: false };
+    case "file":
+      return unsupported(ctx.program, ctx.where, "Http.File is not supported yet");
+    case "unknown":
+      return { text: "any", pointer: false };
   }
 }
 
@@ -243,23 +274,44 @@ function libraryType(ref: Extract<TypeRef, { kind: "scalar" }>, options: GoOptio
     return { text: "decimal.Decimal", pointer: false, imports: ["github.com/shopspring/decimal"] };
   }
   if (options.plainDate === "civil" && (ref.name === "plainDate" || ref.name === "plainTime")) {
-    return { text: ref.name === "plainDate" ? "civil.Date" : "civil.Time", pointer: false, imports: ["github.com/golang-sql/civil"] };
+    return {
+      text: ref.name === "plainDate" ? "civil.Date" : "civil.Time",
+      pointer: false,
+      imports: ["github.com/golang-sql/civil"],
+    };
   }
   return undefined;
 }
 
 /** Runtime types (models package) holding `@encode` wire forms, with the Go type each wraps. */
 export const WIRE_TYPES = [
-  "HTTPDate", "UnixTime", "ISODuration", "DurationSeconds", "DurationMilliseconds", "Base64URL",
-  "CommaDelimited", "PipeDelimited", "SpaceDelimited", "NewlineDelimited",
+  "HTTPDate",
+  "UnixTime",
+  "ISODuration",
+  "DurationSeconds",
+  "DurationMilliseconds",
+  "Base64URL",
+  "CommaDelimited",
+  "PipeDelimited",
+  "SpaceDelimited",
+  "NewlineDelimited",
 ] as const;
 
-const DELIMITED: Record<string, string> = { ",": "CommaDelimited", "|": "PipeDelimited", " ": "SpaceDelimited", "\n": "NewlineDelimited" };
+const DELIMITED: Record<string, string> = {
+  ",": "CommaDelimited",
+  "|": "PipeDelimited",
+  " ": "SpaceDelimited",
+  "\n": "NewlineDelimited",
+};
 
 /** The Go type of a scalar with a non-default `@encode` (rfc7231, unixTimestamp, seconds, milliseconds, base64url). */
 function wireType(ref: Extract<TypeRef, { kind: "scalar" }>, ctx: TypeContext): GoType | undefined {
   const wire = ref.wireEncoding;
-  const runtime = (name: string, imports: string[] = []): GoType => ({ text: `${ctx.qualifier}${name}`, pointer: false, imports });
+  const runtime = (name: string, imports: string[] = []): GoType => ({
+    text: `${ctx.qualifier}${name}`,
+    pointer: false,
+    imports,
+  });
   const number = (): GoType => ({ text: SCALAR_TYPES[wire?.type ?? "int64"] ?? "int64", pointer: false });
   if (ref.name === "duration") {
     const typed = ctx.options.duration === "time.Duration";
@@ -303,11 +355,18 @@ function scalarType(ref: Extract<TypeRef, { kind: "scalar" }>, ctx: TypeContext)
   let text: string | undefined;
   switch (ref.name) {
     case "utcDateTime":
-    case "offsetDateTime": text = ctx.options.dateTime; break;
+    case "offsetDateTime":
+      text = ctx.options.dateTime;
+      break;
     case "decimal":
-    case "decimal128": text = ctx.options.decimal; break;
-    case "integer": text = ctx.options.integer; break;
-    default: text = SCALAR_TYPES[ref.name];
+    case "decimal128":
+      text = ctx.options.decimal;
+      break;
+    case "integer":
+      text = ctx.options.integer;
+      break;
+    default:
+      text = SCALAR_TYPES[ref.name];
   }
   if (!text) return unsupported(ctx.program, ctx.where, `scalar ${ref.name} is not supported`);
   const imports = text === "json.Number" ? ["encoding/json"] : text === "time.Time" ? ["time"] : [];

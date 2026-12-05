@@ -1,4 +1,12 @@
-import { declaresApiVersionParam, isDefaultStatus, isFixedStatus, pathTemplateSegments, statusRank, type PathPiece, type StatusCodes } from "@abhigyakrishna/tspgen-core";
+import {
+  declaresApiVersionParam,
+  isDefaultStatus,
+  isFixedStatus,
+  pathTemplateSegments,
+  statusRank,
+  type PathPiece,
+  type StatusCodes,
+} from "@abhigyakrishna/tspgen-core";
 import {
   camel,
   codecImports,
@@ -18,10 +26,19 @@ import {
   type KtResultVariant,
   type KtTypeUse,
 } from "@abhigyakrishna/tspgen-kotlin";
-import { mergePatchLines, type FilledParam, type HelpedOperation, type MergePatchBody } from "./request-helpers.js";
-import { emitLines, isSse, preludeLines, rawReader, responseFlow, scopedStream, streamConsumer, streamOf } from "./sse.js";
+import { mergePatchLines, mergePatchOf, type FilledParam, type HelpedOperation } from "./request-helpers.js";
+import {
+  emitLines,
+  isSse,
+  preludeLines,
+  rawReader,
+  responseFlow,
+  scopedStream,
+  streamConsumer,
+  streamOf,
+} from "./sse.js";
 
-const BRACKET_QUERY_NAME = /^[^\[\]]+(?:\[[^\[\]]*\])+$/;
+const BRACKET_QUERY_NAME = /^[^[\]]+(?:\[[^[\]]*\])+$/;
 
 /** Brackets denote nested query fields for decoders such as serde_qs. */
 export function hasBracketQuery(op: KtOperation): boolean {
@@ -63,7 +80,11 @@ function isProblemContentType(contentType?: string): boolean {
 }
 
 function httpExpr(op?: KtOperation, group?: KtGroup): string {
-  if (op && group && (op.params.some((p) => p.name.replaceAll("`", "") === "http") || op.body?.name.replaceAll("`", "") === "http")) {
+  if (
+    op &&
+    group &&
+    (op.params.some((p) => p.name.replaceAll("`", "") === "http") || op.body?.name.replaceAll("`", "") === "http")
+  ) {
     return `this@${group.name}Client.http`;
   }
   return "http";
@@ -80,44 +101,66 @@ function bodyRead(type: KtTypeUse, bounded = false, httpRef = "http"): string {
   }
   if (type.multipart) return multipartRead(type, httpRef);
   if (type.file) {
-    const filename = "response.headers[io.ktor.http.HttpHeaders.ContentDisposition]?.let { io.ktor.http.ContentDisposition.parse(it).parameter(io.ktor.http.ContentDisposition.Parameters.FileName) }";
+    const filename =
+      "response.headers[io.ktor.http.HttpHeaders.ContentDisposition]?.let { io.ktor.http.ContentDisposition.parse(it).parameter(io.ktor.http.ContentDisposition.Parameters.FileName) }";
     const contentType = "response.headers[io.ktor.http.HttpHeaders.ContentType]";
     const bytes = bounded ? "response.apiBodyBytes()" : "response.body<ByteArray>()";
     return `${type.text.replace(/\?$/, "")}(filename = ${filename}, contentType = ${contentType}, bytes = ${bytes})`;
   }
   const serializer = serializerExpr(type);
-  return serializer ? `${httpRef}.apiJson.decodeFromString(${serializer}, ${bounded ? "response.apiBodyText()" : "response.bodyAsText()"})` : bounded ? `${httpRef}.readApiBody<${type.text}>(response)` : "response.body()";
+  return serializer
+    ? `${httpRef}.apiJson.decodeFromString(${serializer}, ${bounded ? "response.apiBodyText()" : "response.bodyAsText()"})`
+    : bounded
+      ? `${httpRef}.readApiBody<${type.text}>(response)`
+      : "response.body()";
 }
 
 function multipartRead(type: KtTypeUse, httpRef = "http"): string {
   const body = type.multipart!;
   const fields = body.parts.map((part) => {
-    const decode = (item: string) => {
-      if (part.kind === "file") return `${part.type.text}(filename = ${item}.filename, contentType = ${item}.contentType, bytes = ${item}.bytes)`;
+    const decodePart = (item: string) => {
+      if (part.kind === "file")
+        return `${part.type.text}(filename = ${item}.filename, contentType = ${item}.contentType, bytes = ${item}.bytes)`;
       const text = `${item}.bytes.decodeToString()`;
-      return part.kind === "json" ? `${httpRef}.apiJson.decodeFromString(${jsonSerializer(part.type)}, ${text})` : paramDecode(text, part.type);
+      return part.kind === "json"
+        ? `${httpRef}.apiJson.decodeFromString(${jsonSerializer(part.type)}, ${text})`
+        : paramDecode(text, part.type);
     };
     const values = `parts[${str(part.wireName)}].orEmpty()`;
-    const expression = part.multi ? `${values}${part.optional ? ".takeIf { it.isNotEmpty() }?" : ""}.map { ${decode("it")} }`
-      : part.optional ? `${values}.singleOrNull()?.let { ${decode("it")} }`
-      : `${values}.single().let { ${decode("it")} }`;
+    const expression = part.multi
+      ? `${values}${part.optional ? ".takeIf { it.isNotEmpty() }?" : ""}.map { ${decodePart("it")} }`
+      : part.optional
+        ? `${values}.singleOrNull()?.let { ${decodePart("it")} }`
+        : `${values}.single().let { ${decodePart("it")} }`;
     return `${part.name} = ${expression}`;
   });
-  const singleNames = body.parts.filter((part) => !part.multi).map((part) => str(part.wireName)).join(", ");
+  const singleNames = body.parts
+    .filter((part) => !part.multi)
+    .map((part) => str(part.wireName))
+    .join(", ");
   return `${httpRef}.readMultipart(response, listOf(${body.parts.map((part) => str(part.wireName)).join(", ")}), setOf(${singleNames})) { parts -> ${type.text}(${fields.join(", ")}) }`;
 }
 
 /** A single JSON request body whose JSON form needs an explicit serializer (see `serializerExpr`). */
 function jsonBody(body: KtBody): boolean {
   return (
-    body.kind !== "multipart" && body.kind !== "file" && !body.type.xml && isJsonContentType(body.contentType) && serializerExpr(body.type) !== undefined
+    body.kind !== "multipart" &&
+    body.kind !== "file" &&
+    !body.type.xml &&
+    isJsonContentType(body.contentType) &&
+    serializerExpr(body.type) !== undefined
   );
 }
 
 /** Bodies of an operation written or read with an explicit serializer: request, success and typed error bodies, JSON parts. */
 function serializedTypes(op: KtOperation): KtTypeUse[] {
   const r = op.result;
-  const success = r.kind === "sealed" ? r.decl.variants.flatMap((v) => (v.body ? [v.body] : [])) : r.stream || r.type.text === "Unit" ? [] : [r.type];
+  const success =
+    r.kind === "sealed"
+      ? r.decl.variants.flatMap((v) => (v.body ? [v.body] : []))
+      : r.stream || r.type.text === "Unit"
+        ? []
+        : [r.type];
   const request =
     op.body?.kind === "multipart"
       ? (op.body.parts ?? []).filter((p) => p.kind === "json").map((p) => p.type)
@@ -125,7 +168,8 @@ function serializedTypes(op: KtOperation): KtTypeUse[] {
         ? []
         : [op.body.type];
   const errors = op.errors.flatMap((e) => (e.body ? [e.body] : []));
-  return [...request, ...success, ...errors].flatMap((type) => type.multipart ? type.multipart.parts.map((part) => part.type) : [type])
+  return [...request, ...success, ...errors]
+    .flatMap((type) => (type.multipart ? type.multipart.parts.map((part) => part.type) : [type]))
     .filter((t) => !t.xml && serializerExpr(t) !== undefined);
 }
 
@@ -139,7 +183,9 @@ export function serializerCallImports(op: KtOperation): string[] {
   const types = serializedTypes(op);
   if (types.length === 0) return [];
   const read = [
-    ...(op.result.kind === "sealed" ? op.result.decl.variants.flatMap((v) => (v.body ? [v.body] : [])) : [op.result.type]),
+    ...(op.result.kind === "sealed"
+      ? op.result.decl.variants.flatMap((v) => (v.body ? [v.body] : []))
+      : [op.result.type]),
     ...op.errors.flatMap((e) => (e.body ? [e.body] : [])),
   ];
   return [
@@ -189,8 +235,11 @@ function excludesJson(op: KtOperation): boolean {
 export function multipartResponseImports(op: KtOperation): string[] {
   const parts = op.responses.flatMap((response) => response.body?.multipart?.parts ?? []);
   if (!parts.length) return [];
-  return ["kotlinx.serialization.builtins.serializer", "kotlinx.serialization.builtins.nullable",
-    "kotlinx.serialization.builtins.ListSerializer", "kotlinx.serialization.builtins.MapSerializer",
+  return [
+    "kotlinx.serialization.builtins.serializer",
+    "kotlinx.serialization.builtins.nullable",
+    "kotlinx.serialization.builtins.ListSerializer",
+    "kotlinx.serialization.builtins.MapSerializer",
     ...parts.flatMap((part) => [...codecImports(part.type), ...serializerImports(part.type)]),
   ];
 }
@@ -239,8 +288,7 @@ function partLine(body: string, p: KtPart, httpRef = "http"): string {
     switch (p.kind) {
       case "file":
         return `append(${wire}, ${value}.bytes, fileHeaders(${value}, ${wire}, ${str(p.contentTypes[0] ?? OCTET_STREAM)}))`;
-      case "json":
-      {
+      case "json": {
         const serializer = serializerExpr(p.type);
         return `append(${wire}, ${httpRef}.encodeJson(${serializer ? `${serializer}, ` : ""}${value}), jsonPartHeaders(${jsonContentType(p)}))`;
       }
@@ -255,8 +303,14 @@ function partLine(body: string, p: KtPart, httpRef = "http"): string {
 
 /** Statements setting the request body. */
 function bodyLines(body: KtBody, httpRef = "http"): string[] {
-  if (body.rawStream) return [`setBody(${body.rawStream === "bytes" ? "RawBytesContent" : "RawTextContent"}(${body.name}, ${str(body.contentType)}))`];
-  if (body.jsonLines) return [`setBody(JsonLinesContent(${body.name}, ${jsonSerializer(body.jsonLines)}, ${httpRef}.apiJson, ${str(body.contentType)}))`];
+  if (body.rawStream)
+    return [
+      `setBody(${body.rawStream === "bytes" ? "RawBytesContent" : "RawTextContent"}(${body.name}, ${str(body.contentType)}))`,
+    ];
+  if (body.jsonLines)
+    return [
+      `setBody(JsonLinesContent(${body.name}, ${jsonSerializer(body.jsonLines)}, ${httpRef}.apiJson, ${str(body.contentType)}))`,
+    ];
   switch (body.kind) {
     case "multipart":
       return [
@@ -275,11 +329,13 @@ function bodyLines(body: KtBody, httpRef = "http"): string[] {
         `${body.name}.filename?.let { header(HttpHeaders.ContentDisposition, ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, it).toString()) }`,
         `setBody(${body.name}.bytes)`,
       ];
-    default: {
+    case "single": {
       if (body.type.xml) {
         const type = { ...body.type, text: body.type.text.replace(/\?$/, ""), nullable: false };
         const explicit = serializerExpr(type);
-        return [`setBody(TextContent(encodeXml(${body.type.xml.expr}, ${explicit ? `${explicit}, ` : ""}${body.name}), ContentType.parse(${str(body.contentType)})))`];
+        return [
+          `setBody(TextContent(encodeXml(${body.type.xml.expr}, ${explicit ? `${explicit}, ` : ""}${body.name}), ContentType.parse(${str(body.contentType)})))`,
+        ];
       }
       const serializer = jsonBody(body) ? serializerExpr(body.type) : undefined;
       if (serializer) {
@@ -303,22 +359,36 @@ function explodeSeparator(operator: string): string {
 }
 
 /** A list or map path parameter's strings (`"a"`, `"k=v"`), joined by the returned separator; undefined for other types. */
-function pathItems(expr: string, p: KtParam, operator: string): { source: string; item: string; separator: string } | undefined {
+function pathItems(
+  expr: string,
+  p: KtParam,
+  operator: string,
+): { source: string; item: string; separator: string } | undefined {
   if (p.type.encodedParam) return undefined;
   const separator = p.explode ? explodeSeparator(operator) : ",";
   const element = listElement(p.type);
   if (element) {
     const value = encode("it", element);
-    return { source: expr, item: p.explode && operator === ";" ? `${str(`${p.wireName}=`)} + ${value}` : value, separator };
+    return {
+      source: expr,
+      item: p.explode && operator === ";" ? `${str(`${p.wireName}=`)} + ${value}` : value,
+      separator,
+    };
   }
   if (!p.type.value) return undefined;
-  return { source: `${expr}.entries`, item: `it.key + ${p.explode ? '"="' : '","'} + ${encode("it.value", p.type.value)}`, separator };
+  return {
+    source: `${expr}.entries`,
+    item: `it.key + ${p.explode ? '"="' : '","'} + ${encode("it.value", p.type.value)}`,
+    separator,
+  };
 }
 
 /** A path parameter as the text of its expression, without the operator's prefix. */
 function pathText(expr: string, p: KtParam, operator: string): string {
   const items = pathItems(expr, p, operator);
-  return items ? `${items.source}.joinToString(${str(items.separator)})${items.item === "it" ? "" : ` { ${items.item} }`}` : encode(expr, p.type);
+  return items
+    ? `${items.source}.joinToString(${str(items.separator)})${items.item === "it" ? "" : ` { ${items.item} }`}`
+    : encode(expr, p.type);
 }
 
 /** Exposed to templates as `it.h.ktorClient`. */
@@ -329,8 +399,11 @@ export const ktorClientHelpers = {
 
   /** Statements giving left-out parameters their value (features.request-helpers). */
   fillLines(op: KtOperation): string[] {
-    return op.params.flatMap((p) => ((p as FilledParam).fill
-      ? [`@Suppress("NAME_SHADOWING") val ${p.name} = ${p.name} ?: ${(p as FilledParam).fill}`] : []));
+    return op.params.flatMap((p) =>
+      (p as FilledParam).fill
+        ? [`@Suppress("NAME_SHADOWING") val ${p.name} = ${p.name} ?: ${(p as FilledParam).fill}`]
+        : [],
+    );
   },
 
   /** A parameter as declared by a client method. */
@@ -344,22 +417,29 @@ export const ktorClientHelpers = {
     const { name, params, undeclared } = op.conditions!;
     const own = new Set(params.map((c) => c.param));
     const rest = { ...op, params: op.params.filter((p) => !own.has(p.name)) };
-    const names = [...rest.params.map((p) => p.name), ...(op.body ? [op.body.name] : []), ...((op.body as MergePatchBody | undefined)?.mergePatch ? [(op.body as MergePatchBody).mergePatch!] : [])];
+    const patch = mergePatchOf(op.body);
+    const names = [...rest.params.map((p) => p.name), ...(op.body ? [op.body.name] : []), ...(patch ? [patch] : [])];
     return {
       signature: [`${name}: RequestConditions`, ktorClientHelpers.signature(rest)].filter(Boolean).join(", "),
-      checks: undeclared.map((field) => `require(${name}.${field} == null) { ${str(`${plainName(op.name)} does not take ${field}`)} }`),
+      checks: undeclared.map(
+        (field) => `require(${name}.${field} == null) { ${str(`${plainName(op.name)} does not take ${field}`)} }`,
+      ),
       call: [
-        ...params.map((c) => `${c.param} = ${c.required ? c.value(`requireNotNull(${name}.${c.field}) { ${str(`${plainName(op.name)} needs ${c.field}`)} }`) : c.value("it") === "it" ? `${name}.${c.field}` : `${name}.${c.field}?.let { ${c.value("it")} }`}`),
+        ...params.map(
+          (c) =>
+            `${c.param} = ${c.required ? c.value(`requireNotNull(${name}.${c.field}) { ${str(`${plainName(op.name)} needs ${c.field}`)} }`) : c.value("it") === "it" ? `${name}.${c.field}` : `${name}.${c.field}?.let { ${c.value("it")} }`}`,
+        ),
         ...names.map((n) => `${n} = ${n}`),
       ].join(", "),
     };
   },
 
   signature(op: KtOperation): string {
+    const patch = mergePatchOf(op.body);
     return [
       ...op.params.map((p) => ktorClientHelpers.paramDecl(p)),
       ...(op.body ? [`${op.body.name}: ${op.body.type.text}${op.body.optional ? " = null" : ""}`] : []),
-      ...((op.body as MergePatchBody | undefined)?.mergePatch ? [`${(op.body as MergePatchBody).mergePatch}: Set<String> = emptySet()`] : []),
+      ...(patch ? [`${patch}: Set<String> = emptySet()`] : []),
     ].join(", ");
   },
 
@@ -370,10 +450,12 @@ export const ktorClientHelpers = {
   pathSegments(op: KtOperation): string {
     const segments = pathTemplateSegments(op.uriTemplate ?? op.path);
     const param = (name: string) => op.params.find((p) => p.location === "path" && p.wireName === name);
-    const simple = (piece: PathPiece) => piece.kind === "literal" || (piece.operator === "" && param(piece.name) !== undefined && !param(piece.name)!.optional);
-    if (!segments.every((s) => s.length === 1 && simple(s[0]!))) {
+    const simple = (piece: PathPiece) =>
+      piece.kind === "literal" ||
+      (piece.operator === "" && param(piece.name) !== undefined && !param(piece.name)!.optional);
+    if (!segments.every((s) => s.length === 1 && simple(s[0]))) {
       const lines = segments.map((pieces) => {
-        const only = pieces[0]!;
+        const only = pieces[0];
         if (pieces.length === 1 && only.kind === "param") {
           const p = param(only.name);
           if (p && only.operator === "/") {
@@ -381,7 +463,10 @@ export const ktorClientHelpers = {
             const add = items ? `addAll(${items.source}.map { ${items.item} })` : `add(${pathText(p.name, p, "/")})`;
             return p.optional ? `if (${p.name} != null) ${add}` : add;
           }
-          if (p && only.operator === "+") return p.optional ? `${p.name}?.let { addAll(${encode("it", p.type)}.split("/")) }` : `addAll(${encode(p.name, p.type)}.split("/"))`;
+          if (p && only.operator === "+")
+            return p.optional
+              ? `${p.name}?.let { addAll(${encode("it", p.type)}.split("/")) }`
+              : `addAll(${encode(p.name, p.type)}.split("/"))`;
           if (p && only.operator === "" && p.optional) {
             const value = pathText("it", p, "");
             return value === "it" ? `add(${p.name} ?: "")` : `add(${p.name}?.let { ${value} } ?: "")`;
@@ -391,8 +476,19 @@ export const ktorClientHelpers = {
           if (piece.kind === "literal") return str(piece.text);
           const p = param(piece.name);
           if (!p) return str(`{${piece.name}}`);
-          const prefix = piece.continued ? "," : piece.operator === "." ? "." : piece.operator === ";" ? (p.explode && pathItems("it", p, ";") ? ";" : `;${piece.name}=`) : piece.operator === "#" ? "#" : "";
-          const value = (expr: string) => (prefix ? `${str(prefix)} + ${pathText(expr, p, piece.operator)}` : pathText(expr, p, piece.operator));
+          const prefix = piece.continued
+            ? ","
+            : piece.operator === "."
+              ? "."
+              : piece.operator === ";"
+                ? p.explode && pathItems("it", p, ";")
+                  ? ";"
+                  : `;${piece.name}=`
+                : piece.operator === "#"
+                  ? "#"
+                  : "";
+          const value = (expr: string) =>
+            prefix ? `${str(prefix)} + ${pathText(expr, p, piece.operator)}` : pathText(expr, p, piece.operator);
           return p.optional ? `(${p.name}?.let { ${value("it")} } ?: "")` : value(p.name);
         });
         return `add(${parts.join(" + ")})`;
@@ -404,8 +500,8 @@ export const ktorClientHelpers = {
       .filter(Boolean)
       .map((segment) => {
         const name = /^\{(.+)\}$/.exec(segment)?.[1];
-        const param = name ? op.params.find((p) => p.location === "path" && p.wireName === name) : undefined;
-        return param ? pathText(param.name, param, "") : str(segment);
+        const pathParam = name ? op.params.find((p) => p.location === "path" && p.wireName === name) : undefined;
+        return pathParam ? pathText(pathParam.name, pathParam, "") : str(segment);
       })
       .join(", ");
   },
@@ -427,7 +523,8 @@ export const ktorClientHelpers = {
           ? `${p.name}?.let { ${appendQuery(p.wireName, encode("it", p.type))} }`
           : appendQuery(p.wireName, encode(p.name, p.type));
       });
-    if (version?.in === "query" && sendsApiVersion(op, version)) lines.push(`${version.expr}?.let { ${appendQuery(version.name, "it")} }`);
+    if (version?.in === "query" && sendsApiVersion(op, version))
+      lines.push(`${version.expr}?.let { ${appendQuery(version.name, "it")} }`);
     return lines;
   },
 
@@ -445,12 +542,21 @@ export const ktorClientHelpers = {
       });
     if (excludesJson(op)) lines.unshift("exclude(ContentType.Application.Json)");
     if (acceptsXml(op)) lines.unshift(`header("Accept", ${str(successXml(op)!)})`);
-    if (version?.in === "header" && sendsApiVersion(op, version)) lines.unshift(`${version.expr}?.let { header(${str(version.name)}, it) }`);
+    if (version?.in === "header" && sendsApiVersion(op, version))
+      lines.unshift(`${version.expr}?.let { header(${str(version.name)}, it) }`);
     const body = op.body;
     if (body) {
-      const patch = (body as MergePatchBody).mergePatch;
-      const inner = patch ? mergePatchLines(body, httpRef) : bodyLines(body, httpRef);
-      lines.push(...(body.optional ? [`if (${body.name} != null${patch ? ` || ${patch}.isNotEmpty()` : ""}) {`, ...inner.map((l) => `    ${l}`), "}"] : inner));
+      const patch = mergePatchOf(body);
+      const inner = patch ? mergePatchLines({ ...body, mergePatch: patch }, httpRef) : bodyLines(body, httpRef);
+      lines.push(
+        ...(body.optional
+          ? [
+              `if (${body.name} != null${patch ? ` || ${patch}.isNotEmpty()` : ""}) {`,
+              ...inner.map((l) => `    ${l}`),
+              "}",
+            ]
+          : inner),
+      );
     }
     return lines;
   },
@@ -469,7 +575,7 @@ export const ktorClientHelpers = {
   },
 
   sortedVariants(variants: readonly KtResultVariant[]): KtResultVariant[] {
-    return [...variants].sort((a, b) => statusRank(a.statusCodes) - statusRank(b.statusCodes));
+    return variants.toSorted((a, b) => statusRank(a.statusCodes) - statusRank(b.statusCodes));
   },
 
   hasSharedStatus(variants: readonly KtResultVariant[]): boolean {
@@ -487,7 +593,7 @@ export const ktorClientHelpers = {
     const variants = ktorClientHelpers.sortedVariants(op.result.decl.variants);
     const name = op.result.decl.name;
     // Within a shared status group, variants declaring a contentType come before untyped ones.
-    const ordered = [...variants].sort((a, b) => {
+    const ordered = variants.toSorted((a, b) => {
       const rankDiff = statusRank(a.statusCodes) - statusRank(b.statusCodes);
       if (rankDiff !== 0) return rankDiff;
       if (statusMatch(a.statusCodes) !== statusMatch(b.statusCodes)) return 0;
@@ -498,10 +604,14 @@ export const ktorClientHelpers = {
       let condition = match === "else" ? "else" : statusCondition(match);
       const sharedStatus = ordered.filter((other) => statusMatch(other.statusCodes) === match).length > 1;
       if (sharedStatus && variant.contentType) {
-        condition = (condition === "else" ? "" : `${condition} && `) +
-          `response.headers["Content-Type"]?.substringBefore(';')?.trim()?.equals(${str(variant.contentType.split(";")[0])}, ignoreCase = true) == true`;
+        condition = `${
+          condition === "else" ? "" : `${condition} && `
+        }response.headers["Content-Type"]?.substringBefore(';')?.trim()?.equals(${str(variant.contentType.split(";")[0])}, ignoreCase = true) == true`;
       }
-      return { condition, expression: `${name}.${variant.name}${ktorClientHelpers.variantArgs(variant, bounded, "responseActive", httpRef)}` };
+      return {
+        condition,
+        expression: `${name}.${variant.name}${ktorClientHelpers.variantArgs(variant, bounded, "responseActive", httpRef)}`,
+      };
     });
   },
 
@@ -509,8 +619,8 @@ export const ktorClientHelpers = {
     const fallback = "ApiException(response.status.value, response.errorMessage())";
     const problemErrors = op.errors.filter((e) => e.body && isProblemContentType(e.contentType));
     if (problemErrors.length === 0) return [];
-    const branches = [...problemErrors]
-      .sort((a, b) => statusRank(a.statusCodes) - statusRank(b.statusCodes))
+    const branches = problemErrors
+      .toSorted((a, b) => statusRank(a.statusCodes) - statusRank(b.statusCodes))
       .map((e) => ({
         match: statusMatch(e.statusCodes),
         expr: `${e.exception.text}(${bodyRead(e.body!, bounded, httpRef)}, response.status.value)`,
@@ -522,9 +632,11 @@ export const ktorClientHelpers = {
   errorBranches(op: KtOperation, bounded = false, httpRef = "http"): { match: string; expr: string }[] {
     const fallback = "ApiException(response.status.value, response.errorMessage())";
     const hasProblemErrors = op.errors.some((e) => e.body && isProblemContentType(e.contentType));
-    const filtered = hasProblemErrors ? op.errors.filter((e) => !(e.body && isProblemContentType(e.contentType))) : op.errors;
-    const branches = [...filtered]
-      .sort((a, b) => statusRank(a.statusCodes) - statusRank(b.statusCodes))
+    const filtered = hasProblemErrors
+      ? op.errors.filter((e) => !(e.body && isProblemContentType(e.contentType)))
+      : op.errors;
+    const branches = filtered
+      .toSorted((a, b) => statusRank(a.statusCodes) - statusRank(b.statusCodes))
       .map((e) => ({
         match: statusMatch(e.statusCodes),
         expr: e.body ? `${e.exception.text}(${bodyRead(e.body, bounded, httpRef)}, response.status.value)` : fallback,
@@ -563,22 +675,35 @@ export const ktorClientHelpers = {
       if (sharedStatus && variant.contentType) {
         condition += ` && response.headers["Content-Type"]?.substringBefore(';')?.trim()?.equals(${str(variant.contentType.split(";")[0])}, ignoreCase = true) == true`;
       }
-      return { condition, expression: `${name}.${variant.name}${ktorClientHelpers.variantArgs(variant, bounded, active, httpRef)}` };
+      return {
+        condition,
+        expression: `${name}.${variant.name}${ktorClientHelpers.variantArgs(variant, bounded, active, httpRef)}`,
+      };
     });
     const problemBranches = ktorClientHelpers.problemErrorBranches(op, bounded, httpRef).map((branch) => ({
-      condition: branch.match === "else" ? "response.isProblem()" : `response.isProblem() && ${statusCondition(branch.match)}`,
+      condition:
+        branch.match === "else" ? "response.isProblem()" : `response.isProblem() && ${statusCondition(branch.match)}`,
       expression: `throw ${branch.expr}`,
     }));
-    const problemGuard = problemBranches.length > 0
-      ? problemBranches
-      : ktorClientHelpers.typedErrors(op)
-        ? [{ condition: "response.isProblem()", expression: "throw ApiException(response.status.value, response.errorMessage())" }]
-        : [];
+    const problemGuard =
+      problemBranches.length > 0
+        ? problemBranches
+        : ktorClientHelpers.typedErrors(op)
+          ? [
+              {
+                condition: "response.isProblem()",
+                expression: "throw ApiException(response.status.value, response.errorMessage())",
+              },
+            ]
+          : [];
     const errors = ktorClientHelpers.errorBranches(op, bounded, httpRef).map((branch) => ({
-      condition: branch.match === "else" ? "else" : statusCondition(branch.match), expression: `throw ${branch.expr}`,
+      condition: branch.match === "else" ? "else" : statusCondition(branch.match),
+      expression: `throw ${branch.expr}`,
     }));
     const defaultSuccess = success.find((branch) => branch.condition === "true");
-    const fallback = defaultSuccess ? { ...defaultSuccess, condition: "else" } : errors.find((branch) => branch.condition === "else")!;
+    const fallback = defaultSuccess
+      ? { ...defaultSuccess, condition: "else" }
+      : errors.find((branch) => branch.condition === "else")!;
     return [
       ...success.filter((branch) => branch.condition !== "true"),
       ...problemGuard,

@@ -11,7 +11,9 @@ describe("ktor server type mapping", () => {
     `);
     const routes = outputs[`${DIR}/SRoutes.kt`];
     expect(routes).toContain(`val id = call.pathParam("id").convertParam("id") { it.toULong() }`);
-    expect(routes).toContain(`val ids = call.queryParam("ids")?.split(",")?.map { it.convertParam("ids") { it.toULong() } }`);
+    expect(routes).toContain(
+      `val ids = call.queryParam("ids")?.split(",")?.map { it.convertParam("ids") { it.toULong() } }`,
+    );
     expect(routes).toContain(`call.response.header("total", result.total.toString())`);
   });
 
@@ -34,7 +36,9 @@ describe("ktor server type mapping", () => {
     const wrapped = await server({}, { "scalar-style": "value-class" }).compile(scalarSpec);
     const routes = wrapped.outputs[`${DIR}/SRoutes.kt`];
     expect(routes).toContain(`val id = call.pathParam("id").convertParam("id") { PetId(it) }`);
-    expect(routes).toContain(`val ids = call.queryParam("ids")?.split(",")?.map { it.convertParam("ids") { PetId(it) } }`);
+    expect(routes).toContain(
+      `val ids = call.queryParam("ids")?.split(",")?.map { it.convertParam("ids") { PetId(it) } }`,
+    );
     const aliased = await server({}, { "scalar-style": "typealias" }).compile(scalarSpec);
     expect(aliased.outputs[`${DIR}/SRoutes.kt`]).toContain(`val id = call.pathParam("id")\n`);
   });
@@ -48,8 +52,12 @@ describe("ktor server type mapping", () => {
     const wrapped = await server({}, { "scalar-style": "value-class" }).compile(spec);
     const wrappedRoutes = wrapped.outputs[`${DIR}/SRoutes.kt`];
     expect(wrappedRoutes).toContain("import java.time.Instant\n");
-    expect(wrappedRoutes).toContain(`val seen = call.queryParam("seen")?.convertParam("seen") { Seen(Instant.parse(it)) }`);
-    expect(wrappedRoutes).toContain(`val seens = call.queryParam("seens")?.split(",")?.map { it.convertParam("seens") { Seen(Instant.parse(it)) } }`);
+    expect(wrappedRoutes).toContain(
+      `val seen = call.queryParam("seen")?.convertParam("seen") { Seen(Instant.parse(it)) }`,
+    );
+    expect(wrappedRoutes).toContain(
+      `val seens = call.queryParam("seens")?.split(",")?.map { it.convertParam("seens") { Seen(Instant.parse(it)) } }`,
+    );
     const aliased = await server({}, { "scalar-style": "typealias" }).compile(spec);
     const aliasedRoutes = aliased.outputs[`${DIR}/SRoutes.kt`];
     expect(aliasedRoutes).toContain("import java.time.Instant\n");
@@ -65,11 +73,15 @@ describe("ktor server type mapping", () => {
     const wrapped = await server({}, { "scalar-style": "value-class" }).compile(spec);
     const wrappedRoutes = wrapped.outputs[`${DIR}/SRoutes.kt`];
     expect(wrappedRoutes).toContain("import java.math.BigDecimal\n");
-    expect(wrappedRoutes).toContain(`val price = call.queryParam("price")?.convertParam("price") { Money(it.toBigDecimal()) }`);
+    expect(wrappedRoutes).toContain(
+      `val price = call.queryParam("price")?.convertParam("price") { Money(it.toBigDecimal()) }`,
+    );
     const aliased = await server({}, { "scalar-style": "typealias" }).compile(spec);
     const aliasedRoutes = aliased.outputs[`${DIR}/SRoutes.kt`];
     expect(aliasedRoutes).toContain("import java.math.BigDecimal\n");
-    expect(aliasedRoutes).toContain(`val price = call.queryParam("price")?.convertParam("price") { it.toBigDecimal() }`);
+    expect(aliasedRoutes).toContain(
+      `val price = call.queryParam("price")?.convertParam("price") { it.toBigDecimal() }`,
+    );
   });
 
   it("routing-style: resources — a BigDecimal/java.time query or path param needs @file:UseSerializers", async () => {
@@ -114,12 +126,16 @@ describe("ktor server type mapping", () => {
       it(`${style}: receives and responds through the explicit serializer`, async () => {
         const { outputs } = await server({}, { "scalar-style": style }).compile(spec);
         const routes = outputs[`${DIR}/IdsRoutes.kt`];
-        expect(routes).toContain("call.respondJson(HttpStatusCode.OK, ListSerializer(LongAsStringSerializer), service.list())");
+        expect(routes).toContain(
+          "call.respondJson(HttpStatusCode.OK, ListSerializer(LongAsStringSerializer), service.list())",
+        );
         expect(routes).toContain("call.respondJson(HttpStatusCode.OK, LongAsStringSerializer, service.one())");
         expect(routes).toContain("val ids = call.receiveJson(ListSerializer(LongAsStringSerializer))");
         expect(routes).toContain("val id = call.receiveJson(LongAsStringSerializer.nullable)");
         expect(routes).toContain("val raw = call.receiveJson(LongAsStringSerializer)");
-        expect(routes).toContain("call.respondJson(HttpStatusCode.OK, ListSerializer(LongAsStringSerializer), result.body)");
+        expect(routes).toContain(
+          "call.respondJson(HttpStatusCode.OK, ListSerializer(LongAsStringSerializer), result.body)",
+        );
         // A text/plain scalar body is no JSON: unchanged.
         expect(routes).toContain(`val id = call.receive<${style === "inline" ? "Long" : "BigId"}>()`);
         // Values without an @encode(string) inside keep Ktor's content negotiation.
@@ -128,7 +144,9 @@ describe("ktor server type mapping", () => {
         expect(routes).toContain("import kotlinx.serialization.builtins.LongAsStringSerializer\n");
         expect(routes).toContain("import kotlinx.serialization.builtins.nullable\n");
         const support = outputs[`${DIR}/ServerSupport.kt`];
-        expect(support).toContain("internal suspend fun <T> ApplicationCall.receiveJson(serializer: KSerializer<T>): T {");
+        expect(support).toContain(
+          "internal suspend fun <T> ApplicationCall.receiveJson(serializer: KSerializer<T>): T {",
+        );
         expect(support).toContain(
           "internal suspend fun <T> ApplicationCall.respondJson(status: HttpStatusCode, serializer: KSerializer<T>, value: T) =\n" +
             "    respondText(serverJson.encodeToString(serializer, value), ContentType.Application.Json, status)",
@@ -144,7 +162,9 @@ describe("ktor server type mapping", () => {
         @route("/ids") op list(): BigId[] | Missing;
       `);
       const errors = outputs[`${DIR}/SErrors.kt`];
-      expect(errors).toContain("call.respondJson(HttpStatusCode.fromValue(cause.status), LongAsStringSerializer, cause.error)");
+      expect(errors).toContain(
+        "call.respondJson(HttpStatusCode.fromValue(cause.status), LongAsStringSerializer, cause.error)",
+      );
       expect(errors).toContain("import kotlinx.serialization.builtins.LongAsStringSerializer\n");
       expect(errors).not.toContain("import io.ktor.server.response.respond\n");
     });
@@ -181,7 +201,9 @@ describe("ktor server type mapping", () => {
         @route("/feed") op watch(): SSEStream<Feed>;
       `);
       const support = events.outputs[`${DIR}/ServerSupport.kt`];
-      expect(support).toContain("serverJson.encodeToJsonElement(ListSerializer(LongAsStringSerializer), data).toString()");
+      expect(support).toContain(
+        "serverJson.encodeToJsonElement(ListSerializer(LongAsStringSerializer), data).toString()",
+      );
       expect(support).toContain("import kotlinx.serialization.builtins.ListSerializer\n");
       const parts = await server().compile(`
         @service namespace S;
@@ -190,7 +212,9 @@ describe("ktor server type mapping", () => {
         @route("/form") op send(@header contentType: "multipart/form-data", @multipartBody body: Form): void;
       `);
       const routes = parts.outputs[`${DIR}/SRoutes.kt`];
-      expect(routes).toContain('convertParam("ids") { serverJson.decodeFromString(ListSerializer(LongAsStringSerializer), it) }');
+      expect(routes).toContain(
+        'convertParam("ids") { serverJson.decodeFromString(ListSerializer(LongAsStringSerializer), it) }',
+      );
       expect(routes).toContain("import kotlinx.serialization.builtins.ListSerializer\n");
     });
   });

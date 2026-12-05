@@ -48,7 +48,14 @@ export interface Pet extends Owner {
       writeFileSync(
         join(dir, "tsconfig.json"),
         JSON.stringify({
-          compilerOptions: { strict: true, noEmit: true, module: "esnext", moduleResolution: "bundler", skipLibCheck: true, verbatimModuleSyntax: true },
+          compilerOptions: {
+            strict: true,
+            noEmit: true,
+            module: "esnext",
+            moduleResolution: "bundler",
+            skipLibCheck: true,
+            verbatimModuleSyntax: true,
+          },
           include: ["**/*.ts"],
         }),
       );

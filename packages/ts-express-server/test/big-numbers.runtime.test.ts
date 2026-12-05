@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import expressApp from "express";
@@ -41,7 +41,13 @@ async function start(emitterOptions: Record<string, unknown>, seen: Record<strin
       entries: {
         read: (params: Record<string, unknown>) => {
           seen.read = params;
-          return { id: params.id, amount: "0.1000000000000000000001", ids: [params.id], count: big ? 18446744073709551615n : "18446744073709551615", ratio: 1.5 };
+          return {
+            id: params.id,
+            amount: "0.1000000000000000000001",
+            ids: [params.id],
+            count: big ? 18446744073709551615n : "18446744073709551615",
+            ratio: 1.5,
+          };
         },
         create: (params: { entry: { id: unknown } }) => {
           seen.create = params;
@@ -54,17 +60,18 @@ async function start(emitterOptions: Record<string, unknown>, seen: Record<strin
   const server = app.listen(0);
   servers.push(server);
   await new Promise((r) => server.once("listening", r));
-  return "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-const BODY = '{"id":9007199254740993,"amount":12.50,"ids":[1,9007199254740995],"count":18446744073709551615,"ratio":0.5}';
+const BODY =
+  '{"id":9007199254740993,"amount":12.50,"ids":[1,9007199254740995],"count":18446744073709551615,"ratio":0.5}';
 
 for (const [label, options] of [
   ["zod bigint", { features: { zod: true }, "big-numbers": "bigint" }],
   ["Effect bigint", { features: { effect: true }, "big-numbers": "bigint" }],
   ["zod string", { features: { zod: true }, "big-numbers": "string" }],
 ] as const) {
-  describe("big-numbers Express server (" + label + ")", () => {
+  describe(`big-numbers Express server (${label})`, () => {
     const seen: Record<string, unknown> = {};
     const big = options["big-numbers"] === "bigint";
     const n = (text: string) => (big ? BigInt(text) : text);
@@ -72,7 +79,11 @@ for (const [label, options] of [
 
     it("decodes JSON bodies exactly and writes exact JSON numbers", async () => {
       base = await start(options, seen);
-      const res = await fetch(base + "/entries", { method: "POST", headers: { "content-type": "application/json" }, body: BODY });
+      const res = await fetch(`${base}/entries`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: BODY,
+      });
       expect(res.status).toBe(201);
       expect(res.headers.get("x-id")).toBe("9007199254740993");
       expect(await res.text()).toBe(BODY);
@@ -85,23 +96,35 @@ for (const [label, options] of [
     });
 
     it("decodes path, query and header parameters exactly", async () => {
-      const res = await fetch(base + "/entries/9007199254740993?after=9007199254740995&tags=1&tags=9007199254740997", { headers: { "x-total": "18446744073709551615" } });
+      const res = await fetch(`${base}/entries/9007199254740993?after=9007199254740995&tags=1&tags=9007199254740997`, {
+        headers: { "x-total": "18446744073709551615" },
+      });
       expect(res.status).toBe(200);
-      expect(await res.text()).toBe('{"id":9007199254740993,"amount":0.1000000000000000000001,"ids":[9007199254740993],"count":18446744073709551615,"ratio":1.5}');
-      expect(seen.read).toMatchObject({ id: n("9007199254740993"), after: n("9007199254740995"), total: n("18446744073709551615"), tags: [n("1"), n("9007199254740997")] });
+      expect(await res.text()).toBe(
+        '{"id":9007199254740993,"amount":0.1000000000000000000001,"ids":[9007199254740993],"count":18446744073709551615,"ratio":1.5}',
+      );
+      expect(seen.read).toMatchObject({
+        id: n("9007199254740993"),
+        after: n("9007199254740995"),
+        total: n("18446744073709551615"),
+        tags: [n("1"), n("9007199254740997")],
+      });
     });
 
     it("writes a root number exactly", async () => {
-      const res = await fetch(base + "/entries/count");
+      const res = await fetch(`${base}/entries/count`);
       expect(await res.text()).toBe("9007199254740993");
     });
 
     it("rejects values outside the declared range or kind with 400", async () => {
-      const post = (body: string) => fetch(base + "/entries", { method: "POST", headers: { "content-type": "application/json" }, body });
-      expect((await post(BODY.replace('"count":18446744073709551615', '"count":18446744073709551616'))).status).toBe(400);
+      const post = (body: string) =>
+        fetch(`${base}/entries`, { method: "POST", headers: { "content-type": "application/json" }, body });
+      expect((await post(BODY.replace('"count":18446744073709551615', '"count":18446744073709551616'))).status).toBe(
+        400,
+      );
       expect((await post(BODY.replace('"count":18446744073709551615', '"count":-1'))).status).toBe(400);
       expect((await post(BODY.replace('"id":9007199254740993', '"id":1.5'))).status).toBe(400);
-      expect((await fetch(base + "/entries/abc")).status).toBe(400);
+      expect((await fetch(`${base}/entries/abc`)).status).toBe(400);
     });
   });
 }

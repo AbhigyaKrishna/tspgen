@@ -1,11 +1,13 @@
-import { createTester } from "@typespec/compiler/testing";
 import { resolve } from "node:path";
+import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
   libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
-}).importLibraries().using("Http");
+})
+  .importLibraries()
+  .using("Http");
 const client = resolve(import.meta.dirname, "../../go-nethttp-client/dist/index.js");
 const server = resolve(import.meta.dirname, "../../go-nethttp-server/dist/index.js");
 const gin = resolve(import.meta.dirname, "../../go-gin-server/dist/index.js");
@@ -71,32 +73,44 @@ func TestPaths(t *testing.T) {
 describe("Go URI-template paths", () => {
   it("expands optional, segment, reserved and matrix path parameters in the client", async () => {
     const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module: "example.com/paths/models", targets: [{ [client]: { module: "example.com/paths/client" } }],
+      module: "example.com/paths/models",
+      targets: [{ [client]: { module: "example.com/paths/client" } }],
     }).compile(spec);
     runGo(outputs, { "client/paths_test.go": test });
   });
 
-  it.each([["net/http", server], ["gin", gin]])("rejects routes the %s server cannot match", async (_name, target) => {
+  it.each([
+    ["net/http", server],
+    ["gin", gin],
+  ])("rejects routes the %s server cannot match", async (_name, target) => {
     const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module: "example.com/paths/models", targets: [{ [target]: { module: "example.com/paths/server" } }],
+      module: "example.com/paths/models",
+      targets: [{ [target]: { module: "example.com/paths/server" } }],
     }).compileAndDiagnose(spec);
-    const messages = diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-operation").map((d) => d.message);
+    const messages = diagnostics
+      .filter((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-operation")
+      .map((d) => d.message);
     expect(messages.some((m) => m.includes("Items.adjacent") && m.includes("adjacent"))).toBe(true);
     for (const op of ["simple", "segment", "reserved", "matrix", "both", "plain"]) {
       expect(messages.some((m) => m.includes(`Items.${op}`))).toBe(false);
     }
   });
 
-  it.each([["net/http", server], ["gin", gin]])("routes optional and reserved path parameters on the %s server", async (name, target) => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
-      module: "example.com/paths/models",
-      "go-version": "1.25",
-      targets: [
-        { [client]: { module: "example.com/paths/client" } },
-        { [target]: { module: "example.com/paths/server" } },
-      ],
-    }).compile(spec.replace(/.*(matrix|adjacent).*\n/g, ""));
-    const serverTest = `package server_test
+  it.each([
+    ["net/http", server],
+    ["gin", gin],
+  ])(
+    "routes optional and reserved path parameters on the %s server",
+    async (name, target) => {
+      const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+        module: "example.com/paths/models",
+        "go-version": "1.25",
+        targets: [
+          { [client]: { module: "example.com/paths/client" } },
+          { [target]: { module: "example.com/paths/server" } },
+        ],
+      }).compile(spec.replaceAll(/.*(matrix|adjacent).*\n/g, ""));
+      const serverTest = `package server_test
 
 import (
   "context"
@@ -149,6 +163,8 @@ func TestRoutes(t *testing.T) {
   if !reflect.DeepEqual(seen, want) { t.Fatalf("${name} routes:\\n got %q\\nwant %q", seen, want) }
 }
 `;
-    runGo(outputs, { "server/routes_test.go": serverTest });
-  }, 180000);
+      runGo(outputs, { "server/routes_test.go": serverTest });
+    },
+    180000,
+  );
 });

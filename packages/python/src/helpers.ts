@@ -9,7 +9,10 @@ export const pythonHelpers = {
   /** `text` as comment lines with `prefix` (default `#`). */
   comment: (text: string, prefix = "#"): string => {
     const indent = /^\s*/.exec(prefix)![0];
-    return lineComments(text, prefix.trimStart()).split("\n").map((line) => indent + line).join("\n");
+    return lineComments(text, prefix.trimStart())
+      .split("\n")
+      .map((line) => indent + line)
+      .join("\n");
   },
   /** A docstring at `indent`. */
   docstring: (text: string, indent = ""): string => {

@@ -6,6 +6,9 @@ options:
     package: versioned.models
     version: "2024-01-01"
     targets:
-      - "@abhigyakrishna/tspgen-python-httpx-client": { package: versioned.client, api-version: { in: header, name: X-Api-Version } }
-      - "@abhigyakrishna/tspgen-python-fastapi-server": { package: versioned.fastapi_server, api-version: { in: header, name: X-Api-Version } }
-      - "@abhigyakrishna/tspgen-python-django-server": { package: versioned.django_server, api-version: { in: header, name: X-Api-Version } }
+      - "@abhigyakrishna/tspgen-python-httpx-client":
+          { package: versioned.client, api-version: { in: header, name: X-Api-Version } }
+      - "@abhigyakrishna/tspgen-python-fastapi-server":
+          { package: versioned.fastapi_server, api-version: { in: header, name: X-Api-Version } }
+      - "@abhigyakrishna/tspgen-python-django-server":
+          { package: versioned.django_server, api-version: { in: header, name: X-Api-Version } }

@@ -18,7 +18,7 @@ describe("defineFeatures", () => {
   it("applies configured booleans over defaults and remembers them as explicit", () => {
     const features = set.resolve({ plain: false, decl: false, op: "yes" });
     expect(features.values).toEqual({ plain: false, decl: false, op: true, model: true });
-    expect([...features.explicit].sort()).toEqual(["decl", "plain"]);
+    expect([...features.explicit].toSorted()).toEqual(["decl", "plain"]);
   });
 
   it("reads @meta overrides only where the feature allows them", () => {
@@ -34,7 +34,7 @@ describe("defineFeatures", () => {
     expect(features.at("op", meta, "namespace")).toBe(false);
   });
 
-  it("\"model\" override applies on namespaces and models, not on enums, unions, interfaces or operations", () => {
+  it('"model" override applies on namespaces and models, not on enums, unions, interfaces or operations', () => {
     const features = set.resolve({});
     const meta = { features: { model: false } };
     expect(features.at("model", meta, "model")).toBe(false);
@@ -99,7 +99,7 @@ describe("mergeFeatures", () => {
     const merged = mergeFeatures(language, target);
     expect(merged.values).toEqual({ a: false, b: true, c: false });
     expect([...merged.explicit]).toEqual(["a"]);
-    expect(Object.keys(merged.defs).sort()).toEqual(["a", "b", "c"]);
+    expect(Object.keys(merged.defs).toSorted()).toEqual(["a", "b", "c"]);
   });
 
   it("at() on a clashing key uses the over-set's override level, not the base's", () => {

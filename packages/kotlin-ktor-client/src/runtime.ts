@@ -48,7 +48,9 @@ export function clientRuntime(options: KtorClientOptions): ClientRuntime {
 
 /** The `<Service>Json` initializer: kotlinx's defaults with the features and the models' serializers. */
 export function clientJsonExpr(ir: KotlinIR, runtime: ClientRuntime): string {
-  const module = ir.serializersModule ? ir.serializersModule.slice(ir.serializersModule.lastIndexOf(".") + 1) : undefined;
+  const module = ir.serializersModule
+    ? ir.serializersModule.slice(ir.serializersModule.lastIndexOf(".") + 1)
+    : undefined;
   const settings = [
     ...(runtime.ignoreUnknownKeys ? ["ignoreUnknownKeys = true"] : []),
     ...(runtime.encodeDefaults ? ["encodeDefaults = true"] : []),

@@ -1,7 +1,7 @@
 import type { FileSpec, Target } from "@abhigyakrishna/tspgen-core";
 import { apiDeclImports, organizeImports, qualifyDecl, resolveDeclImports } from "./imports.js";
-import type { KotlinIR, KtDecl, KtTypeUse } from "./transform/model.js";
 import { packageFiles } from "./package-files.js";
+import type { KotlinIR, KtDecl, KtTypeUse } from "./transform/model.js";
 import { SERIALIZED_CLASSES, serializedIn } from "./transform/type-map.js";
 
 /** Property types of a declaration, including those of variants nested in it. */
@@ -10,7 +10,10 @@ function declTypes(decl: KtDecl): KtTypeUse[] {
   if (decl.kind === "value-class") return [decl.value];
   // Events classes are not serialized: their payloads are encoded by the server and client routes.
   if (decl.kind === "typealias" || decl.kind === "enum" || decl.kind === "events") return [];
-  const own = [...decl.properties.map((p) => p.type), ...(decl.kind === "data-class" && decl.additional ? [decl.additional.type] : [])];
+  const own = [
+    ...decl.properties.map((p) => p.type),
+    ...(decl.kind === "data-class" && decl.additional ? [decl.additional.type] : []),
+  ];
   return decl.kind === "sealed-interface" ? [...own, ...decl.variants.flatMap(declTypes)] : own;
 }
 
@@ -43,13 +46,18 @@ function modelSerializersFile(ir: KotlinIR): FileSpec[] {
             ...valueClassAsString.map((v) => v.fqn),
             "kotlinx.serialization.KSerializer",
             ...(primitiveDescriptor
-              ? ["kotlinx.serialization.descriptors.PrimitiveKind", "kotlinx.serialization.descriptors.PrimitiveSerialDescriptor"]
+              ? [
+                  "kotlinx.serialization.descriptors.PrimitiveKind",
+                  "kotlinx.serialization.descriptors.PrimitiveSerialDescriptor",
+                ]
               : []),
             "kotlinx.serialization.descriptors.SerialDescriptor",
             "kotlinx.serialization.encoding.Decoder",
             "kotlinx.serialization.encoding.Encoder",
             ...(ir.serializers.length > 0 ? ["kotlinx.serialization.modules.SerializersModule"] : []),
-            ...(bigDecimal ? ["kotlinx.serialization.json.JsonDecoder", "kotlinx.serialization.json.jsonPrimitive"] : []),
+            ...(bigDecimal
+              ? ["kotlinx.serialization.json.JsonDecoder", "kotlinx.serialization.json.jsonPrimitive"]
+              : []),
             ...(time.length > 0 ? ["java.time.DateTimeException"] : []),
             ...(primitiveDescriptor ? ["kotlinx.serialization.SerializationException"] : []),
             ...(needsLongAsString ? ["kotlinx.serialization.builtins.LongAsStringSerializer"] : []),
@@ -62,7 +70,11 @@ function modelSerializersFile(ir: KotlinIR): FileSpec[] {
         uuid,
         contextual: ir.serializers.map(simpleName),
         ulongAsString: ir.ulongAsString === true,
-        valueClassAsString: valueClassAsString.map((v) => ({ name: v.name, className: simpleName(v.fqn), wraps: v.wraps })),
+        valueClassAsString: valueClassAsString.map((v) => ({
+          name: v.name,
+          className: simpleName(v.fqn),
+          wraps: v.wraps,
+        })),
       },
     },
   ];
@@ -121,52 +133,98 @@ function modelCheckFile(ir: KotlinIR): FileSpec[] {
 
 function presenceFile(ir: KotlinIR): FileSpec[] {
   if (!ir.optionalValue) return [];
-  return [{
-    path: `models/${ir.modelsPackage.replaceAll(".", "/")}/OptionalValue.kt`,
-    template: "kotlin/file",
-    data: { package: ir.modelsPackage, body: "kotlin/model/optional-value", imports: [
-      "kotlinx.serialization.Serializable", "kotlinx.serialization.KSerializer", "kotlinx.serialization.SerializationException",
-      "kotlinx.serialization.descriptors.SerialDescriptor", "kotlinx.serialization.encoding.Decoder", "kotlinx.serialization.encoding.Encoder",
-    ] },
-  }];
+  return [
+    {
+      path: `models/${ir.modelsPackage.replaceAll(".", "/")}/OptionalValue.kt`,
+      template: "kotlin/file",
+      data: {
+        package: ir.modelsPackage,
+        body: "kotlin/model/optional-value",
+        imports: [
+          "kotlinx.serialization.Serializable",
+          "kotlinx.serialization.KSerializer",
+          "kotlinx.serialization.SerializationException",
+          "kotlinx.serialization.descriptors.SerialDescriptor",
+          "kotlinx.serialization.encoding.Decoder",
+          "kotlinx.serialization.encoding.Encoder",
+        ],
+      },
+    },
+  ];
 }
 
 function numberSerializersFile(ir: KotlinIR): FileSpec[] {
   if (!ir.numberSerializers?.length) return [];
-  return [{
-    path: `models/${ir.modelsPackage.replaceAll(".", "/")}/NumberSerializers.kt`, template: "kotlin/file",
-    data: { package: ir.modelsPackage, imports: [], body: "kotlin/model/number-serializers", serializers: ir.numberSerializers },
-  }];
+  return [
+    {
+      path: `models/${ir.modelsPackage.replaceAll(".", "/")}/NumberSerializers.kt`,
+      template: "kotlin/file",
+      data: {
+        package: ir.modelsPackage,
+        imports: [],
+        body: "kotlin/model/number-serializers",
+        serializers: ir.numberSerializers,
+      },
+    },
+  ];
 }
 
 /** `XmlSupport.kt` (its own package): XML encoding and decoding on SAX (JDK and Android), when the API has an XML body. */
 function xmlFile(ir: KotlinIR): FileSpec[] {
   if (!ir.xml) return [];
-  return [{
-    path: `models/${ir.xml.package.replaceAll(".", "/")}/XmlSupport.kt`,
-    template: "kotlin/file",
-    data: {
-      package: ir.xml.package,
-      imports: organizeImports([
-        "java.io.IOException", "javax.xml.parsers.ParserConfigurationException", "javax.xml.parsers.SAXParserFactory",
-        ...["Attributes", "InputSource", "SAXException", "SAXParseException", "ext.DefaultHandler2"].map((name) => `org.xml.sax.${name}`),
-        "kotlinx.serialization.KSerializer", "kotlinx.serialization.SerializationException", "kotlinx.serialization.serializer",
-        ...["Json", "JsonArray", "JsonElement", "JsonNull", "JsonObject", "JsonPrimitive", "jsonArray", "jsonObject"].map((name) => `kotlinx.serialization.json.${name}`),
-        ...(ir.serializersModule ? [ir.serializersModule] : []),
-      ], ir.xml.package),
-      body: "kotlin/model/xml-support",
-      shapes: ir.xml.shapes,
-      ...(ir.serializersModule ? { serializersModule: simpleName(ir.serializersModule) } : {}),
+  return [
+    {
+      path: `models/${ir.xml.package.replaceAll(".", "/")}/XmlSupport.kt`,
+      template: "kotlin/file",
+      data: {
+        package: ir.xml.package,
+        imports: organizeImports(
+          [
+            "java.io.IOException",
+            "javax.xml.parsers.ParserConfigurationException",
+            "javax.xml.parsers.SAXParserFactory",
+            ...["Attributes", "InputSource", "SAXException", "SAXParseException", "ext.DefaultHandler2"].map(
+              (name) => `org.xml.sax.${name}`,
+            ),
+            "kotlinx.serialization.KSerializer",
+            "kotlinx.serialization.SerializationException",
+            "kotlinx.serialization.serializer",
+            ...[
+              "Json",
+              "JsonArray",
+              "JsonElement",
+              "JsonNull",
+              "JsonObject",
+              "JsonPrimitive",
+              "jsonArray",
+              "jsonObject",
+            ].map((name) => `kotlinx.serialization.json.${name}`),
+            ...(ir.serializersModule ? [ir.serializersModule] : []),
+          ],
+          ir.xml.package,
+        ),
+        body: "kotlin/model/xml-support",
+        shapes: ir.xml.shapes,
+        ...(ir.serializersModule ? { serializersModule: simpleName(ir.serializersModule) } : {}),
+      },
     },
-  }];
+  ];
 }
 
 function encodingSerializersFile(ir: KotlinIR): FileSpec[] {
   if (!ir.encodingSerializers?.length) return [];
-  return [{
-    path: `models/${ir.modelsPackage.replaceAll(".", "/")}/EncodingSerializers.kt`, template: "kotlin/file",
-    data: { package: ir.modelsPackage, imports: ["kotlinx.serialization.builtins.serializer", "kotlinx.serialization.builtins.nullable"], body: "kotlin/model/encoding-serializers", serializers: ir.encodingSerializers },
-  }];
+  return [
+    {
+      path: `models/${ir.modelsPackage.replaceAll(".", "/")}/EncodingSerializers.kt`,
+      template: "kotlin/file",
+      data: {
+        package: ir.modelsPackage,
+        imports: ["kotlinx.serialization.builtins.serializer", "kotlinx.serialization.builtins.nullable"],
+        body: "kotlin/model/encoding-serializers",
+        serializers: ir.encodingSerializers,
+      },
+    },
+  ];
 }
 
 /** Built-in target: one Kotlin file per declaration under `models/`. */
@@ -202,16 +260,27 @@ export const modelsTarget: Target<KotlinIR> = {
         },
       };
     });
-    return [...declFiles, ...httpFileFile(ir), ...sseMessageFile(ir), ...modelCheckFile(ir), ...presenceFile(ir), ...numberSerializersFile(ir), ...encodingSerializersFile(ir), ...xmlFile(ir), ...modelSerializersFile(ir), ...apiVersionFile(ir), ...apiFiles(ir), ...packageFiles(ir, ctx)];
+    return [
+      ...declFiles,
+      ...httpFileFile(ir),
+      ...sseMessageFile(ir),
+      ...modelCheckFile(ir),
+      ...presenceFile(ir),
+      ...numberSerializersFile(ir),
+      ...encodingSerializersFile(ir),
+      ...xmlFile(ir),
+      ...modelSerializersFile(ir),
+      ...apiVersionFile(ir),
+      ...apiFiles(ir),
+      ...packageFiles(ir, ctx),
+    ];
   },
 };
 
 function apiFiles(ir: KotlinIR): FileSpec[] {
-  return [
-    ...ir.apiDeclarations.map((decl) => ({
-      path: `models/${decl.package.replaceAll(".", "/")}/${decl.name}.kt`,
-      template: "kotlin/file",
-      data: { package: decl.package, imports: apiDeclImports(decl), body: `kotlin/api/${decl.kind}`, decl },
-    })),
-  ];
+  return ir.apiDeclarations.map((decl) => ({
+    path: `models/${decl.package.replaceAll(".", "/")}/${decl.name}.kt`,
+    template: "kotlin/file",
+    data: { package: decl.package, imports: apiDeclImports(decl), body: `kotlin/api/${decl.kind}`, decl },
+  }));
 }

@@ -1,6 +1,6 @@
+import { resolve } from "node:path";
 import type { Target } from "@abhigyakrishna/tspgen-core";
 import type { KotlinIR } from "@abhigyakrishna/tspgen-kotlin";
-import { resolve } from "node:path";
 import { ktorClientHelpers } from "./helpers.js";
 import { ktorClientFeatures, ktorClientOptionsSchema, type KtorClientOptions } from "./options.js";
 import { planClientFiles } from "./plan.js";
@@ -16,7 +16,8 @@ export const ktorClientTarget: Target<KotlinIR> = {
   features: ktorClientFeatures,
   files: (ir, ctx) => {
     const given = ctx.options as unknown as KtorClientOptions;
-    const options = given.package && ir.versionSegment ? { ...given, package: `${given.package}.${ir.versionSegment}` } : given;
+    const options =
+      given.package && ir.versionSegment ? { ...given, package: `${given.package}.${ir.versionSegment}` } : given;
     return planClientFiles(ir, options, ctx.program, clientRuntime(options));
   },
 };
@@ -24,6 +25,11 @@ export const ktorClientTarget: Target<KotlinIR> = {
 export default ktorClientTarget;
 
 export { ktorClientHelpers } from "./helpers.js";
-export { ktorClientFeatures, ktorClientOptionsSchema, type KtorClientFeatures, type KtorClientOptions } from "./options.js";
+export {
+  ktorClientFeatures,
+  ktorClientOptionsSchema,
+  type KtorClientFeatures,
+  type KtorClientOptions,
+} from "./options.js";
 export { planClientFiles } from "./plan.js";
 export { clientJsonExpr, clientRuntime, DEFAULT_CLIENT_RUNTIME, type ClientRuntime } from "./runtime.js";

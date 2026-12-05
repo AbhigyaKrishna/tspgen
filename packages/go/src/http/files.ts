@@ -1,8 +1,8 @@
 import type { FileSpec, TargetContext } from "@abhigyakrishna/tspgen-core";
-import { modelsDirectory } from "./layout.js";
-import type { GoHTTPOptions } from "../options.js";
 import { libraryRequirements, type GoModuleRequirement } from "../libraries.js";
+import type { GoHTTPOptions } from "../options.js";
 import { localModuleVersion, type GoIR } from "../transform.js";
+import { modelsDirectory } from "./layout.js";
 
 function formatModPath(dir: string): string {
   return /[\s"'`]/.test(dir) ? JSON.stringify(dir) : dir;
@@ -38,5 +38,7 @@ export function readmeFile(directory: string, title: string, kind: string, modul
 }
 
 function mergeRequirements(requires: GoModuleRequirement[]): GoModuleRequirement[] {
-  return [...new Map(requires.map((item) => [item.module, item])).values()].sort((a, b) => a.module.localeCompare(b.module));
+  return [...new Map(requires.map((item) => [item.module, item])).values()].toSorted((a, b) =>
+    a.module.localeCompare(b.module),
+  );
 }

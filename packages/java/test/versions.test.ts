@@ -29,8 +29,18 @@ describe("Java versioning", () => {
       package: "com.acme.catalog.models",
       version: "all",
       targets: [
-        { [TARGETS.httpclient]: { package: "com.acme.catalog.client", "api-version": { in: "header", name: "X-Api-Version" } } },
-        { [TARGETS.spring]: { package: "com.acme.catalog.spring", "api-version": { in: "header", name: "X-Api-Version" } } },
+        {
+          [TARGETS.httpclient]: {
+            package: "com.acme.catalog.client",
+            "api-version": { in: "header", name: "X-Api-Version" },
+          },
+        },
+        {
+          [TARGETS.spring]: {
+            package: "com.acme.catalog.spring",
+            "api-version": { in: "header", name: "X-Api-Version" },
+          },
+        },
       ],
     }).compileAndDiagnose(VERSIONED_SPEC);
 

@@ -1,6 +1,6 @@
+import { resolve } from "node:path";
 import { resolvePath } from "@typespec/compiler";
 import { createTester } from "@typespec/compiler/testing";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TARGETS } from "./tester.js";
 
@@ -39,7 +39,7 @@ describe("Java XML support", () => {
     `);
 
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    const codec = outputs["com/acme/xml/models/runtime/XmlCodec.java"]!;
+    const codec = outputs["com/acme/xml/models/runtime/XmlCodec.java"];
     expect(codec).toContain('"http://example.com/books"');
     expect(codec).toContain('"bk"');
     expect(codec).toContain('"XmlBook"');
@@ -47,12 +47,12 @@ describe("Java XML support", () => {
     expect(codec).toContain("toXmlList");
     expect(codec).toContain("fromXmlList");
 
-    const client = outputs["com/acme/xml/client/BooksClient.java"]!;
+    const client = outputs["com/acme/xml/client/BooksClient.java"];
     expect(client).toContain("XmlCodec.fromXml(");
     expect(client).toContain("XmlCodec.toXml(");
     expect(client).toContain("XmlCodec.fromXmlList(");
 
-    const dispatcher = outputs["com/acme/xml/spring/ApiDispatcher.java"]!;
+    const dispatcher = outputs["com/acme/xml/spring/ApiDispatcher.java"];
     expect(dispatcher).toContain("XmlCodec.fromXml(");
     expect(dispatcher).toContain("XmlCodec.toXmlList(");
   });

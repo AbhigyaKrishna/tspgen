@@ -1,10 +1,22 @@
-import {
-  declarationScopes, isFixedStatus, mergeScopes, metaScopes, resolveMeta, statusRank,
-  isXmlBody, isXmlMediaType, type BodyIR, type OperationGroupIR, type OperationIR, type PartIR, type ResponseIR, type TypeRef,
-} from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
-import { reportDiagnostic } from "../lib.js";
+import {
+  declarationScopes,
+  isFixedStatus,
+  mergeScopes,
+  metaScopes,
+  resolveMeta,
+  statusRank,
+  isXmlBody,
+  isXmlMediaType,
+  type BodyIR,
+  type OperationGroupIR,
+  type OperationIR,
+  type PartIR,
+  type ResponseIR,
+  type TypeRef,
+} from "@abhigyakrishna/tspgen-core";
 import { goDocs } from "../docs.js";
+import { reportDiagnostic } from "../lib.js";
 import { goName } from "../naming.js";
 import type { GoBody, GoBodyKind, GoIR, GoOperation, GoResponse } from "./model.js";
 import { goType, typeIndex } from "./type-map.js";
@@ -12,20 +24,27 @@ import { xmlRoot } from "./xml.js";
 
 /** Types checked through the models type mapping (files and streams carry their own Go types). */
 function checkedTypes(op: GoOperation): { ref: TypeRef; where: string }[] {
-  const refs: { ref: TypeRef; where: string }[] = op.params.map((param) => ({ ref: param.type, where: `${op.id}.${param.name}` }));
+  const refs: { ref: TypeRef; where: string }[] = op.params.map((param) => ({
+    ref: param.type,
+    where: `${op.id}.${param.name}`,
+  }));
   if (op.body) {
     if (op.body.item) refs.push({ ref: op.body.item, where: `${op.id} body` });
     else if (["json", "xml", "text"].includes(op.body.kind)) refs.push({ ref: op.body.type, where: `${op.id} body` });
-    for (const part of op.body.parts ?? []) if (part.kind !== "file") refs.push({ ref: part.type, where: `${op.id} part ${part.name}` });
+    for (const part of op.body.parts ?? [])
+      if (part.kind !== "file") refs.push({ ref: part.type, where: `${op.id} part ${part.name}` });
   }
   for (const success of op.successes) {
-    for (const header of success.response.headers) refs.push({ ref: header.type, where: `${op.id} header ${header.name}` });
+    for (const header of success.response.headers)
+      refs.push({ ref: header.type, where: `${op.id} header ${header.name}` });
     const body = success.body;
     if (!body) continue;
     if (body.item) refs.push({ ref: body.item, where: `${op.id} response` });
     else if (["json", "xml", "text"].includes(body.kind)) refs.push({ ref: body.type, where: `${op.id} response` });
-    for (const part of body.parts ?? []) if (part.kind !== "file") refs.push({ ref: part.type, where: `${op.id} response part ${part.name}` });
-    for (const event of success.response.body?.stream?.events ?? []) refs.push({ ref: event.payload, where: `${op.id} event ${event.name}` });
+    for (const part of body.parts ?? [])
+      if (part.kind !== "file") refs.push({ ref: part.type, where: `${op.id} response part ${part.name}` });
+    for (const event of success.response.body?.stream?.events ?? [])
+      refs.push({ ref: event.payload, where: `${op.id} event ${event.name}` });
   }
   return refs;
 }
@@ -33,7 +52,9 @@ function checkedTypes(op: GoOperation): { ref: TypeRef; where: string }[] {
 /** Why a type of the operation has no Go form. */
 function typeReason(op: GoOperation, ir: GoIR): string | undefined {
   const reasons: string[] = [];
-  const probe = { reportDiagnostic: (diagnostic: { message: string }) => reasons.push(diagnostic.message) } as unknown as Program;
+  const probe = {
+    reportDiagnostic: (diagnostic: { message: string }) => reasons.push(diagnostic.message),
+  } as unknown as Program;
   for (const { ref, where } of checkedTypes(op)) goType(ref, ir.api, "", probe, where, ir.options);
   return reasons[0];
 }
@@ -74,29 +95,47 @@ function planOperations(program: Program, ir: GoIR): GoOperation[] {
         const name = goName(sourceName, ir.options.naming);
         const webSocket = webSocketOperation(op, group);
         if (typeof webSocket === "string") {
-          reportDiagnostic(program, { code: "unsupported-operation", format: { id: op.id, reason: webSocket }, target: NoTarget });
+          reportDiagnostic(program, {
+            code: "unsupported-operation",
+            format: { id: op.id, reason: webSocket },
+            target: NoTarget,
+          });
           continue;
         }
         const plan = webSocket ? planWebSocket(op, ir) : planOperation(op, ir);
         if (typeof plan === "string") {
-          reportDiagnostic(program, { code: "unsupported-operation", format: { id: op.id, reason: plan }, target: NoTarget });
+          reportDiagnostic(program, {
+            code: "unsupported-operation",
+            format: { id: op.id, reason: plan },
+            target: NoTarget,
+          });
           continue;
         }
         const successes = plan.successes;
         // The body sets Content-Type; a declared content-type header parameter only names the body's media type.
-        const params = op.params.filter((param) => !(param.location === "header" && param.wireName.toLowerCase() === "content-type"));
+        const params = op.params.filter(
+          (param) => !(param.location === "header" && param.wireName.toLowerCase() === "content-type"),
+        );
         const operation: GoOperation = {
-          id: op.id, name, verb: op.verb.toUpperCase(), path: op.path, params,
+          id: op.id,
+          name,
+          verb: op.verb.toUpperCase(),
+          path: op.path,
+          params,
           ...(op.uriTemplate ? { uriTemplate: op.uriTemplate } : {}),
           ...(plan.body ? { body: plan.body } : {}),
           successes,
-          success: successes[0]!.response,
-          status: successStatus(successes[0]!.response),
-          simple: successes.length === 1 && isFixedStatus(successes[0]!.response.statusCodes) && !successes[0]!.response.headers.length,
-          group: group.id, namespace: group.namespace.join("."),
+          success: successes[0].response,
+          status: successStatus(successes[0].response),
+          simple:
+            successes.length === 1 &&
+            isFixedStatus(successes[0].response.statusCodes) &&
+            !successes[0].response.headers.length,
+          group: group.id,
+          namespace: group.namespace.join("."),
           serviceId: service.id,
           errors: op.responses.filter((response) => response.isError),
-          ...(op.auth && op.auth.options.some((option) => option.length > 0) ? { auth: op.auth } : {}),
+          ...(op.auth?.options.some((option) => option.length > 0) ? { auth: op.auth } : {}),
           ...(op.paging && !webSocket ? { paging: op.paging } : {}),
           ...(webSocket ? { webSocket } : {}),
           ...(goDocs(op) ? { docs: goDocs(op) } : {}),
@@ -108,7 +147,11 @@ function planOperations(program: Program, ir: GoIR): GoOperation[] {
         }
         const first = names.get(name);
         if (first) {
-          reportDiagnostic(program, { code: "duplicate-name", format: { name, first, second: op.id }, target: NoTarget });
+          reportDiagnostic(program, {
+            code: "duplicate-name",
+            format: { name, first, second: op.id },
+            target: NoTarget,
+          });
         } else {
           names.set(name, op.id);
         }
@@ -125,7 +168,7 @@ function planOperations(program: Program, ir: GoIR): GoOperation[] {
 function markShared(operations: GoOperation[]): void {
   const byRoute = new Map<string, GoOperation[]>();
   for (const op of operations) {
-    const key = `${op.verb} ${op.path.replace(/\{[^{}]*\}/g, "{}")}`;
+    const key = `${op.verb} ${op.path.replaceAll(/\{[^{}]*\}/g, "{}")}`;
     byRoute.set(key, [...(byRoute.get(key) ?? []), op]);
   }
   for (const same of byRoute.values()) if (same.length > 1) for (const op of same) op.shared = true;
@@ -181,7 +224,8 @@ function parameterReason(op: OperationIR, ir: GoIR): string | undefined {
       return `parameter ${param.name} must not be nullable, unknown or a file`;
     }
     if (type.kind === "array") {
-      if (!isParameterText(type.of, ir)) return `array parameter ${param.name} must have scalar, enum or text-union items`;
+      if (!isParameterText(type.of, ir))
+        return `array parameter ${param.name} must have scalar, enum or text-union items`;
       continue;
     }
     if (isParameterText(type, ir) || isJSONParameter(type, ir)) continue;
@@ -210,7 +254,9 @@ function isString(ref: TypeRef): boolean {
 
 /** Parts sent as text need a text form. */
 function partReason(parts: PartIR[], ir: GoIR): string | undefined {
-  const part = parts.find((item) => item.kind === "text" && item.contentTypes.some(isXmlMediaType) && !isTextType(item.type, ir));
+  const part = parts.find(
+    (item) => item.kind === "text" && item.contentTypes.some(isXmlMediaType) && !isTextType(item.type, ir),
+  );
   return part && `part ${part.name} is XML, which multipart bodies do not support`;
 }
 
@@ -222,7 +268,9 @@ function xmlBody(body: GoBody, ir: GoIR): GoBody | string {
 
 function requestBody(body: BodyIR, ir: GoIR): GoBody | string {
   const base = {
-    type: body.type, optional: body.optional, contentTypes: bodyMedia(body.contentTypes),
+    type: body.type,
+    optional: body.optional,
+    contentTypes: bodyMedia(body.contentTypes),
     ...(body.constraints ? { constraints: body.constraints } : {}),
     ...(goDocs(body) ? { docs: goDocs(body) } : {}),
   };
@@ -268,7 +316,9 @@ function planOperation(op: OperationIR, ir: GoIR): { body?: GoBody; successes: G
   }
   const successes: GoResponse[] = [];
   const media = new Map<string, Set<string>>();
-  for (const response of op.responses.filter((item) => !item.isError).sort((a, b) => statusRank(a.statusCodes) - statusRank(b.statusCodes))) {
+  for (const response of op.responses
+    .filter((item) => !item.isError)
+    .toSorted((a, b) => statusRank(a.statusCodes) - statusRank(b.statusCodes))) {
     const planned = responseBody(response, ir);
     if (typeof planned === "string") return planned;
     successes.push({ response, ...(planned ? { body: planned } : {}) });
@@ -276,22 +326,24 @@ function planOperation(op: OperationIR, ir: GoIR): { body?: GoBody; successes: G
     const seen = media.get(key) ?? new Set<string>();
     media.set(key, seen);
     // Responses sharing a status are told apart by Content-Type: each needs a body with its own media types.
-    const types = planned ? planned.contentTypes.map((type) => type.split(";")[0]!.trim().toLowerCase()) : [];
+    const types = planned ? planned.contentTypes.map((type) => type.split(";")[0].trim().toLowerCase()) : [];
     if (seen.size && (!planned || !types.length || types.some((type) => seen.has(type)) || seen.has(""))) {
       return `several success responses share status ${key} without distinct body content types`;
     }
     if (!types.length) seen.add("");
     for (const type of types) seen.add(type);
   }
-  for (const [key, types] of media) {
+  for (const [key] of media) {
     const group = successes.filter((success) => JSON.stringify(success.response.statusCodes) === key);
-    if (group.length > 1 && group.some((success) => !success.body)) return `several success responses share status ${key} without distinct body content types`;
+    if (group.length > 1 && group.some((success) => !success.body))
+      return `several success responses share status ${key} without distinct body content types`;
   }
   if (!successes.length) return "a success response is required";
   const streamed = successes.filter((success) => success.body && isStream(success.body.kind));
   if (streamed.length && successes.length > 1) return "a streamed response must be the only success response";
   for (const error of op.responses.filter((item) => item.isError)) {
-    if (error.body && (error.body.stream || error.body.jsonLines || error.body.rawStream)) return "streamed error responses are not supported";
+    if (error.body && (error.body.stream || error.body.jsonLines || error.body.rawStream))
+      return "streamed error responses are not supported";
   }
   return { ...(body ? { body } : {}), successes };
 }
@@ -307,7 +359,9 @@ function webSocketOperation(op: OperationIR, group: OperationGroupIR): boolean |
   if (value !== true) return "webSocket metadata must be a boolean";
   if (op.verb !== "get") return "a WebSocket operation must be a GET operation";
   if (op.body) return "a WebSocket operation cannot have a request body";
-  if (op.responses.some((response) => !response.isError && (response.body || response.headers.length))) {
+  if (
+    op.responses.some((response) => !response.isError && (response.body !== undefined || response.headers.length > 0))
+  ) {
     return "a WebSocket operation cannot have a success body or success headers";
   }
   return true;
@@ -316,8 +370,11 @@ function webSocketOperation(op: OperationIR, group: OperationGroupIR): boolean |
 function planWebSocket(op: OperationIR, ir: GoIR): { body?: GoBody; successes: GoResponse[] } | string {
   const reason = parameterReason(op, ir);
   if (reason) return reason;
-  const success = op.responses.find((response) => !response.isError)
-    ?? { statusCodes: 101, isError: false, headers: [] };
+  const success = op.responses.find((response) => !response.isError) ?? {
+    statusCodes: 101,
+    isError: false,
+    headers: [],
+  };
   return { successes: [{ response: success }] };
 }
 

@@ -2,7 +2,13 @@ import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { HEADER, server } from "./tester.js";
 
-const legacy = { "precise-numbers": false, "numeric-enums": false, "open-enums": false, "strict-optionals": false, "untagged-unions": false };
+const legacy = {
+  "precise-numbers": false,
+  "numeric-enums": false,
+  "open-enums": false,
+  "strict-optionals": false,
+  "untagged-unions": false,
+};
 
 const graphSpec = `
   using TspGen;
@@ -37,8 +43,15 @@ const ROUTES = "server/com/acme/server/GraphRoutes.kt";
 
 describe("ktor server house-style options", () => {
   it("names interfaces with the suffix, places units in mapped packages and skips the module", async () => {
-    const { outputs } = await server(house, { packages: [{ namespace: "Shop.Graph", package: "com.acme.graph" }], features: legacy }).compile(graphSpec);
-    expect(Object.keys(outputs).filter((p) => p.startsWith("server/")).sort()).toEqual([
+    const { outputs } = await server(house, {
+      packages: [{ namespace: "Shop.Graph", package: "com.acme.graph" }],
+      features: legacy,
+    }).compile(graphSpec);
+    expect(
+      Object.keys(outputs)
+        .filter((p) => p.startsWith("server/"))
+        .toSorted(),
+    ).toEqual([
       "server/com/acme/graph/GraphApi.kt",
       "server/com/acme/graph/GraphRoutes.kt",
       "server/com/acme/server/ServerSupport.kt",
@@ -63,9 +76,10 @@ interface GraphApi {
   });
 
   it("imports units from mapped packages into the module", async () => {
-    const { outputs } = await server({ grouping: "per-namespace" }, { packages: [{ namespace: "Shop.Graph", package: "com.acme.graph" }] }).compile(
-      graphSpec,
-    );
+    const { outputs } = await server(
+      { grouping: "per-namespace" },
+      { packages: [{ namespace: "Shop.Graph", package: "com.acme.graph" }] },
+    ).compile(graphSpec);
     const module = outputs["server/com/acme/server/ShopModule.kt"];
     expect(module).toContain("import com.acme.graph.GraphService\n");
     expect(module).toContain("import com.acme.graph.graphRoutes\n");
@@ -73,7 +87,10 @@ interface GraphApi {
   });
 
   it("puts a unit in a mapped package only when all its groups share it", async () => {
-    const { outputs } = await server({ grouping: "single-file" }, { packages: [{ namespace: "Shop.Graph", package: "com.acme.graph" }] }).compile(`
+    const { outputs } = await server(
+      { grouping: "single-file" },
+      { packages: [{ namespace: "Shop.Graph", package: "com.acme.graph" }] },
+    ).compile(`
       @service namespace Shop;
       @route("/ping") interface Ping { @get ping(): void; }
       namespace Graph {
@@ -81,7 +98,10 @@ interface GraphApi {
       }
     `);
     const unitFiles = Object.keys(outputs).filter((p) => /Service\.kt$|Routes\.kt$/.test(p));
-    expect(unitFiles.sort()).toEqual(["server/com/acme/server/ShopRoutes.kt", "server/com/acme/server/ShopService.kt"]);
+    expect(unitFiles.toSorted()).toEqual([
+      "server/com/acme/server/ShopRoutes.kt",
+      "server/com/acme/server/ShopService.kt",
+    ]);
   });
 
   it("renders wrap chains as a shared wrapper tree", async () => {
@@ -123,7 +143,7 @@ interface GraphApi {
 
   it("nests routes under their common prefix and splits route sets into their own functions", async () => {
     const { outputs } = await server({ ...house, features: { ...house.features, "nest-routes": true } }).compile(
-      graphSpec + permissions + `@@meta(Shop.Graph.Probe, "kotlin:ktor-server", #{ routeSet: "unmanaged" });`,
+      `${graphSpec + permissions}@@meta(Shop.Graph.Probe, "kotlin:ktor-server", #{ routeSet: "unmanaged" });`,
     );
     const routes = outputs[ROUTES];
     expect(routes).toContain("import io.ktor.server.routing.route\n");
@@ -169,43 +189,52 @@ fun Route.graphUnmanagedRoutes(service: GraphApi) {
   });
 
   it("mounts every route function in the module", async () => {
-    const partial = await server({ grouping: "per-namespace" }).compile(graphSpec + `@@meta(Shop.Graph.Probe, "kotlin:ktor-server", #{ routeSet: "unmanaged" });`);
-    expect(partial.outputs["server/com/acme/server/ShopModule.kt"]).toContain(`fun Route.shopApiRoutes(graphService: GraphService) {
+    const partial = await server({ grouping: "per-namespace" }).compile(
+      `${graphSpec}@@meta(Shop.Graph.Probe, "kotlin:ktor-server", #{ routeSet: "unmanaged" });`,
+    );
+    expect(partial.outputs["server/com/acme/server/ShopModule.kt"])
+      .toContain(`fun Route.shopApiRoutes(graphService: GraphService) {
     graphRoutes(graphService)
     graphUnmanagedRoutes(graphService)
 }`);
     const whole = await server({ grouping: "per-namespace" }).compile(
-      graphSpec + `@@meta(Shop.Graph, "kotlin:ktor-server", #{ routeSet: "unmanaged" });`,
+      `${graphSpec}@@meta(Shop.Graph, "kotlin:ktor-server", #{ routeSet: "unmanaged" });`,
     );
     expect(whole.outputs["server/com/acme/server/GraphRoutes.kt"]).not.toContain("fun Route.graphRoutes(");
-    expect(whole.outputs["server/com/acme/server/ShopModule.kt"]).toContain(`fun Route.shopApiRoutes(graphService: GraphService) {
+    expect(whole.outputs["server/com/acme/server/ShopModule.kt"])
+      .toContain(`fun Route.shopApiRoutes(graphService: GraphService) {
     graphUnmanagedRoutes(graphService)
 }`);
   });
 
   it("merges route sets whose names render the same", async () => {
     const { outputs } = await server({ grouping: "per-namespace" }).compile(
-      graphSpec +
-        `@@meta(Shop.Graph.Nodes, "kotlin:ktor-server", #{ routeSet: "unmanaged" });
+      `${graphSpec}@@meta(Shop.Graph.Nodes, "kotlin:ktor-server", #{ routeSet: "unmanaged" });
          @@meta(Shop.Graph.Probe, "kotlin:ktor-server", #{ routeSet: "Unmanaged" });`,
     );
-    expect(outputs["server/com/acme/server/GraphRoutes.kt"].match(/fun Route\.graph\w*Routes/g)).toEqual(["fun Route.graphUnmanagedRoutes"]);
+    expect(outputs["server/com/acme/server/GraphRoutes.kt"].match(/fun Route\.graph\w*Routes/g)).toEqual([
+      "fun Route.graphUnmanagedRoutes",
+    ]);
   });
 
   it("fails when a routeSet yields no function name", async () => {
-    const [, diagnostics] = await server().compileAndDiagnose(graphSpec + `@@meta(Shop.Graph.Probe, "kotlin:ktor-server", #{ routeSet: "-" });`);
+    const [, diagnostics] = await server().compileAndDiagnose(
+      `${graphSpec}@@meta(Shop.Graph.Probe, "kotlin:ktor-server", #{ routeSet: "-" });`,
+    );
     expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-core/target-failed", message: /routeSet '-'/ });
   });
 
   it("renders a wrapper declared on both namespace and operation once", async () => {
     const { outputs } = await server(house).compile(
-      graphSpec + permissions + `@@meta(Shop.Graph.Probe.probe, "kotlin:ktor-server", #{ wrap: #["authenticate(JWT_AUTH)"] });`,
+      `${graphSpec + permissions}@@meta(Shop.Graph.Probe.probe, "kotlin:ktor-server", #{ wrap: #["authenticate(JWT_AUTH)"] });`,
     );
     expect(outputs[ROUTES].match(/authenticate\(JWT_AUTH\)/g)).toHaveLength(1);
   });
 
   it("refuses wrap, routeSet and nest-routes outside the dsl routing style", async () => {
-    const [, diagnostics] = await server({ ...house, "routing-style": "resources" }).compileAndDiagnose(graphSpec + permissions);
+    const [, diagnostics] = await server({ ...house, "routing-style": "resources" }).compileAndDiagnose(
+      graphSpec + permissions,
+    );
     expectDiagnostics(diagnostics, {
       code: "@abhigyakrishna/tspgen-core/target-failed",
       message: /need routing-style "dsl" \(got "resources"\)/,
@@ -213,7 +242,10 @@ fun Route.graphUnmanagedRoutes(service: GraphApi) {
   });
 
   it("refuses features.nest-routes outside the dsl routing style with no wrap/routeSet meta", async () => {
-    const [, diagnostics] = await server({ features: { "nest-routes": true }, "routing-style": "resources" }).compileAndDiagnose(graphSpec);
+    const [, diagnostics] = await server({
+      features: { "nest-routes": true },
+      "routing-style": "resources",
+    }).compileAndDiagnose(graphSpec);
     expectDiagnostics(diagnostics, {
       code: "@abhigyakrishna/tspgen-core/target-failed",
       message: /need routing-style "dsl" \(got "resources"\)/,

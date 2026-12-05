@@ -1,4 +1,11 @@
-import { identifier, NameScope, pyString, snake, type PyOperation, type PyService } from "@abhigyakrishna/tspgen-python";
+import {
+  identifier,
+  NameScope,
+  pyString,
+  snake,
+  type PyOperation,
+  type PyService,
+} from "@abhigyakrishna/tspgen-python";
 
 /** Client class names: `Client`/`AsyncClient`, prefixed by the service name when there are several services. */
 export function clientNames(service: PyService, count: number): { sync: string; async: string } {
@@ -9,7 +16,9 @@ export function clientNames(service: PyService, count: number): { sync: string; 
 function bodyAnnotation(op: PyOperation, isAsync: boolean): string {
   const body = op.body!;
   if (body.kind === "jsonl" || body.kind === "raw-bytes" || body.kind === "raw-text") {
-    return isAsync ? `_t.Iterable[${body.annotation}] | _t.AsyncIterable[${body.annotation}]` : `_t.Iterable[${body.annotation}]`;
+    return isAsync
+      ? `_t.Iterable[${body.annotation}] | _t.AsyncIterable[${body.annotation}]`
+      : `_t.Iterable[${body.annotation}]`;
   }
   return body.annotation;
 }
@@ -32,8 +41,18 @@ export function withHelpers(service: PyService): PyService {
       ...g,
       operations: g.operations.map((op): HelpedOperation => {
         if (!op.params.some(filled)) return op;
-        const scope = new NameScope([...op.params.map((p) => p.name), ...(op.body ? [op.body.name] : []), pageArgument(op), "options"]);
-        return { ...op, helped: op.params.some((p) => filled(p) && CONDITIONS.test(p.wireName)) ? { conditions: scope.claim("conditions") } : {} };
+        const scope = new NameScope([
+          ...op.params.map((p) => p.name),
+          ...(op.body ? [op.body.name] : []),
+          pageArgument(op),
+          "options",
+        ]);
+        return {
+          ...op,
+          helped: op.params.some((p) => filled(p) && CONDITIONS.test(p.wireName))
+            ? { conditions: scope.claim("conditions") }
+            : {},
+        };
       }),
     })),
   };
@@ -41,11 +60,18 @@ export function withHelpers(service: PyService): PyService {
 
 /** Whether an operation of these services declares a repeatability header. */
 export function repeatable(services: PyService[]): boolean {
-  return services.some((s) => s.groups.some((g) => g.operations.some((op) => op.params.some((p) => filled(p) && REPEATABILITY.test(p.wireName)))));
+  return services.some((s) =>
+    s.groups.some((g) => g.operations.some((op) => op.params.some((p) => filled(p) && REPEATABILITY.test(p.wireName)))),
+  );
 }
 
 /** Method parameters: required ones (`first`, then declaration order, body last) then keyword-only optional ones. */
-export function methodParameters(op: HelpedOperation, isAsync = false, extra: string[] = [], first: string[] = []): string[] {
+export function methodParameters(
+  op: HelpedOperation,
+  isAsync = false,
+  extra: string[] = [],
+  first: string[] = [],
+): string[] {
   const required: string[] = [];
   const optional: string[] = [];
   for (const p of op.params) {
@@ -64,7 +90,9 @@ export function methodParameters(op: HelpedOperation, isAsync = false, extra: st
 export function argumentDict(op: HelpedOperation): string {
   const names = [...op.params.map((p) => p.name), ...(op.body ? [op.body.name] : [])];
   const args = `{${names.map((n) => `${JSON.stringify(n)}: ${n}`).join(", ")}}`;
-  return op.helped ? `_helpers.prepare(_ops.${op.spec}, ${args}${op.helped.conditions ? `, ${op.helped.conditions}` : ""})` : args;
+  return op.helped
+    ? `_helpers.prepare(_ops.${op.spec}, ${args}${op.helped.conditions ? `, ${op.helped.conditions}` : ""})`
+    : args;
 }
 
 export function returnAnnotation(op: PyOperation, isAsync = false): string {
@@ -91,9 +119,19 @@ export interface ServerVariable {
 }
 
 /** Constructor arguments a service adds: its first server's variables and the retry policy. */
-export function constructorArguments(service: PyService, apiVersion = false): { variables: ServerVariable[]; retry: string } {
+export function constructorArguments(
+  service: PyService,
+  apiVersion = false,
+): { variables: ServerVariable[]; retry: string } {
   const scope = new NameScope([
-    "self", "base_url", "headers", "timeout", "http_client", "on_unauthorized", "custom_auth", "sse_reconnect",
+    "self",
+    "base_url",
+    "headers",
+    "timeout",
+    "http_client",
+    "on_unauthorized",
+    "custom_auth",
+    "sse_reconnect",
     ...(apiVersion ? ["api_version"] : []),
     ...service.auth.map((a) => a.attr),
   ]);
@@ -115,12 +153,21 @@ export function constructorArguments(service: PyService, apiVersion = false): { 
 /** Default base URL: the first server URL without parameters. */
 export function defaultBaseUrl(service: PyService): string | undefined {
   const server = service.servers[0];
-  return server && server.parameters.length === 0 && !server.url.includes("{") ? server.url : undefined;
+  return server?.parameters.length === 0 && !server.url.includes("{") ? server.url : undefined;
 }
 
 export function credentialAnnotation(kind: string): string {
   if (kind === "custom") return "_t.Any | None";
-  return kind === "basic" ? "tuple[str, str] | _t.Callable[[], tuple[str, str]] | None" : "str | _t.Callable[[], str] | None";
+  return kind === "basic"
+    ? "tuple[str, str] | _t.Callable[[], tuple[str, str]] | None"
+    : "str | _t.Callable[[], str] | None";
 }
 
-export const clientHelpers = { methodParameters, argumentDict, returnAnnotation, defaultBaseUrl, credentialAnnotation, pageArgument };
+export const clientHelpers = {
+  methodParameters,
+  argumentDict,
+  returnAnnotation,
+  defaultBaseUrl,
+  credentialAnnotation,
+  pageArgument,
+};

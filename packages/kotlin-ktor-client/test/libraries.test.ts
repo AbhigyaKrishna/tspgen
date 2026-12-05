@@ -49,7 +49,9 @@ describe("ktor client: features.opentelemetry", () => {
   it("installs KtorClientTelemetry in the defaults function", async () => {
     const { outputs } = await client({ features: { opentelemetry: true } }).compile(spec);
     const api = outputs[`${DIR}/DirApiClient.kt`];
-    expect(api).toContain("import io.opentelemetry.api.GlobalOpenTelemetry\nimport io.opentelemetry.api.OpenTelemetry\nimport io.opentelemetry.instrumentation.ktor.v3_0.KtorClientTelemetry\n");
+    expect(api).toContain(
+      "import io.opentelemetry.api.GlobalOpenTelemetry\nimport io.opentelemetry.api.OpenTelemetry\nimport io.opentelemetry.instrumentation.ktor.v3_0.KtorClientTelemetry\n",
+    );
     expect(api).toContain(
       "fun HttpClientConfig<*>.dirDefaults(format: Json = DirJson, openTelemetry: OpenTelemetry = GlobalOpenTelemetry.get()) {\n" +
         "    install(KtorClientTelemetry) {\n" +

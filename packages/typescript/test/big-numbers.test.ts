@@ -48,7 +48,7 @@ describe("big-numbers", () => {
   });
 
   it("bigint: int64/uint64/integer are bigint, numeric/decimal exact strings, other numbers unchanged", async () => {
-    const types = (await generate("bigint"))["types.ts"]!;
+    const types = (await generate("bigint"))["types.ts"];
     expect(types).toContain("  id: bigint;");
     expect(types).toContain("  balance: bigint;");
     expect(types).toContain("  big: bigint;");
@@ -58,7 +58,9 @@ describe("big-numbers", () => {
     expect(types).toContain("  idStr: bigint;");
     expect(types).toContain("  ids: bigint[];");
     expect(types).toContain('balance: bigIntNumber.refine((v) => v >= 0n, "Expected a non-negative integer"),');
-    expect(types).toContain('bounded: bigIntNumber.refine((v) => compareDecimal(String(v), "10") >= 0, "Expected a value >= 10").refine((v) => compareDecimal(String(v), "9007199254740993") <= 0, "Expected a value <= 9007199254740993"),');
+    expect(types).toContain(
+      'bounded: bigIntNumber.refine((v) => compareDecimal(String(v), "10") >= 0, "Expected a value >= 10").refine((v) => compareDecimal(String(v), "9007199254740993") <= 0, "Expected a value <= 9007199254740993"),',
+    );
     expect(types).toContain('ids: exactKeys(z.array(bigIntNumber), "*"),');
     expect(types).toContain('}), ["id","balance","big","bounded","ratio","price","maybe"]);');
     expect(types).toContain("idStr: bigIntString,");
@@ -68,7 +70,7 @@ describe("big-numbers", () => {
   });
 
   it("string: int64/uint64/integer/numeric are exact strings", async () => {
-    const types = (await generate("string"))["types.ts"]!;
+    const types = (await generate("string"))["types.ts"];
     expect(types).toContain("  id: string;");
     expect(types).toContain("  idStr: string;");
     expect(types).toContain("id: integerText,");
@@ -82,7 +84,10 @@ describe("big-numbers", () => {
   }, 300_000);
 
   it("warns and keeps numbers without zod or Effect", async () => {
-    const [{ outputs }, diagnostics] = await emitter({ "big-numbers": "bigint", layout: "single-file" }).compileAndDiagnose(SPEC);
+    const [{ outputs }, diagnostics] = await emitter({
+      "big-numbers": "bigint",
+      layout: "single-file",
+    }).compileAndDiagnose(SPEC);
     expect(outputs["types.ts"]).toContain("id: number;");
     expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-core/unsupported-feature");
   });
@@ -118,10 +123,11 @@ describe("big-numbers", () => {
 
     it("checks bounds and signs exactly", async () => {
       const m = await load(await generate("bigint"), "types.ts");
-      const base = JSON.parse(WIRE.replace(/\d{16,}/g, "1"));
+      const base = JSON.parse(WIRE.replaceAll(/\d{16,}/g, "1"));
       delete base.nested;
       base.bounded = 10;
-      const parse = (patch: string) => m.AccountSchema.safeParse(m.parseJson(JSON.stringify(base).replace(/}$/, "," + patch + "}"))).success;
+      const parse = (patch: string) =>
+        m.AccountSchema.safeParse(m.parseJson(JSON.stringify(base).replace(/}$/, `,${patch}}`))).success;
       expect(parse('"bounded":9007199254740993')).toBe(true);
       expect(parse('"bounded":9007199254740994')).toBe(false);
       expect(parse('"bounded":9')).toBe(false);
@@ -134,7 +140,10 @@ describe("big-numbers", () => {
       const m = await load(await generate("bigint"), "types.ts");
       const holder = m.HolderSchema.parse(m.parseJson('{"key":9007199254740993,"pair":[9007199254740995,"x"]}'));
       expect(holder).toEqual({ key: 9007199254740993n, pair: [9007199254740995n, "x"] });
-      expect(m.HolderSchema.parse(m.parseJson('{"key":"name","pair":[1,"x"]}'))).toEqual({ key: "name", pair: [1n, "x"] });
+      expect(m.HolderSchema.parse(m.parseJson('{"key":"name","pair":[1,"x"]}'))).toEqual({
+        key: "name",
+        pair: [1n, "x"],
+      });
       const root = m.parseJson("9007199254740993");
       expect(root).toBeInstanceOf(m.JsonNumber);
       expect(m.parseJson("12.5")).toBe(12.5);
@@ -163,7 +172,11 @@ describe("big-numbers", () => {
       expect(account.ratio).toBe("0.1000000000000000000001");
       const text = m.stringifyJson(Schema.encodeUnknownSync(m.AccountEffectSchema)(account));
       expect(text).toContain('"id":9007199254740993,');
-      expect(() => Schema.decodeUnknownSync(m.AccountEffectSchema)(m.parseJson(WIRE.replace('"bounded":9007199254740993', '"bounded":9')))).toThrow();
+      expect(() =>
+        Schema.decodeUnknownSync(m.AccountEffectSchema)(
+          m.parseJson(WIRE.replace('"bounded":9007199254740993', '"bounded":9')),
+        ),
+      ).toThrow();
     });
 
     it("falls back to a lossless parser and placeholder serializer without reviver source text or JSON.rawJSON", async () => {
@@ -172,7 +185,13 @@ describe("big-numbers", () => {
       const parse = json.parse;
       const rawJSON = json.rawJSON;
       json.parse = function (text: string, reviver?: (this: unknown, key: string, value: unknown) => unknown) {
-        return parse(text, reviver && function (this: unknown, key: string, value: unknown) { return reviver.call(this, key, value); });
+        return parse(
+          text,
+          reviver &&
+            function (this: unknown, key: string, value: unknown) {
+              return reviver.call(this, key, value);
+            },
+        );
       } as typeof JSON.parse;
       delete json.rawJSON;
       try {
@@ -181,7 +200,9 @@ describe("big-numbers", () => {
         expect(account.id).toBe(9007199254740993n);
         expect(account.ids).toEqual([1n, 9007199254740993n]);
         expect(account.ratio).toBe("0.1000000000000000000001");
-        expect(m.parseJson('{"__proto__":1,"s":"a\\"b","n":[true,false,null]}')).toEqual(parse('{"__proto__":1,"s":"a\\"b","n":[true,false,null]}'));
+        expect(m.parseJson('{"__proto__":1,"s":"a\\"b","n":[true,false,null]}')).toEqual(
+          parse('{"__proto__":1,"s":"a\\"b","n":[true,false,null]}'),
+        );
         expect(() => m.parseJson("{")).toThrow(SyntaxError);
         const text = m.stringifyJson(m.AccountSchema.encode(account));
         expect(text).toContain('"id":9007199254740993,');

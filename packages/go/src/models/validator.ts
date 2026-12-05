@@ -5,8 +5,8 @@ import { typeUse } from "../transform/type-map.js";
 function equalityTags(values: (string | number | boolean)[]): string[] {
   // Validator decodes these sequences in tag parameters, so they cannot be matched literally.
   if (values.some((value) => /0x2C|0x7C/.test(String(value)))) return [];
-  const alternatives = [...new Set(values)].map((value) =>
-    `eq=${String(value).replaceAll(",", "0x2C").replaceAll("|", "0x7C")}`,
+  const alternatives = [...new Set(values)].map(
+    (value) => `eq=${String(value).replaceAll(",", "0x2C").replaceAll("|", "0x7C")}`,
   );
   return alternatives.length ? [alternatives.join("|")] : [];
 }
@@ -20,7 +20,10 @@ function numericBounds(ref: TypeRef, constraints: ConstraintsIR, ir: GoIR): stri
   const bits = Number(type.match(/\d+$/)![0]);
   const unsigned = type.startsWith("uint");
   const tags: string[] = [];
-  for (const [tag, bound] of [["gte", constraints.minValue], ["lte", constraints.maxValue]] as const) {
+  for (const [tag, bound] of [
+    ["gte", constraints.minValue],
+    ["lte", constraints.maxValue],
+  ] as const) {
     if (bound === undefined) continue;
     const limit = integer ? (tag === "gte" ? Math.ceil(bound) : Math.floor(bound)) : bound;
     if (integer) {
@@ -74,8 +77,8 @@ function valueTags(ref: TypeRef, constraints: ConstraintsIR, ir: GoIR): string[]
 function typeTags(ref: TypeRef, ir: GoIR, constraints: ConstraintsIR = {}): string[] {
   if (ref.kind === "nullable") return ["omitnil", ...valueTags(ref.of, constraints, ir)];
   const type = typeUse(ref, ir, "");
-  const requiresValue = type.pointer || ref.kind === "array" || ref.kind === "map"
-    || (ref.kind === "scalar" && ref.name === "bytes");
+  const requiresValue =
+    type.pointer || ref.kind === "array" || ref.kind === "map" || (ref.kind === "scalar" && ref.name === "bytes");
   return [...(requiresValue ? ["required"] : []), ...valueTags(ref, constraints, ir)];
 }
 

@@ -1,5 +1,11 @@
-import { serializerExpr, serializerImports, type KtBody, type KtOperation, type KtParam, type KtTypeUse } from "@abhigyakrishna/tspgen-kotlin";
-import { webSocketOperation } from "./websocket.js";
+import {
+  serializerExpr,
+  serializerImports,
+  type KtBody,
+  type KtOperation,
+  type KtParam,
+  type KtTypeUse,
+} from "@abhigyakrishna/tspgen-kotlin";
 
 /** A parameter the client fills in when the caller leaves it out: the value it takes. */
 export type FilledParam = KtParam & { fill?: string };
@@ -19,11 +25,19 @@ export interface ConditionParam {
 export type HelperGap = (reason: string) => void;
 
 export interface HelpedOperation extends KtOperation {
+  body?: MergePatchBody;
   conditions?: { name: string; params: ConditionParam[]; undeclared: string[] };
 }
 
+export function mergePatchOf(body: KtBody | undefined): string | undefined {
+  return body && "mergePatch" in body && typeof body.mergePatch === "string" ? body.mergePatch : undefined;
+}
+
 const CONDITIONS: Record<string, string> = {
-  "if-match": "ifMatch", "if-none-match": "ifNoneMatch", "if-modified-since": "ifModifiedSince", "if-unmodified-since": "ifUnmodifiedSince",
+  "if-match": "ifMatch",
+  "if-none-match": "ifNoneMatch",
+  "if-modified-since": "ifModifiedSince",
+  "if-unmodified-since": "ifUnmodifiedSince",
 };
 
 function plainType(p: KtParam): string {
@@ -43,7 +57,10 @@ function wrapped(type: KtTypeUse, expr: string): string {
 }
 
 function isInstant(type: KtTypeUse): boolean {
-  return type.text.replace(/\?$/, "") === "Instant" && type.imports.some((i) => i === "java.time.Instant" || i === "kotlin.time.Instant");
+  return (
+    type.text.replace(/\?$/, "") === "Instant" &&
+    type.imports.some((i) => i === "java.time.Instant" || i === "kotlin.time.Instant")
+  );
 }
 
 function conditionField(p: KtParam): string | undefined {
@@ -71,7 +88,9 @@ function fillOf(p: KtParam): string | undefined {
         return base.text.replace(/\?$/, "") === "String" ? "java.util.UUID.randomUUID().toString()" : undefined;
       case "repeatability-first-sent":
         if (!isInstant(base)) return undefined;
-        return base.imports.includes("java.time.Instant") ? "java.time.Instant.now()" : "kotlin.time.Clock.System.now()";
+        return base.imports.includes("java.time.Instant")
+          ? "java.time.Instant.now()"
+          : "kotlin.time.Clock.System.now()";
       default:
         return undefined;
     }
@@ -88,11 +107,17 @@ function unique(base: string, op: KtOperation): string {
 }
 
 function isMergePatch(body: KtBody): boolean {
-  return body.kind === "single" && !body.rawStream && !body.jsonLines && !body.type.xml
-    && MERGE_PATCH.test(body.contentType) && !["ByteArray", "String"].includes(body.type.text.replace(/\?$/, ""));
+  return (
+    body.kind === "single" &&
+    !body.rawStream &&
+    !body.jsonLines &&
+    !body.type.xml &&
+    MERGE_PATCH.test(body.contentType) &&
+    !["ByteArray", "String"].includes(body.type.text.replace(/\?$/, ""))
+  );
 }
 
-const REPEATABILITY = ["repeatability-request-id", "repeatability-first-sent"];
+const REPEATABILITY = new Set(["repeatability-request-id", "repeatability-first-sent"]);
 const MERGE_PATCH = /^application\/merge-patch\+json\s*(;|$)/i;
 
 /** features.request-helpers: an operation with its conditions, filled parameters and merge-patch nulls; `gap` reports what gets none. */
@@ -101,7 +126,7 @@ export function withRequestHelpers(op: KtOperation, gap: HelperGap): HelpedOpera
     const fill = fillOf(p);
     if (fill) return { ...p, fill, optional: false, type: { ...p.type, text: plainType(p), nullable: false } };
     const wire = p.wireName.toLowerCase();
-    if (p.location === "header" && (REPEATABILITY.includes(wire) || (CONDITIONS[wire] && !conditionField(p)))) {
+    if (p.location === "header" && (REPEATABILITY.has(wire) || (CONDITIONS[wire] && !conditionField(p)))) {
       gap(`the header '${p.wireName}' of '${op.id}': type ${p.type.text} cannot be filled in`);
     }
     return p;
@@ -110,16 +135,29 @@ export function withRequestHelpers(op: KtOperation, gap: HelperGap): HelpedOpera
     const field = conditionField(p);
     return field ? [{ field, param: p.name, required: !p.optional, value: (expr) => wrapped(p.type, expr) }] : [];
   });
-  if (op.body && !isMergePatch(op.body) && (op.body.contentTypes ?? [op.body.contentType]).some((t) => MERGE_PATCH.test(t))) {
-    gap(`the body of '${op.id}': properties can only be set to null in a JSON object sent as application/merge-patch+json`);
+  if (
+    op.body &&
+    !isMergePatch(op.body) &&
+    (op.body.contentTypes ?? [op.body.contentType]).some((t) => MERGE_PATCH.test(t))
+  ) {
+    gap(
+      `the body of '${op.id}': properties can only be set to null in a JSON object sent as application/merge-patch+json`,
+    );
   }
-  const body: MergePatchBody | undefined = op.body && isMergePatch(op.body) ? { ...op.body, mergePatch: unique("nullProperties", op) } : op.body;
+  const body: MergePatchBody | undefined =
+    op.body && isMergePatch(op.body) ? { ...op.body, mergePatch: unique("nullProperties", op) } : op.body;
   return {
     ...op,
     params,
     ...(body ? { body } : {}),
     ...(conditions.length > 0
-      ? { conditions: { name: unique("conditions", op), params: conditions, undeclared: Object.values(CONDITIONS).filter((f) => !conditions.some((c) => c.field === f)) } }
+      ? {
+          conditions: {
+            name: unique("conditions", op),
+            params: conditions,
+            undeclared: Object.values(CONDITIONS).filter((f) => !conditions.some((c) => c.field === f)),
+          },
+        }
       : {}),
   };
 }
@@ -127,12 +165,14 @@ export function withRequestHelpers(op: KtOperation, gap: HelperGap): HelpedOpera
 /** Statements setting a merge-patch body. */
 export function mergePatchLines(body: MergePatchBody, httpRef: string): string[] {
   const serializer = serializerExpr({ ...body.type, text: body.type.text.replace(/\?$/, ""), nullable: false });
-  const json = (value: string) => `${httpRef}.apiJson.encodeToJsonElement(${serializer ? `${serializer}, ` : ""}${value})`;
+  const json = (value: string) =>
+    `${httpRef}.apiJson.encodeToJsonElement(${serializer ? `${serializer}, ` : ""}${value})`;
   const element = body.optional ? `${body.name}?.let { ${json("it")} }` : json(body.name);
   return [`setBody(mergePatch(${element}, ${body.mergePatch}))`];
 }
 
 export function mergePatchImports(op: KtOperation): string[] {
-  return (op.body as MergePatchBody | undefined)?.mergePatch
-    ? ["kotlinx.serialization.json.encodeToJsonElement", ...serializerImports(op.body!.type)] : [];
+  return op.body && mergePatchOf(op.body)
+    ? ["kotlinx.serialization.json.encodeToJsonElement", ...serializerImports(op.body.type)]
+    : [];
 }

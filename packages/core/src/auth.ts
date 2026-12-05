@@ -17,19 +17,24 @@ export function authKind(auth: AuthIR): AuthKind | undefined {
       return "bearer";
     case "apiKey":
       return "apiKey";
-    default:
+    case "noAuth":
       return undefined;
   }
 }
 
-/** Doc comment text of a client credential (`*​/` escaped for JSDoc and KDoc). */
+/** Doc comment text of a client credential (closing comment delimiter escaped for JSDoc and KDoc). */
 export function authDocs(auth: AuthIR, kind: AuthKind): string {
   if (kind === "basic") return "Username and password, sent as `Authorization: Basic …`.";
   if (kind === "apiKey") {
     const where = auth.in === "query" ? "query parameter" : auth.in === "cookie" ? "cookie" : "header";
-    return `API key, sent as the \`${auth.name ?? ""}\` ${where}.`.replace(/\*\//g, "*\\/");
+    return `API key, sent as the \`${auth.name ?? ""}\` ${where}.`.replaceAll("*/", "*\\/");
   }
-  const what = auth.type === "oauth2" ? "OAuth2 access token" : auth.type === "openIdConnect" ? "OpenID Connect token" : "Bearer token";
+  const what =
+    auth.type === "oauth2"
+      ? "OAuth2 access token"
+      : auth.type === "openIdConnect"
+        ? "OpenID Connect token"
+        : "Bearer token";
   return `${what}, sent as \`Authorization: Bearer …\`.`;
 }
 
@@ -100,7 +105,11 @@ export function operationTarget(program: Program, id: string): DiagnosticTarget 
  * The model declaring a scheme, found through the service's `@useAuth` declarations: same type and http scheme,
  * and the IR id is the scheme id possibly with `_` appended (see `AuthIR.id`). NoTarget when not found.
  */
-export function authSchemeTarget(program: Program, serviceId: string, auth: AuthIR): DiagnosticTarget | typeof NoTarget {
+export function authSchemeTarget(
+  program: Program,
+  serviceId: string,
+  auth: AuthIR,
+): DiagnosticTarget | typeof NoTarget {
   const [services] = getAllHttpServices(program);
   const service = services.find((s) => getNamespaceFullName(s.namespace) === serviceId);
   if (!service) return NoTarget;

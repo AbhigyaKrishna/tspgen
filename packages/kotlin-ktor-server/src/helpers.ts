@@ -1,4 +1,3 @@
-import type { PathExpansion, RoutedOperation, TailcardParam } from "./paths.js";
 import {
   camel,
   codecImports,
@@ -18,8 +17,9 @@ import {
   type KtTypeUse,
 } from "@abhigyakrishna/tspgen-kotlin";
 import type { ServerOperation } from "./context.js";
-import { streamLine } from "./sse.js";
 import type { KtorServerOptions } from "./options.js";
+import type { PathExpansion, RoutedOperation, TailcardParam } from "./paths.js";
+import { streamLine } from "./sse.js";
 import type { ServerUnit } from "./units.js";
 
 const STATUS: Record<number, string> = {
@@ -67,12 +67,21 @@ export function receivesXml(op: KtOperation): boolean {
 
 /** XML bodies of an operation: request, success and typed error bodies. */
 export function xmlTypes(op: KtOperation): KtTypeUse[] {
-  return [...(op.body ? [op.body.type] : []), ...responseBodies(op), ...op.errors.flatMap((e) => (e.body ? [e.body] : []))].filter((t) => t.xml);
+  return [
+    ...(op.body ? [op.body.type] : []),
+    ...responseBodies(op),
+    ...op.errors.flatMap((e) => (e.body ? [e.body] : [])),
+  ].filter((t) => t.xml);
 }
 
 /** A raw bytes response of a declared type other than Ktor's default for byte arrays. */
 export function rawBytesType(type: KtTypeUse, contentType: string | undefined): string | undefined {
-  return type.text === "ByteArray" && contentType && /^[\w.+-]+\/[\w.+-]+(\s*;.*)?$/.test(contentType) && contentType !== "application/octet-stream" ? contentType : undefined;
+  return type.text === "ByteArray" &&
+    contentType &&
+    /^[\w.+-]+\/[\w.+-]+(\s*;.*)?$/.test(contentType) &&
+    contentType !== "application/octet-stream"
+    ? contentType
+    : undefined;
 }
 
 /** A JSON request body read with `receiveJson` and an explicit serializer (see `serializerExpr`). */
@@ -99,9 +108,16 @@ export function respondsJson(op: KtOperation): boolean {
 
 /** Imports of the explicit serializers an operation's routes use for its request and response bodies. */
 export function bodySerializerImports(op: KtOperation): string[] {
-  return [...(receivesJson(op) || receivesXml(op) ? [...serializerImports(op.body!.type), ...(op.body!.type.xml?.imports ?? [])] : []), ...responseBodies(op).flatMap((type) => [
-    ...serializerImports(type), ...(type.xml?.imports ?? []), ...(type.multipart?.parts.flatMap((part) => [...codecImports(part.type), ...serializerImports(part.type)]) ?? []),
-  ])];
+  return [
+    ...(receivesJson(op) || receivesXml(op)
+      ? [...serializerImports(op.body!.type), ...(op.body!.type.xml?.imports ?? [])]
+      : []),
+    ...responseBodies(op).flatMap((type) => [
+      ...serializerImports(type),
+      ...(type.xml?.imports ?? []),
+      ...(type.multipart?.parts.flatMap((part) => [...codecImports(part.type), ...serializerImports(part.type)]) ?? []),
+    ]),
+  ];
 }
 
 function multipartResponse(status: string, type: KtTypeUse, value: string): string {
@@ -110,18 +126,25 @@ function multipartResponse(status: string, type: KtTypeUse, value: string): stri
     const field = `multipart.${part.name}`;
     const name = str(part.wireName);
     const entry = (item: string) => {
-      if (part.kind === "file") return `MultipartValue(${name}, ${item}.bytes, ${item}.contentType ?: ${str(part.contentTypes[0] ?? "application/octet-stream")}, ${item}.filename ?: ${name})`;
-      const text = part.kind === "json" ? `serverJson.encodeToString(${jsonSerializer(part.type)}, ${item})` : paramEncode(item, part.type);
-      return `MultipartValue(${name}, (${text}).encodeToByteArray(), ${str(part.kind === "json" ? part.contentTypes[0] ?? "application/json" : "text/plain; charset=UTF-8")})`;
+      if (part.kind === "file")
+        return `MultipartValue(${name}, ${item}.bytes, ${item}.contentType ?: ${str(part.contentTypes[0] ?? "application/octet-stream")}, ${item}.filename ?: ${name})`;
+      const text =
+        part.kind === "json"
+          ? `serverJson.encodeToString(${jsonSerializer(part.type)}, ${item})`
+          : paramEncode(item, part.type);
+      return `MultipartValue(${name}, (${text}).encodeToByteArray(), ${str(part.kind === "json" ? (part.contentTypes[0] ?? "application/json") : "text/plain; charset=UTF-8")})`;
     };
-    return part.multi ? `${field}${part.optional ? "?" : ""}.forEach { add(${entry("it")}) }`
-      : part.optional ? `${field}?.let { add(${entry("it")}) }` : `add(${entry(field)})`;
+    return part.multi
+      ? `${field}${part.optional ? "?" : ""}.forEach { add(${entry("it")}) }`
+      : part.optional
+        ? `${field}?.let { add(${entry("it")}) }`
+        : `add(${entry(field)})`;
   });
   return `${value}.let { multipart -> call.respondMultipart(${status}, ${str(body.contentType)}, buildList { ${parts.join("; ")} }) }`;
 }
 
 function plain(name: string): string {
-  return name.replace(/`/g, "");
+  return name.replaceAll("`", "");
 }
 
 export interface HandlerField {
@@ -161,27 +184,35 @@ export function resourceSerializedClasses(op: KtOperation): string[] {
 
 /** Resources' form decoder cannot run JSON wire serializers or non-exploded lists; decode those routes with the DSL. */
 export function needsDslRoute(op: KtOperation): boolean {
-  return Boolean(
-    (op as Partial<ServerOperation>).webSocket ||
-    (op as Partial<ServerOperation>).dispatch ||
-    (op as RoutedOperation).dslRoute ||
-    op.params.some((parameter) =>
-      requiresWireCodec(parameter.type) ||
-      (parameter.location === "query" && !parameter.explode && listElement(parameter.type) !== undefined),
-    ),
+  return (
+    Boolean((op as Partial<ServerOperation>).webSocket) ||
+    Boolean((op as Partial<ServerOperation>).dispatch) ||
+    Boolean((op as RoutedOperation).dslRoute) ||
+    op.params.some(
+      (parameter) =>
+        requiresWireCodec(parameter.type) ||
+        (parameter.location === "query" && !parameter.explode && listElement(parameter.type) !== undefined),
+    )
   );
 }
 
 function requiresWireCodec(type: KtTypeUse): boolean {
-  return Boolean(type.encodedParam || type.structuredParam || type.value ||
-    type.underlying && requiresWireCodec(type.underlying) || type.element && requiresWireCodec(type.element));
+  return (
+    type.encodedParam === true ||
+    type.structuredParam === true ||
+    type.value !== undefined ||
+    (type.underlying !== undefined && requiresWireCodec(type.underlying)) ||
+    (type.element !== undefined && requiresWireCodec(type.element))
+  );
 }
 
 /** The value of a literal Accept or Content-Type header the route itself has checked already. */
 function fixedHeader(op: ServerOperation, p: KtParam): string | undefined {
   if (p.location !== "header" || p.optional || p.literals?.length !== 1) return undefined;
   const name = p.wireName.toLowerCase();
-  const checked = (name === "accept" && op.dispatch?.accept) || (name === "content-type" && (op.dispatch?.contentType || receivesXml(op)));
+  const checked =
+    (name === "accept" && Boolean(op.dispatch?.accept)) ||
+    (name === "content-type" && (Boolean(op.dispatch?.contentType) || receivesXml(op)));
   return checked ? p.literals[0] : undefined;
 }
 
@@ -251,10 +282,13 @@ export const ktorServerHelpers = {
     }
     if (p.location === "path" && (p as TailcardParam).tailcard) {
       const joined = `call.parameters.getAll(${wire})?.joinToString("/")?.takeIf { it.isNotEmpty() }`;
-      return p.optional ? convert(joined, wire, p.type, true) : convert(`(${joined}).required(${wire})`, wire, p.type, false);
+      return p.optional
+        ? convert(joined, wire, p.type, true)
+        : convert(`(${joined}).required(${wire})`, wire, p.type, false);
     }
     // An optional path parameter (`{name?}` route) may be absent.
-    if (p.location === "path" && p.optional) return convert(`call.parameters[${wire}]?.takeIf { it.isNotEmpty() }`, wire, p.type, true);
+    if (p.location === "path" && p.optional)
+      return convert(`call.parameters[${wire}]?.takeIf { it.isNotEmpty() }`, wire, p.type, true);
     if (p.location === "path") return convert(source, wire, p.type, false);
     return p.optional
       ? convert(source, wire, p.type, true)
@@ -274,7 +308,8 @@ export const ktorServerHelpers = {
       const serializer = serializerExpr({ ...body.type, text: type, nullable: false });
       return `call.receiveXml${body.optional ? "OrNull" : ""}${serializer ? `(${body.type.xml.expr}, ${serializer})` : `<${type}>(${body.type.xml.expr})`}`;
     }
-    if (body.rawStream) return `call.${body.rawStream === "bytes" ? "receiveRawBytes" : "receiveRawText"}(${str(body.contentType)})`;
+    if (body.rawStream)
+      return `call.${body.rawStream === "bytes" ? "receiveRawBytes" : "receiveRawText"}(${str(body.contentType)})`;
     if (body.jsonLines) return `call.receiveJsonLines(${jsonSerializer(body.jsonLines)})`;
     if (jsonBody(body)) return `call.receiveJson(${serializerExpr(body.type)})`;
     return body.optional

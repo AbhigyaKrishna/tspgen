@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import expressApp from "express";
@@ -57,12 +57,14 @@ beforeAll(async () => {
           },
           read: (params: { id: number; session?: string }) => {
             seen.read = params;
-            if (params.id !== 1) throw new MissingError(404, { message: "no item " + params.id });
+            if (params.id !== 1) throw new MissingError(404, { message: `no item ${params.id}` });
             return book;
           },
           create: (params: { item: { id: number; added?: Date } }) => {
             seen.create = params;
-            return params.item.id === 0 ? { status: 200, body: params.item } : { status: 201, body: params.item, headers: { location: "/items/" + params.item.id } };
+            return params.item.id === 0
+              ? { status: 200, body: params.item }
+              : { status: 201, body: params.item, headers: { location: `/items/${params.item.id}` } };
           },
           remove: () => undefined,
           secret: () => ({ value: "s3cret" }),
@@ -74,7 +76,7 @@ beforeAll(async () => {
             seen.search = params;
             return { status: 200, body: [], headers: { lastModified: params.since } };
           },
-          feed: async function* () {
+          async *feed() {
             yield book;
             yield { ...book, id: 2 };
           },
@@ -97,7 +99,7 @@ beforeAll(async () => {
   );
   server = app.listen(0);
   await new Promise((r) => server.once("listening", r));
-  base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
 afterAll(() => {
@@ -107,105 +109,130 @@ afterAll(() => {
 
 describe("generated Express server (runtime)", () => {
   it("decodes query and header parameters and encodes dates", async () => {
-    const res = await fetch(base + "/items?limit=5&tags=a&tags=b&ids=1,2", { headers: { "x-since": "2024-05-06T00:00:00Z" } });
+    const res = await fetch(`${base}/items?limit=5&tags=a&tags=b&ids=1,2`, {
+      headers: { "x-since": "2024-05-06T00:00:00Z" },
+    });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual([{ id: 1, name: "Dune", kind: "book", added: "2024-01-02T03:04:05.000Z" }]);
     expect(seen.list).toEqual({ limit: 5, tags: ["a", "b"], ids: [1, 2], since: new Date("2024-05-06T00:00:00Z") });
   });
 
   it("rejects invalid parameters with 400", async () => {
-    const bad = await fetch(base + "/items?limit=abc");
+    const bad = await fetch(`${base}/items?limit=abc`);
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({ message: "query parameter 'limit' must be a number" });
-    const fraction = await fetch(base + "/items?limit=1.5");
+    const fraction = await fetch(`${base}/items?limit=1.5`);
     expect(fraction.status).toBe(400);
     expect((await fraction.json()).issues[0].path).toEqual(["limit"]);
   });
 
   it("reads path parameters and cookies, and maps thrown typed errors", async () => {
-    const ok = await fetch(base + "/items/1", { headers: { cookie: "a=b; session=xyz" } });
+    const ok = await fetch(`${base}/items/1`, { headers: { cookie: "a=b; session=xyz" } });
     expect(ok.status).toBe(200);
     expect(seen.read).toEqual({ id: 1, session: "xyz" });
-    const missing = await fetch(base + "/items/7");
+    const missing = await fetch(`${base}/items/7`);
     expect(missing.status).toBe(404);
     expect(await missing.json()).toEqual({ message: "no item 7" });
   });
 
   it("validates and decodes JSON bodies and writes result variants with headers", async () => {
     const item = { id: 3, name: "Pen", kind: "pen", added: "2024-02-03T00:00:00.000Z" };
-    const created = await fetch(base + "/items", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(item) });
+    const created = await fetch(`${base}/items`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(item),
+    });
     expect(created.status).toBe(201);
     expect(created.headers.get("location")).toBe("/items/3");
     expect(await created.json()).toEqual(item);
     expect((seen.create as { item: { added: Date } }).item.added).toBeInstanceOf(Date);
 
-    const ok = await fetch(base + "/items", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...item, id: 0 }) });
+    const ok = await fetch(`${base}/items`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...item, id: 0 }),
+    });
     expect(ok.status).toBe(200);
 
-    const invalid = await fetch(base + "/items", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...item, kind: "car" }) });
+    const invalid = await fetch(`${base}/items`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...item, kind: "car" }),
+    });
     expect(invalid.status).toBe(400);
     expect((await invalid.json()).message).toBe("request body is invalid");
 
-    const malformed = await fetch(base + "/items", { method: "POST", headers: { "content-type": "application/json" }, body: "{" });
+    const malformed = await fetch(`${base}/items`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{",
+    });
     expect(malformed.status).toBe(400);
 
-    const absent = await fetch(base + "/items", { method: "POST" });
+    const absent = await fetch(`${base}/items`, { method: "POST" });
     expect(absent.status).toBe(400);
     expect(await absent.json()).toEqual({ message: "request body is required" });
   });
 
   it("answers void operations with their status", async () => {
-    const res = await fetch(base + "/items/1", { method: "DELETE" });
+    const res = await fetch(`${base}/items/1`, { method: "DELETE" });
     expect(res.status).toBe(204);
   });
 
   it("routes literal segments before parameters", async () => {
-    const res = await fetch(base + "/items/secret", { headers: { authorization: "Bearer good" } });
+    const res = await fetch(`${base}/items/secret`, { headers: { authorization: "Bearer good" } });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ value: "s3cret" });
     expect(seen.auth).toBe("good");
   });
 
   it("rejects missing or refused credentials with 401", async () => {
-    const missing = await fetch(base + "/items/secret");
+    const missing = await fetch(`${base}/items/secret`);
     expect(missing.status).toBe(401);
     expect(missing.headers.get("www-authenticate")).toBe("Bearer");
     expect(await missing.json()).toEqual({ message: "Unauthorized" });
-    const refused = await fetch(base + "/items/secret", { headers: { authorization: "Bearer bad" } });
+    const refused = await fetch(`${base}/items/secret`, { headers: { authorization: "Bearer bad" } });
     expect(refused.status).toBe(401);
   });
 
   it("checks custom schemes with their verifier, keeping OR semantics and challenges", async () => {
-    expect((await fetch(base + "/items/signed", { headers: { "x-signature": "ok" } })).status).toBe(200);
-    expect((await fetch(base + "/items/signed", { headers: { authorization: "Bearer good" } })).status).toBe(200);
-    const bad = await fetch(base + "/items/signed", { headers: { "x-signature": "bad" } });
+    expect((await fetch(`${base}/items/signed`, { headers: { "x-signature": "ok" } })).status).toBe(200);
+    expect((await fetch(`${base}/items/signed`, { headers: { authorization: "Bearer good" } })).status).toBe(200);
+    const bad = await fetch(`${base}/items/signed`, { headers: { "x-signature": "bad" } });
     expect(bad.status).toBe(401);
     expect(bad.headers.get("www-authenticate")).toBe("Signature, Bearer");
-    expect((await fetch(base + "/items/signed")).status).toBe(401);
+    expect((await fetch(`${base}/items/signed`)).status).toBe(401);
     // Sig | NoAuth: anonymous passes, a signature that is sent must be valid.
-    expect((await fetch(base + "/items/maybe")).status).toBe(200);
-    expect((await fetch(base + "/items/maybe", { headers: { "x-signature": "ok" } })).status).toBe(200);
-    expect((await fetch(base + "/items/maybe", { headers: { "x-signature": "bad" } })).status).toBe(401);
+    expect((await fetch(`${base}/items/maybe`)).status).toBe(200);
+    expect((await fetch(`${base}/items/maybe`, { headers: { "x-signature": "ok" } })).status).toBe(200);
+    expect((await fetch(`${base}/items/maybe`, { headers: { "x-signature": "bad" } })).status).toBe(401);
   });
 
   it("splits delimited parameters and writes RFC 7231 date headers", async () => {
-    const res = await fetch(base + "/items/search?tags=a|b", { headers: { since: "Mon, 06 May 2024 00:00:00 GMT" } });
+    const res = await fetch(`${base}/items/search?tags=a|b`, { headers: { since: "Mon, 06 May 2024 00:00:00 GMT" } });
     expect(res.status).toBe(200);
     expect(seen.search).toEqual({ tags: ["a", "b"], since: new Date("2024-05-06T00:00:00Z") });
     expect(res.headers.get("last-modified")).toBe("Mon, 06 May 2024 00:00:00 GMT");
   });
 
   it("writes text responses, reads binary bodies and streams JSON Lines", async () => {
-    const name = await fetch(base + "/items/1/name");
+    const name = await fetch(`${base}/items/1/name`);
     expect(name.headers.get("content-type")).toMatch(/^text\/plain/);
     expect(await name.text()).toBe("Dune");
 
-    const upload = await fetch(base + "/items/1/blob", { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: new Uint8Array([1, 2, 3]) });
+    const upload = await fetch(`${base}/items/1/blob`, {
+      method: "PUT",
+      headers: { "content-type": "application/octet-stream" },
+      body: new Uint8Array([1, 2, 3]),
+    });
     expect(await upload.json()).toEqual({ size: 3 });
 
-    const feed = await fetch(base + "/items/feed");
+    const feed = await fetch(`${base}/items/feed`);
     expect(feed.headers.get("content-type")).toMatch(/^application\/jsonl/);
-    const lines = (await feed.text()).trim().split("\n").map((l) => JSON.parse(l));
+    const lines = (await feed.text())
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
     expect(lines.map((l) => l.id)).toEqual([1, 2]);
     expect(lines[0].added).toBe("2024-01-02T03:04:05.000Z");
   });

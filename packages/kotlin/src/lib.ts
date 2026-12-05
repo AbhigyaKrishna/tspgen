@@ -1,3 +1,4 @@
+import { createTypeSpecLibrary, paramMessage, type JSONSchemaType } from "@typespec/compiler";
 import {
   coreEmitterOptionsSchemaProperties,
   coreFeatures,
@@ -8,7 +9,6 @@ import {
   type MovedOptions,
   type TargetSpec,
 } from "@abhigyakrishna/tspgen-core";
-import { createTypeSpecLibrary, paramMessage, type JSONSchemaType } from "@typespec/compiler";
 
 export type EnumMemberNaming = "UPPER_SNAKE" | "PascalCase";
 
@@ -17,19 +17,23 @@ export const KOTLIN_EMITTER = "@abhigyakrishna/tspgen-kotlin";
 export const kotlinFeatures = defineFeatures({
   "raw-streams": {
     default: false,
-    description: "Expose custom declared HTTP streams as flows of byte arrays or text chunks; application code owns record framing.",
+    description:
+      "Expose custom declared HTTP streams as flows of byte arrays or text chunks; application code owns record framing.",
   },
   "lifecycle-models": {
     default: false,
-    description: "Generate lifecycle-specific request/read payloads, including PATCH optionality. Template models are specialized per instance.",
+    description:
+      "Generate lifecycle-specific request/read payloads, including PATCH optionality. Template models are specialized per instance.",
   },
   "precise-numbers": {
     default: true,
-    description: "Use exact JSON number serializers for integer, numeric, decimal and decimal128; preserve explicit string encodings.",
+    description:
+      "Use exact JSON number serializers for integer, numeric, decimal and decimal128; preserve explicit string encodings.",
   },
   "numeric-enums": {
     default: true,
-    description: "Represent numeric and mixed enums as enum classes with exact JSON serializers instead of numeric aliases.",
+    description:
+      "Represent numeric and mixed enums as enum classes with exact JSON serializers instead of numeric aliases.",
   },
   "open-enums": {
     default: true,
@@ -37,11 +41,13 @@ export const kotlinFeatures = defineFeatures({
   },
   "optional-presence": {
     default: false,
-    description: "Represent optional nullable model fields as OptionalValue<T>, distinguishing absent from explicit null.",
+    description:
+      "Represent optional nullable model fields as OptionalValue<T>, distinguishing absent from explicit null.",
   },
   "strict-optionals": {
     default: true,
-    description: "Represent all optional model fields as OptionalValue<T>, preserving absence and rejecting explicit null for non-nullable fields.",
+    description:
+      "Represent all optional model fields as OptionalValue<T>, preserving absence and rejecting explicit null for non-nullable fields.",
   },
   "untagged-unions": {
     default: true,
@@ -49,7 +55,8 @@ export const kotlinFeatures = defineFeatures({
   },
   "package-files": {
     default: false,
-    description: "Generate build.gradle.kts, settings.gradle.kts and a README.md publishing the generated code as one library (package-name, package-version).",
+    description:
+      "Generate build.gradle.kts, settings.gradle.kts and a README.md publishing the generated code as one library (package-name, package-version).",
   },
   ...coreFeatures,
   validation: {
@@ -205,7 +212,8 @@ const optionsSchema = {
       type: "string",
       nullable: true,
       pattern: "^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+$",
-      description: 'features.package-files: the library\'s Maven coordinates, "group:artifact" (default "<package>:<last segment of package>").',
+      description:
+        'features.package-files: the library\'s Maven coordinates, "group:artifact" (default "<package>:<last segment of package>").',
     },
     "package-version": {
       type: "string",
@@ -296,4 +304,4 @@ export const $lib = createTypeSpecLibrary({
   emitter: { options: optionsSchema as unknown as JSONSchemaType<KotlinEmitterOptions> },
 });
 
-export const { reportDiagnostic } = $lib;
+export const reportDiagnostic: typeof $lib.reportDiagnostic = (...args) => $lib.reportDiagnostic(...args);

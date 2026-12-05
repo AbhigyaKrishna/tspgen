@@ -63,6 +63,6 @@ describe("paths.tsp: URI-template paths", () => {
   });
 
   it("rejects a non-numeric optional segment with 400", async () => {
-    expect((await fetch(running.base + "/paths/both/x/notanumber")).status).toBe(400);
+    expect((await fetch(`${running.base}/paths/both/x/notanumber`)).status).toBe(400);
   });
 });

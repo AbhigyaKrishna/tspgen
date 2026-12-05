@@ -62,7 +62,9 @@ describe("@encode(string) and decimals", () => {
       }
     `);
     const types = outputs["types.ts"];
-    expect(types).toContain("  id: z.string().regex(/^-?\\d+$/).refine((v) => /^-?\\d+$/.test(v) && BigInt(v) >= 1n).refine((v) => /^-?\\d+$/.test(v) && BigInt(v) <= 100n),");
+    expect(types).toContain(
+      "  id: z.string().regex(/^-?\\d+$/).refine((v) => /^-?\\d+$/.test(v) && BigInt(v) >= 1n).refine((v) => /^-?\\d+$/.test(v) && BigInt(v) <= 100n),",
+    );
     expect(types).toContain("  big: z.string().regex(/^\\d+$/),");
     expect(tsc(outputs)).toBe("");
     const { MSchema } = await load(outputs, "types.ts");
@@ -80,8 +82,11 @@ describe("@encode(string) and decimals", () => {
     `);
     expectDiagnostics(diagnostics, {
       code: "@abhigyakrishna/tspgen-typescript/unsupported-bounds",
-      message: "@minValue/@maxValue on 'S.M.amount' has no effect: it is a decimal, represented as a string, and the bound is not checked.",
+      message:
+        "@minValue/@maxValue on 'S.M.amount' has no effect: it is a decimal, represented as a string, and the bound is not checked.",
     });
-    expect(result.outputs["models/M.ts"]).toContain("  amount: z.string().regex(/^-?\\d+(\\.\\d+)?([eE][+-]?\\d+)?$/),");
+    expect(result.outputs["models/M.ts"]).toContain(
+      "  amount: z.string().regex(/^-?\\d+(\\.\\d+)?([eE][+-]?\\d+)?$/),",
+    );
   });
 });

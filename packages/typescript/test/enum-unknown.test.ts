@@ -22,7 +22,10 @@ describe("features.enum-unknown", () => {
   });
 
   it("opens enums and literal unions to unknown values", async () => {
-    const { outputs } = await emitter({ layout: "single-file", features: { zod: true, effect: true, "enum-unknown": true } }).compile(spec);
+    const { outputs } = await emitter({
+      layout: "single-file",
+      features: { zod: true, effect: true, "enum-unknown": true },
+    }).compile(spec);
     const types = outputs["types.ts"];
     expect(types).toContain('export type Kind = "small" | "large" | (string & {});');
     expect(types).toContain("export type Code = 1 | 2 | (number & {});");

@@ -1,8 +1,15 @@
+import { resolve } from "node:path";
+/// <reference types="node" />
 // A Go server target outside this repository needs only a transport and two templates; the shared server kit of
 // @abhigyakrishna/tspgen-go does the rest. This one serves any mux with Go 1.22 patterns through a small interface.
-import { goServerFeatures, goServerOptionsSchema, MINIMUM_GO_VERSION, planServerFiles } from "@abhigyakrishna/tspgen-go";
-import { resolve } from "node:path";
+import {
+  goServerFeatures,
+  goServerOptionsSchema,
+  MINIMUM_GO_VERSION,
+  planServerFiles,
+} from "@abhigyakrishna/tspgen-go";
 
+/** @type {import("@abhigyakrishna/tspgen-go").GoServerTransport} */
 const transport = {
   name: "Custom",
   minimumVersion: MINIMUM_GO_VERSION,
@@ -23,7 +30,8 @@ const transport = {
   pathValue: (key) => ({ expression: `r.PathValue(${JSON.stringify(key)})`, fallible: false }),
 };
 
-export default {
+/** @type {import("@abhigyakrishna/tspgen-core").Target<import("@abhigyakrishna/tspgen-go").GoIR>} */
+const target = {
   name: "custom-go-server",
   kind: "server",
   language: "go",
@@ -32,3 +40,5 @@ export default {
   features: goServerFeatures,
   files: (ir, ctx) => planServerFiles(ir, ctx, transport),
 };
+
+export default target;

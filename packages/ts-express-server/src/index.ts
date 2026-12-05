@@ -1,6 +1,6 @@
+import { resolve } from "node:path";
 import type { Target } from "@abhigyakrishna/tspgen-core";
 import type { TsIR } from "@abhigyakrishna/tspgen-typescript";
-import { resolve } from "node:path";
 import { expressServerFeatures, expressServerOptionsSchema, type ExpressServerOptions } from "./options.js";
 import { planExpressFiles } from "./plan.js";
 
@@ -17,7 +17,12 @@ export const expressServerTarget: Target<TsIR> = {
 export default expressServerTarget;
 
 export { names } from "./names.js";
-export { expressServerFeatures, expressServerOptionsSchema, type ExpressServerFeatures, type ExpressServerOptions } from "./options.js";
+export {
+  expressServerFeatures,
+  expressServerOptionsSchema,
+  type ExpressServerFeatures,
+  type ExpressServerOptions,
+} from "./options.js";
 export { compareRoutes, expressRoute, type ExpressRoute } from "./paths.js";
 export { paramKind, planExpressFiles, RUNTIME, WEBSOCKET, type ExpressGroup } from "./plan.js";
 export { $lib } from "./lib.js";

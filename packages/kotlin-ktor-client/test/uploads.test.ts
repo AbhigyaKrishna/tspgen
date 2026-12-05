@@ -43,13 +43,16 @@ describe("ktor client uploads", () => {
     const code = outputs[`${DIR}/SClient.kt`];
     expect(code).toContain("suspend fun download(): HttpFile");
     expect(code).toContain("filename = response.headers[io.ktor.http.HttpHeaders.ContentDisposition]");
-    expect(code).toContain("io.ktor.http.ContentDisposition.parse(it).parameter(io.ktor.http.ContentDisposition.Parameters.FileName)");
+    expect(code).toContain(
+      "io.ktor.http.ContentDisposition.parse(it).parameter(io.ktor.http.ContentDisposition.Parameters.FileName)",
+    );
     expect(code).toContain("contentType = response.headers[io.ktor.http.HttpHeaders.ContentType]");
     expect(code).toContain("bytes = response.body<ByteArray>()");
   });
 
   it("uses the bounded byte reader for every file success and typed-error branch", async () => {
-    const [{ outputs }, diagnostics] = await client({ "max-response-size": 8, "max-error-size": 4 }).compileAndDiagnose(`
+    const [{ outputs }, diagnostics] = await client({ "max-response-size": 8, "max-error-size": 4 })
+      .compileAndDiagnose(`
       @service namespace S;
       @error model Gone { @statusCode status: 410; @body file: File<"application/octet-stream">; }
       @get op download(): File<"image/png"> | { @statusCode status: 201; @body file: File<"application/pdf"> } | Gone;
@@ -107,9 +110,13 @@ describe("ktor client uploads", () => {
     )
 }`);
     expect(support).toContain("import io.ktor.http.quote\n");
-    expect(support).toContain("internal inline fun <reified T> HttpClient.encodeJson(value: T): String = apiJson.encodeToJsonElement(value).toString()");
+    expect(support).toContain(
+      "internal inline fun <reified T> HttpClient.encodeJson(value: T): String = apiJson.encodeToJsonElement(value).toString()",
+    );
     expect(support).toContain("get() = attributes.getOrNull(apiJsonKey) ?: SJson");
-    const plain = await client().compile(`@service namespace S; model P { a: string } @post op make(@body p: P): void;`);
+    const plain = await client().compile(
+      `@service namespace S; model P { a: string } @post op make(@body p: P): void;`,
+    );
     expect(plain.outputs[`${DIR}/ClientSupport.kt`]).not.toContain("fileHeaders");
   });
 
@@ -150,8 +157,12 @@ describe("ktor client uploads", () => {
       @post op send(@header contentType: "multipart/form-data", @multipartBody body: Form): void;
     `);
     const send = outputs[`${DIR}/SClient.kt`];
-    expect(send).toContain('append("patch", http.encodeJson(body.patch), jsonPartHeaders("application/merge-patch+json"))');
-    expect(send).toContain('append("multi", http.encodeJson(body.multi), jsonPartHeaders("application/vnd.acme+json"))');
+    expect(send).toContain(
+      'append("patch", http.encodeJson(body.patch), jsonPartHeaders("application/merge-patch+json"))',
+    );
+    expect(send).toContain(
+      'append("multi", http.encodeJson(body.multi), jsonPartHeaders("application/vnd.acme+json"))',
+    );
     expect(send).toContain('append("meta", http.encodeJson(body.meta), jsonPartHeaders())');
     // An envelope part carries its body's type, not a wrapper model.
     const form = outputs["models/com/acme/models/Form.kt"];

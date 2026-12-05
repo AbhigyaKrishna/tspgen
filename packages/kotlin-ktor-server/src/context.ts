@@ -1,6 +1,6 @@
+import type { Program } from "@typespec/compiler";
 import { metaObjects, metaStrings, type MetaData } from "@abhigyakrishna/tspgen-core";
 import { fqnTypeUse, identifier, type KtOperation, type KtTypeUse } from "@abhigyakrishna/tspgen-kotlin";
-import type { Program } from "@typespec/compiler";
 import type { SseMode } from "./sse.js";
 import type { ServerUpload } from "./uploads.js";
 
@@ -27,7 +27,7 @@ export interface ServerOperation extends KtOperation {
 }
 
 function plain(name: string): string {
-  return name.replace(/`/g, "");
+  return name.replaceAll("`", "");
 }
 
 /**
@@ -43,9 +43,7 @@ export function withContext(program: Program, op: KtOperation, meta: MetaData): 
     entries.set(entry.name, entry);
   }
   const available = new Set(op.params.flatMap((p) => [plain(p.name), p.wireName]));
-  const pathParams = new Set(
-    op.params.filter((p) => p.location === "path").flatMap((p) => [plain(p.name), p.wireName]),
-  );
+  const pathParams = new Set(op.params.flatMap((p) => (p.location === "path" ? [plain(p.name), p.wireName] : [])));
   const replaced = new Set<string>();
   const context: ContextParam[] = [];
   for (const entry of entries.values()) {

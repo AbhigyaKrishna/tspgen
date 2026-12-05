@@ -35,7 +35,7 @@ describe("kotlin: header", () => {
     expect(multi.outputs[PET].startsWith("// @generated\n//\n// Do not edit.\npackage com.acme.models\n")).toBe(true);
   });
 
-  it("treats header-text: \"\" as unset, rendering the default banner", async () => {
+  it('treats header-text: "" as unset, rendering the default banner', async () => {
     const { outputs } = await emitter({ "header-text": "" }).compile(docSpec);
     expect(outputs[PET].startsWith(`${HEADER}\npackage com.acme.models\n`)).toBe(true);
   });
@@ -102,7 +102,9 @@ describe("kotlin: validation", () => {
 
   it("renders constraint checks by default", async () => {
     const { outputs } = await emitter().compile(constrained);
-    expect(outputs[REQ]).toContain(`        if (!(name.length <= 200)) throw ModelCheckException("name must be at most 200 characters")\n`);
+    expect(outputs[REQ]).toContain(
+      `        if (!(name.length <= 200)) throw ModelCheckException("name must be at most 200 characters")\n`,
+    );
   });
 
   it("renders no checks with features.validation false", async () => {
@@ -167,7 +169,11 @@ describe("kotlin: visibility", () => {
     .using("Http", "Versioning", "SSE", "Events");
 
   function wide(options: Record<string, unknown> = {}) {
-    return WideTester.emit("@abhigyakrishna/tspgen-kotlin", { package: "com.acme", ...options, features: { ...LEGACY_FEATURES, ...((options.features as object) ?? {}) } });
+    return WideTester.emit("@abhigyakrishna/tspgen-kotlin", {
+      package: "com.acme",
+      ...options,
+      features: { ...LEGACY_FEATURES, ...(options.features as object | undefined) },
+    });
   }
 
   const wideSpec = `
@@ -185,7 +191,9 @@ describe("kotlin: visibility", () => {
 
   it("marks internal every top-level declaration across a versioned service, a typealias, a result, SSE events and HttpFile, nested ones not", async () => {
     const { outputs } = await wide({ visibility: "internal" }).compile(wideSpec);
-    expect(outputs["models/com/acme/models/ApiVersionConstants.kt"]).toContain('\ninternal const val API_VERSION: String = "2024-06-01"');
+    expect(outputs["models/com/acme/models/ApiVersionConstants.kt"]).toContain(
+      '\ninternal const val API_VERSION: String = "2024-06-01"',
+    );
     expect(outputs["models/com/acme/models/Pet.kt"]).toContain("\ninternal data class Pet(");
     expect(outputs["models/com/acme/models/Loose.kt"]).toContain("\ninternal typealias Loose = String");
     const events = outputs["models/com/acme/models/ChannelEvents.kt"];
@@ -209,8 +217,16 @@ describe("kotlin: file-annotations", () => {
       model Pet { at: utcDateTime }
       enum Color { red }
     `);
-    expect(outputs[PET].startsWith(`${HEADER}\n@file:UseSerializers(InstantSerializer::class)\n@file:Suppress("unused")\npackage com.acme.models\n`)).toBe(true);
-    expect(outputs["models/com/acme/models/Color.kt"].startsWith(`${HEADER}\n@file:Suppress("unused")\npackage com.acme.models\n`)).toBe(true);
+    expect(
+      outputs[PET].startsWith(
+        `${HEADER}\n@file:UseSerializers(InstantSerializer::class)\n@file:Suppress("unused")\npackage com.acme.models\n`,
+      ),
+    ).toBe(true);
+    expect(
+      outputs["models/com/acme/models/Color.kt"].startsWith(
+        `${HEADER}\n@file:Suppress("unused")\npackage com.acme.models\n`,
+      ),
+    ).toBe(true);
   });
 
   it("strips a leading @file: so both forms render the same annotation once", async () => {
@@ -224,7 +240,9 @@ describe("kotlin: file-annotations", () => {
     `);
     const COLOR = "models/com/acme/models/Color.kt";
     expect(bare.outputs[COLOR].startsWith(`${HEADER}\n@file:Suppress("unused")\npackage com.acme.models\n`)).toBe(true);
-    expect(prefixed.outputs[COLOR].startsWith(`${HEADER}\n@file:Suppress("unused")\npackage com.acme.models\n`)).toBe(true);
+    expect(prefixed.outputs[COLOR].startsWith(`${HEADER}\n@file:Suppress("unused")\npackage com.acme.models\n`)).toBe(
+      true,
+    );
   });
 
   it("trims a leading-space entry before stripping @file:", async () => {
