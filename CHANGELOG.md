@@ -6,6 +6,18 @@ All packages (`@abhigyakrishna/tspgen-core`, `-kotlin`, `-kotlin-ktor-server`, `
 `-java`, `-java-httpclient`, `-java-okhttp-client`, `-java-spring-server`, `-java-jaxrs-server`)
 are released together with the same version.
 
+## 0.6.1 — 2026-12-06
+
+### Fixed
+
+- **Java Swagger UI SRI:** Added Subresource Integrity (`integrity` and `crossorigin="anonymous"`) attributes to Java server Swagger UI CDN assets, matching the other server targets.
+- **Code quality & safety:** Broke circular module imports in `ts-nextjs-client`, `kotlin-ktor-client`, and `kotlin-ktor-server`; tightened switch exhaustiveness, immutable array sorting, type narrowing, and unbound method wrappers across all packages.
+
+### Changed
+
+- **Shared core helpers & split partials:** Consolidated route sorting/negotiation (`routes.ts`) and Swagger UI route validation/CDN constants (`swagger.ts`) into `@abhigyakrishna/tspgen-core`, and split large emitter modules and Eta templates (`python/api.eta`, `ts-express/runtime.eta`) into focused partials.
+- **Tooling & CI:** Added strict TypeScript 7 type-aware linting (`oxlint` + `oxlint-tsgolint`) and formatting (`oxfmt`), and parallelized CI and release verification workflows.
+
 ## 0.6.0 — 2026-12-05
 
 ### Added
