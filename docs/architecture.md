@@ -11,8 +11,8 @@ core            @abhigyakrishna/tspgen-core
 
 | Layer | Owns | Exposes | Must not |
 |---|---|---|---|
-| **Core** | TypeSpec → `ApiIR`, the pipeline, templates, plugins, features, options, manifest | `ApiIR` types, `LanguageModule`/`Target`/plugin contracts, and helpers every language needs (`pascal`, `camel`, `typeName`, `constantCase`, `authKind`, `pagingStrategy`, `pathTemplateSegments`, status helpers, `@meta` readers) | name a language or framework |
-| **Language** | `ApiIR` → the language's IR, models target, base templates, the language's options, features and diagnostics | Its IR types, type mapping, naming, import rendering, and the kits its frameworks share (Go: `httpOperationPlan`, the server kit) | import a framework package or contain framework-only options or diagnostics |
+| **Core** | TypeSpec → `ApiIR`, the pipeline, templates, plugins, features, options, manifest | `ApiIR` types, `LanguageModule`/`Target`/plugin contracts, and helpers every language needs (`pascal`, `camel`, `typeName`, `constantCase`, `authKind`, `pagingStrategy`, `pathTemplateSegments`, route helpers `routeVariants`/`compareRoutes`/`groupRouteSets`, Swagger UI constants & validation `SWAGGER_UI`/`validateSwaggerRoutes`, status helpers, `@meta` readers) | name a language or framework |
+| **Language** | `ApiIR` → the language's IR, models target, base templates, the language's options, features and diagnostics | Its IR types, type mapping, naming, import rendering, and the kits its frameworks share (Go: `httpOperationPlan` and the server kit; Python: shared server/mocks/swagger kit; Java: shared server, client, mocks and swagger kits) | import a framework package or contain framework-only options or diagnostics |
 | **Framework** | One server or client library: its options, features, diagnostics, planning and templates | A default-exported `Target<LanguageIR>` (plus its `$lib` diagnostics) | import another framework package |
 
 `packages/core/test/architecture.test.ts` enforces the import rules and the "core names no language" rule. It reads
@@ -25,7 +25,9 @@ Put a helper in the lowest layer whose concepts it uses, and no lower:
 - It reads only `ApiIR` or TypeSpec, and two or more languages need it: **core** (`packages/core/src`, exported from
   `index.ts`).
 - It reads the language's IR or produces the language's source text, and two or more of its frameworks need it:
-  **language** (Kotlin: `packages/kotlin/src`; Go keeps framework kits under `src/http` and `src/server`).
+  **language** (Kotlin: `packages/kotlin/src`; Go keeps framework kits under `src/http` and `src/server`; Python and
+  Java keep shared server/client kits in their language packages, while single-framework languages like Kotlin and
+  TypeScript keep framework-only code in their framework packages).
 - Everything else: **framework**.
 
 When a second package needs a helper, move it down a layer and keep a re-export where it was (for example

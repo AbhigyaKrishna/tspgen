@@ -136,7 +136,7 @@ RFC 6570 routes, `@sharedRoute` Content-Type/Accept negotiation (415/406), `@use
 - **Jakarta REST (`java-jaxrs-server`)**: generates `@Path("/")` resource `<Service>Resource` and `jakarta.ws.rs.core.Application`
   subclass `<Service>Application` compatible with Jersey, RESTEasy, Quarkus and Helidon. WebSocket operations warn `unsupported-server-route`.
 - `features.mocks` generates `Mock<Group>Service` classes answering with schema-valid samples, `MockAuthenticator`, and a runnable `<Service>MockServer` (`start(host, port)` and `main(String[] args)` backed by the JDK HTTP server).
-- `features.swagger-ui` serves `/docs` and `/openapi` (`openapi-path`, `docs-route`, `openapi-route`).
+- `features.swagger-ui` serves `/docs` and `/openapi` (`openapi-path`, `docs-route`, `openapi-route`), loading `swagger-ui-dist` from jsDelivr with SRI integrity hashes.
 - `features.opentelemetry` records `SpanKind.SERVER` spans continuing the propagated trace context.
 
 ## XML, versioning and package files

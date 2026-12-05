@@ -24,6 +24,10 @@ language templates, so you can override one partial without forking:
 | `ts-nextjs/{queries,hooks}` | TanStack Query (grouped style) |
 | `ts-nextjs/{actions,action-result,server-client}` | Server Actions |
 | `ts-nextjs/flat-client`, `ts-nextjs/{flat-queries,flat-hooks}` | flat style: `client.ts`, and its TanStack Query `queries.ts` / `hooks.ts` |
+| `ts-express/{runtime,service,docs,mocks,main,websocket,index}` | Express server runtime, routers, Swagger docs, mocks, WebSocket helper, barrel |
+| `ts-express/runtime/{parameters,bodies,shared-routes,auth,responses,errors}` | Express runtime partials included by `ts-express/runtime` |
+| `python/{api,models,operations,runtime,xml}` | Python shared HTTP runtime, models, operations, codecs, XML helpers |
+| `python/api/{values,codecs,multipart,streams,operations,server}` | Python HTTP runtime partials included by `python/api` |
 
 Templates receive the file data as `it`, emitter options as `it.ctx.options`, resolved feature values as
 `it.features` (`{ [key]: boolean }` — the producing target's features layered over the language's, from

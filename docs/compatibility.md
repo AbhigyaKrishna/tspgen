@@ -71,9 +71,9 @@ one service interface and dispatcher (JAX-RS differs only where noted: no WebSoc
 | Type aliases (`alias`) | Yes: compiler-resolved type; no separate alias declaration promised | Yes: same | Yes: same | Yes: same | Yes: same |
 
 Implementation: [shared type collection](../packages/core/src/ir/type-collector.ts)
-(`TypeCollector.ref`, `collectModel`, `genericRef`),
+(`TypeCollector.ref`, `collectModel`, `genericRef`) and [generic analysis](../packages/core/src/ir/generics.ts),
 [Kotlin declarations](../packages/kotlin/src/transform/declarations.ts)
-(`DeclarationBuilder`), [TypeScript declarations](../packages/typescript/src/transform/declarations.ts),
+(`DeclarationBuilder`, [unions](../packages/kotlin/src/transform/unions.ts)), [TypeScript declarations](../packages/typescript/src/transform/declarations.ts),
 [Go declarations](../packages/go/src/transform/declarations.ts),
 [Go unions](../packages/go/src/transform/unions.ts),
 [Python declarations](../packages/python/src/transform/declarations.ts) and
@@ -124,8 +124,10 @@ application-owned serialization/validation where generated schemas cannot know t
 mapped type. See [type mapping](type-mapping.md) for encoding, date codecs and numeric
 precision details, and [Go](go.md) for validator tag limits.
 
-Implementation: [constraint and encoding collection](../packages/core/src/ir/type-collector.ts),
+Implementation: [constraint collection](../packages/core/src/ir/constraints.ts),
+[encoding resolution](../packages/core/src/ir/encodings.ts),
 [Kotlin scalar mapping](../packages/kotlin/src/transform/type-map.ts),
+[Kotlin validation checks](../packages/kotlin/src/transform/checks.ts),
 [TypeScript scalar mapping](../packages/typescript/src/transform/type-map.ts),
 [TypeScript property rendering](../packages/typescript/src/transform/declarations.ts),
 [Go scalar mapping](../packages/go/src/transform/type-map.ts),
@@ -240,9 +242,11 @@ Qualifications:
 - Generated mocks accept every credential; use them for development only.
 
 Implementation: [shared HTTP IR](../packages/core/src/ir/services.ts),
+[shared route ordering and grouping](../packages/core/src/routes.ts),
+[shared Swagger UI metadata](../packages/core/src/swagger.ts),
 [Ktor client planning](../packages/kotlin-ktor-client/src/plan.ts),
 [Ktor server planning](../packages/kotlin-ktor-server/src/plan.ts),
-[Ktor WebSocket validation](../packages/kotlin-ktor-client/src/websocket.ts),
+[Kotlin WebSocket validation](../packages/kotlin/src/transform/operations.ts),
 [TS grouped planning](../packages/ts-nextjs-client/src/plan.ts),
 [TS flat validation](../packages/ts-nextjs-client/src/flat.ts),
 [Express planning](../packages/ts-express-server/src/plan.ts),
