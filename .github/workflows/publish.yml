@@ -6,7 +6,12 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Never publish a version whose checks, unit tests, or generated Kotlin, Java, TypeScript, Go or Python e2e suites fail.
+  verify:
+    uses: ./.github/workflows/ci.yml
+
   publish:
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -20,27 +25,8 @@ jobs:
           cache: pnpm
           registry-url: https://npm.pkg.github.com
           scope: "@abhigyakrishna"
-      # The e2e suites compile and run the generated Kotlin and Java code (JDK 17).
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@v5
-      - uses: actions/setup-go@v7
-        with:
-          go-version: "1.27.x"
-          cache: false
-      # Python targets: unit tests and the e2e suite run generated code in uv-managed Python environments.
-      - uses: astral-sh/setup-uv@v6
       - run: pnpm install --frozen-lockfile
-      # Packages type-check against each other's dist/, so build first.
       - run: pnpm build
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm format:check
-      - run: pnpm exec vitest run
-      # Never publish a version whose generated Kotlin, Java, TypeScript, Go or Python code fails to compile or run.
-      - run: pnpm e2e
       # Versions already in the registry are skipped, so re-runs are safe.
       - run: pnpm -r --filter "./packages/*" publish --no-git-checks
         env:
