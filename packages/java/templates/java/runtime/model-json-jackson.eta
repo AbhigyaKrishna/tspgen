@@ -1,0 +1,237 @@
+/**
+ * Jackson 2 JSON runtime and codec registry for generated models.
+ * Call {@link #objectMapper()} to obtain an {@code ObjectMapper} configured with all generated codecs.
+ */
+public final class ModelJson {
+    private static final com.fasterxml.jackson.core.JsonFactory FACTORY = new com.fasterxml.jackson.core.JsonFactory();
+
+    private static final class MapperHolder {
+        static final com.fasterxml.jackson.databind.ObjectMapper INSTANCE = buildMapper();
+    }
+
+    private ModelJson() {}
+
+    public static com.fasterxml.jackson.databind.ObjectMapper objectMapper() {
+        return MapperHolder.INSTANCE;
+    }
+
+    public static JVal parse(java.lang.String json) {
+        if (json == null) throw new ModelCheckException("JSON input is null");
+        try (com.fasterxml.jackson.core.JsonParser p = FACTORY.createParser(json)) {
+            com.fasterxml.jackson.core.JsonToken tok = p.nextToken();
+            if (tok == null) throw new ModelCheckException("Empty JSON input");
+            JVal val = readVal(p, tok);
+            if (p.nextToken() != null) throw new ModelCheckException("Trailing tokens in JSON input");
+            return val;
+        } catch (ModelCheckException e) {
+            throw e;
+        } catch (java.lang.Exception e) {
+            throw new ModelCheckException("Malformed JSON: " + e.getMessage(), e);
+        }
+    }
+
+    public static java.lang.String stringify(JVal val) {
+        try {
+            java.io.StringWriter sw = new java.io.StringWriter();
+            try (com.fasterxml.jackson.core.JsonGenerator g = FACTORY.createGenerator(sw)) {
+                writeVal(g, val);
+            }
+            return sw.toString();
+        } catch (java.lang.Exception e) {
+            throw new java.lang.RuntimeException("Failed to serialize JSON", e);
+        }
+    }
+
+    private static JVal readVal(com.fasterxml.jackson.core.JsonParser p, com.fasterxml.jackson.core.JsonToken tok) throws java.io.IOException {
+        switch (tok) {
+            case VALUE_NULL: return JVal.ofNull();
+            case VALUE_TRUE: return JVal.of(true);
+            case VALUE_FALSE: return JVal.of(false);
+            case VALUE_STRING: return JVal.of(p.getText());
+            case VALUE_NUMBER_INT:
+            case VALUE_NUMBER_FLOAT: return JVal.ofNum(p.getText());
+            case START_ARRAY: {
+                java.util.List<JVal> items = new java.util.ArrayList<>();
+                while (p.nextToken() != com.fasterxml.jackson.core.JsonToken.END_ARRAY) {
+                    items.add(readVal(p, p.currentToken()));
+                }
+                return JVal.ofArr(items);
+            }
+            case START_OBJECT: {
+                java.util.Map<java.lang.String, JVal> map = new java.util.LinkedHashMap<>();
+                while (p.nextToken() != com.fasterxml.jackson.core.JsonToken.END_OBJECT) {
+                    java.lang.String key = p.currentName();
+                    com.fasterxml.jackson.core.JsonToken vTok = p.nextToken();
+                    map.put(key, readVal(p, vTok));
+                }
+                return JVal.ofObj(map);
+            }
+            default:
+                throw new ModelCheckException("Unexpected JSON token: " + tok);
+        }
+    }
+
+    private static void writeVal(com.fasterxml.jackson.core.JsonGenerator g, JVal val) throws java.io.IOException {
+        if (val == null || val.isNull()) { g.writeNull(); return; }
+        switch (val.kind()) {
+            case BOOL: g.writeBoolean(val.asBool()); break;
+            case NUM: g.writeNumber(val.asNumText()); break;
+            case STR: g.writeString(val.asStr()); break;
+            case ARR:
+                g.writeStartArray();
+                for (JVal item : val.asArr()) writeVal(g, item);
+                g.writeEndArray();
+                break;
+            case OBJ:
+                g.writeStartObject();
+                for (java.util.Map.Entry<java.lang.String, JVal> e : val.asObj().entrySet()) {
+                    g.writeFieldName(e.getKey());
+                    writeVal(g, e.getValue());
+                }
+                g.writeEndObject();
+                break;
+            default:
+                g.writeNull();
+        }
+    }
+
+    public static <T> ModelCodec<T> opaque(java.lang.Class<T> type) {
+        return new ModelCodec<T>() {
+            @java.lang.Override public JVal encode(T value) {
+                if (value == null) return JVal.ofNull();
+                try { return parse(objectMapper().writeValueAsString(value)); }
+                catch (java.lang.Exception e) { throw new ModelCheckException("Failed to encode " + type.getName(), e); }
+            }
+            @java.lang.Override public T decode(JVal node) {
+                if (node.isNull()) return null;
+                try { return objectMapper().readValue(stringify(node), type); }
+                catch (java.lang.Exception e) { throw new ModelCheckException("Failed to decode " + type.getName(), e); }
+            }
+        };
+    }
+
+    private static <T> void register(com.fasterxml.jackson.databind.module.SimpleModule mod, java.lang.Class<T> type, ModelCodec<T> codec) {
+        mod.addSerializer(type, new com.fasterxml.jackson.databind.JsonSerializer<T>() {
+            @java.lang.Override
+            public void serialize(T value, com.fasterxml.jackson.core.JsonGenerator gen, com.fasterxml.jackson.databind.SerializerProvider serializers) throws java.io.IOException {
+                writeVal(gen, codec.encode(value));
+            }
+        });
+        mod.addDeserializer(type, new com.fasterxml.jackson.databind.JsonDeserializer<T>() {
+            @java.lang.Override
+            public T deserialize(com.fasterxml.jackson.core.JsonParser p, com.fasterxml.jackson.databind.DeserializationContext ctxt) throws java.io.IOException {
+                return codec.decode(readVal(p, p.currentToken()));
+            }
+        });
+    }
+
+    private static com.fasterxml.jackson.databind.ObjectMapper buildMapper() {
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.module.SimpleModule mod = new com.fasterxml.jackson.databind.module.SimpleModule("TspGenJava");
+        register(mod, java.time.Instant.class, INSTANT);
+        register(mod, java.time.OffsetDateTime.class, OFFSET_DATE_TIME);
+        register(mod, java.time.LocalDate.class, LOCAL_DATE);
+        register(mod, java.time.LocalTime.class, LOCAL_TIME);
+        register(mod, java.time.Duration.class, DURATION);
+        register(mod, java.util.UUID.class, UUID_CODEC);
+        register(mod, ApiFile.class, API_FILE);
+<% for (const e of it.ir.enums) { %>
+        register(mod, <%= e.fqn %>.class, <%= e.fqn %>.CODEC);
+<% } %>
+<% for (const e of it.ir.openEnums) { %>
+        register(mod, <%= e.fqn %>.class, <%= e.fqn %>.CODEC);
+<% } %>
+<% for (const i of it.ir.interfaces) { %>
+        register(mod, <%= i.fqn %>.class, <%= i.fqn %>.CODEC);
+<% } %>
+<% for (const c of it.ir.classes) { if (c.typeParameters.length === 0) { %>
+        register(mod, <%= c.fqn %>.class, <%= c.fqn %>.CODEC);
+<% } } %>
+<% for (const u of it.ir.unions) { %>
+        register(mod, <%= u.fqn %>.class, <%= u.fqn %>.CODEC);
+<% } %>
+<% for (const t of it.ir.tuples) { %>
+        register(mod, <%= t.fqn %>.class, <%= t.fqn %>.CODEC);
+<% } %>
+<% const generics = it.ir.classes.filter((c) => c.typeParameters.length > 0); if (generics.length > 0) { %>
+        mapper.registerModule(new com.fasterxml.jackson.databind.module.SimpleModule("TspGenJavaGenerics") {
+            @java.lang.Override
+            public void setupModule(SetupContext context) {
+                super.setupModule(context);
+                context.addSerializers(new com.fasterxml.jackson.databind.ser.Serializers.Base() {
+                    @java.lang.Override
+                    public com.fasterxml.jackson.databind.JsonSerializer<?> findSerializer(com.fasterxml.jackson.databind.SerializationConfig config, com.fasterxml.jackson.databind.JavaType type, com.fasterxml.jackson.databind.BeanDescription beanDesc) {
+                        ModelCodec<java.lang.Object> c = genericCodecFor(type);
+                        if (c == null) return null;
+                        return new com.fasterxml.jackson.databind.JsonSerializer<java.lang.Object>() {
+                            @java.lang.Override public void serialize(java.lang.Object value, com.fasterxml.jackson.core.JsonGenerator gen, com.fasterxml.jackson.databind.SerializerProvider sp) throws java.io.IOException {
+                                writeVal(gen, c.encode(value));
+                            }
+                        };
+                    }
+                });
+                context.addDeserializers(new com.fasterxml.jackson.databind.deser.Deserializers.Base() {
+                    @java.lang.Override
+                    public com.fasterxml.jackson.databind.JsonDeserializer<?> findBeanDeserializer(com.fasterxml.jackson.databind.JavaType type, com.fasterxml.jackson.databind.DeserializationConfig config, com.fasterxml.jackson.databind.BeanDescription beanDesc) {
+                        ModelCodec<java.lang.Object> c = genericCodecFor(type);
+                        if (c == null) return null;
+                        return new com.fasterxml.jackson.databind.JsonDeserializer<java.lang.Object>() {
+                            @java.lang.Override public java.lang.Object deserialize(com.fasterxml.jackson.core.JsonParser p, com.fasterxml.jackson.databind.DeserializationContext ctxt) throws java.io.IOException {
+                                return c.decode(readVal(p, p.currentToken()));
+                            }
+                        };
+                    }
+                });
+            }
+        });
+<% } %>
+        mapper.registerModule(mod);
+        return mapper;
+    }
+<% if (generics.length > 0) { %>
+
+    @java.lang.SuppressWarnings("unchecked")
+    private static ModelCodec<java.lang.Object> genericCodecFor(com.fasterxml.jackson.databind.JavaType type) {
+        if (type == null) return null;
+        java.lang.Class<?> raw = type.getRawClass();
+<% for (const gc of generics) { %>
+        if (raw == <%= gc.fqn %>.class) {
+            return (ModelCodec<java.lang.Object>) (ModelCodec<?>) <%= gc.fqn %>.codec(<%= gc.typeParameters.map((_, idx) => `codecForJavaType(type.containedType(${idx}))`).join(", ") %>);
+        }
+<% } %>
+        return null;
+    }
+
+    @java.lang.SuppressWarnings("unchecked")
+    private static ModelCodec<java.lang.Object> codecForJavaType(com.fasterxml.jackson.databind.JavaType type) {
+        if (type == null || type.getRawClass() == java.lang.Object.class) return ANY;
+        java.lang.Class<?> raw = type.getRawClass();
+        if (raw == java.lang.String.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) STRING;
+        if (raw == java.lang.Boolean.class || raw == boolean.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) BOOLEAN;
+        if (raw == java.lang.Integer.class || raw == int.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) INT32;
+        if (raw == java.lang.Long.class || raw == long.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) INT64;
+        if (raw == java.lang.Double.class || raw == double.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) FLOAT64;
+        if (raw == java.lang.Float.class || raw == float.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) FLOAT32;
+        if (raw == java.math.BigInteger.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) BIG_INTEGER;
+        if (raw == java.math.BigDecimal.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) BIG_DECIMAL;
+        if (raw == java.time.Instant.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) INSTANT;
+        if (raw == java.time.OffsetDateTime.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) OFFSET_DATE_TIME;
+        if (raw == java.time.LocalDate.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) LOCAL_DATE;
+        if (raw == java.time.LocalTime.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) LOCAL_TIME;
+        if (raw == java.time.Duration.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) DURATION;
+        if (raw == java.util.UUID.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) UUID_CODEC;
+        if (java.util.List.class.isAssignableFrom(raw)) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) listOf(codecForJavaType(type.containedType(0)));
+        if (java.util.Map.class.isAssignableFrom(raw)) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) mapOf(codecForJavaType(type.containedType(1)));
+        ModelCodec<java.lang.Object> gc = genericCodecFor(type);
+        if (gc != null) return gc;
+        try {
+            java.lang.reflect.Field f = raw.getField("CODEC");
+            return (ModelCodec<java.lang.Object>) f.get(null);
+        } catch (java.lang.Exception ignored) {
+            return (ModelCodec<java.lang.Object>) opaque(raw);
+        }
+    }
+<% } %>
+
+<%~ include("java/runtime/model-json-shared", it) %>
+}

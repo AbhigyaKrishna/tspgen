@@ -1,0 +1,384 @@
+<%
+const c = it.item;
+const rt = it.ir.runtimePackage;
+const is17 = it.h.j.isJava17(it.ir);
+const doc = it.h.j.javadoc(c.docs, c.deprecated);
+const tpDecl = c.typeParameters.length ? `<${c.typeParameters.join(", ")}>` : "";
+const tpUse = tpDecl;
+const clsMod = c.implementsFqns.length > 0 && is17 ? (c.isSubclassed ? "non-sealed " : "final ") : "";
+const ext = c.extendsFqn ? ` extends ${c.extendsFqn}` : "";
+const impl = c.implementsFqns.length ? ` implements ${c.implementsFqns.join(", ")}` : "";
+const allFields = [...c.superFields, ...c.fields];
+const declaredWireNames = allFields.map((f) => f.wireName);
+%><% if (doc) { %><%~ doc %>
+<% } %><% if (c.deprecated !== undefined) { %>@java.lang.Deprecated
+<% } %><% for (const ann of c.annotations) { %><%~ ann %>
+<% } %>public <%= clsMod %>class <%= c.name %><%= tpDecl %><%= ext %><%= impl %> {
+<% for (const f of c.fields) { %>
+<% for (const ann of f.annotations) { %>    <%~ ann %>
+<% } %>    private <%= f.type %> <%= f.name %><% if (f.optionalPresence) { %> = <%= rt %>.OptionalValue.absent()<% } else if (f.defaultExpr !== undefined) { %> = <%~ f.defaultExpr %><% } %>;
+<% } %>
+<% if (c.additionalProperties) { %>
+    private java.util.Map<java.lang.String, <%= c.additionalProperties.type %>> additionalProperties = new java.util.LinkedHashMap<>();
+<% } else if (c.allowExtra) { %>
+    private java.util.Map<java.lang.String, java.lang.Object> extraProperties = new java.util.LinkedHashMap<>();
+<% } %>
+    private java.util.Set<java.lang.String> _explicitNulls;
+
+    public <%= c.name %>() {
+<% if (c.extendsFqn) { %>
+        super();
+<% } %>
+    }
+<% if (allFields.length > 0 && allFields.length <= 250) { %>
+
+    public <%= c.name %>(<%= allFields.map((f) => `${f.type} ${f.name}`).join(", ") %>) {
+<% if (c.extendsFqn) { %>
+        super(<%= c.superFields.map((f) => f.name).join(", ") %>);
+<% } %>
+<% for (const f of c.fields) { %>
+<% if (f.optionalPresence) { %>
+        this.<%= f.name %> = <%= f.name %> != null ? <%= f.name %> : <%= rt %>.OptionalValue.absent();
+<% } else { %>
+        this.<%= f.name %> = <%= f.name %>;
+<% } %>
+<% } %>
+    }
+<% } %>
+
+    public static <%= tpDecl %> Builder<%= tpUse %> builder() {
+        return new Builder<%= tpDecl.length ? "<>" : "" %>();
+    }
+
+    public Builder<%= tpUse %> toBuilder() {
+        Builder<%= tpUse %> b = new Builder<%= tpDecl.length ? "<>" : "" %>();
+<% for (const f of allFields) { %>
+        b.<%= f.name %>(this.<%= f.getter %>());
+<% } %>
+<% if (c.additionalProperties) { %>
+        if (this.additionalProperties != null) b.additionalProperties(new java.util.LinkedHashMap<>(this.additionalProperties));
+<% } %>
+        if (this._explicitNulls != null) b._explicitNulls = new java.util.LinkedHashSet<>(this._explicitNulls);
+        return b;
+    }
+
+    /** Marks the given JSON wire property names to be serialized as explicit {@code null} (for JSON merge-patch). */
+    public <%= c.name %><%= tpUse %> withNull(java.lang.String... wireNames) {
+        if (this._explicitNulls == null) this._explicitNulls = new java.util.LinkedHashSet<>();
+        if (wireNames != null) {
+            for (java.lang.String w : wireNames) if (w != null) this._explicitNulls.add(w);
+        }
+        return this;
+    }
+
+    public java.util.Set<java.lang.String> explicitNulls() {
+        return this._explicitNulls == null ? java.util.Collections.emptySet() : java.util.Collections.unmodifiableSet(this._explicitNulls);
+    }
+<% for (const f of c.fields) { const fdoc = it.h.j.javadoc(f.docs, f.deprecated, "    "); %>
+
+<% if (fdoc) { %><%~ fdoc %>
+<% } %><% if (f.deprecated !== undefined) { %>    @java.lang.Deprecated
+<% } %>    public <%= f.type %> <%= f.getter %>() {
+        return this.<%= f.name %>;
+    }
+
+<% if (f.deprecated !== undefined) { %>    @java.lang.Deprecated
+<% } %>    public void <%= f.setter %>(<%= f.type %> <%= f.name %>) {
+<% if (f.optionalPresence) { %>
+        this.<%= f.name %> = <%= f.name %> != null ? <%= f.name %> : <%= rt %>.OptionalValue.absent();
+<% } else { %>
+        this.<%= f.name %> = <%= f.name %>;
+<% } %>
+    }
+<% } %>
+<% if (c.additionalProperties) { %>
+
+    public java.util.Map<java.lang.String, <%= c.additionalProperties.type %>> getAdditionalProperties() {
+        return this.additionalProperties;
+    }
+
+    public void setAdditionalProperties(java.util.Map<java.lang.String, <%= c.additionalProperties.type %>> additionalProperties) {
+        this.additionalProperties = additionalProperties != null ? additionalProperties : new java.util.LinkedHashMap<>();
+    }
+
+    public <%= c.name %><%= tpUse %> putAdditionalProperty(java.lang.String key, <%= c.additionalProperties.type %> value) {
+        if (this.additionalProperties == null) this.additionalProperties = new java.util.LinkedHashMap<>();
+        this.additionalProperties.put(key, value);
+        return this;
+    }
+<% } else if (c.allowExtra) { %>
+
+    public java.util.Map<java.lang.String, java.lang.Object> getExtraProperties() {
+        return this.extraProperties;
+    }
+
+    public void setExtraProperties(java.util.Map<java.lang.String, java.lang.Object> extraProperties) {
+        this.extraProperties = extraProperties != null ? extraProperties : new java.util.LinkedHashMap<>();
+    }
+
+    public <%= c.name %><%= tpUse %> putExtraProperty(java.lang.String key, java.lang.Object value) {
+        if (this.extraProperties == null) this.extraProperties = new java.util.LinkedHashMap<>();
+        this.extraProperties.put(key, value);
+        return this;
+    }
+<% } %>
+
+    public void validate() {
+<% if (c.extendsFqn) { %>
+        super.validate();
+<% } %>
+<% if (c.validation) { %>
+<% for (const f of c.fields) { %>
+<% if (f.optionalPresence) { %>
+        if (this.<%= f.name %> != null && this.<%= f.name %>.isPresent()) {
+            <%= f.innerType %> v = this.<%= f.name %>.get();
+            if (v != null) {
+<% for (const chk of f.checks) { %>
+                <%~ chk %>
+<% } %>
+            }
+        }
+<% } else { %>
+<% if (!f.optional && !f.nullable && f.literalValue?.kind !== "null") { %>
+        if (this.<%= f.name %> == null) throw new <%= rt %>.ModelCheckException(<%~ it.h.j.str(`${f.wireName} is required`) %>);
+<% } %>
+<% if (f.checks.length) { %>
+        if (this.<%= f.name %> != null) {
+            <%= f.innerType %> v = this.<%= f.name %>;
+<% for (const chk of f.checks) { %>
+            <%~ chk %>
+<% } %>
+        }
+<% } %>
+<% } %>
+<% } %>
+<% if (c.additionalProperties) { %>
+        if (this.additionalProperties != null) {
+            for (java.util.Map.Entry<java.lang.String, <%= c.additionalProperties.type %>> _e : this.additionalProperties.entrySet()) {
+                java.lang.String _k = _e.getKey();
+<% if (declaredWireNames.length) { %>
+                if (<%= declaredWireNames.map((w) => `${it.h.j.str(w)}.equals(_k)`).join(" || ") %>) {
+                    throw new <%= rt %>.ModelCheckException("Additional property collides with declared property: " + _k);
+                }
+<% } %>
+<% if (c.additionalProperties.checks.length) { %>
+                <%= c.additionalProperties.type %> v = _e.getValue();
+                if (v != null) {
+<% for (const chk of c.additionalProperties.checks) { %>
+                    <%~ chk %>
+<% } %>
+                }
+<% } %>
+            }
+        }
+<% } %>
+<% } %>
+    }
+
+<% if (c.typeParameters.length === 0) { %>
+    public static final <%= rt %>.ModelCodec<<%= c.name %>> CODEC = new <%= rt %>.ModelCodec<<%= c.name %>>() {
+<% } else { %>
+    public static <%= tpDecl %> <%= rt %>.ModelCodec<<%= c.name %><%= tpUse %>> codec(<%= c.typeParameters.map((tp) => `${rt}.ModelCodec<${tp}> _${tp}Codec`).join(", ") %>) {
+        return new <%= rt %>.ModelCodec<<%= c.name %><%= tpUse %>>() {
+<% } %>
+        @java.lang.Override
+        public <%= rt %>.JVal encode(<%= c.name %><%= tpUse %> value) {
+            if (value == null) return <%= rt %>.JVal.ofNull();
+            java.util.Map<java.lang.String, <%= rt %>.JVal> obj = new java.util.LinkedHashMap<>();
+            java.util.Set<java.lang.String> nulls = value.explicitNulls();
+<% for (const d of c.fixedDiscriminators) { %>
+            obj.put(<%~ it.h.j.str(d.wireName) %>, <%= rt %>.JVal.of(<%~ it.h.j.str(d.value) %>));
+<% } %>
+<% for (const f of allFields) { %>
+            {
+<% if (f.optionalPresence) { %>
+                <%= f.type %> _ov = value.<%= f.getter %>();
+                if (_ov != null && _ov.isPresent()) {
+                    <%= f.innerType %> _v = _ov.get();
+                    obj.put(<%~ it.h.j.str(f.wireName) %>, _v == null ? <%= rt %>.JVal.ofNull() : <%~ f.codecExpr %>.encode(_v));
+                } else if (nulls.contains(<%~ it.h.j.str(f.wireName) %>)) {
+                    obj.put(<%~ it.h.j.str(f.wireName) %>, <%= rt %>.JVal.ofNull());
+                }
+<% } else { %>
+                <%= f.innerType %> _v = value.<%= f.getter %>();
+                if (_v != null) {
+                    obj.put(<%~ it.h.j.str(f.wireName) %>, <%~ f.codecExpr %>.encode(_v));
+                } else if (nulls.contains(<%~ it.h.j.str(f.wireName) %>)<% if (!f.optional && f.nullable) { %> || true<% } else if (!f.optional && f.literalValue?.kind === "null") { %> || true<% } %>) {
+                    obj.put(<%~ it.h.j.str(f.wireName) %>, <%= rt %>.JVal.ofNull());
+                }
+<% } %>
+            }
+<% } %>
+<% if (c.additionalProperties) { %>
+            if (value.getAdditionalProperties() != null) {
+                for (java.util.Map.Entry<java.lang.String, <%= c.additionalProperties.type %>> _e : value.getAdditionalProperties().entrySet()) {
+                    if (!obj.containsKey(_e.getKey())) {
+                        obj.put(_e.getKey(), _e.getValue() == null ? <%= rt %>.JVal.ofNull() : <%~ c.additionalProperties.codecExpr %>.encode(_e.getValue()));
+                    }
+                }
+            }
+<% } else if (c.allowExtra) { %>
+            if (value.getExtraProperties() != null) {
+                for (java.util.Map.Entry<java.lang.String, java.lang.Object> _e : value.getExtraProperties().entrySet()) {
+                    if (!obj.containsKey(_e.getKey())) {
+                        obj.put(_e.getKey(), <%= rt %>.JVal.fromPlainJava(_e.getValue()));
+                    }
+                }
+            }
+<% } %>
+            return <%= rt %>.JVal.ofObj(obj);
+        }
+
+        @java.lang.Override
+        public <%= c.name %><%= tpUse %> decode(<%= rt %>.JVal node) {
+            java.util.Map<java.lang.String, <%= rt %>.JVal> obj = node.asObj();
+            <%= c.name %><%= tpUse %> out = new <%= c.name %><%= tpDecl.length ? "<>" : "" %>();
+<% for (const f of allFields) { %>
+            if (obj.containsKey(<%~ it.h.j.str(f.wireName) %>)) {
+                <%= rt %>.JVal _raw = obj.get(<%~ it.h.j.str(f.wireName) %>);
+<% if (f.optionalPresence) { %>
+                if (_raw == null || _raw.isNull()) {
+                    out.<%= f.setter %>(<%= rt %>.OptionalValue.ofNull());
+                } else {
+                    out.<%= f.setter %>(<%= rt %>.OptionalValue.of(<%~ f.codecExpr %>.decode(_raw)));
+                }
+<% } else { %>
+                if (_raw == null || _raw.isNull()) {
+<% if (f.nullable || f.literalValue?.kind === "null") { %>
+                    out.<%= f.setter %>(null);
+                    out.withNull(<%~ it.h.j.str(f.wireName) %>);
+<% } else if (f.optional) { %>
+                    throw new <%= rt %>.ModelCheckException(<%~ it.h.j.str(`${f.wireName} must not be null`) %>);
+<% } else { %>
+                    throw new <%= rt %>.ModelCheckException(<%~ it.h.j.str(`${f.wireName} must not be null`) %>);
+<% } %>
+                } else {
+                    out.<%= f.setter %>(<%~ f.codecExpr %>.decode(_raw));
+                }
+<% } %>
+            } else {
+<% if (!f.optional && f.defaultExpr === undefined && f.literalValue?.kind !== "null") { %>
+                throw new <%= rt %>.ModelCheckException(<%~ it.h.j.str(`Missing required property '${f.wireName}'`) %>);
+<% } %>
+            }
+<% } %>
+<% if (c.additionalProperties) { %>
+            for (java.util.Map.Entry<java.lang.String, <%= rt %>.JVal> _e : obj.entrySet()) {
+                java.lang.String _k = _e.getKey();
+<% if (declaredWireNames.length) { %>
+                if (<%= declaredWireNames.map((w) => `${it.h.j.str(w)}.equals(_k)`).join(" || ") %>) continue;
+<% } %>
+                out.putAdditionalProperty(_k, _e.getValue().isNull() ? null : <%~ c.additionalProperties.codecExpr %>.decode(_e.getValue()));
+            }
+<% } else if (c.forbidExtra) { %>
+            for (java.lang.String _k : obj.keySet()) {
+<% if (declaredWireNames.length) { %>
+                if (<%= declaredWireNames.map((w) => `${it.h.j.str(w)}.equals(_k)`).join(" || ") %>) continue;
+<% } %>
+                throw new <%= rt %>.ModelCheckException("Unknown property '" + _k + "' on <%= c.name %>");
+            }
+<% } else if (c.allowExtra) { %>
+            for (java.util.Map.Entry<java.lang.String, <%= rt %>.JVal> _e : obj.entrySet()) {
+                java.lang.String _k = _e.getKey();
+<% if (declaredWireNames.length) { %>
+                if (<%= declaredWireNames.map((w) => `${it.h.j.str(w)}.equals(_k)`).join(" || ") %>) continue;
+<% } %>
+                out.putExtraProperty(_k, _e.getValue() == null ? null : _e.getValue().toPlainJava());
+            }
+<% } %>
+<% if (c.validation) { %>
+            out.validate();
+<% } %>
+            return out;
+        }
+    };
+<% if (c.typeParameters.length > 0) { %>
+    }
+<% } %>
+
+    @java.lang.Override
+    public boolean equals(java.lang.Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+<% if (c.extendsFqn) { %>
+        if (!super.equals(o)) return false;
+<% } %>
+        <%= c.name %><%= c.typeParameters.length ? `<${c.typeParameters.map(() => "?").join(", ")}>` : "" %> that = (<%= c.name %><%= c.typeParameters.length ? `<${c.typeParameters.map(() => "?").join(", ")}>` : "" %>) o;
+        return <%= [
+          ...c.fields.map((f) => f.isByteArray && !f.optionalPresence ? `java.util.Arrays.equals(this.${f.name}, that.${f.name})` : `java.util.Objects.equals(this.${f.name}, that.${f.name})`),
+          ...(c.additionalProperties ? ["java.util.Objects.equals(this.additionalProperties, that.additionalProperties)"] : []),
+        ].join(" && ") || "true" %>;
+    }
+
+    @java.lang.Override
+    public int hashCode() {
+        int result = <%= c.extendsFqn ? "super.hashCode()" : "1" %>;
+<% for (const f of c.fields) { %>
+        result = 31 * result + (<%= f.isByteArray && !f.optionalPresence ? `java.util.Arrays.hashCode(this.${f.name})` : `java.util.Objects.hashCode(this.${f.name})` %>);
+<% } %>
+<% if (c.additionalProperties) { %>
+        result = 31 * result + java.util.Objects.hashCode(this.additionalProperties);
+<% } %>
+        return result;
+    }
+
+    @java.lang.Override
+    public java.lang.String toString() {
+        return "<%= c.name %>{" + <%= [
+          ...allFields.map((f) => `"${f.name}=" + ${f.isByteArray && !f.optionalPresence ? `java.util.Arrays.toString(this.${f.getter}())` : `this.${f.getter}()`}`),
+          ...(c.additionalProperties ? [`"additionalProperties=" + this.additionalProperties`] : []),
+        ].join(' + ", " + ') || '""' %> + "}";
+    }
+
+    public static <%= c.isSubclassed ? "" : "final " %>class Builder<%= tpDecl %><%= c.extendsFqn ? ` extends ${c.extendsFqn}.Builder` : "" %> {
+<% for (const f of allFields) { %>
+        private <%= f.type %> <%= f.name %><% if (f.optionalPresence) { %> = <%= rt %>.OptionalValue.absent()<% } else if (f.defaultExpr !== undefined) { %> = <%~ f.defaultExpr %><% } %>;
+<% } %>
+<% if (c.additionalProperties) { %>
+        private java.util.Map<java.lang.String, <%= c.additionalProperties.type %>> additionalProperties = new java.util.LinkedHashMap<>();
+<% } %>
+        private java.util.Set<java.lang.String> _explicitNulls;
+
+<% for (const f of allFields) { %>
+        public Builder<%= tpUse %> <%= f.name %>(<%= f.type %> <%= f.name %>) {
+            this.<%= f.name %> = <%= f.name %>;
+            return this;
+        }
+<% if (f.optionalPresence) { %>
+        public Builder<%= tpUse %> <%= f.name %>Value(<%= f.innerType %> value) {
+            this.<%= f.name %> = <%= rt %>.OptionalValue.of(value);
+            return this;
+        }
+<% } %>
+<% } %>
+<% if (c.additionalProperties) { %>
+        public Builder<%= tpUse %> additionalProperties(java.util.Map<java.lang.String, <%= c.additionalProperties.type %>> additionalProperties) {
+            this.additionalProperties = additionalProperties != null ? additionalProperties : new java.util.LinkedHashMap<>();
+            return this;
+        }
+        public Builder<%= tpUse %> putAdditionalProperty(java.lang.String key, <%= c.additionalProperties.type %> value) {
+            this.additionalProperties.put(key, value);
+            return this;
+        }
+<% } %>
+        public Builder<%= tpUse %> withNull(java.lang.String... wireNames) {
+            if (this._explicitNulls == null) this._explicitNulls = new java.util.LinkedHashSet<>();
+            if (wireNames != null) for (java.lang.String w : wireNames) if (w != null) this._explicitNulls.add(w);
+            return this;
+        }
+
+        public <%= c.name %><%= tpUse %> build() {
+            <%= c.name %><%= tpUse %> out = new <%= c.name %><%= tpDecl.length ? "<>" : "" %>();
+<% for (const f of allFields) { %>
+            out.<%= f.setter %>(this.<%= f.name %>);
+<% } %>
+<% if (c.additionalProperties) { %>
+            out.setAdditionalProperties(this.additionalProperties);
+<% } %>
+            if (this._explicitNulls != null) {
+                for (java.lang.String w : this._explicitNulls) out.withNull(w);
+            }
+            return out;
+        }
+    }
+}

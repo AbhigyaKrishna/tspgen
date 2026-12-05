@@ -1,0 +1,11 @@
+emit:
+  - "@abhigyakrishna/tspgen-java"
+options:
+  "@abhigyakrishna/tspgen-java":
+    emitter-output-dir: "{project-root}/../generated/websocket"
+    package: websocket.models
+    targets:
+      - "@abhigyakrishna/tspgen-java-httpclient": { package: websocket.client }
+      - "@abhigyakrishna/tspgen-java-okhttp-client": { package: websocket.okhttp }
+      - "@abhigyakrishna/tspgen-java-spring-server": { package: websocket.spring }
+      - "@abhigyakrishna/tspgen-java-jaxrs-server": { package: websocket.jaxrs }

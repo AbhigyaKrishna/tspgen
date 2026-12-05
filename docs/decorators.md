@@ -27,3 +27,18 @@ every instance with its arguments (`@@TS.type(Shop.Page, "Page", "../page")` →
 > **Behaviour change**: relative `@TS.type` modules (starting with `.`) are now resolved from the emitter's
 > output root and rebased per file. Previously they were used verbatim, i.e. relative to each importing file,
 > which broke for any file not at the output root (e.g. `models/<Name>.ts` or `api/*.ts`).
+
+Java supports the same decorator set as Kotlin under `@Java.*`:
+
+```tsp
+import "@abhigyakrishna/tspgen-java";
+
+@Java.name("Customer")
+@Java.annotate("@java.lang.SuppressWarnings(\"unused\")")
+model User {
+  @Java.type("java.util.UUID") id: string;
+}
+
+@Java.packageName("com.acme.shared")
+model Money { amount: string; }
+```

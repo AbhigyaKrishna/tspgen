@@ -1,0 +1,60 @@
+<%
+const e = it.item;
+const rt = it.ir.runtimePackage;
+const doc = it.h.j.javadoc(e.docs, e.deprecated);
+%><% if (doc) { %><%~ doc %>
+<% } %><% if (e.deprecated !== undefined) { %>@java.lang.Deprecated
+<% } %><% for (const ann of e.annotations) { %><%~ ann %>
+<% } %>public final class <%= e.name %> {
+<% for (const m of e.members) { const mdoc = it.h.j.javadoc(m.docs, m.deprecated, "    "); %>
+<% if (mdoc) { %><%~ mdoc %>
+<% } %><% if (m.deprecated !== undefined) { %>    @java.lang.Deprecated
+<% } %>    public static final <%= e.name %> <%= m.name %> = new <%= e.name %>(<%~ it.h.j.str(m.value) %>);
+<% } %>
+
+    private final java.lang.String value;
+
+    private <%= e.name %>(java.lang.String value) {
+        this.value = java.util.Objects.requireNonNull(value, "value must not be null");
+    }
+
+    public static <%= e.name %> of(java.lang.String value) {
+<% for (const m of e.members) { %>
+        if (<%~ it.h.j.str(m.value) %>.equals(value)) return <%= m.name %>;
+<% } %>
+        return new <%= e.name %>(value);
+    }
+
+    public java.lang.String getValue() {
+        return value;
+    }
+
+    public static final <%= rt %>.ModelCodec<<%= e.name %>> CODEC = new <%= rt %>.ModelCodec<<%= e.name %>>() {
+        @java.lang.Override
+        public <%= rt %>.JVal encode(<%= e.name %> v) {
+            return v == null ? <%= rt %>.JVal.ofNull() : <%= rt %>.JVal.of(v.value);
+        }
+
+        @java.lang.Override
+        public <%= e.name %> decode(<%= rt %>.JVal n) {
+            return of(n.asStr());
+        }
+    };
+
+    @java.lang.Override
+    public boolean equals(java.lang.Object o) {
+        if (this == o) return true;
+        if (!(o instanceof <%= e.name %>)) return false;
+        return value.equals(((<%= e.name %>) o).value);
+    }
+
+    @java.lang.Override
+    public int hashCode() {
+        return value.hashCode();
+    }
+
+    @java.lang.Override
+    public java.lang.String toString() {
+        return value;
+    }
+}

@@ -1,0 +1,15 @@
+# <%= it.title %>
+
+Generated Java SDK (`<%= it.group %>:<%= it.artifact %>:<%= it.version %>`).
+
+- Models package: `<%= it.modelsPackage %>`
+- Java target: `<%= it.javaVersion %>`
+- JSON serializer: `<%= it.serializer %>`
+<% if (it.targets.length) { %>
+- Targets: <%= it.targets.map((t) => t.kind).join(", ") %>
+<% } %>
+
+```bash
+gradle build
+gradle publishToMavenLocal
+```

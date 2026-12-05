@@ -1,0 +1,86 @@
+<%
+const is21 = it.h.j.isJava21(it.ir);
+%>/** JDK {@link java.net.http.HttpClient} transport implementation. */
+final class JdkHttpTransport implements ClientBase.Transport {
+    private final java.net.http.HttpClient http;
+    private final java.time.Duration timeout;
+    private final boolean ownsClient;
+
+    JdkHttpTransport(java.net.http.HttpClient http, java.time.Duration timeout) {
+        this.timeout = timeout;
+        if (http != null) {
+            this.http = http;
+            this.ownsClient = false;
+        } else {
+            java.net.http.HttpClient.Builder b = java.net.http.HttpClient.newBuilder()
+                .followRedirects(java.net.http.HttpClient.Redirect.NORMAL);
+            if (timeout != null) b.connectTimeout(timeout);
+<% if (is21) { %>
+            b.executor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+<% } %>
+            this.http = b.build();
+            this.ownsClient = true;
+        }
+    }
+
+    @java.lang.Override
+    public ClientBase.HttpResponseData send(ClientBase.HttpRequestData req) throws java.lang.Exception {
+        java.net.http.HttpRequest.Builder rb = java.net.http.HttpRequest.newBuilder()
+            .uri(java.net.URI.create(req.fullUrl()));
+        if (timeout != null) rb.timeout(timeout);
+        for (java.util.Map.Entry<java.lang.String, java.lang.String> e : req.effectiveHeaders().entrySet()) {
+            if (!"host".equalsIgnoreCase(e.getKey()) && !"content-length".equalsIgnoreCase(e.getKey())) {
+                rb.header(e.getKey(), e.getValue());
+            }
+        }
+        java.net.http.HttpRequest.BodyPublisher publisher;
+        if (req.bodyChunks != null) {
+            publisher = java.net.http.HttpRequest.BodyPublishers.ofByteArrays(req.bodyChunks);
+        } else if (req.bodyBytes != null) {
+            publisher = java.net.http.HttpRequest.BodyPublishers.ofByteArray(req.bodyBytes);
+        } else {
+            publisher = java.net.http.HttpRequest.BodyPublishers.noBody();
+        }
+        rb.method(req.method, publisher);
+
+        if (req.streamResponse) {
+            java.net.http.HttpResponse<java.io.InputStream> resp = http.send(rb.build(), java.net.http.HttpResponse.BodyHandlers.ofInputStream());
+            return new ClientBase.HttpResponseData(resp.statusCode(), flattenHeaders(resp.headers()), null, resp.body(), resp.body());
+        } else {
+            java.net.http.HttpResponse<byte[]> resp = http.send(rb.build(), java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+            return new ClientBase.HttpResponseData(resp.statusCode(), flattenHeaders(resp.headers()), resp.body(), null, null);
+        }
+    }
+
+    java.util.concurrent.CompletableFuture<java.net.http.WebSocket> openWebSocket(
+        java.lang.String wsUrl,
+        java.util.Map<java.lang.String, java.lang.String> headers,
+        java.net.http.WebSocket.Listener listener
+    ) {
+        java.net.http.WebSocket.Builder wb = http.newWebSocketBuilder();
+        if (timeout != null) wb.connectTimeout(timeout);
+        if (headers != null) {
+            for (java.util.Map.Entry<java.lang.String, java.lang.String> e : headers.entrySet()) {
+                wb.header(e.getKey(), e.getValue());
+            }
+        }
+        return wb.buildAsync(java.net.URI.create(wsUrl), listener);
+    }
+
+    private static java.util.Map<java.lang.String, java.lang.String> flattenHeaders(java.net.http.HttpHeaders h) {
+        java.util.Map<java.lang.String, java.lang.String> out = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<java.lang.String, java.util.List<java.lang.String>> e : h.map().entrySet()) {
+            if (!e.getValue().isEmpty()) {
+                out.put(e.getKey(), java.lang.String.join(", ", e.getValue()));
+            }
+        }
+        return out;
+    }
+
+    @java.lang.Override
+    public void close() {
+<% if (is21) { %>
+        if (ownsClient) http.close();
+<% } %>
+    }
+}

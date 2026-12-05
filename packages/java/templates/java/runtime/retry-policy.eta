@@ -1,0 +1,69 @@
+/** Client retry policy for transient failures and retryable HTTP statuses (408, 429, 500, 502, 503, 504). */
+public final class RetryPolicy {
+    public static final java.util.Set<java.lang.Integer> DEFAULT_STATUSES =
+        java.util.Collections.unmodifiableSet(new java.util.HashSet<>(java.util.Arrays.asList(408, 429, 500, 502, 503, 504)));
+
+    private final int maxRetries;
+    private final java.time.Duration baseDelay;
+    private final java.time.Duration maxDelay;
+    private final java.time.Duration maxRetryAfter;
+    private final boolean retryUnsafe;
+    private final java.util.Set<java.lang.Integer> statuses;
+
+    public RetryPolicy(
+        int maxRetries,
+        java.time.Duration baseDelay,
+        java.time.Duration maxDelay,
+        java.time.Duration maxRetryAfter,
+        boolean retryUnsafe,
+        java.util.Set<java.lang.Integer> statuses
+    ) {
+        this.maxRetries = java.lang.Math.max(0, maxRetries);
+        this.baseDelay = baseDelay != null ? baseDelay : java.time.Duration.ofMillis(200);
+        this.maxDelay = maxDelay != null ? maxDelay : java.time.Duration.ofSeconds(10);
+        this.maxRetryAfter = maxRetryAfter != null ? maxRetryAfter : java.time.Duration.ofSeconds(60);
+        this.retryUnsafe = retryUnsafe;
+        this.statuses = statuses != null ? java.util.Collections.unmodifiableSet(new java.util.HashSet<>(statuses)) : DEFAULT_STATUSES;
+    }
+
+    public RetryPolicy() {
+        this(3, java.time.Duration.ofMillis(200), java.time.Duration.ofSeconds(10), java.time.Duration.ofSeconds(60), false, DEFAULT_STATUSES);
+    }
+
+    public static RetryPolicy ofMaxRetries(int maxRetries) {
+        return new RetryPolicy(maxRetries, java.time.Duration.ofMillis(200), java.time.Duration.ofSeconds(10), java.time.Duration.ofSeconds(60), false, DEFAULT_STATUSES);
+    }
+
+    public int getMaxRetries() { return maxRetries; }
+    public java.time.Duration getBaseDelay() { return baseDelay; }
+    public java.time.Duration getMaxDelay() { return maxDelay; }
+    public java.time.Duration getMaxRetryAfter() { return maxRetryAfter; }
+    public boolean isRetryUnsafe() { return retryUnsafe; }
+    public java.util.Set<java.lang.Integer> getStatuses() { return statuses; }
+
+    public boolean allowsMethod(java.lang.String method) {
+        if (retryUnsafe) return true;
+        java.lang.String m = method.toUpperCase(java.util.Locale.ROOT);
+        return m.equals("GET") || m.equals("HEAD") || m.equals("PUT") || m.equals("DELETE") || m.equals("OPTIONS") || m.equals("TRACE");
+    }
+
+    public long computeDelayMillis(int attempt, java.lang.String retryAfterHeader) {
+        if (retryAfterHeader != null && !retryAfterHeader.isEmpty()) {
+            try {
+                long secs = java.lang.Long.parseLong(retryAfterHeader.trim());
+                long ms = secs * 1000L;
+                return ms <= maxRetryAfter.toMillis() ? java.lang.Math.max(0L, ms) : -1L;
+            } catch (java.lang.NumberFormatException ignored) {
+                try {
+                    java.time.Instant target = java.time.ZonedDateTime.parse(retryAfterHeader.trim(), java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+                    long ms = java.time.Duration.between(java.time.Instant.now(), target).toMillis();
+                    return ms <= maxRetryAfter.toMillis() ? java.lang.Math.max(0L, ms) : -1L;
+                } catch (java.lang.Exception ignored2) {}
+            }
+        }
+        long exp = baseDelay.toMillis() * (1L << java.lang.Math.min(attempt, 20));
+        long capped = java.lang.Math.min(exp, maxDelay.toMillis());
+        double jitter = 0.5 + (java.util.concurrent.ThreadLocalRandom.current().nextDouble() * 0.5);
+        return (long) (capped * jitter);
+    }
+}

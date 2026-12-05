@@ -1,0 +1,354 @@
+<%
+const rt = it.ir.runtimePackage;
+const otel = it.features.opentelemetry === true;
+const retry = it.features.retry === true;
+%>/** Shared client transport contract and execution engine (auth, retries, SSE reconnect, OpenTelemetry). */
+public final class ClientBase {
+    public static final class HttpRequestData {
+        public final java.lang.String method;
+        public java.lang.String url;
+        public final java.util.Map<java.lang.String, java.lang.String> headers = new java.util.LinkedHashMap<>();
+        public final java.util.List<java.lang.String[]> query = new java.util.ArrayList<>();
+        public final java.util.Map<java.lang.String, java.lang.String> cookies = new java.util.LinkedHashMap<>();
+        public byte[] bodyBytes;
+        public java.lang.Iterable<byte[]> bodyChunks;
+        public java.lang.String contentType;
+        public boolean streamResponse;
+
+        public HttpRequestData(java.lang.String method, java.lang.String url) {
+            this.method = method;
+            this.url = url;
+        }
+
+        public java.lang.String fullUrl() {
+            return <%= rt %>.ApiHttp.appendQuery(url, query);
+        }
+
+        public java.util.Map<java.lang.String, java.lang.String> effectiveHeaders() {
+            java.util.Map<java.lang.String, java.lang.String> out = new java.util.LinkedHashMap<>(headers);
+            if (contentType != null && !contentType.isEmpty() && <%= rt %>.ApiHttp.getHeaderIgnoreCase(out, "Content-Type") == null) {
+                out.put("Content-Type", contentType);
+            }
+            if (!cookies.isEmpty()) {
+                java.lang.StringBuilder sb = new java.lang.StringBuilder();
+                java.lang.String existing = <%= rt %>.ApiHttp.getHeaderIgnoreCase(out, "Cookie");
+                if (existing != null && !existing.isEmpty()) sb.append(existing);
+                for (java.util.Map.Entry<java.lang.String, java.lang.String> e : cookies.entrySet()) {
+                    if (sb.length() > 0) sb.append("; ");
+                    sb.append(e.getKey()).append('=').append(e.getValue());
+                }
+                out.put("Cookie", sb.toString());
+            }
+            return out;
+        }
+    }
+
+    public static final class HttpResponseData implements java.lang.AutoCloseable {
+        public final int status;
+        public final java.util.Map<java.lang.String, java.lang.String> headers;
+        public final byte[] bodyBytes;
+        public final java.io.InputStream bodyStream;
+        private final java.lang.AutoCloseable closer;
+
+        public HttpResponseData(int status, java.util.Map<java.lang.String, java.lang.String> headers, byte[] bodyBytes, java.io.InputStream bodyStream, java.lang.AutoCloseable closer) {
+            this.status = status;
+            this.headers = headers != null ? headers : java.util.Collections.emptyMap();
+            this.bodyBytes = bodyBytes;
+            this.bodyStream = bodyStream;
+            this.closer = closer;
+        }
+
+        public java.lang.String header(java.lang.String name) {
+            return <%= rt %>.ApiHttp.getHeaderIgnoreCase(headers, name);
+        }
+
+        public byte[] readAllBytes() {
+            if (bodyBytes != null) return bodyBytes;
+            if (bodyStream == null) return new byte[0];
+            try {
+                return <%= rt %>.ApiHttp.readBounded(bodyStream, 0);
+            } catch (java.io.IOException e) {
+                throw new java.lang.RuntimeException("Failed to read response body", e);
+            }
+        }
+
+        @java.lang.Override
+        public void close() {
+            if (closer != null) {
+                try { closer.close(); } catch (java.lang.Exception ignored) {}
+            } else if (bodyStream != null) {
+                try { bodyStream.close(); } catch (java.lang.Exception ignored) {}
+            }
+        }
+    }
+
+    public interface Transport extends java.lang.AutoCloseable {
+        HttpResponseData send(HttpRequestData req) throws java.lang.Exception;
+        @java.lang.Override default void close() {}
+    }
+
+    public final java.lang.String baseUrl;
+    public final Transport transport;
+    public final java.util.Map<java.lang.String, java.lang.String> defaultHeaders;
+    public final java.util.Map<java.lang.String, java.util.function.Supplier<java.lang.Object>> credentials;
+    public final java.util.function.BooleanSupplier onUnauthorized;
+    public final java.util.function.BiConsumer<<%= rt %>.AuthScheme, HttpRequestData> customAuth;
+    public final <%= rt %>.RetryPolicy retryPolicy;
+    public final <%= rt %>.SseReconnect sseReconnect;
+    public final java.lang.String apiVersion;
+<% if (otel) { %>
+    public final io.opentelemetry.api.OpenTelemetry openTelemetry;
+<% } %>
+
+    public ClientBase(
+        java.lang.String baseUrl,
+        Transport transport,
+        java.util.Map<java.lang.String, java.lang.String> defaultHeaders,
+        java.util.Map<java.lang.String, java.util.function.Supplier<java.lang.Object>> credentials,
+        java.util.function.BooleanSupplier onUnauthorized,
+        java.util.function.BiConsumer<<%= rt %>.AuthScheme, HttpRequestData> customAuth,
+        <%= rt %>.RetryPolicy retryPolicy,
+        <%= rt %>.SseReconnect sseReconnect,
+        java.lang.String apiVersion<% if (otel) { %>,
+        io.opentelemetry.api.OpenTelemetry openTelemetry<% } %>
+    ) {
+        this.baseUrl = java.util.Objects.requireNonNull(baseUrl, "baseUrl must not be null");
+        this.transport = java.util.Objects.requireNonNull(transport, "transport must not be null");
+        this.defaultHeaders = defaultHeaders != null ? new java.util.LinkedHashMap<>(defaultHeaders) : new java.util.LinkedHashMap<>();
+        this.credentials = credentials != null ? new java.util.LinkedHashMap<>(credentials) : new java.util.LinkedHashMap<>();
+        this.onUnauthorized = onUnauthorized;
+        this.customAuth = customAuth;
+        this.retryPolicy = retryPolicy;
+        this.sseReconnect = sseReconnect;
+        this.apiVersion = apiVersion;
+<% if (otel) { %>
+        this.openTelemetry = openTelemetry != null ? openTelemetry : io.opentelemetry.api.GlobalOpenTelemetry.get();
+<% } %>
+    }
+
+    public void applyAuth(HttpRequestData req, <%= rt %>.AuthScheme[] schemes, java.lang.String[][] alternatives) {
+        if (alternatives == null || alternatives.length == 0 || schemes == null) return;
+        java.util.Map<java.lang.String, <%= rt %>.AuthScheme> byAttr = new java.util.LinkedHashMap<>();
+        for (<%= rt %>.AuthScheme s : schemes) byAttr.put(s.getAttr(), s);
+
+        // Pick first alternative whose credentials are all available
+        for (java.lang.String[] alt : alternatives) {
+            if (alt.length == 0) return;
+            boolean ready = true;
+            for (java.lang.String attr : alt) {
+                <%= rt %>.AuthScheme s = byAttr.get(attr);
+                if (s == null) { ready = false; break; }
+                if ("custom".equals(s.getKind())) {
+                    if (customAuth == null) { ready = false; break; }
+                } else {
+                    java.util.function.Supplier<java.lang.Object> sup = credentials.get(attr);
+                    if (sup == null || sup.get() == null) { ready = false; break; }
+                }
+            }
+            if (!ready) continue;
+            for (java.lang.String attr : alt) {
+                <%= rt %>.AuthScheme s = byAttr.get(attr);
+                if ("custom".equals(s.getKind())) {
+                    customAuth.accept(s, req);
+                } else {
+                    java.lang.Object cred = credentials.get(attr).get();
+                    if (cred == null) continue;
+                    if ("bearer".equals(s.getKind())) {
+                        req.headers.put("Authorization", "Bearer " + cred);
+                    } else if ("basic".equals(s.getKind())) {
+                        java.lang.String pair;
+                        if (cred instanceof java.lang.String[] && ((java.lang.String[]) cred).length >= 2) {
+                            pair = ((java.lang.String[]) cred)[0] + ":" + ((java.lang.String[]) cred)[1];
+                        } else {
+                            pair = java.lang.String.valueOf(cred);
+                        }
+                        java.lang.String encoded = java.util.Base64.getEncoder().encodeToString(pair.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        req.headers.put("Authorization", "Basic " + encoded);
+                    } else if ("apiKey".equals(s.getKind())) {
+                        java.lang.String v = java.lang.String.valueOf(cred);
+                        if ("query".equals(s.getLocation())) req.query.add(new java.lang.String[] { s.getWireName(), v });
+                        else if ("cookie".equals(s.getLocation())) req.cookies.put(s.getWireName(), v);
+                        else req.headers.put(s.getWireName(), v);
+                    }
+                }
+            }
+            return;
+        }
+    }
+
+    public HttpResponseData execute(
+        java.lang.String routeLabel,
+        java.util.function.Supplier<HttpRequestData> requestFactory,
+        <%= rt %>.AuthScheme[] schemes,
+        java.lang.String[][] alternatives,
+        boolean sendAuth
+    ) {
+        boolean retriedAuth = false;
+        int attempt = 0;
+        while (true) {
+            HttpRequestData req = requestFactory.get();
+            for (java.util.Map.Entry<java.lang.String, java.lang.String> e : defaultHeaders.entrySet()) {
+                if (<%= rt %>.ApiHttp.getHeaderIgnoreCase(req.headers, e.getKey()) == null) {
+                    req.headers.put(e.getKey(), e.getValue());
+                }
+            }
+            if (sendAuth) applyAuth(req, schemes, alternatives);
+<% if (otel) { %>
+            io.opentelemetry.api.trace.Tracer tracer = openTelemetry.getTracer("tspgen-java");
+            io.opentelemetry.api.trace.Span span = tracer.spanBuilder(req.method + " " + routeLabel)
+                .setSpanKind(io.opentelemetry.api.trace.SpanKind.CLIENT)
+                .setAttribute("http.request.method", req.method)
+                .setAttribute("url.full", req.fullUrl())
+                .startSpan();
+            try (io.opentelemetry.context.Scope scope = span.makeCurrent()) {
+                openTelemetry.getPropagators().getTextMapPropagator().inject(
+                    io.opentelemetry.context.Context.current(),
+                    req.headers,
+                    (carrier, key, value) -> { if (carrier != null) carrier.put(key, value); }
+                );
+<% } %>
+            try {
+                HttpResponseData resp = transport.send(req);
+<% if (otel) { %>
+                span.setAttribute("http.response.status_code", (long) resp.status);
+                if (resp.status >= 500) span.setStatus(io.opentelemetry.api.trace.StatusCode.ERROR);
+<% } %>
+                if (resp.status == 401 && sendAuth && !retriedAuth && onUnauthorized != null && req.bodyChunks == null) {
+                    resp.close();
+                    if (onUnauthorized.getAsBoolean()) {
+                        retriedAuth = true;
+                        continue;
+                    }
+                }
+<% if (retry) { %>
+                if (retryPolicy != null && req.bodyChunks == null && attempt < retryPolicy.getMaxRetries()
+                    && retryPolicy.allowsMethod(req.method) && retryPolicy.getStatuses().contains(resp.status)) {
+                    long delayMs = retryPolicy.computeDelayMillis(attempt, resp.header("Retry-After"));
+                    if (delayMs >= 0) {
+                        resp.close();
+                        attempt++;
+                        sleepQuietly(delayMs);
+                        continue;
+                    }
+                }
+<% } %>
+                return resp;
+            } catch (java.lang.Exception e) {
+<% if (otel) { %>
+                span.recordException(e);
+                span.setStatus(io.opentelemetry.api.trace.StatusCode.ERROR);
+<% } %>
+<% if (retry) { %>
+                if (retryPolicy != null && req.bodyChunks == null && attempt < retryPolicy.getMaxRetries()
+                    && retryPolicy.allowsMethod(req.method)) {
+                    long delayMs = retryPolicy.computeDelayMillis(attempt, null);
+                    if (delayMs >= 0) {
+                        attempt++;
+                        sleepQuietly(delayMs);
+                        continue;
+                    }
+                }
+<% } %>
+                if (e instanceof java.lang.RuntimeException) throw (java.lang.RuntimeException) e;
+                throw new java.lang.RuntimeException("HTTP request failed: " + e.getMessage(), e);
+            }
+<% if (otel) { %>
+            } finally {
+                span.end();
+            }
+<% } %>
+        }
+    }
+
+    public <T> <%= rt %>.ApiStream<<%= rt %>.SseEvent<T>> openSseStream(
+        java.lang.String routeLabel,
+        java.util.function.Supplier<HttpRequestData> baseFactory,
+        <%= rt %>.AuthScheme[] schemes,
+        java.lang.String[][] alternatives,
+        <%= rt %>.ApiHttp.SseDecoder<T> decoder,
+        java.util.Set<java.lang.String> terminalEvents,
+        java.util.function.Consumer<HttpResponseData> errorChecker
+    ) {
+        final <%= rt %>.SseReconnect cfg = this.sseReconnect;
+        java.util.function.Function<java.lang.String, HttpResponseData> connect = lastId -> {
+            HttpResponseData resp = execute(routeLabel, () -> {
+                HttpRequestData r = baseFactory.get();
+                r.streamResponse = true;
+                if (lastId != null) r.headers.put("Last-Event-ID", lastId);
+                return r;
+            }, schemes, alternatives, true);
+            errorChecker.accept(resp);
+            return resp;
+        };
+
+        HttpResponseData firstResp = connect.apply(null);
+        if (cfg == null || cfg.getMaxAttempts() <= 0) {
+            <%= rt %>.ApiStream<<%= rt %>.SseEvent<T>> inner = <%= rt %>.ApiHttp.readSseStream(firstResp.bodyStream, decoder, terminalEvents);
+            return new <%= rt %>.ApiStream<>(inner.iterator(), () -> { inner.close(); firstResp.close(); });
+        }
+
+        java.lang.String method = baseFactory.get().method;
+        boolean canReconnect = cfg.isAllowUnsafeMethods() || "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method);
+        if (!canReconnect) {
+            <%= rt %>.ApiStream<<%= rt %>.SseEvent<T>> inner = <%= rt %>.ApiHttp.readSseStream(firstResp.bodyStream, decoder, terminalEvents);
+            return new <%= rt %>.ApiStream<>(inner.iterator(), () -> { inner.close(); firstResp.close(); });
+        }
+
+        final HttpResponseData[] currentResp = new HttpResponseData[] { firstResp };
+        final <%= rt %>.ApiStream<<%= rt %>.SseEvent<T>>[] currentStream = new <%= rt %>.ApiStream[] {
+            <%= rt %>.ApiHttp.readSseStream(firstResp.bodyStream, decoder, terminalEvents)
+        };
+        final java.util.Iterator<<%= rt %>.SseEvent<T>>[] currentIt = new java.util.Iterator[] { currentStream[0].iterator() };
+        final java.lang.String[] lastId = new java.lang.String[] { null };
+        final long[] retryMs = new long[] { cfg.getDelay().toMillis() };
+        final int[] attempts = new int[] { 0 };
+        final boolean[] terminalSeen = new boolean[] { false };
+
+        java.util.Iterator<<%= rt %>.SseEvent<T>> reconnecting = new java.util.Iterator<<%= rt %>.SseEvent<T>>() {
+            private <%= rt %>.SseEvent<T> buffered;
+
+            private void fill() {
+                while (buffered == null && !terminalSeen[0]) {
+                    try {
+                        if (currentIt[0].hasNext()) {
+                            <%= rt %>.SseEvent<T> ev = currentIt[0].next();
+                            if (ev.getId() != null) lastId[0] = ev.getId();
+                            if (ev.getRetry() != null) retryMs[0] = ev.getRetry();
+                            if (terminalEvents != null && terminalEvents.contains(ev.getEvent())) terminalSeen[0] = true;
+                            buffered = ev;
+                            return;
+                        }
+                    } catch (java.lang.RuntimeException ignored) {
+                        // Fall through to reconnect
+                    }
+                    if (terminalSeen[0] || attempts[0] >= cfg.getMaxAttempts()) return;
+                    try { currentStream[0].close(); } catch (java.lang.Exception ignored) {}
+                    currentResp[0].close();
+                    attempts[0]++;
+                    sleepQuietly(retryMs[0]);
+                    currentResp[0] = connect.apply(lastId[0]);
+                    currentStream[0] = <%= rt %>.ApiHttp.readSseStream(currentResp[0].bodyStream, decoder, terminalEvents);
+                    currentIt[0] = currentStream[0].iterator();
+                }
+            }
+
+            @java.lang.Override public boolean hasNext() { fill(); return buffered != null; }
+            @java.lang.Override public <%= rt %>.SseEvent<T> next() {
+                fill();
+                if (buffered == null) throw new java.util.NoSuchElementException();
+                <%= rt %>.SseEvent<T> ev = buffered;
+                buffered = null;
+                return ev;
+            }
+        };
+        return new <%= rt %>.ApiStream<>(reconnecting, () -> {
+            try { currentStream[0].close(); } catch (java.lang.Exception ignored) {}
+            currentResp[0].close();
+        });
+    }
+
+    private static void sleepQuietly(long ms) {
+        if (ms <= 0) return;
+        try { java.lang.Thread.sleep(ms); } catch (java.lang.InterruptedException ie) { java.lang.Thread.currentThread().interrupt(); }
+    }
+}

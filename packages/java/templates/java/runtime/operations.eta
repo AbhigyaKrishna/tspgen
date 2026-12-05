@@ -1,0 +1,12 @@
+/** Shared service authentication scheme metadata used by generated Java clients and servers. */
+public final class Operations {
+    private Operations() {}
+<% for (const service of it.ir.services) { %>
+
+    public static final AuthScheme[] <%= service.authTable %> = new AuthScheme[] {
+<% for (let i = 0; i < service.auth.length; i++) { const a = service.auth[i]; %>
+        new AuthScheme(<%~ it.h.j.str(a.id) %>, <%~ it.h.j.str(a.attr) %>, <%~ it.h.j.str(a.kind) %>, <%~ it.h.j.str(a.location) %>, <%~ it.h.j.str(a.wireName) %>)<%= i + 1 < service.auth.length ? "," : "" %>
+<% } %>
+    };
+<% } %>
+}

@@ -1,0 +1,90 @@
+/** OkHttp ({@link okhttp3.OkHttpClient}) transport implementation. */
+final class OkHttpTransport implements ClientBase.Transport {
+    private final okhttp3.OkHttpClient http;
+    private final boolean ownsClient;
+
+    OkHttpTransport(okhttp3.OkHttpClient http, java.time.Duration timeout) {
+        if (http != null) {
+            this.http = http;
+            this.ownsClient = false;
+        } else {
+            okhttp3.OkHttpClient.Builder b = new okhttp3.OkHttpClient.Builder();
+            if (timeout != null) {
+                b.connectTimeout(timeout).readTimeout(timeout).writeTimeout(timeout);
+            }
+            this.http = b.build();
+            this.ownsClient = true;
+        }
+    }
+
+    @java.lang.Override
+    public ClientBase.HttpResponseData send(ClientBase.HttpRequestData req) throws java.lang.Exception {
+        okhttp3.Request.Builder rb = new okhttp3.Request.Builder().url(req.fullUrl());
+        for (java.util.Map.Entry<java.lang.String, java.lang.String> e : req.effectiveHeaders().entrySet()) {
+            rb.header(e.getKey(), e.getValue());
+        }
+        okhttp3.MediaType mt = req.contentType != null ? okhttp3.MediaType.parse(req.contentType) : null;
+        okhttp3.RequestBody body = null;
+        if (req.bodyChunks != null) {
+            final java.lang.Iterable<byte[]> chunks = req.bodyChunks;
+            body = new okhttp3.RequestBody() {
+                @java.lang.Override public okhttp3.MediaType contentType() { return mt; }
+                @java.lang.Override public void writeTo(okio.BufferedSink sink) throws java.io.IOException {
+                    for (byte[] chunk : chunks) {
+                        if (chunk != null && chunk.length > 0) {
+                            sink.write(chunk);
+                            sink.flush();
+                        }
+                    }
+                }
+            };
+        } else if (req.bodyBytes != null) {
+            body = okhttp3.RequestBody.create(req.bodyBytes, mt);
+        } else if ("POST".equals(req.method) || "PUT".equals(req.method) || "PATCH".equals(req.method)) {
+            body = okhttp3.RequestBody.create(new byte[0], mt);
+        }
+        rb.method(req.method, body);
+
+        okhttp3.Response resp = http.newCall(rb.build()).execute();
+        java.util.Map<java.lang.String, java.lang.String> headers = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < resp.headers().size(); i++) {
+            java.lang.String name = resp.headers().name(i);
+            java.lang.String val = resp.headers().value(i);
+            headers.merge(name, val, (a, b) -> a + ", " + b);
+        }
+        okhttp3.ResponseBody respBody = resp.body();
+        if (req.streamResponse) {
+            java.io.InputStream in = respBody != null ? respBody.byteStream() : new java.io.ByteArrayInputStream(new byte[0]);
+            return new ClientBase.HttpResponseData(resp.code(), headers, null, in, resp);
+        } else {
+            try {
+                byte[] bytes = respBody != null ? respBody.bytes() : new byte[0];
+                return new ClientBase.HttpResponseData(resp.code(), headers, bytes, null, null);
+            } finally {
+                resp.close();
+            }
+        }
+    }
+
+    okhttp3.WebSocket openWebSocket(
+        java.lang.String wsUrl,
+        java.util.Map<java.lang.String, java.lang.String> headers,
+        okhttp3.WebSocketListener listener
+    ) {
+        okhttp3.Request.Builder rb = new okhttp3.Request.Builder().url(wsUrl);
+        if (headers != null) {
+            for (java.util.Map.Entry<java.lang.String, java.lang.String> e : headers.entrySet()) {
+                rb.header(e.getKey(), e.getValue());
+            }
+        }
+        return http.newWebSocket(rb.build(), listener);
+    }
+
+    @java.lang.Override
+    public void close() {
+        if (ownsClient) {
+            http.dispatcher().executorService().shutdown();
+            http.connectionPool().evictAll();
+        }
+    }
+}

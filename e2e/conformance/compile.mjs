@@ -97,9 +97,24 @@ async function kotlin(out) {
   return { count: "all files", failures: result.ok ? [] : [`kotlin\n${result.output.split("\n").filter((l) => !l.startsWith("w:")).join("\n").slice(0, 4000)}`] };
 }
 
+/** Reuses e2e/java's Gradle wrapper, versions and dependencies. */
+async function java(out, specs) {
+  const source = join(root, "../java");
+  const build = join(out, "java-build");
+  await mkdir(build, { recursive: true });
+  for (const name of ["gradle", "gradlew"]) if (existsSync(join(source, name))) await cp(join(source, name), join(build, name), { recursive: true });
+  const script = (await readFile(join(source, "build.gradle.kts"), "utf8"))
+    .replace(/java\.srcDirs\([\s\S]*?\)/, () => `java.srcDir(${JSON.stringify(join(out, "java"))})`);
+  await writeFile(join(build, "build.gradle.kts"), script);
+  await writeFile(join(build, "settings.gradle.kts"), 'rootProject.name = "conformance-java"\n');
+  await writeFile(join(build, "gradle.properties"), "org.gradle.jvmargs=-Xmx4g\n");
+  const result = await run(join(build, "gradlew"), ["compileJava", "--console=plain", "-q"], { cwd: build });
+  return { count: `${specs.length} specs`, failures: result.ok ? [] : [`java\n${result.output.slice(0, 6000)}`] };
+}
+
 export async function compileAll(out, specs) {
   let failed = 0;
-  for (const [name, compile] of Object.entries({ go, typescript, python, kotlin })) {
+  for (const [name, compile] of Object.entries({ go, typescript, python, kotlin, java })) {
     const { count, failures } = await compile(out, specs);
     failures.forEach((failure) => console.error(failure));
     failed += failures.length;

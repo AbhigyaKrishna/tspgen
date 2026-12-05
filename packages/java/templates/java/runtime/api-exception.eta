@@ -1,0 +1,44 @@
+/** HTTP error thrown by generated clients and caught/serialized by generated servers. */
+public class ApiException extends java.lang.RuntimeException {
+    private final int status;
+    private final java.lang.Object body;
+    private final java.util.Map<java.lang.String, java.lang.String> headers;
+
+    public ApiException(int status, java.lang.Object body) {
+        this(status, body, java.util.Collections.emptyMap());
+    }
+
+    public ApiException(int status, java.lang.Object body, java.util.Map<java.lang.String, java.lang.String> headers) {
+        super("HTTP " + status + (body != null ? ": " + body : ""));
+        this.status = status;
+        this.body = body;
+        this.headers = headers != null
+            ? java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(headers))
+            : java.util.Collections.emptyMap();
+    }
+
+    public int getStatus() {
+        return status;
+    }
+
+    public java.lang.Object getBody() {
+        return body;
+    }
+
+    public <T> T getBody(java.lang.Class<T> type) {
+        return type.isInstance(body) ? type.cast(body) : null;
+    }
+
+    public java.util.Map<java.lang.String, java.lang.String> getHeaders() {
+        return headers;
+    }
+
+    /** Case-insensitive header lookup. */
+    public java.lang.String getHeader(java.lang.String name) {
+        if (name == null) return null;
+        for (java.util.Map.Entry<java.lang.String, java.lang.String> e : headers.entrySet()) {
+            if (name.equalsIgnoreCase(e.getKey())) return e.getValue();
+        }
+        return null;
+    }
+}

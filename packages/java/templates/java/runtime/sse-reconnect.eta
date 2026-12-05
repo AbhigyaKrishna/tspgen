@@ -1,0 +1,24 @@
+/** Opt-in SSE reconnection settings for GET event streams using {@code Last-Event-ID} and {@code retry:}. */
+public final class SseReconnect {
+    private final int maxAttempts;
+    private final java.time.Duration delay;
+    private final boolean allowUnsafeMethods;
+
+    public SseReconnect(int maxAttempts, java.time.Duration delay, boolean allowUnsafeMethods) {
+        this.maxAttempts = java.lang.Math.max(0, maxAttempts);
+        this.delay = delay != null ? delay : java.time.Duration.ofSeconds(1);
+        this.allowUnsafeMethods = allowUnsafeMethods;
+    }
+
+    public SseReconnect(int maxAttempts, java.time.Duration delay) {
+        this(maxAttempts, delay, false);
+    }
+
+    public SseReconnect() {
+        this(5, java.time.Duration.ofSeconds(1), false);
+    }
+
+    public int getMaxAttempts() { return maxAttempts; }
+    public java.time.Duration getDelay() { return delay; }
+    public boolean isAllowUnsafeMethods() { return allowUnsafeMethods; }
+}

@@ -1,0 +1,213 @@
+/**
+ * Google Gson JSON runtime and codec registry for generated models.
+ * Call {@link #gson()} to obtain a {@code Gson} instance configured with all generated codecs.
+ */
+public final class ModelJson {
+    private static final class GsonHolder {
+        static final com.google.gson.Gson INSTANCE = buildGson();
+    }
+
+    private ModelJson() {}
+
+    public static com.google.gson.Gson gson() {
+        return GsonHolder.INSTANCE;
+    }
+
+    public static JVal parse(java.lang.String json) {
+        if (json == null) throw new ModelCheckException("JSON input is null");
+        try (com.google.gson.stream.JsonReader r = new com.google.gson.stream.JsonReader(new java.io.StringReader(json))) {
+            r.setLenient(false);
+            JVal val = readVal(r);
+            if (r.peek() != com.google.gson.stream.JsonToken.END_DOCUMENT) {
+                throw new ModelCheckException("Trailing tokens in JSON input");
+            }
+            return val;
+        } catch (ModelCheckException e) {
+            throw e;
+        } catch (java.lang.Exception e) {
+            throw new ModelCheckException("Malformed JSON: " + e.getMessage(), e);
+        }
+    }
+
+    public static java.lang.String stringify(JVal val) {
+        try {
+            java.io.StringWriter sw = new java.io.StringWriter();
+            try (com.google.gson.stream.JsonWriter w = new com.google.gson.stream.JsonWriter(sw)) {
+                w.setSerializeNulls(true);
+                writeVal(w, val);
+            }
+            return sw.toString();
+        } catch (java.lang.Exception e) {
+            throw new java.lang.RuntimeException("Failed to serialize JSON", e);
+        }
+    }
+
+    private static JVal readVal(com.google.gson.stream.JsonReader r) throws java.io.IOException {
+        switch (r.peek()) {
+            case NULL: r.nextNull(); return JVal.ofNull();
+            case BOOLEAN: return JVal.of(r.nextBoolean());
+            case STRING: return JVal.of(r.nextString());
+            case NUMBER: return JVal.ofNum(r.nextString());
+            case BEGIN_ARRAY: {
+                java.util.List<JVal> items = new java.util.ArrayList<>();
+                r.beginArray();
+                while (r.hasNext()) items.add(readVal(r));
+                r.endArray();
+                return JVal.ofArr(items);
+            }
+            case BEGIN_OBJECT: {
+                java.util.Map<java.lang.String, JVal> map = new java.util.LinkedHashMap<>();
+                r.beginObject();
+                while (r.hasNext()) map.put(r.nextName(), readVal(r));
+                r.endObject();
+                return JVal.ofObj(map);
+            }
+            default:
+                throw new ModelCheckException("Unexpected JSON token: " + r.peek());
+        }
+    }
+
+    private static void writeVal(com.google.gson.stream.JsonWriter w, JVal val) throws java.io.IOException {
+        if (val == null || val.isNull()) { w.nullValue(); return; }
+        switch (val.kind()) {
+            case BOOL: w.value(val.asBool()); break;
+            case NUM: w.jsonValue(val.asNumText()); break;
+            case STR: w.value(val.asStr()); break;
+            case ARR:
+                w.beginArray();
+                for (JVal item : val.asArr()) writeVal(w, item);
+                w.endArray();
+                break;
+            case OBJ:
+                w.beginObject();
+                for (java.util.Map.Entry<java.lang.String, JVal> e : val.asObj().entrySet()) {
+                    w.name(e.getKey());
+                    writeVal(w, e.getValue());
+                }
+                w.endObject();
+                break;
+            default:
+                w.nullValue();
+        }
+    }
+
+    public static <T> ModelCodec<T> opaque(java.lang.Class<T> type) {
+        return new ModelCodec<T>() {
+            @java.lang.Override public JVal encode(T value) {
+                if (value == null) return JVal.ofNull();
+                return parse(gson().toJson(value));
+            }
+            @java.lang.Override public T decode(JVal node) {
+                if (node.isNull()) return null;
+                return gson().fromJson(stringify(node), type);
+            }
+        };
+    }
+
+    private static <T> com.google.gson.TypeAdapter<T> adapter(ModelCodec<T> codec) {
+        return new com.google.gson.TypeAdapter<T>() {
+            @java.lang.Override public void write(com.google.gson.stream.JsonWriter out, T value) throws java.io.IOException {
+                writeVal(out, value == null ? JVal.ofNull() : codec.encode(value));
+            }
+            @java.lang.Override public T read(com.google.gson.stream.JsonReader in) throws java.io.IOException {
+                JVal v = readVal(in);
+                return v.isNull() ? null : codec.decode(v);
+            }
+        };
+    }
+
+    private static com.google.gson.Gson buildGson() {
+        com.google.gson.GsonBuilder b = new com.google.gson.GsonBuilder().disableHtmlEscaping();
+        b.registerTypeAdapter(java.time.Instant.class, adapter(INSTANT));
+        b.registerTypeAdapter(java.time.OffsetDateTime.class, adapter(OFFSET_DATE_TIME));
+        b.registerTypeAdapter(java.time.LocalDate.class, adapter(LOCAL_DATE));
+        b.registerTypeAdapter(java.time.LocalTime.class, adapter(LOCAL_TIME));
+        b.registerTypeAdapter(java.time.Duration.class, adapter(DURATION));
+        b.registerTypeAdapter(java.util.UUID.class, adapter(UUID_CODEC));
+        b.registerTypeAdapter(ApiFile.class, adapter(API_FILE));
+<% for (const e of it.ir.enums) { %>
+        b.registerTypeAdapter(<%= e.fqn %>.class, adapter(<%= e.fqn %>.CODEC));
+<% } %>
+<% for (const e of it.ir.openEnums) { %>
+        b.registerTypeAdapter(<%= e.fqn %>.class, adapter(<%= e.fqn %>.CODEC));
+<% } %>
+<% for (const i of it.ir.interfaces) { %>
+        b.registerTypeHierarchyAdapter(<%= i.fqn %>.class, adapter(<%= i.fqn %>.CODEC));
+<% } %>
+<% for (const c of it.ir.classes) { if (c.typeParameters.length === 0) { %>
+        b.registerTypeAdapter(<%= c.fqn %>.class, adapter(<%= c.fqn %>.CODEC));
+<% } } %>
+<% for (const u of it.ir.unions) { %>
+        b.registerTypeHierarchyAdapter(<%= u.fqn %>.class, adapter(<%= u.fqn %>.CODEC));
+<% } %>
+<% for (const t of it.ir.tuples) { %>
+        b.registerTypeAdapter(<%= t.fqn %>.class, adapter(<%= t.fqn %>.CODEC));
+<% } %>
+<% const generics = it.ir.classes.filter((c) => c.typeParameters.length > 0); if (generics.length > 0) { %>
+        b.registerTypeAdapterFactory(new com.google.gson.TypeAdapterFactory() {
+            @java.lang.Override
+            @java.lang.SuppressWarnings("unchecked")
+            public <T> com.google.gson.TypeAdapter<T> create(com.google.gson.Gson gson, com.google.gson.reflect.TypeToken<T> type) {
+                ModelCodec<java.lang.Object> c = genericCodecFor(type.getRawType(), type.getType());
+                return c != null ? (com.google.gson.TypeAdapter<T>) adapter(c) : null;
+            }
+        });
+<% } %>
+        return b.create();
+    }
+<% if (generics.length > 0) { %>
+
+    @java.lang.SuppressWarnings("unchecked")
+    private static ModelCodec<java.lang.Object> genericCodecFor(java.lang.Class<?> raw, java.lang.reflect.Type fullType) {
+        java.lang.reflect.Type[] args = (fullType instanceof java.lang.reflect.ParameterizedType)
+            ? ((java.lang.reflect.ParameterizedType) fullType).getActualTypeArguments()
+            : new java.lang.reflect.Type[0];
+<% for (const gc of generics) { %>
+        if (raw == <%= gc.fqn %>.class) {
+            return (ModelCodec<java.lang.Object>) (ModelCodec<?>) <%= gc.fqn %>.codec(<%= gc.typeParameters.map((_, idx) => `codecForReflectType(args.length > ${idx} ? args[${idx}] : java.lang.Object.class)`).join(", ") %>);
+        }
+<% } %>
+        return null;
+    }
+
+    @java.lang.SuppressWarnings("unchecked")
+    private static ModelCodec<java.lang.Object> codecForReflectType(java.lang.reflect.Type type) {
+        if (type == null || type == java.lang.Object.class) return ANY;
+        java.lang.Class<?> raw = type instanceof java.lang.Class<?> ? (java.lang.Class<?>) type
+            : type instanceof java.lang.reflect.ParameterizedType ? (java.lang.Class<?>) ((java.lang.reflect.ParameterizedType) type).getRawType()
+            : java.lang.Object.class;
+        if (raw == java.lang.String.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) STRING;
+        if (raw == java.lang.Boolean.class || raw == boolean.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) BOOLEAN;
+        if (raw == java.lang.Integer.class || raw == int.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) INT32;
+        if (raw == java.lang.Long.class || raw == long.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) INT64;
+        if (raw == java.lang.Double.class || raw == double.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) FLOAT64;
+        if (raw == java.lang.Float.class || raw == float.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) FLOAT32;
+        if (raw == java.math.BigInteger.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) BIG_INTEGER;
+        if (raw == java.math.BigDecimal.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) BIG_DECIMAL;
+        if (raw == java.time.Instant.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) INSTANT;
+        if (raw == java.time.OffsetDateTime.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) OFFSET_DATE_TIME;
+        if (raw == java.time.LocalDate.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) LOCAL_DATE;
+        if (raw == java.time.LocalTime.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) LOCAL_TIME;
+        if (raw == java.time.Duration.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) DURATION;
+        if (raw == java.util.UUID.class) return (ModelCodec<java.lang.Object>) (ModelCodec<?>) UUID_CODEC;
+        if (java.util.List.class.isAssignableFrom(raw) && type instanceof java.lang.reflect.ParameterizedType) {
+            java.lang.reflect.Type[] a = ((java.lang.reflect.ParameterizedType) type).getActualTypeArguments();
+            return (ModelCodec<java.lang.Object>) (ModelCodec<?>) listOf(codecForReflectType(a.length > 0 ? a[0] : java.lang.Object.class));
+        }
+        if (java.util.Map.class.isAssignableFrom(raw) && type instanceof java.lang.reflect.ParameterizedType) {
+            java.lang.reflect.Type[] a = ((java.lang.reflect.ParameterizedType) type).getActualTypeArguments();
+            return (ModelCodec<java.lang.Object>) (ModelCodec<?>) mapOf(codecForReflectType(a.length > 1 ? a[1] : java.lang.Object.class));
+        }
+        ModelCodec<java.lang.Object> gc = genericCodecFor(raw, type);
+        if (gc != null) return gc;
+        try {
+            java.lang.reflect.Field f = raw.getField("CODEC");
+            return (ModelCodec<java.lang.Object>) f.get(null);
+        } catch (java.lang.Exception ignored) {
+            return (ModelCodec<java.lang.Object>) opaque(raw);
+        }
+    }
+<% } %>
+
+<%~ include("java/runtime/model-json-shared", it) %>
+}

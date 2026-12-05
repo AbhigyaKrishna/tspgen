@@ -64,6 +64,11 @@ export async function optionsReference() {
   const pythonClient = (await load("python-httpx-client")).default;
   const pythonFastapi = (await load("python-fastapi-server")).default;
   const pythonDjango = (await load("python-django-server")).default;
+  const java = await load("java");
+  const javaHttpClient = (await load("java-httpclient")).default;
+  const javaOkHttp = (await load("java-okhttp-client")).default;
+  const javaSpring = (await load("java-spring-server")).default;
+  const javaJaxRs = (await load("java-jaxrs-server")).default;
   const language = (lib, features, moved) => [
     ...optionRows(
       lib.emitter.options,
@@ -87,6 +92,11 @@ export async function optionsReference() {
     table("`@abhigyakrishna/tspgen-python-httpx-client` (target)", target(pythonClient)),
     table("`@abhigyakrishna/tspgen-python-fastapi-server` (target)", target(pythonFastapi)),
     table("`@abhigyakrishna/tspgen-python-django-server` (target)", target(pythonDjango)),
+    table("`@abhigyakrishna/tspgen-java`", language(java.$lib, java.javaFeatures, {})),
+    table("`@abhigyakrishna/tspgen-java-httpclient` (target)", target(javaHttpClient)),
+    table("`@abhigyakrishna/tspgen-java-okhttp-client` (target)", target(javaOkHttp)),
+    table("`@abhigyakrishna/tspgen-java-spring-server` (target)", target(javaSpring)),
+    table("`@abhigyakrishna/tspgen-java-jaxrs-server` (target)", target(javaJaxRs)),
   ].join("\n");
 }
 

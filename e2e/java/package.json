@@ -1,0 +1,24 @@
+{
+  "name": "tspgen-e2e-java",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "tsp compile ../spec/features.tsp --config config/features.yaml && tsp compile ../spec/features.tsp --config config/features-gson.yaml && tsp compile ../spec/petstore.tsp --config config/petstore.yaml && tsp compile ../spec/paging.tsp --config config/paging.yaml && tsp compile ../spec/pet-feed.tsp --config config/feed.yaml && tsp compile ../spec/raw-streams.tsp --config config/raw.yaml && tsp compile ../spec/upload-edges.tsp --config config/uploads.yaml && tsp compile ../spec/paths.tsp --config config/paths.yaml && tsp compile ../spec/secure.tsp --config config/secure.yaml && tsp compile ../spec/versioned.tsp --config config/versioned.yaml && tsp compile ../spec/websocket.tsp --config config/websocket.yaml && tsp compile ../spec/date-mapping.tsp --config config/mapping.yaml && tsp compile ../spec/errors.tsp --config config/errors.yaml && tsp compile ../spec/big-numbers.tsp --config config/bignumbers.yaml && tsp compile ../spec/lifecycle.tsp --config config/lifecycle.yaml && tsp compile ../spec/contracts.tsp --config config/contracts.yaml && tsp compile ../spec/libraries.tsp --config config/libraries.yaml",
+    "test": "pnpm generate && ./gradlew test --console=plain"
+  },
+  "dependencies": {
+    "@abhigyakrishna/tspgen-core": "workspace:*",
+    "@abhigyakrishna/tspgen-java": "workspace:*",
+    "@abhigyakrishna/tspgen-java-httpclient": "workspace:*",
+    "@abhigyakrishna/tspgen-java-jaxrs-server": "workspace:*",
+    "@abhigyakrishna/tspgen-java-okhttp-client": "workspace:*",
+    "@abhigyakrishna/tspgen-java-spring-server": "workspace:*",
+    "@typespec/compiler": "1.16.0",
+    "@typespec/events": "0.86.0",
+    "@typespec/http": "1.16.0",
+    "@typespec/sse": "0.86.0",
+    "@typespec/streams": "0.86.0",
+    "@typespec/versioning": "0.86.0",
+    "tspgen-e2e-spec": "workspace:*"
+  }
+}

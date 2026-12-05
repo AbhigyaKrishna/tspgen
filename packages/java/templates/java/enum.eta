@@ -1,0 +1,172 @@
+<%
+const e = it.item;
+const rt = it.ir.runtimePackage;
+const doc = it.h.j.javadoc(e.docs, e.deprecated);
+%><% if (doc) { %><%~ doc %>
+<% } %><% if (e.deprecated !== undefined) { %>@java.lang.Deprecated
+<% } %><% for (const ann of e.annotations) { %><%~ ann %>
+<% } %><% if (!e.unknown) { %>public enum <%= e.name %> {
+<% for (let i = 0; i < e.members.length; i++) { const m = e.members[i]; const mdoc = it.h.j.javadoc(m.docs, m.deprecated, "    "); %>
+<% if (mdoc) { %><%~ mdoc %>
+<% } %><% if (m.deprecated !== undefined) { %>    @java.lang.Deprecated
+<% } %>    <%= m.name %>(<%~ m.javaValue %>, <%~ it.h.j.str(m.valueKind) %>)<%= i + 1 < e.members.length ? "," : ";" %>
+<% } %>
+
+    private final <%= e.valueType %> value;
+    private final java.lang.String wireKind;
+
+    <%= e.name %>(<%= e.valueType %> value, java.lang.String wireKind) {
+        this.value = value;
+        this.wireKind = wireKind;
+    }
+
+    public <%= e.valueType %> getValue() {
+        return value;
+    }
+
+    public static <%= e.name %> fromValue(<%= e.valueType %> value) {
+        for (<%= e.name %> m : values()) {
+            if (java.util.Objects.equals(m.value, value)) return m;
+<% if (e.kind === "double" || e.kind === "mixed") { %>
+            if (m.value instanceof java.lang.Number && value instanceof java.lang.Number
+                && java.lang.Double.compare(((java.lang.Number) m.value).doubleValue(), ((java.lang.Number) value).doubleValue()) == 0) {
+                return m;
+            }
+<% } %>
+        }
+        throw new <%= rt %>.ModelCheckException("Unknown <%= e.name %> value: " + value);
+    }
+
+    public static final <%= rt %>.ModelCodec<<%= e.name %>> CODEC = new <%= rt %>.ModelCodec<<%= e.name %>>() {
+        @java.lang.Override
+        public <%= rt %>.JVal encode(<%= e.name %> v) {
+            if (v == null) return <%= rt %>.JVal.ofNull();
+            if ("string".equals(v.wireKind)) return <%= rt %>.JVal.of(java.lang.String.valueOf(v.value));
+            return <%= rt %>.JVal.ofNum(java.lang.String.valueOf(v.value));
+        }
+
+        @java.lang.Override
+        public <%= e.name %> decode(<%= rt %>.JVal n) {
+<% if (e.kind === "string") { %>
+            return fromValue(n.asStr());
+<% } else if (e.kind === "int") { %>
+            java.lang.Long parsed = <%= rt %>.ModelJson.INT64.decode(n);
+            return fromValue(parsed);
+<% } else if (e.kind === "bigint") { %>
+            java.math.BigInteger parsed = <%= rt %>.ModelJson.BIG_INTEGER.decode(n);
+            return fromValue(parsed);
+<% } else if (e.kind === "double") { %>
+            java.lang.Double parsed = <%= rt %>.ModelJson.FLOAT64.decode(n);
+            return fromValue(parsed);
+<% } else { %>
+            if (n.isStr()) {
+                java.lang.String s = n.asStr();
+                for (<%= e.name %> m : values()) {
+                    if ("string".equals(m.wireKind) && s.equals(m.value)) return m;
+                }
+                throw new <%= rt %>.ModelCheckException("Unknown <%= e.name %> string value: " + s);
+            }
+            if (n.isNum()) {
+                java.math.BigDecimal bd = new java.math.BigDecimal(n.asNumText());
+                for (<%= e.name %> m : values()) {
+                    if (!"string".equals(m.wireKind) && bd.compareTo(new java.math.BigDecimal(m.value.toString())) == 0) return m;
+                }
+                throw new <%= rt %>.ModelCheckException("Unknown <%= e.name %> numeric value: " + n.asNumText());
+            }
+            throw new <%= rt %>.ModelCheckException("Expected string or number for <%= e.name %>, got " + n.kind());
+<% } %>
+        }
+    };
+}
+<% } else { %>public final class <%= e.name %> {
+<% for (const m of e.members) { const mdoc = it.h.j.javadoc(m.docs, m.deprecated, "    "); %>
+<% if (mdoc) { %><%~ mdoc %>
+<% } %><% if (m.deprecated !== undefined) { %>    @java.lang.Deprecated
+<% } %>    public static final <%= e.name %> <%= m.name %> = new <%= e.name %>(<%~ m.javaValue %>, <%~ it.h.j.str(m.valueKind) %>, false);
+<% } %>
+
+    private static final <%= e.name %>[] KNOWN = new <%= e.name %>[] { <%= e.members.map((m) => m.name).join(", ") %> };
+
+    private final <%= e.valueType %> value;
+    private final java.lang.String wireKind;
+    private final boolean unknown;
+
+    private <%= e.name %>(<%= e.valueType %> value, java.lang.String wireKind, boolean unknown) {
+        this.value = value;
+        this.wireKind = wireKind;
+        this.unknown = unknown;
+    }
+
+    public static <%= e.name %>[] values() {
+        return KNOWN.clone();
+    }
+
+    public <%= e.valueType %> getValue() {
+        return value;
+    }
+
+    public boolean isUnknown() {
+        return unknown;
+    }
+
+    public static <%= e.name %> fromValue(<%= e.valueType %> value) {
+        for (<%= e.name %> m : KNOWN) {
+            if (java.util.Objects.equals(m.value, value)) return m;
+        }
+        java.lang.String wk = value instanceof java.lang.String ? "string" : "double";
+        return new <%= e.name %>(value, wk, true);
+    }
+
+    public static final <%= rt %>.ModelCodec<<%= e.name %>> CODEC = new <%= rt %>.ModelCodec<<%= e.name %>>() {
+        @java.lang.Override
+        public <%= rt %>.JVal encode(<%= e.name %> v) {
+            if (v == null) return <%= rt %>.JVal.ofNull();
+            if ("string".equals(v.wireKind)) return <%= rt %>.JVal.of(java.lang.String.valueOf(v.value));
+            return <%= rt %>.JVal.ofNum(java.lang.String.valueOf(v.value));
+        }
+
+        @java.lang.Override
+        public <%= e.name %> decode(<%= rt %>.JVal n) {
+<% if (e.kind === "string") { %>
+            return fromValue(n.asStr());
+<% } else if (e.kind === "int") { %>
+            return fromValue(<%= rt %>.ModelJson.INT64.decode(n));
+<% } else if (e.kind === "bigint") { %>
+            return fromValue(<%= rt %>.ModelJson.BIG_INTEGER.decode(n));
+<% } else if (e.kind === "double") { %>
+            return fromValue(<%= rt %>.ModelJson.FLOAT64.decode(n));
+<% } else { %>
+            if (n.isStr()) {
+                java.lang.String s = n.asStr();
+                for (<%= e.name %> m : KNOWN) if ("string".equals(m.wireKind) && s.equals(m.value)) return m;
+                return new <%= e.name %>(s, "string", true);
+            }
+            if (n.isNum()) {
+                java.math.BigDecimal bd = new java.math.BigDecimal(n.asNumText());
+                for (<%= e.name %> m : KNOWN) if (!"string".equals(m.wireKind) && bd.compareTo(new java.math.BigDecimal(m.value.toString())) == 0) return m;
+                return new <%= e.name %>(bd, "double", true);
+            }
+            throw new <%= rt %>.ModelCheckException("Expected string or number for <%= e.name %>, got " + n.kind());
+<% } %>
+        }
+    };
+
+    @java.lang.Override
+    public boolean equals(java.lang.Object o) {
+        if (this == o) return true;
+        if (!(o instanceof <%= e.name %>)) return false;
+        <%= e.name %> that = (<%= e.name %>) o;
+        return java.util.Objects.equals(value, that.value) && java.util.Objects.equals(wireKind, that.wireKind);
+    }
+
+    @java.lang.Override
+    public int hashCode() {
+        return java.util.Objects.hash(value, wireKind);
+    }
+
+    @java.lang.Override
+    public java.lang.String toString() {
+        return java.lang.String.valueOf(value);
+    }
+}
+<% } %>

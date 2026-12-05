@@ -1,0 +1,33 @@
+/** Per-request metadata passed to generated server service methods. */
+public final class RequestContext {
+    private final java.lang.Object request;
+    private final java.util.Map<java.lang.String, java.lang.Object> principals;
+    private final java.lang.String lastEventId;
+    private final java.util.Map<java.lang.String, java.lang.String> headers;
+
+    public RequestContext(
+        java.lang.Object request,
+        java.util.Map<java.lang.String, java.lang.Object> principals,
+        java.lang.String lastEventId,
+        java.util.Map<java.lang.String, java.lang.String> headers
+    ) {
+        this.request = request;
+        this.principals = principals != null
+            ? java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(principals))
+            : java.util.Collections.emptyMap();
+        this.lastEventId = lastEventId;
+        this.headers = headers != null
+            ? java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(headers))
+            : java.util.Collections.emptyMap();
+    }
+
+    public RequestContext() {
+        this(null, java.util.Collections.emptyMap(), null, java.util.Collections.emptyMap());
+    }
+
+    public java.lang.Object getRequest() { return request; }
+    public java.util.Map<java.lang.String, java.lang.Object> getPrincipals() { return principals; }
+    public java.lang.Object getPrincipal(java.lang.String schemeAttr) { return principals.get(schemeAttr); }
+    public java.lang.String getLastEventId() { return lastEventId; }
+    public java.util.Map<java.lang.String, java.lang.String> getHeaders() { return headers; }
+}

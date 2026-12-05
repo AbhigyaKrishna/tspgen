@@ -1,0 +1,781 @@
+/** Shared HTTP wire utilities used by generated Java clients and servers. */
+public final class ApiHttp {
+    private ApiHttp() {}
+
+    // ---- Percent encoding & RFC 6570 path expansion ----
+
+    public static java.lang.String encodeSegment(java.lang.String s) {
+        if (s == null) return "";
+        byte[] bytes = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.lang.StringBuilder sb = new java.lang.StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            int c = b & 0xFF;
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                || c == '-' || c == '.' || c == '_' || c == '~') {
+                sb.append((char) c);
+            } else {
+                sb.append('%').append(hex(c >> 4)).append(hex(c & 0xF));
+            }
+        }
+        return sb.toString();
+    }
+
+    public static java.lang.String encodeReserved(java.lang.String s) {
+        if (s == null) return "";
+        byte[] bytes = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.lang.StringBuilder sb = new java.lang.StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            int c = b & 0xFF;
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                || ":/?#[]@!$&'()*+,;=-._~".indexOf(c) >= 0) {
+                sb.append((char) c);
+            } else {
+                sb.append('%').append(hex(c >> 4)).append(hex(c & 0xF));
+            }
+        }
+        return sb.toString();
+    }
+
+    public static java.lang.String encodeQueryKey(java.lang.String s) {
+        if (s == null) return "";
+        byte[] bytes = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.lang.StringBuilder sb = new java.lang.StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            int c = b & 0xFF;
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                || c == '-' || c == '.' || c == '_' || c == '~' || c == '[' || c == ']') {
+                sb.append((char) c);
+            } else {
+                sb.append('%').append(hex(c >> 4)).append(hex(c & 0xF));
+            }
+        }
+        return sb.toString();
+    }
+
+    public static java.lang.String decodeUrl(java.lang.String s) {
+        if (s == null) return "";
+        try {
+            return java.net.URLDecoder.decode(s.replace("+", "%2B"), "UTF-8");
+        } catch (java.lang.Exception e) {
+            return s;
+        }
+    }
+
+    private static char hex(int nibble) {
+        return "0123456789ABCDEF".charAt(nibble & 0xF);
+    }
+
+    /** Formats a single RFC 6570 path parameter (simple, +, #, /, ., ; with optional explode). */
+    public static java.lang.String expandPathParam(
+        java.lang.String operator,
+        java.lang.String wireName,
+        java.lang.String explodedKind,
+        boolean continued,
+        java.lang.Object value,
+        ModelCodec<java.lang.Object> codec
+    ) {
+        if (value == null) return "";
+        boolean allowReserved = "+".equals(operator) || "#".equals(operator);
+        java.util.function.Function<java.lang.String, java.lang.String> enc = allowReserved ? ApiHttp::encodeReserved : ApiHttp::encodeSegment;
+        java.lang.String op = operator != null ? operator : "";
+        java.lang.String prefix = continued ? "," : op.equals("/") ? "/" : op.equals(".") ? "." : op.equals(";") ? ";" : op.equals("#") ? "#" : "";
+
+        JVal jval = codec.encode(value);
+        if (jval.isArr()) {
+            java.util.List<JVal> items = jval.asArr();
+            if (items.isEmpty()) return "";
+            java.lang.String sep = explodedKind != null ? (op.equals("/") ? "/" : op.equals(".") ? "." : op.equals(";") ? ";" : ",") : ",";
+            java.lang.StringBuilder sb = new java.lang.StringBuilder();
+            sb.append(prefix);
+            for (int i = 0; i < items.size(); i++) {
+                if (i > 0) sb.append(sep);
+                if (op.equals(";") && (explodedKind != null || i == 0)) {
+                    sb.append(enc.apply(wireName)).append('=');
+                }
+                sb.append(enc.apply(jvalScalarText(items.get(i))));
+            }
+            return sb.toString();
+        }
+        if (jval.isObj()) {
+            java.util.Map<java.lang.String, JVal> obj = jval.asObj();
+            if (obj.isEmpty()) return "";
+            java.lang.String sep = explodedKind != null ? (op.equals("/") ? "/" : op.equals(".") ? "." : op.equals(";") ? ";" : ",") : ",";
+            java.lang.String kv = explodedKind != null ? "=" : ",";
+            java.lang.StringBuilder sb = new java.lang.StringBuilder();
+            sb.append(prefix);
+            if (op.equals(";") && explodedKind == null) {
+                sb.append(enc.apply(wireName)).append('=');
+            }
+            int idx = 0;
+            for (java.util.Map.Entry<java.lang.String, JVal> e : obj.entrySet()) {
+                if (idx++ > 0) sb.append(sep);
+                sb.append(enc.apply(e.getKey())).append(kv).append(enc.apply(jvalScalarText(e.getValue())));
+            }
+            return sb.toString();
+        }
+        java.lang.String text = enc.apply(jvalScalarText(jval));
+        if (op.equals(";")) {
+            return prefix + enc.apply(wireName) + (text.isEmpty() ? "" : "=" + text);
+        }
+        return prefix + text;
+    }
+
+    private static java.lang.String jvalScalarText(JVal v) {
+        if (v == null || v.isNull()) return "";
+        if (v.isStr()) return v.asStr();
+        if (v.isNum()) return v.asNumText();
+        if (v.isBool()) return java.lang.String.valueOf(v.asBool());
+        return ModelJson.stringify(v);
+    }
+
+    /** Decodes a path parameter captured by a server route regex (handles exploded arrays/records, JSON, and scalars). */
+    @java.lang.SuppressWarnings("unchecked")
+    public static <T> T decodePathParam(
+        java.lang.String raw,
+        java.lang.String operator,
+        java.lang.String wireName,
+        boolean isArray,
+        boolean isJson,
+        boolean explode,
+        ModelCodec<T> codec,
+        ModelCodec<?> itemCodec
+    ) {
+        if (raw == null) return null;
+        java.lang.String op = operator != null ? operator : "";
+        if (isArray && itemCodec != null) {
+            java.lang.String sep = explode
+                ? (op.equals("/") ? "/" : op.equals(".") ? "." : op.equals(";") ? ";" : ",")
+                : ",";
+            java.util.List<java.lang.Object> list = new java.util.ArrayList<>();
+            if (!raw.isEmpty()) {
+                for (java.lang.String part : raw.split(java.util.regex.Pattern.quote(sep), -1)) {
+                    java.lang.String val = part;
+                    if (op.equals(";") && explode && val.startsWith(wireName + "=")) {
+                        val = val.substring(wireName.length() + 1);
+                    }
+                    list.add(ModelJson.decodeText(decodeUrl(val), (ModelCodec<java.lang.Object>) itemCodec));
+                }
+            }
+            return (T) list;
+        }
+        if (isJson) {
+            java.lang.String decoded = decodeUrl(raw);
+            if (decoded.startsWith("{") || decoded.startsWith("[")) {
+                return ModelJson.fromJson(decoded, codec);
+            }
+            // RFC 6570 record expansion: k=v;k2=v2 or k,v,k2,v2
+            java.util.Map<java.lang.String, JVal> obj = new java.util.LinkedHashMap<>();
+            if (explode) {
+                java.lang.String sep = op.equals("/") ? "/" : op.equals(".") ? "." : op.equals(";") ? ";" : ",";
+                for (java.lang.String pair : raw.split(java.util.regex.Pattern.quote(sep), -1)) {
+                    int eq = pair.indexOf('=');
+                    if (eq > 0) {
+                        java.lang.String k = decodeUrl(pair.substring(0, eq));
+                        java.lang.String v = decodeUrl(pair.substring(eq + 1));
+                        obj.put(k, parseLooseScalar(v));
+                    }
+                }
+            } else {
+                java.lang.String[] parts = raw.split(",", -1);
+                for (int i = 0; i + 1 < parts.length; i += 2) {
+                    obj.put(decodeUrl(parts[i]), parseLooseScalar(decodeUrl(parts[i + 1])));
+                }
+            }
+            return codec.decode(JVal.ofObj(obj));
+        }
+        return ModelJson.decodeText(decodeUrl(raw), codec);
+    }
+
+    private static JVal parseLooseScalar(java.lang.String s) {
+        if ("true".equals(s)) return JVal.of(true);
+        if ("false".equals(s)) return JVal.of(false);
+        if ("null".equals(s)) return JVal.ofNull();
+        if (s.startsWith("{") || s.startsWith("[")) {
+            try { return ModelJson.parse(s); } catch (java.lang.Exception ignored) {}
+        }
+        try {
+            new java.math.BigDecimal(s);
+            return JVal.ofNum(s);
+        } catch (java.lang.Exception ignored) {}
+        return JVal.of(s);
+    }
+
+    // ---- Query & cookie helpers ----
+
+    public static java.lang.String appendQuery(java.lang.String url, java.util.List<java.lang.String[]> params) {
+        if (params == null || params.isEmpty()) return url;
+        java.lang.StringBuilder sb = new java.lang.StringBuilder(url);
+        boolean hasQ = url.indexOf('?') >= 0;
+        for (java.lang.String[] kv : params) {
+            sb.append(hasQ ? '&' : '?');
+            hasQ = true;
+            sb.append(encodeQueryKey(kv[0])).append('=').append(encodeSegment(kv[1]));
+        }
+        return sb.toString();
+    }
+
+    public static java.util.Map<java.lang.String, java.util.List<java.lang.String>> parseQueryString(java.lang.String rawQuery) {
+        java.util.Map<java.lang.String, java.util.List<java.lang.String>> out = new java.util.LinkedHashMap<>();
+        if (rawQuery == null || rawQuery.isEmpty()) return out;
+        for (java.lang.String pair : rawQuery.split("&")) {
+            if (pair.isEmpty()) continue;
+            int eq = pair.indexOf('=');
+            java.lang.String k = decodeUrl(eq >= 0 ? pair.substring(0, eq) : pair);
+            java.lang.String v = eq >= 0 ? decodeUrl(pair.substring(eq + 1)) : "";
+            out.computeIfAbsent(k, unused -> new java.util.ArrayList<>()).add(v);
+        }
+        return out;
+    }
+
+    public static java.util.Map<java.lang.String, java.lang.String> parseCookies(java.lang.String cookieHeader) {
+        java.util.Map<java.lang.String, java.lang.String> out = new java.util.LinkedHashMap<>();
+        if (cookieHeader == null || cookieHeader.isEmpty()) return out;
+        for (java.lang.String part : cookieHeader.split(";")) {
+            int eq = part.indexOf('=');
+            if (eq > 0) {
+                out.put(part.substring(0, eq).trim(), part.substring(eq + 1).trim());
+            }
+        }
+        return out;
+    }
+
+    public static java.lang.String joinBaseUrl(java.lang.String baseUrl, java.lang.String path) {
+        if (path != null && (path.startsWith("http://") || path.startsWith("https://"))) return path;
+        java.lang.String base = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+        java.lang.String p = (path == null || path.isEmpty()) ? "/" : (path.startsWith("/") ? path : "/" + path);
+        return base + p;
+    }
+
+    public static java.lang.String toWebSocketUrl(java.lang.String httpUrl) {
+        if (httpUrl.startsWith("https://")) return "wss://" + httpUrl.substring(8);
+        if (httpUrl.startsWith("http://")) return "ws://" + httpUrl.substring(7);
+        return httpUrl;
+    }
+
+    public static boolean sameOrigin(java.lang.String urlA, java.lang.String urlB) {
+        try {
+            java.net.URI a = java.net.URI.create(urlA);
+            java.net.URI b = java.net.URI.create(urlB);
+            java.lang.String sa = a.getScheme() != null ? a.getScheme().toLowerCase(java.util.Locale.ROOT) : "";
+            java.lang.String sb = b.getScheme() != null ? b.getScheme().toLowerCase(java.util.Locale.ROOT) : "";
+            if (!sa.equals(sb)) return false;
+            java.lang.String ha = a.getHost() != null ? a.getHost().toLowerCase(java.util.Locale.ROOT) : "";
+            java.lang.String hb = b.getHost() != null ? b.getHost().toLowerCase(java.util.Locale.ROOT) : "";
+            if (!ha.equals(hb)) return false;
+            int pa = a.getPort() != -1 ? a.getPort() : ("https".equals(sa) ? 443 : 80);
+            int pb = b.getPort() != -1 ? b.getPort() : ("https".equals(sb) ? 443 : 80);
+            return pa == pb;
+        } catch (java.lang.Exception e) {
+            return false;
+        }
+    }
+
+    // ---- Media type negotiation & headers ----
+
+    public static java.lang.String baseMediaType(java.lang.String header) {
+        if (header == null) return "";
+        int semi = header.indexOf(';');
+        return (semi >= 0 ? header.substring(0, semi) : header).trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    public static java.nio.charset.Charset extractCharset(java.lang.String contentType) {
+        if (contentType != null) {
+            for (java.lang.String part : contentType.split(";")) {
+                java.lang.String trimmed = part.trim();
+                if (trimmed.toLowerCase(java.util.Locale.ROOT).startsWith("charset=")) {
+                    java.lang.String name = trimmed.substring(8).trim().replace("\"", "");
+                    try { return java.nio.charset.Charset.forName(name); } catch (java.lang.Exception ignored) {}
+                }
+            }
+        }
+        return java.nio.charset.StandardCharsets.UTF_8;
+    }
+
+    public static java.lang.String extractFilename(java.lang.String contentDisposition) {
+        if (contentDisposition == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("filename=\"?([^\";]+)\"?").matcher(contentDisposition);
+        return m.find() ? m.group(1) : null;
+    }
+
+    public static boolean mediaMatches(java.lang.String actual, java.lang.String pattern) {
+        if (pattern == null || pattern.isEmpty() || "*/*".equals(pattern)) return true;
+        java.lang.String a = baseMediaType(actual);
+        java.lang.String p = baseMediaType(pattern);
+        if (a.equals(p)) return true;
+        if (p.endsWith("/*")) {
+            java.lang.String prefix = p.substring(0, p.length() - 1);
+            return a.startsWith(prefix);
+        }
+        return false;
+    }
+
+    /**
+     * Picks a matching candidate for {@code @sharedRoute} dispatch.
+     * Returns candidate index >= 0, or -415 if Content-Type failed, or -406 if Accept failed.
+     */
+    public static int negotiate(
+        java.lang.String contentType,
+        boolean hasBody,
+        java.lang.String acceptHeader,
+        java.lang.String[][] consumesList,
+        java.lang.String[][] producesList
+    ) {
+        java.lang.String ct = baseMediaType(contentType);
+        java.util.List<java.lang.Integer> ctMatches = new java.util.ArrayList<>();
+        for (int i = 0; i < consumesList.length; i++) {
+            java.lang.String[] allowed = consumesList[i];
+            boolean ok = false;
+            for (java.lang.String a : allowed) {
+                if (a == null) { if (!hasBody || ct.isEmpty()) { ok = true; break; } }
+                else if (!ct.isEmpty() && mediaMatches(ct, a)) { ok = true; break; }
+            }
+            if (ok) ctMatches.add(i);
+        }
+        if (ctMatches.isEmpty()) return -415;
+        if (acceptHeader == null || acceptHeader.isEmpty() || acceptHeader.contains("*/*")) {
+            return ctMatches.get(0);
+        }
+        java.lang.String[] accepts = acceptHeader.split(",");
+        for (int idx : ctMatches) {
+            java.lang.String[] produces = producesList[idx];
+            if (produces.length == 0) return idx;
+            for (java.lang.String acc : accepts) {
+                for (java.lang.String prod : produces) {
+                    if (mediaMatches(prod, acc.trim())) return idx;
+                }
+            }
+        }
+        return -406;
+    }
+
+    // ---- Auth verification (OR-of-AND alternatives + 401 challenge) ----
+
+    public static java.util.Map<java.lang.String, java.lang.Object> verifyAuth(
+        AuthScheme[] schemes,
+        java.lang.String[][] alternatives,
+        Authenticator authenticator,
+        java.lang.Object rawRequest,
+        java.util.Map<java.lang.String, java.lang.String> headers,
+        java.util.Map<java.lang.String, java.util.List<java.lang.String>> query,
+        java.util.Map<java.lang.String, java.lang.String> cookies
+    ) {
+        if (alternatives == null || alternatives.length == 0) return java.util.Collections.emptyMap();
+        java.util.Map<java.lang.String, AuthScheme> byAttr = new java.util.LinkedHashMap<>();
+        for (AuthScheme s : schemes) byAttr.put(s.getAttr(), s);
+
+        java.util.List<java.lang.String> challenges = new java.util.ArrayList<>();
+        for (java.lang.String[] alt : alternatives) {
+            if (alt.length == 0) return java.util.Collections.emptyMap(); // NoAuth option
+            if (authenticator == null) continue;
+            java.util.Map<java.lang.String, java.lang.Object> principals = new java.util.LinkedHashMap<>();
+            boolean allOk = true;
+            for (java.lang.String attr : alt) {
+                AuthScheme scheme = byAttr.get(attr);
+                if (scheme == null) { allOk = false; break; }
+                java.lang.Object cred = extractCredential(scheme, rawRequest, headers, query, cookies);
+                if (cred == null) {
+                    addChallenge(challenges, scheme);
+                    allOk = false;
+                    break;
+                }
+                RequestContext ctx = new RequestContext(rawRequest, principals, null, headers);
+                java.lang.Object principal = authenticator.authenticate(scheme, cred, ctx);
+                if (principal == null) {
+                    addChallenge(challenges, scheme);
+                    allOk = false;
+                    break;
+                }
+                principals.put(attr, principal);
+            }
+            if (allOk) return principals;
+        }
+        java.util.Map<java.lang.String, java.lang.String> respHeaders = new java.util.LinkedHashMap<>();
+        if (!challenges.isEmpty()) {
+            respHeaders.put("WWW-Authenticate", java.lang.String.join(", ", challenges));
+        }
+        throw new ApiException(401, "Unauthorized", respHeaders);
+    }
+
+    private static java.lang.Object extractCredential(
+        AuthScheme scheme,
+        java.lang.Object rawRequest,
+        java.util.Map<java.lang.String, java.lang.String> headers,
+        java.util.Map<java.lang.String, java.util.List<java.lang.String>> query,
+        java.util.Map<java.lang.String, java.lang.String> cookies
+    ) {
+        java.lang.String kind = scheme.getKind();
+        if ("custom".equals(kind)) return rawRequest;
+        if ("bearer".equals(kind)) {
+            java.lang.String h = getHeaderIgnoreCase(headers, "Authorization");
+            if (h != null && h.length() > 7 && h.regionMatches(true, 0, "Bearer ", 0, 7)) {
+                return h.substring(7).trim();
+            }
+            return null;
+        }
+        if ("basic".equals(kind)) {
+            java.lang.String h = getHeaderIgnoreCase(headers, "Authorization");
+            if (h != null && h.length() > 6 && h.regionMatches(true, 0, "Basic ", 0, 6)) {
+                try {
+                    java.lang.String dec = new java.lang.String(java.util.Base64.getDecoder().decode(h.substring(6).trim()), java.nio.charset.StandardCharsets.UTF_8);
+                    int colon = dec.indexOf(':');
+                    if (colon < 0) return null;
+                    return new java.lang.String[] { dec.substring(0, colon), dec.substring(colon + 1) };
+                } catch (java.lang.Exception e) { return null; }
+            }
+            return null;
+        }
+        if ("apiKey".equals(kind)) {
+            if ("query".equals(scheme.getLocation())) {
+                java.util.List<java.lang.String> vals = query.get(scheme.getWireName());
+                return (vals != null && !vals.isEmpty()) ? vals.get(0) : null;
+            }
+            if ("cookie".equals(scheme.getLocation())) {
+                return cookies.get(scheme.getWireName());
+            }
+            return getHeaderIgnoreCase(headers, scheme.getWireName());
+        }
+        return null;
+    }
+
+    private static void addChallenge(java.util.List<java.lang.String> challenges, AuthScheme scheme) {
+        if ("bearer".equals(scheme.getKind()) && !challenges.contains("Bearer")) challenges.add("Bearer");
+        else if ("basic".equals(scheme.getKind()) && !challenges.contains("Basic")) challenges.add("Basic");
+    }
+
+    public static java.lang.String getHeaderIgnoreCase(java.util.Map<java.lang.String, java.lang.String> headers, java.lang.String name) {
+        if (headers == null || name == null) return null;
+        for (java.util.Map.Entry<java.lang.String, java.lang.String> e : headers.entrySet()) {
+            if (name.equalsIgnoreCase(e.getKey())) return e.getValue();
+        }
+        return null;
+    }
+
+    // ---- Bounded body reading ----
+
+    public static byte[] readBounded(java.io.InputStream in, long maxBytes) throws java.io.IOException {
+        if (in == null) return new byte[0];
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        long total = 0;
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            total += n;
+            if (maxBytes > 0 && total > maxBytes) {
+                throw new ApiException(413, "Payload Too Large");
+            }
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    // ---- Multipart encoding & decoding (form-data & mixed) ----
+
+    public static final class MultipartPart {
+        public final java.lang.String name;
+        public final java.lang.String filename;
+        public final java.lang.String contentType;
+        public final byte[] body;
+
+        public MultipartPart(java.lang.String name, java.lang.String filename, java.lang.String contentType, byte[] body) {
+            this.name = name;
+            this.filename = filename;
+            this.contentType = contentType;
+            this.body = body != null ? body : new byte[0];
+        }
+    }
+
+    public static byte[] encodeMultipart(java.lang.String boundary, java.util.List<MultipartPart> parts) {
+        try {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            for (MultipartPart p : parts) {
+                out.write(("--" + boundary + "\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                java.lang.StringBuilder cd = new java.lang.StringBuilder("Content-Disposition: form-data; name=\"").append(p.name).append("\"");
+                if (p.filename != null) cd.append("; filename=\"").append(p.filename).append("\"");
+                cd.append("\r\n");
+                out.write(cd.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if (p.contentType != null && !p.contentType.isEmpty()) {
+                    out.write(("Content-Type: " + p.contentType + "\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                out.write("\r\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.write(p.body);
+                out.write("\r\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            out.write(("--" + boundary + "--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return out.toByteArray();
+        } catch (java.io.IOException e) {
+            throw new java.lang.RuntimeException(e);
+        }
+    }
+
+    public static java.lang.String extractBoundary(java.lang.String contentType) {
+        if (contentType == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("boundary=\"?([^\";\\s]+)\"?").matcher(contentType);
+        return m.find() ? m.group(1) : null;
+    }
+
+    public static java.util.List<MultipartPart> parseMultipart(byte[] body, java.lang.String contentType) {
+        java.lang.String boundary = extractBoundary(contentType);
+        if (boundary == null) throw new ModelCheckException("Missing multipart boundary");
+        byte[] delim = ("--" + boundary).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        java.util.List<MultipartPart> parts = new java.util.ArrayList<>();
+        int pos = indexOfBytes(body, delim, 0);
+        int partIdx = 0;
+        while (pos >= 0) {
+            int start = pos + delim.length;
+            if (start + 1 < body.length && body[start] == '-' && body[start + 1] == '-') break;
+            if (start + 1 < body.length && body[start] == '\r' && body[start + 1] == '\n') start += 2;
+            else if (start < body.length && body[start] == '\n') start += 1;
+            int next = indexOfBytes(body, delim, start);
+            if (next < 0) break;
+            int end = next;
+            if (end >= 2 && body[end - 2] == '\r' && body[end - 1] == '\n') end -= 2;
+            else if (end >= 1 && body[end - 1] == '\n') end -= 1;
+
+            int headerEnd = indexOfBytes(body, new byte[] { '\r', '\n', '\r', '\n' }, start);
+            int sepLen = 4;
+            if (headerEnd < 0 || headerEnd >= end) {
+                headerEnd = indexOfBytes(body, new byte[] { '\n', '\n' }, start);
+                sepLen = 2;
+            }
+            if (headerEnd < 0 || headerEnd >= end) {
+                pos = next;
+                continue;
+            }
+            java.lang.String headerText = new java.lang.String(body, start, headerEnd - start, java.nio.charset.StandardCharsets.UTF_8);
+            byte[] partBytes = java.util.Arrays.copyOfRange(body, headerEnd + sepLen, end);
+            java.lang.String partName = null;
+            java.lang.String filename = null;
+            java.lang.String partCt = "text/plain";
+            for (java.lang.String line : headerText.split("\\r?\\n")) {
+                int colon = line.indexOf(':');
+                if (colon <= 0) continue;
+                java.lang.String k = line.substring(0, colon).trim().toLowerCase(java.util.Locale.ROOT);
+                java.lang.String v = line.substring(colon + 1).trim();
+                if ("content-disposition".equals(k)) {
+                    java.util.regex.Matcher nm = java.util.regex.Pattern.compile("\\bname=\"?([^\";]+)\"?").matcher(v);
+                    if (nm.find()) partName = nm.group(1);
+                    filename = extractFilename(v);
+                } else if ("content-type".equals(k)) {
+                    partCt = v;
+                }
+            }
+            partIdx++;
+            if (partName == null) partName = "part" + partIdx;
+            parts.add(new MultipartPart(partName, filename, partCt, partBytes));
+            pos = next;
+        }
+        return parts;
+    }
+
+    private static int indexOfBytes(byte[] haystack, byte[] needle, int from) {
+        outer:
+        for (int i = from; i <= haystack.length - needle.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (haystack[i + j] != needle[j]) continue outer;
+            }
+            return i;
+        }
+        return -1;
+    }
+
+    // ---- SSE & JSON Lines & raw stream helpers ----
+
+    public static <T> java.lang.String formatSseEvent(SseEvent<T> event, java.util.function.Function<SseEvent<T>, java.lang.String> dataEncoder) {
+        java.lang.StringBuilder sb = new java.lang.StringBuilder();
+        if (event.getEvent() != null && !event.getEvent().isEmpty()) {
+            sb.append("event: ").append(event.getEvent()).append('\n');
+        }
+        if (event.getId() != null) {
+            sb.append("id: ").append(event.getId()).append('\n');
+        }
+        if (event.getRetry() != null) {
+            sb.append("retry: ").append(event.getRetry()).append('\n');
+        }
+        java.lang.String data = dataEncoder.apply(event);
+        if (data != null) {
+            for (java.lang.String line : data.split("\\r?\\n", -1)) {
+                sb.append("data: ").append(line).append('\n');
+            }
+        }
+        sb.append('\n');
+        return sb.toString();
+    }
+
+    @java.lang.FunctionalInterface
+    public interface SseDecoder<T> {
+        T decode(java.lang.String eventName, java.lang.String data);
+    }
+
+    public static <T> ApiStream<SseEvent<T>> readSseStream(
+        java.io.InputStream in,
+        SseDecoder<T> decoder,
+        java.util.Set<java.lang.String> terminalEvents
+    ) {
+        java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
+        java.util.Iterator<SseEvent<T>> it = new java.util.Iterator<SseEvent<T>>() {
+            private SseEvent<T> nextEvent;
+            private boolean done = false;
+
+            private void advance() {
+                if (nextEvent != null || done) return;
+                try {
+                    java.lang.String eventName = null;
+                    java.lang.String id = null;
+                    java.lang.Long retry = null;
+                    java.lang.StringBuilder data = new java.lang.StringBuilder();
+                    boolean hasData = false;
+                    java.lang.String line;
+                    while ((line = reader.readLine()) != null) {
+                        if (line.isEmpty()) {
+                            if (hasData) {
+                                java.lang.String ev = eventName != null ? eventName : "message";
+                                T decoded = decoder.decode(ev, data.toString());
+                                nextEvent = new SseEvent<>(decoded, ev, id, retry);
+                                if (terminalEvents != null && terminalEvents.contains(ev)) done = true;
+                                return;
+                            }
+                            eventName = null;
+                            id = null;
+                            retry = null;
+                            continue;
+                        }
+                        if (line.startsWith(":")) continue;
+                        int colon = line.indexOf(':');
+                        java.lang.String field = colon >= 0 ? line.substring(0, colon) : line;
+                        java.lang.String value = colon >= 0 ? line.substring(colon + 1) : "";
+                        if (value.startsWith(" ")) value = value.substring(1);
+                        if ("event".equals(field)) eventName = value;
+                        else if ("data".equals(field)) {
+                            if (hasData) data.append('\n');
+                            data.append(value);
+                            hasData = true;
+                        } else if ("id".equals(field)) id = value;
+                        else if ("retry".equals(field)) {
+                            try { retry = java.lang.Long.valueOf(value.trim()); } catch (java.lang.NumberFormatException ignored) {}
+                        }
+                    }
+                    if (hasData) {
+                        java.lang.String ev = eventName != null ? eventName : "message";
+                        T decoded = decoder.decode(ev, data.toString());
+                        nextEvent = new SseEvent<>(decoded, ev, id, retry);
+                    }
+                    done = true;
+                } catch (java.io.IOException e) {
+                    done = true;
+                    throw new java.lang.RuntimeException("SSE read error", e);
+                }
+            }
+
+            @java.lang.Override public boolean hasNext() {
+                advance();
+                return nextEvent != null;
+            }
+
+            @java.lang.Override public SseEvent<T> next() {
+                advance();
+                if (nextEvent == null) throw new java.util.NoSuchElementException();
+                SseEvent<T> ev = nextEvent;
+                nextEvent = null;
+                return ev;
+            }
+        };
+        return new ApiStream<>(it, reader);
+    }
+
+    public static <T> ApiStream<T> readJsonlStream(java.io.InputStream in, ModelCodec<T> codec) {
+        java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
+        java.util.Iterator<T> it = new java.util.Iterator<T>() {
+            private T nextItem;
+            private boolean hasItem = false;
+            private boolean done = false;
+
+            private void advance() {
+                if (hasItem || done) return;
+                try {
+                    java.lang.String line;
+                    while ((line = reader.readLine()) != null) {
+                        java.lang.String trimmed = line.trim();
+                        if (trimmed.isEmpty()) continue;
+                        nextItem = ModelJson.fromJson(trimmed, codec);
+                        hasItem = true;
+                        return;
+                    }
+                    done = true;
+                } catch (java.io.IOException e) {
+                    done = true;
+                    throw new java.lang.RuntimeException("JSONL read error", e);
+                }
+            }
+
+            @java.lang.Override public boolean hasNext() { advance(); return hasItem; }
+            @java.lang.Override public T next() {
+                advance();
+                if (!hasItem) throw new java.util.NoSuchElementException();
+                hasItem = false;
+                return nextItem;
+            }
+        };
+        return new ApiStream<>(it, reader);
+    }
+
+    public static ApiStream<byte[]> readByteChunks(java.io.InputStream in) {
+        java.util.Iterator<byte[]> it = new java.util.Iterator<byte[]>() {
+            private byte[] nextChunk;
+            private boolean done = false;
+
+            private void advance() {
+                if (nextChunk != null || done) return;
+                try {
+                    byte[] buf = new byte[8192];
+                    int n = in.read(buf);
+                    if (n < 0) { done = true; return; }
+                    nextChunk = java.util.Arrays.copyOf(buf, n);
+                } catch (java.io.IOException e) {
+                    done = true;
+                    throw new java.lang.RuntimeException("Stream read error", e);
+                }
+            }
+
+            @java.lang.Override public boolean hasNext() { advance(); return nextChunk != null; }
+            @java.lang.Override public byte[] next() {
+                advance();
+                if (nextChunk == null) throw new java.util.NoSuchElementException();
+                byte[] c = nextChunk;
+                nextChunk = null;
+                return c;
+            }
+        };
+        return new ApiStream<>(it, in);
+    }
+
+    public static ApiStream<java.lang.String> readTextChunks(java.io.InputStream in, java.nio.charset.Charset charset) {
+        java.io.InputStreamReader reader = new java.io.InputStreamReader(in, charset != null ? charset : java.nio.charset.StandardCharsets.UTF_8);
+        java.util.Iterator<java.lang.String> it = new java.util.Iterator<java.lang.String>() {
+            private java.lang.String nextChunk;
+            private boolean done = false;
+
+            private void advance() {
+                if (nextChunk != null || done) return;
+                try {
+                    char[] buf = new char[4096];
+                    int n = reader.read(buf);
+                    if (n < 0) { done = true; return; }
+                    nextChunk = new java.lang.String(buf, 0, n);
+                } catch (java.io.IOException e) {
+                    done = true;
+                    throw new java.lang.RuntimeException("Stream read error", e);
+                }
+            }
+
+            @java.lang.Override public boolean hasNext() { advance(); return nextChunk != null; }
+            @java.lang.Override public java.lang.String next() {
+                advance();
+                if (nextChunk == null) throw new java.util.NoSuchElementException();
+                java.lang.String c = nextChunk;
+                nextChunk = null;
+                return c;
+            }
+        };
+        return new ApiStream<>(it, reader);
+    }
+}

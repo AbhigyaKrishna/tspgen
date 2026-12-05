@@ -200,6 +200,21 @@ importers:
       '@abhigyakrishna/tspgen-go-nethttp-server':
         specifier: workspace:*
         version: link:../../packages/go-nethttp-server
+      '@abhigyakrishna/tspgen-java':
+        specifier: workspace:*
+        version: link:../../packages/java
+      '@abhigyakrishna/tspgen-java-httpclient':
+        specifier: workspace:*
+        version: link:../../packages/java-httpclient
+      '@abhigyakrishna/tspgen-java-jaxrs-server':
+        specifier: workspace:*
+        version: link:../../packages/java-jaxrs-server
+      '@abhigyakrishna/tspgen-java-okhttp-client':
+        specifier: workspace:*
+        version: link:../../packages/java-okhttp-client
+      '@abhigyakrishna/tspgen-java-spring-server':
+        specifier: workspace:*
+        version: link:../../packages/java-spring-server
       '@abhigyakrishna/tspgen-kotlin':
         specifier: workspace:*
         version: link:../../packages/kotlin
@@ -327,6 +342,48 @@ importers:
         specifier: workspace:*
         version: link:../spec
 
+  e2e/java:
+    dependencies:
+      '@abhigyakrishna/tspgen-core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@abhigyakrishna/tspgen-java':
+        specifier: workspace:*
+        version: link:../../packages/java
+      '@abhigyakrishna/tspgen-java-httpclient':
+        specifier: workspace:*
+        version: link:../../packages/java-httpclient
+      '@abhigyakrishna/tspgen-java-jaxrs-server':
+        specifier: workspace:*
+        version: link:../../packages/java-jaxrs-server
+      '@abhigyakrishna/tspgen-java-okhttp-client':
+        specifier: workspace:*
+        version: link:../../packages/java-okhttp-client
+      '@abhigyakrishna/tspgen-java-spring-server':
+        specifier: workspace:*
+        version: link:../../packages/java-spring-server
+      '@typespec/compiler':
+        specifier: 1.16.0
+        version: 1.16.0(@types/node@24.13.6)
+      '@typespec/events':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
+      '@typespec/http':
+        specifier: 1.16.0
+        version: 1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+      '@typespec/sse':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/events@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))(@typespec/http@1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+      '@typespec/streams':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
+      '@typespec/versioning':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
+      tspgen-e2e-spec:
+        specifier: workspace:*
+        version: link:../spec
+
   e2e/kotlin:
     dependencies:
       '@abhigyakrishna/tspgen-kotlin':
@@ -413,6 +470,21 @@ importers:
       '@abhigyakrishna/tspgen-go-nethttp-server':
         specifier: workspace:*
         version: link:../../packages/go-nethttp-server
+      '@abhigyakrishna/tspgen-java':
+        specifier: workspace:*
+        version: link:../../packages/java
+      '@abhigyakrishna/tspgen-java-httpclient':
+        specifier: workspace:*
+        version: link:../../packages/java-httpclient
+      '@abhigyakrishna/tspgen-java-jaxrs-server':
+        specifier: workspace:*
+        version: link:../../packages/java-jaxrs-server
+      '@abhigyakrishna/tspgen-java-okhttp-client':
+        specifier: workspace:*
+        version: link:../../packages/java-okhttp-client
+      '@abhigyakrishna/tspgen-java-spring-server':
+        specifier: workspace:*
+        version: link:../../packages/java-spring-server
       '@abhigyakrishna/tspgen-kotlin':
         specifier: workspace:*
         version: link:../../packages/kotlin
@@ -636,6 +708,95 @@ importers:
       '@abhigyakrishna/tspgen-go':
         specifier: workspace:*
         version: link:../go
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.16.0
+        version: 1.16.0(@types/node@24.13.6)
+      '@typespec/http':
+        specifier: 1.16.0
+        version: 1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+
+  packages/java:
+    dependencies:
+      '@abhigyakrishna/tspgen-core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.16.0
+        version: 1.16.0(@types/node@24.13.6)
+      '@typespec/events':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
+      '@typespec/http':
+        specifier: 1.16.0
+        version: 1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+      '@typespec/sse':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/events@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))(@typespec/http@1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+      '@typespec/streams':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
+      '@typespec/versioning':
+        specifier: 0.86.0
+        version: 0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6))
+
+  packages/java-httpclient:
+    dependencies:
+      '@abhigyakrishna/tspgen-core':
+        specifier: workspace:*
+        version: link:../core
+      '@abhigyakrishna/tspgen-java':
+        specifier: workspace:*
+        version: link:../java
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.16.0
+        version: 1.16.0(@types/node@24.13.6)
+      '@typespec/http':
+        specifier: 1.16.0
+        version: 1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+
+  packages/java-jaxrs-server:
+    dependencies:
+      '@abhigyakrishna/tspgen-core':
+        specifier: workspace:*
+        version: link:../core
+      '@abhigyakrishna/tspgen-java':
+        specifier: workspace:*
+        version: link:../java
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.16.0
+        version: 1.16.0(@types/node@24.13.6)
+      '@typespec/http':
+        specifier: 1.16.0
+        version: 1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+
+  packages/java-okhttp-client:
+    dependencies:
+      '@abhigyakrishna/tspgen-core':
+        specifier: workspace:*
+        version: link:../core
+      '@abhigyakrishna/tspgen-java':
+        specifier: workspace:*
+        version: link:../java
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.16.0
+        version: 1.16.0(@types/node@24.13.6)
+      '@typespec/http':
+        specifier: 1.16.0
+        version: 1.16.0(@typespec/compiler@1.16.0(@types/node@24.13.6))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(@types/node@24.13.6)))
+
+  packages/java-spring-server:
+    dependencies:
+      '@abhigyakrishna/tspgen-core':
+        specifier: workspace:*
+        version: link:../core
+      '@abhigyakrishna/tspgen-java':
+        specifier: workspace:*
+        version: link:../java
     devDependencies:
       '@typespec/compiler':
         specifier: 1.16.0

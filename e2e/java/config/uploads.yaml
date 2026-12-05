@@ -1,0 +1,11 @@
+emit:
+  - "@abhigyakrishna/tspgen-java"
+options:
+  "@abhigyakrishna/tspgen-java":
+    emitter-output-dir: "{project-root}/../generated/uploads"
+    package: uploads.models
+    targets:
+      - "@abhigyakrishna/tspgen-java-httpclient": { package: uploads.client }
+      - "@abhigyakrishna/tspgen-java-okhttp-client": { package: uploads.okhttp }
+      - "@abhigyakrishna/tspgen-java-spring-server": { package: uploads.spring }
+      - "@abhigyakrishna/tspgen-java-jaxrs-server": { package: uploads.jaxrs }

@@ -1,0 +1,7 @@
+/** Generated API version constants from {@code @versioned} services. */
+public final class ApiVersion {
+    private ApiVersion() {}
+<% for (const v of it.ir.apiVersions) { %>
+    public static final java.lang.String <%= v.name %> = <%~ it.h.j.str(v.value) %>;
+<% } %>
+}

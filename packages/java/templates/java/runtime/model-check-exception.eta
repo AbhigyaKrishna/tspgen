@@ -1,0 +1,10 @@
+/** Thrown when a generated model or parameter fails constraint or wire-format validation. */
+public class ModelCheckException extends java.lang.IllegalArgumentException {
+    public ModelCheckException(java.lang.String message) {
+        super(message);
+    }
+
+    public ModelCheckException(java.lang.String message, java.lang.Throwable cause) {
+        super(message, cause);
+    }
+}

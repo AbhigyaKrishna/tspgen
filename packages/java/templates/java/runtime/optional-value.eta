@@ -1,0 +1,68 @@
+/**
+ * Tri-state optional wrapper distinguishing an absent JSON key from an explicit JSON {@code null} or value.
+ */
+public final class OptionalValue<T> {
+    private static final OptionalValue<?> ABSENT = new OptionalValue<>(false, null);
+
+    private final boolean present;
+    private final T value;
+
+    private OptionalValue(boolean present, T value) {
+        this.present = present;
+        this.value = value;
+    }
+
+    @java.lang.SuppressWarnings("unchecked")
+    public static <T> OptionalValue<T> absent() {
+        return (OptionalValue<T>) ABSENT;
+    }
+
+    public static <T> OptionalValue<T> of(T value) {
+        return new OptionalValue<>(true, value);
+    }
+
+    public static <T> OptionalValue<T> ofNull() {
+        return new OptionalValue<>(true, null);
+    }
+
+    public boolean isPresent() {
+        return present;
+    }
+
+    public boolean isAbsent() {
+        return !present;
+    }
+
+    public T get() {
+        if (!present) throw new java.util.NoSuchElementException("OptionalValue is absent");
+        return value;
+    }
+
+    public T orElse(T fallback) {
+        return present ? value : fallback;
+    }
+
+    @java.lang.Override
+    public boolean equals(java.lang.Object o) {
+        if (this == o) return true;
+        if (!(o instanceof OptionalValue<?>)) return false;
+        OptionalValue<?> that = (OptionalValue<?>) o;
+        if (this.present != that.present) return false;
+        if (this.value instanceof byte[] && that.value instanceof byte[]) {
+            return java.util.Arrays.equals((byte[]) this.value, (byte[]) that.value);
+        }
+        return java.util.Objects.equals(this.value, that.value);
+    }
+
+    @java.lang.Override
+    public int hashCode() {
+        if (!present) return 0;
+        if (value instanceof byte[]) return 31 + java.util.Arrays.hashCode((byte[]) value);
+        return 31 + java.util.Objects.hashCode(value);
+    }
+
+    @java.lang.Override
+    public java.lang.String toString() {
+        return present ? "OptionalValue.of(" + value + ")" : "OptionalValue.absent()";
+    }
+}

@@ -1,0 +1,5 @@
+/** Serializer-agnostic JSON value codec for generated models, enums, unions, tuples and scalars. */
+public interface ModelCodec<T> {
+    JVal encode(T value);
+    T decode(JVal node);
+}

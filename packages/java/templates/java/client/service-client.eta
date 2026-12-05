@@ -1,0 +1,168 @@
+<%
+const ir = it.ir;
+const rt = ir.runtimePackage;
+const service = it.service;
+const otel = it.features.opentelemetry === true;
+const retry = it.features.retry === true;
+const serverUrlEnabled = it.features["server-url"] !== false && service.servers.length > 0;
+const firstServer = service.servers[0];
+const hasDefaultUrl = serverUrlEnabled && firstServer && (!firstServer.variables || firstServer.variables.every((v) => v.default !== undefined));
+const apiVerConst = it.apiVersionConst;
+const doc = it.h.j.javadoc(service.docs, undefined);
+%><% if (doc) { %><%~ doc %>
+<% } %>public final class <%= service.name %>Client implements java.lang.AutoCloseable {
+    private final ClientBase base;
+    private final <%= it.transportClass %> transport;
+<% for (const g of service.groups) { %>
+    private final <%= g.name %>Client _grp_<%= g.attr %>;
+<% } %>
+
+    private <%= service.name %>Client(Builder builder) {
+        java.lang.String resolvedUrl = builder.baseUrl;
+<% if (hasDefaultUrl) { %>
+        if (resolvedUrl == null || resolvedUrl.isEmpty()) resolvedUrl = <%= service.name %>Servers.defaultUrl();
+<% } %>
+        if (resolvedUrl == null || resolvedUrl.isEmpty()) {
+            throw new java.lang.IllegalArgumentException("baseUrl is required");
+        }
+        this.transport = new <%= it.transportClass %>(builder.httpClient, builder.timeout);
+        this.base = new ClientBase(
+            resolvedUrl,
+            this.transport,
+            builder.headers,
+            builder.credentials,
+            builder.onUnauthorized,
+            builder.customAuth,
+            builder.retryPolicy,
+            builder.sseReconnect,
+            builder.apiVersion<% if (otel) { %>,
+            builder.openTelemetry<% } %>
+        );
+<% for (const g of service.groups) { %>
+        this._grp_<%= g.attr %> = new <%= g.name %>Client(this.base, this.transport);
+<% } %>
+    }
+
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    public static Builder builder(java.lang.String baseUrl) {
+        return new Builder().baseUrl(baseUrl);
+    }
+<% for (const g of service.groups) { %>
+
+    public <%= g.name %>Client <%= g.attr %>() {
+        return this._grp_<%= g.attr %>;
+    }
+<% } %>
+
+    @java.lang.Override
+    public void close() {
+        this.transport.close();
+    }
+
+    public static final class Builder {
+        private java.lang.String baseUrl;
+        private <%= it.nativeClientType %> httpClient;
+        private java.time.Duration timeout;
+        private final java.util.Map<java.lang.String, java.lang.String> headers = new java.util.LinkedHashMap<>();
+        private final java.util.Map<java.lang.String, java.util.function.Supplier<java.lang.Object>> credentials = new java.util.LinkedHashMap<>();
+        private java.util.function.BooleanSupplier onUnauthorized;
+        private java.util.function.BiConsumer<<%= rt %>.AuthScheme, ClientBase.HttpRequestData> customAuth;
+        private <%= rt %>.RetryPolicy retryPolicy;
+        private <%= rt %>.SseReconnect sseReconnect;
+        private java.lang.String apiVersion = <%= apiVerConst ? `${ir.packageName}.ApiVersion.${apiVerConst}` : "null" %>;
+<% if (otel) { %>
+        private io.opentelemetry.api.OpenTelemetry openTelemetry;
+<% } %>
+
+        public Builder baseUrl(java.lang.String baseUrl) {
+            this.baseUrl = baseUrl;
+            return this;
+        }
+
+        public Builder httpClient(<%= it.nativeClientType %> httpClient) {
+            this.httpClient = httpClient;
+            return this;
+        }
+
+        public Builder timeout(java.time.Duration timeout) {
+            this.timeout = timeout;
+            return this;
+        }
+
+        public Builder header(java.lang.String name, java.lang.String value) {
+            this.headers.put(name, value);
+            return this;
+        }
+
+        public Builder headers(java.util.Map<java.lang.String, java.lang.String> headers) {
+            if (headers != null) this.headers.putAll(headers);
+            return this;
+        }
+
+        public Builder onUnauthorized(java.util.function.BooleanSupplier onUnauthorized) {
+            this.onUnauthorized = onUnauthorized;
+            return this;
+        }
+
+        public Builder customAuth(java.util.function.BiConsumer<<%= rt %>.AuthScheme, ClientBase.HttpRequestData> customAuth) {
+            this.customAuth = customAuth;
+            return this;
+        }
+
+        public Builder sseReconnect(<%= rt %>.SseReconnect sseReconnect) {
+            this.sseReconnect = sseReconnect;
+            return this;
+        }
+
+        public Builder apiVersion(java.lang.String apiVersion) {
+            this.apiVersion = apiVersion;
+            return this;
+        }
+<% if (retry) { %>
+
+        public Builder retryPolicy(<%= rt %>.RetryPolicy retryPolicy) {
+            this.retryPolicy = retryPolicy;
+            return this;
+        }
+<% } %>
+<% if (otel) { %>
+
+        public Builder openTelemetry(io.opentelemetry.api.OpenTelemetry openTelemetry) {
+            this.openTelemetry = openTelemetry;
+            return this;
+        }
+<% } %>
+<% for (const a of service.auth) { %>
+
+        /** <%= a.docs %> */
+<% if (a.kind === "basic") { %>
+        public Builder <%= a.attr %>(java.lang.String username, java.lang.String password) {
+            this.credentials.put(<%~ it.h.j.str(a.attr) %>, () -> new java.lang.String[] { username, password });
+            return this;
+        }
+
+        public Builder <%= a.attr %>(java.util.function.Supplier<java.lang.String[]> supplier) {
+            this.credentials.put(<%~ it.h.j.str(a.attr) %>, () -> supplier != null ? supplier.get() : null);
+            return this;
+        }
+<% } else if (a.kind !== "custom") { %>
+        public Builder <%= a.attr %>(java.lang.String value) {
+            this.credentials.put(<%~ it.h.j.str(a.attr) %>, () -> value);
+            return this;
+        }
+
+        public Builder <%= a.attr %>(java.util.function.Supplier<java.lang.String> supplier) {
+            this.credentials.put(<%~ it.h.j.str(a.attr) %>, () -> supplier != null ? supplier.get() : null);
+            return this;
+        }
+<% } %>
+<% } %>
+
+        public <%= service.name %>Client build() {
+            return new <%= service.name %>Client(this);
+        }
+    }
+}

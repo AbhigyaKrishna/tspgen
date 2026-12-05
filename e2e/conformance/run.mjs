@@ -33,6 +33,19 @@ const languages = {
     { [`${scope}python-fastapi-server`]: { package: "spec.fastapi_server" } },
     { [`${scope}python-django-server`]: { package: "spec.django_server" } },
   ] }),
+  // One Gradle build compiles every Java spec: each has its own package.
+  java: (_dir, spec) => {
+    const base = `spec.s_${spec.replace(/[^a-zA-Z0-9]+/g, "_")}`;
+    return {
+      package: `${base}.models`,
+      targets: [
+        { [`${scope}java-httpclient`]: { package: `${base}.client` } },
+        { [`${scope}java-okhttp-client`]: { package: `${base}.okhttp` } },
+        { [`${scope}java-spring-server`]: { package: `${base}.spring` } },
+        { [`${scope}java-jaxrs-server`]: { package: `${base}.jaxrs` } },
+      ],
+    };
+  },
 };
 
 const allowed = JSON.parse(await readFile(join(root, "allowed.json"), "utf8"));

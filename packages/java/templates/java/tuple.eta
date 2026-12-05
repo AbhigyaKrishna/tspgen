@@ -1,0 +1,93 @@
+<%
+const t = it.item;
+const rt = it.ir.runtimePackage;
+const useRecord = it.h.j.isJava17(it.ir);
+const doc = it.h.j.javadoc(t.docs, t.deprecated);
+%><% if (doc) { %><%~ doc %>
+<% } %><% if (t.deprecated !== undefined) { %>@java.lang.Deprecated
+<% } %><% for (const ann of t.annotations) { %><%~ ann %>
+<% } %><% if (useRecord) { %>public record <%= t.name %>(<%= t.items.map((x) => `${x.type} ${x.name}`).join(", ") %>) {
+<% for (const x of t.items) { %>
+    public <%= x.type %> <%= x.getter %>() { return <%= x.name %>; }
+<% } %>
+<% } else { %>public final class <%= t.name %> {
+<% for (const x of t.items) { %>
+    private final <%= x.type %> <%= x.name %>;
+<% } %>
+
+    public <%= t.name %>(<%= t.items.map((x) => `${x.type} ${x.name}`).join(", ") %>) {
+<% for (const x of t.items) { %>
+        this.<%= x.name %> = <%= x.name %>;
+<% } %>
+    }
+
+<% for (const x of t.items) { %>
+    public <%= x.type %> <%= x.name %>() { return <%= x.name %>; }
+    public <%= x.type %> <%= x.getter %>() { return <%= x.name %>; }
+<% } %>
+
+    @java.lang.Override
+    public boolean equals(java.lang.Object o) {
+        if (this == o) return true;
+        if (!(o instanceof <%= t.name %>)) return false;
+        <%= t.name %> that = (<%= t.name %>) o;
+        return <%= t.items.length ? t.items.map((x) => x.isByteArray ? `java.util.Arrays.equals(this.${x.name}, that.${x.name})` : `java.util.Objects.equals(this.${x.name}, that.${x.name})`).join(" && ") : "true" %>;
+    }
+
+    @java.lang.Override
+    public int hashCode() {
+        int result = 1;
+<% for (const x of t.items) { %>
+        result = 31 * result + (<%= x.isByteArray ? `java.util.Arrays.hashCode(${x.name})` : `java.util.Objects.hashCode(${x.name})` %>);
+<% } %>
+        return result;
+    }
+
+    @java.lang.Override
+    public java.lang.String toString() {
+        return "<%= t.name %>[" + <%= t.items.length ? t.items.map((x) => `"${x.name}=" + ${x.isByteArray ? `java.util.Arrays.toString(${x.name})` : x.name}`).join(' + ", " + ') : '""' %> + "]";
+    }
+<% } %>
+
+    public void validate() {
+<% if (t.validation) { %>
+<% for (const x of t.items) { if (x.checks.length) { %>
+        if (this.<%= x.name %> != null) {
+            <%= x.type %> v = this.<%= x.name %>;
+<% for (const chk of x.checks) { %>
+            <%~ chk %>
+<% } %>
+        }
+<% } } %>
+<% } %>
+    }
+
+    public static final <%= rt %>.ModelCodec<<%= t.name %>> CODEC = new <%= rt %>.ModelCodec<<%= t.name %>>() {
+        @java.lang.Override
+        public <%= rt %>.JVal encode(<%= t.name %> value) {
+            if (value == null) return <%= rt %>.JVal.ofNull();
+            java.util.List<<%= rt %>.JVal> items = new java.util.ArrayList<>(<%= t.items.length %>);
+<% for (const x of t.items) { %>
+            items.add(<%~ x.codecExpr %>.encode(value.<%= x.name %>()));
+<% } %>
+            return <%= rt %>.JVal.ofArr(items);
+        }
+
+        @java.lang.Override
+        public <%= t.name %> decode(<%= rt %>.JVal node) {
+            java.util.List<<%= rt %>.JVal> arr = node.asArr();
+            if (arr.size() != <%= t.items.length %>) {
+                throw new <%= rt %>.ModelCheckException("Expected <%= t.items.length %> tuple elements for <%= t.name %>, got " + arr.size());
+            }
+            <%= t.name %> result = new <%= t.name %>(
+<% for (let i = 0; i < t.items.length; i++) { const x = t.items[i]; %>
+                <%~ x.codecExpr %>.decode(arr.get(<%= i %>))<%= i + 1 < t.items.length ? "," : "" %>
+<% } %>
+            );
+<% if (t.validation) { %>
+            result.validate();
+<% } %>
+            return result;
+        }
+    };
+}

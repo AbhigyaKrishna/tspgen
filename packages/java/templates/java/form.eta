@@ -1,0 +1,107 @@
+<%
+const f = it.item;
+const rt = it.ir.runtimePackage;
+const doc = it.h.j.javadoc(f.docs, undefined);
+%><% if (doc) { %><%~ doc %>
+<% } %>public final class <%= f.name %> {
+<% for (const p of f.parts) { %>
+    private <%= p.fieldType %> <%= p.field %>;
+<% } %>
+
+    public <%= f.name %>() {}
+<% if (f.parts.length > 0 && f.parts.length <= 250) { %>
+
+    public <%= f.name %>(<%= f.parts.map((p) => `${p.fieldType} ${p.field}`).join(", ") %>) {
+<% for (const p of f.parts) { %>
+        this.<%= p.field %> = <%= p.field %>;
+<% } %>
+    }
+<% } %>
+
+    public static Builder builder() {
+        return new Builder();
+    }
+<% for (const p of f.parts) { const pdoc = it.h.j.javadoc(p.docs, undefined, "    "); %>
+
+<% if (pdoc) { %><%~ pdoc %>
+<% } %>    public <%= p.fieldType %> <%= p.getter %>() { return this.<%= p.field %>; }
+    public void <%= p.setter %>(<%= p.fieldType %> <%= p.field %>) { this.<%= p.field %> = <%= p.field %>; }
+<% } %>
+
+    public java.util.List<<%= rt %>.ApiHttp.MultipartPart> toMultipartParts() {
+        java.util.List<<%= rt %>.ApiHttp.MultipartPart> out = new java.util.ArrayList<>();
+<% for (const p of f.parts) { %>
+        if (this.<%= p.field %> != null) {
+<% if (p.multi) { %>
+            for (<%= p.elementType %> _item : this.<%= p.field %>) {
+                if (_item == null) continue;
+<% if (p.kind === "file") { %>
+                out.add(new <%= rt %>.ApiHttp.MultipartPart(<%~ it.h.j.str(p.wire) %>, _item.getFilename() != null ? _item.getFilename() : <%~ it.h.j.str(p.wire) %>, _item.getContentType(), _item.getContent()));
+<% } else if (p.kind === "text") { %>
+                out.add(new <%= rt %>.ApiHttp.MultipartPart(<%~ it.h.j.str(p.wire) %>, null, <%~ it.h.j.str(p.contentType ?? "text/plain; charset=utf-8") %>, <%= rt %>.ModelJson.encodeText(_item, <%~ p.codecExpr %>).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+<% } else { %>
+                out.add(new <%= rt %>.ApiHttp.MultipartPart(<%~ it.h.j.str(p.wire) %>, null, <%~ it.h.j.str(p.contentType ?? "application/json") %>, <%= rt %>.ModelJson.toJsonBytes(_item, <%~ p.codecExpr %>)));
+<% } %>
+            }
+<% } else { %>
+<% if (p.kind === "file") { %>
+            out.add(new <%= rt %>.ApiHttp.MultipartPart(<%~ it.h.j.str(p.wire) %>, this.<%= p.field %>.getFilename() != null ? this.<%= p.field %>.getFilename() : <%~ it.h.j.str(p.wire) %>, this.<%= p.field %>.getContentType(), this.<%= p.field %>.getContent()));
+<% } else if (p.kind === "text") { %>
+            out.add(new <%= rt %>.ApiHttp.MultipartPart(<%~ it.h.j.str(p.wire) %>, null, <%~ it.h.j.str(p.contentType ?? "text/plain; charset=utf-8") %>, <%= rt %>.ModelJson.encodeText(this.<%= p.field %>, <%~ p.codecExpr %>).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+<% } else { %>
+            out.add(new <%= rt %>.ApiHttp.MultipartPart(<%~ it.h.j.str(p.wire) %>, null, <%~ it.h.j.str(p.contentType ?? "application/json") %>, <%= rt %>.ModelJson.toJsonBytes(this.<%= p.field %>, <%~ p.codecExpr %>)));
+<% } %>
+<% } %>
+        }
+<% } %>
+        return out;
+    }
+
+    public static <%= f.name %> fromMultipartParts(java.util.List<<%= rt %>.ApiHttp.MultipartPart> parts) {
+        <%= f.name %> out = new <%= f.name %>();
+<% for (const p of f.parts) { if (p.multi) { %>
+        java.util.List<<%= p.elementType %>> _list_<%= p.field %> = new java.util.ArrayList<>();
+<% } } %>
+        for (<%= rt %>.ApiHttp.MultipartPart _p : parts) {
+<% for (const p of f.parts) { %>
+            if (<%~ it.h.j.str(p.wire) %>.equals(_p.name)) {
+<% if (p.kind === "file") { %>
+                <%= rt %>.ApiFile _val = new <%= rt %>.ApiFile(_p.body, _p.filename, _p.contentType);
+<% } else if (p.kind === "text") { %>
+                <%= p.elementType %> _val = <%= rt %>.ModelJson.decodeText(new java.lang.String(_p.body, java.nio.charset.StandardCharsets.UTF_8), <%~ p.codecExpr %>);
+<% } else { %>
+                <%= p.elementType %> _val = <%= rt %>.ModelJson.fromJsonBytes(_p.body, <%~ p.codecExpr %>);
+<% } %>
+<% if (p.multi) { %>
+                _list_<%= p.field %>.add(_val);
+<% } else { %>
+                out.<%= p.setter %>(_val);
+<% } %>
+                continue;
+            }
+<% } %>
+        }
+<% for (const p of f.parts) { if (p.multi) { %>
+        if (!_list_<%= p.field %>.isEmpty()) out.<%= p.setter %>(_list_<%= p.field %>);
+<% } else if (!p.optional) { %>
+        if (out.<%= p.getter %>() == null) throw new <%= rt %>.ModelCheckException(<%~ it.h.j.str(`Missing required multipart part '${p.wire}'`) %>);
+<% } } %>
+        return out;
+    }
+
+    public static final class Builder {
+<% for (const p of f.parts) { %>
+        private <%= p.fieldType %> <%= p.field %>;
+<% } %>
+<% for (const p of f.parts) { %>
+        public Builder <%= p.field %>(<%= p.fieldType %> <%= p.field %>) { this.<%= p.field %> = <%= p.field %>; return this; }
+<% } %>
+        public <%= f.name %> build() {
+            <%= f.name %> out = new <%= f.name %>();
+<% for (const p of f.parts) { %>
+            out.<%= p.setter %>(this.<%= p.field %>);
+<% } %>
+            return out;
+        }
+    }
+}

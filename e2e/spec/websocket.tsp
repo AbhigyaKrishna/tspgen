@@ -18,6 +18,7 @@ model Message {
 @TspGen.meta("kotlin:ktor-client", #{ webSocket: true })
 @TspGen.meta("typescript:ts-nextjs-client", #{ webSocket: true })
 @TspGen.meta("python", #{ webSocket: true })
+@TspGen.meta("java", #{ webSocket: true })
 interface Sockets {
   @get
   @route("/rooms/{room}")

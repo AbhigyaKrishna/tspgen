@@ -1,0 +1,68 @@
+/** One Server-Sent Event with decoded data, event name, optional id, and optional retry delay (ms). */
+<% if (it.h.j.isJava17(it.ir)) { %>
+public record SseEvent<T>(T data, java.lang.String event, java.lang.String id, java.lang.Long retry) {
+    public SseEvent(T data, java.lang.String event) {
+        this(data, event, null, null);
+    }
+    public SseEvent(T data) {
+        this(data, "message", null, null);
+    }
+    public T getData() { return data; }
+    public java.lang.String getEvent() { return event; }
+    public java.lang.String getId() { return id; }
+    public java.lang.Long getRetry() { return retry; }
+}
+<% } else { %>
+public final class SseEvent<T> {
+    private final T data;
+    private final java.lang.String event;
+    private final java.lang.String id;
+    private final java.lang.Long retry;
+
+    public SseEvent(T data, java.lang.String event, java.lang.String id, java.lang.Long retry) {
+        this.data = data;
+        this.event = event;
+        this.id = id;
+        this.retry = retry;
+    }
+
+    public SseEvent(T data, java.lang.String event) {
+        this(data, event, null, null);
+    }
+
+    public SseEvent(T data) {
+        this(data, "message", null, null);
+    }
+
+    public T data() { return data; }
+    public java.lang.String event() { return event; }
+    public java.lang.String id() { return id; }
+    public java.lang.Long retry() { return retry; }
+
+    public T getData() { return data; }
+    public java.lang.String getEvent() { return event; }
+    public java.lang.String getId() { return id; }
+    public java.lang.Long getRetry() { return retry; }
+
+    @java.lang.Override
+    public boolean equals(java.lang.Object o) {
+        if (this == o) return true;
+        if (!(o instanceof SseEvent<?>)) return false;
+        SseEvent<?> that = (SseEvent<?>) o;
+        return java.util.Objects.equals(data, that.data)
+            && java.util.Objects.equals(event, that.event)
+            && java.util.Objects.equals(id, that.id)
+            && java.util.Objects.equals(retry, that.retry);
+    }
+
+    @java.lang.Override
+    public int hashCode() {
+        return java.util.Objects.hash(data, event, id, retry);
+    }
+
+    @java.lang.Override
+    public java.lang.String toString() {
+        return "SseEvent{event=" + event + ", id=" + id + ", retry=" + retry + ", data=" + data + "}";
+    }
+}
+<% } %>

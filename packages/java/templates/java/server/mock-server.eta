@@ -1,0 +1,71 @@
+<%
+const ir = it.ir;
+const groups = it.groups;
+const name = it.mockServerName;
+%>/**
+ * Runnable development mock server backed by JDK {@link com.sun.net.httpserver.HttpServer}.
+ * Configure {@code HOST} (default {@code 127.0.0.1}) and {@code PORT} (default {@code 8080}).
+ * For development only: {@link MockAuthenticator} accepts every credential.
+ */
+public final class <%= name %> {
+    private <%= name %>() {}
+
+    public static com.sun.net.httpserver.HttpServer start(java.lang.String host, int port) throws java.io.IOException {
+        ApiDispatcher dispatcher = new ApiDispatcher(
+<% for (const g of groups) { %>
+            new Mock<%= g.name %>Service(),
+<% } %>
+            new MockAuthenticator()
+        );
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(host, port), 0);
+        server.createContext("/", exchange -> {
+            java.util.Map<java.lang.String, java.lang.String> headers = new java.util.LinkedHashMap<>();
+            for (java.util.Map.Entry<java.lang.String, java.util.List<java.lang.String>> e : exchange.getRequestHeaders().entrySet()) {
+                headers.put(e.getKey(), java.lang.String.join(", ", e.getValue()));
+            }
+            java.net.URI uri = exchange.getRequestURI();
+            ApiDispatcher.ServerRequest req = new ApiDispatcher.ServerRequest() {
+                @java.lang.Override public java.lang.String method() { return exchange.getRequestMethod(); }
+                @java.lang.Override public java.lang.String path() { return uri.getRawPath(); }
+                @java.lang.Override public java.lang.String rawQuery() { return uri.getRawQuery(); }
+                @java.lang.Override public java.util.Map<java.lang.String, java.lang.String> headers() { return headers; }
+                @java.lang.Override public java.io.InputStream bodyStream() { return exchange.getRequestBody(); }
+                @java.lang.Override public java.lang.Object rawRequest() { return exchange; }
+            };
+            ApiDispatcher.ServerResponse resp = dispatcher.handle(req);
+            for (java.util.Map.Entry<java.lang.String, java.lang.String> e : resp.headers.entrySet()) {
+                if (!"content-type".equalsIgnoreCase(e.getKey())) exchange.getResponseHeaders().set(e.getKey(), e.getValue());
+            }
+            if (resp.contentType != null && !resp.contentType.isEmpty()) {
+                exchange.getResponseHeaders().set("Content-Type", resp.contentType);
+            }
+            if (resp.streamWriter != null) {
+                exchange.sendResponseHeaders(resp.status, 0);
+                try (java.io.OutputStream out = exchange.getResponseBody()) {
+                    resp.streamWriter.write(out);
+                    out.flush();
+                }
+            } else if (resp.bodyBytes != null && resp.bodyBytes.length > 0) {
+                exchange.sendResponseHeaders(resp.status, resp.bodyBytes.length);
+                try (java.io.OutputStream out = exchange.getResponseBody()) {
+                    out.write(resp.bodyBytes);
+                    out.flush();
+                }
+            } else {
+                exchange.sendResponseHeaders(resp.status, -1);
+                exchange.close();
+            }
+        });
+        server.start();
+        return server;
+    }
+
+    public static void main(java.lang.String[] args) throws java.lang.Exception {
+        java.lang.String host = java.lang.System.getenv("HOST");
+        if (host == null || host.isEmpty()) host = "127.0.0.1";
+        java.lang.String portEnv = java.lang.System.getenv("PORT");
+        int port = (portEnv != null && !portEnv.isEmpty()) ? java.lang.Integer.parseInt(portEnv) : 8080;
+        com.sun.net.httpserver.HttpServer server = start(host, port);
+        java.lang.System.out.println("Mock server listening on http://" + host + ":" + server.getAddress().getPort());
+    }
+}

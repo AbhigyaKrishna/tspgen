@@ -11,6 +11,7 @@ Each language has separate suites for the targets it supports:
 | ---------- | ------------------------------------------------------------------------------------ | -------------------------------------- |
 | Go         | `go/client` — net/http client, models and validation                                 | `go/server` — net/http and Gin servers |
 | Python     | `python/tests` — httpx clients (sync and async) against both servers                 | `python/tests` — FastAPI and Django servers |
+| Java       | `java/src/test/java/e2e` — JDK `HttpClient` and OkHttp clients (Jackson and Gson)    | `java/src/test/java/e2e` — Spring Web MVC and Jakarta REST (JAX-RS) servers |
 | Kotlin     | `kotlin/client` — Ktor client and models                                             | `kotlin/server` — Ktor server          |
 | TypeScript | `typescript/client` — Next.js clients, models, Zod, Effect, hooks and Server Actions | `typescript/server` — generated Next.js client against the generated Express server |
 

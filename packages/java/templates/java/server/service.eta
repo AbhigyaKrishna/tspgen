@@ -1,0 +1,12 @@
+<%
+const g = it.group;
+const ir = it.ir;
+const doc = it.h.j.javadoc(g.docs, undefined);
+%><% if (doc) { %><%~ doc %>
+<% } %>public interface <%= g.name %>Service {
+<% for (const op of g.operations) { const odoc = it.h.j.javadoc(op.docs, op.deprecated, "    "); %>
+<% if (odoc) { %><%~ odoc %>
+<% } %><% if (op.deprecated !== undefined) { %>    @java.lang.Deprecated
+<% } %>    <%= it.h.jServer.serviceMethodReturn(op, ir) %> <%= op.name %>(<%= it.h.jServer.paramSignature(op, ir, it.wsSessionType) %>);
+<% } %>
+}

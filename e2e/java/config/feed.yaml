@@ -1,0 +1,11 @@
+emit:
+  - "@abhigyakrishna/tspgen-java"
+options:
+  "@abhigyakrishna/tspgen-java":
+    emitter-output-dir: "{project-root}/../generated/feed"
+    package: feed.models
+    targets:
+      - "@abhigyakrishna/tspgen-java-httpclient": { package: feed.client }
+      - "@abhigyakrishna/tspgen-java-okhttp-client": { package: feed.okhttp }
+      - "@abhigyakrishna/tspgen-java-spring-server": { package: feed.spring }
+      - "@abhigyakrishna/tspgen-java-jaxrs-server": { package: feed.jaxrs }

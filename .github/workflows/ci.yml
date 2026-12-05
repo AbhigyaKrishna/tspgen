@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      # The Kotlin e2e suites compile and run the generated code with Gradle (jvmToolchain 17).
+      # The Kotlin and Java e2e suites compile and run the generated code with Gradle (JDK 17).
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

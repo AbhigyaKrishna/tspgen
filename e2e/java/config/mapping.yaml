@@ -1,0 +1,11 @@
+emit:
+  - "@abhigyakrishna/tspgen-java"
+options:
+  "@abhigyakrishna/tspgen-java":
+    emitter-output-dir: "{project-root}/../generated/mapping"
+    package: mapping.models
+    targets:
+      - "@abhigyakrishna/tspgen-java-httpclient": { package: mapping.client }
+      - "@abhigyakrishna/tspgen-java-okhttp-client": { package: mapping.okhttp }
+      - "@abhigyakrishna/tspgen-java-spring-server": { package: mapping.spring }
+      - "@abhigyakrishna/tspgen-java-jaxrs-server": { package: mapping.jaxrs }

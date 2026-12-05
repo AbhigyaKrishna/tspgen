@@ -1,0 +1,133 @@
+<%
+const u = it.item;
+const rt = it.ir.runtimePackage;
+const is17 = it.h.j.isJava17(it.ir);
+const doc = it.h.j.javadoc(u.docs, u.deprecated);
+const perms = is17 && u.variants.length ? ` permits ${u.variants.map((v) => `${u.name}.${v.className}`).join(", ")}` : "";
+%><% if (doc) { %><%~ doc %>
+<% } %><% if (u.deprecated !== undefined) { %>@java.lang.Deprecated
+<% } %><% for (const ann of u.annotations) { %><%~ ann %>
+<% } %>public <%= is17 && u.variants.length ? "sealed " : "" %>interface <%= u.name %><%= perms %> {
+<% for (const v of u.variants) { %>
+    static <%= v.className %> <%= v.factoryName %>(<%= v.type %> value) {
+        return new <%= v.className %>(value);
+    }
+<% } %>
+
+<% for (const v of u.variants) { const vdoc = it.h.j.javadoc(v.docs, undefined, "    "); %>
+<% if (vdoc) { %><%~ vdoc %>
+<% } %><% if (is17) { %>    record <%= v.className %>(<%= v.type %> value) implements <%= u.name %> {
+        public <%= v.type %> getValue() { return value; }
+<% if (v.isByteArray) { %>
+        @java.lang.Override
+        public boolean equals(java.lang.Object o) {
+            return this == o || (o instanceof <%= v.className %> && java.util.Arrays.equals(this.value, ((<%= v.className %>) o).value));
+        }
+        @java.lang.Override
+        public int hashCode() { return java.util.Arrays.hashCode(this.value); }
+<% } %>
+    }
+<% } else { %>    final class <%= v.className %> implements <%= u.name %> {
+        private final <%= v.type %> value;
+        public <%= v.className %>(<%= v.type %> value) { this.value = value; }
+        public <%= v.type %> value() { return value; }
+        public <%= v.type %> getValue() { return value; }
+        @java.lang.Override
+        public boolean equals(java.lang.Object o) {
+            if (this == o) return true;
+            if (!(o instanceof <%= v.className %>)) return false;
+            <%= v.className %> that = (<%= v.className %>) o;
+            return <%= v.isByteArray ? "java.util.Arrays.equals(this.value, that.value)" : "java.util.Objects.equals(this.value, that.value)" %>;
+        }
+        @java.lang.Override
+        public int hashCode() {
+            return <%= v.isByteArray ? "java.util.Arrays.hashCode(this.value)" : "java.util.Objects.hashCode(this.value)" %>;
+        }
+        @java.lang.Override
+        public java.lang.String toString() {
+            return "<%= v.className %>[" + <%= v.isByteArray ? "java.util.Arrays.toString(this.value)" : "this.value" %> + "]";
+        }
+    }
+<% } %>
+
+<% } %>
+    <%= rt %>.ModelCodec<<%= u.name %>> CODEC = new <%= rt %>.ModelCodec<<%= u.name %>>() {
+        @java.lang.Override
+        public <%= rt %>.JVal encode(<%= u.name %> value) {
+            if (value == null) return <%= rt %>.JVal.ofNull();
+<% if (u.kind === "discriminated-object") { %>
+<% for (const v of u.variants) { %>
+            if (value instanceof <%= v.className %>) {
+                java.util.Map<java.lang.String, <%= rt %>.JVal> env = new java.util.LinkedHashMap<>();
+                env.put(<%~ it.h.j.str(u.discriminatorProperty) %>, <%= rt %>.JVal.of(<%~ it.h.j.str(v.tag) %>));
+                env.put(<%~ it.h.j.str(u.envelopeProperty) %>, <%~ v.codecExpr %>.encode(((<%= v.className %>) value).value()));
+                return <%= rt %>.JVal.ofObj(env);
+            }
+<% } %>
+<% } else if (u.kind === "discriminated-none") { %>
+<% for (const v of u.variants) { %>
+            if (value instanceof <%= v.className %>) {
+                <%= rt %>.JVal encoded = <%~ v.codecExpr %>.encode(((<%= v.className %>) value).value());
+                if (encoded.isObj()) {
+                    java.util.Map<java.lang.String, <%= rt %>.JVal> map = new java.util.LinkedHashMap<>();
+                    map.put(<%~ it.h.j.str(u.discriminatorProperty) %>, <%= rt %>.JVal.of(<%~ it.h.j.str(v.tag) %>));
+                    map.putAll(encoded.asObj());
+                    return <%= rt %>.JVal.ofObj(map);
+                }
+                return encoded;
+            }
+<% } %>
+<% } else { %>
+<% for (const v of u.variants) { %>
+            if (value instanceof <%= v.className %>) {
+                return <%~ v.codecExpr %>.encode(((<%= v.className %>) value).value());
+            }
+<% } %>
+<% } %>
+            throw new <%= rt %>.ModelCheckException("Unknown <%= u.name %> variant: " + value.getClass().getName());
+        }
+
+        @java.lang.Override
+        public <%= u.name %> decode(<%= rt %>.JVal node) {
+<% if (u.kind === "discriminated-object") { %>
+            java.util.Map<java.lang.String, <%= rt %>.JVal> obj = node.asObj();
+            <%= rt %>.JVal disc = obj.get(<%~ it.h.j.str(u.discriminatorProperty) %>);
+            if (disc == null || !disc.isStr()) throw new <%= rt %>.ModelCheckException("Missing discriminator '<%~ u.discriminatorProperty %>' on <%= u.name %>");
+            java.lang.String tag = disc.asStr();
+            <%= rt %>.JVal payload = obj.getOrDefault(<%~ it.h.j.str(u.envelopeProperty) %>, <%= rt %>.JVal.ofNull());
+<% for (const v of u.variants) { %>
+            if (<%~ it.h.j.str(v.tag) %>.equals(tag)) return new <%= v.className %>(<%~ v.codecExpr %>.decode(payload));
+<% } %>
+            throw new <%= rt %>.ModelCheckException("Unknown discriminator '" + tag + "' for <%= u.name %>");
+<% } else if (u.kind === "discriminated-none") { %>
+            java.util.Map<java.lang.String, <%= rt %>.JVal> obj = node.asObj();
+            <%= rt %>.JVal disc = obj.get(<%~ it.h.j.str(u.discriminatorProperty) %>);
+            if (disc == null || !disc.isStr()) throw new <%= rt %>.ModelCheckException("Missing discriminator '<%~ u.discriminatorProperty %>' on <%= u.name %>");
+            java.lang.String tag = disc.asStr();
+<% for (const v of u.variants) { %>
+            if (<%~ it.h.j.str(v.tag) %>.equals(tag)) return new <%= v.className %>(<%~ v.codecExpr %>.decode(node));
+<% } %>
+            throw new <%= rt %>.ModelCheckException("Unknown discriminator '" + tag + "' for <%= u.name %>");
+<% } else { %>
+            java.util.List<<%= u.name %>> matches = new java.util.ArrayList<>();
+            boolean firstWasLiteralOrEnum = false;
+<% for (const v of u.variants) { %>
+            if (<%= v.jsonKind === "any" ? "true" : v.jsonKind === "object" ? "node.isObj()" : v.jsonKind === "array" ? "node.isArr()" : v.jsonKind === "string" ? "node.isStr()" : v.jsonKind === "number" ? "node.isNum()" : v.jsonKind === "boolean" ? "node.isBool()" : "node.isNull()" %>) {
+                try {
+                    <%= v.type %> _v = <%~ v.codecExpr %>.decode(node);
+                    if (matches.isEmpty()) {
+                        matches.add(new <%= v.className %>(_v));
+                        firstWasLiteralOrEnum = <%= v.isLiteralOrEnum %>;
+                    } else if (!(<%= v.isLiteralOrEnum %> && firstWasLiteralOrEnum)) {
+                        matches.add(new <%= v.className %>(_v));
+                    }
+                } catch (<%= rt %>.ModelCheckException ignored) {}
+            }
+<% } %>
+            if (matches.size() == 1) return matches.get(0);
+            if (matches.isEmpty()) throw new <%= rt %>.ModelCheckException("No variant of <%= u.name %> matched JSON value");
+            throw new <%= rt %>.ModelCheckException("Ambiguous <%= u.name %>: " + matches.size() + " variants matched");
+<% } %>
+        }
+    };
+}

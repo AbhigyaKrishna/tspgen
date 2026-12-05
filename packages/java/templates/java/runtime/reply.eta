@@ -1,0 +1,44 @@
+/** Response wrapper carrying HTTP status, headers, and decoded body. */
+public final class Reply<T> {
+    private final T body;
+    private final int status;
+    private final java.util.Map<java.lang.String, java.lang.String> headers;
+
+    public Reply(T body, int status, java.util.Map<java.lang.String, java.lang.String> headers) {
+        this.body = body;
+        this.status = status;
+        java.util.Map<java.lang.String, java.lang.String> copy = new java.util.LinkedHashMap<>();
+        if (headers != null) copy.putAll(headers);
+        this.headers = java.util.Collections.unmodifiableMap(copy);
+    }
+
+    public Reply(T body, int status) {
+        this(body, status, java.util.Collections.emptyMap());
+    }
+
+    public T getBody() {
+        return body;
+    }
+
+    public int getStatus() {
+        return status;
+    }
+
+    public java.util.Map<java.lang.String, java.lang.String> getHeaders() {
+        return headers;
+    }
+
+    /** Case-insensitive header lookup. */
+    public java.lang.String getHeader(java.lang.String name) {
+        if (name == null) return null;
+        for (java.util.Map.Entry<java.lang.String, java.lang.String> e : headers.entrySet()) {
+            if (name.equalsIgnoreCase(e.getKey())) return e.getValue();
+        }
+        return null;
+    }
+
+    @java.lang.Override
+    public java.lang.String toString() {
+        return "Reply{status=" + status + ", body=" + body + ", headers=" + headers + "}";
+    }
+}

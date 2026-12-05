@@ -1,0 +1,306 @@
+/**
+ * Zero-dependency JDK SAX/StAX XML serializer and deserializer for {@code application/xml} / {@code text/xml} bodies.
+ * Rejects DTDs and external entities.
+ */
+public final class XmlCodec {
+    private static final int MAX_DEPTH = 64;
+
+    private static final class PropDesc {
+        final java.lang.String wireName;
+        final java.lang.String xmlName;
+        final java.lang.String xmlNs;
+        final boolean attribute;
+        final boolean unwrapped;
+        final boolean isArray;
+        final java.lang.String itemName;
+        final java.lang.String itemNs;
+        final java.lang.String childModelKey;
+        final java.lang.String wireKind;
+
+        PropDesc(java.lang.String wireName, java.lang.String xmlName, java.lang.String xmlNs, boolean attribute, boolean unwrapped, boolean isArray, java.lang.String itemName, java.lang.String itemNs, java.lang.String childModelKey, java.lang.String wireKind) {
+            this.wireName = wireName;
+            this.xmlName = xmlName;
+            this.xmlNs = xmlNs;
+            this.attribute = attribute;
+            this.unwrapped = unwrapped;
+            this.isArray = isArray;
+            this.itemName = itemName;
+            this.itemNs = itemNs;
+            this.childModelKey = childModelKey;
+            this.wireKind = wireKind;
+        }
+    }
+
+    private static final class ModelDesc {
+        final java.lang.String rootName;
+        final java.lang.String rootNs;
+        final java.util.List<PropDesc> props;
+        final boolean hasExtra;
+
+        ModelDesc(java.lang.String rootName, java.lang.String rootNs, java.util.List<PropDesc> props, boolean hasExtra) {
+            this.rootName = rootName;
+            this.rootNs = rootNs;
+            this.props = props;
+            this.hasExtra = hasExtra;
+        }
+    }
+
+    private static final java.util.Map<java.lang.String, java.lang.String> NS_PREFIXES = new java.util.LinkedHashMap<>();
+    private static final java.util.Map<java.lang.String, ModelDesc> MODELS = new java.util.LinkedHashMap<>();
+
+    static {
+<% for (const [ns, prefix] of it.ir.xmlPrefixes) { %>
+        NS_PREFIXES.put(<%~ it.h.j.str(ns) %>, <%~ it.h.j.str(prefix) %>);
+<% } %>
+<% for (const m of it.ir.xmlModels) { %>
+        MODELS.put(<%~ it.h.j.str(m.key) %>, new ModelDesc(
+            <%~ it.h.j.str(m.rootName) %>,
+            <%= m.rootNs ? it.h.j.str(m.rootNs) : "null" %>,
+            java.util.Arrays.asList(
+<% for (let i = 0; i < m.props.length; i++) { const p = m.props[i]; %>
+                new PropDesc(<%~ it.h.j.str(p.wireName) %>, <%~ it.h.j.str(p.xmlName) %>, <%= p.xmlNs ? it.h.j.str(p.xmlNs) : "null" %>, <%= p.attribute %>, <%= p.unwrapped %>, <%= p.isArray %>, <%= p.itemName ? it.h.j.str(p.itemName) : "null" %>, <%= p.itemNs ? it.h.j.str(p.itemNs) : "null" %>, <%= p.childModelKey ? it.h.j.str(p.childModelKey) : "null" %>, <%~ it.h.j.str(p.wireKind) %>)<%= i + 1 < m.props.length ? "," : "" %>
+<% } %>
+            ),
+            <%= m.hasExtra %>
+        ));
+<% } %>
+    }
+
+    private XmlCodec() {}
+
+    public static <T> java.lang.String toXml(T value, ModelCodec<T> codec, java.lang.String modelKey, java.lang.String rootName, java.lang.String rootNs) {
+        JVal jval = codec.encode(value);
+        try {
+            java.io.StringWriter sw = new java.io.StringWriter();
+            javax.xml.stream.XMLOutputFactory f = javax.xml.stream.XMLOutputFactory.newInstance();
+            javax.xml.stream.XMLStreamWriter w = f.createXMLStreamWriter(sw);
+            w.writeStartDocument("UTF-8", "1.0");
+            writeModel(w, jval, MODELS.get(modelKey), rootName, rootNs, true);
+            w.writeEndDocument();
+            w.flush();
+            return sw.toString();
+        } catch (java.lang.Exception e) {
+            throw new ModelCheckException("Failed to serialize XML: " + e.getMessage(), e);
+        }
+    }
+
+    public static <T> java.lang.String toXmlList(java.util.List<T> values, ModelCodec<java.util.List<T>> codec, java.lang.String modelKey, java.lang.String rootName, java.lang.String itemName, java.lang.String rootNs) {
+        JVal jval = codec.encode(values);
+        try {
+            java.io.StringWriter sw = new java.io.StringWriter();
+            javax.xml.stream.XMLOutputFactory f = javax.xml.stream.XMLOutputFactory.newInstance();
+            javax.xml.stream.XMLStreamWriter w = f.createXMLStreamWriter(sw);
+            w.writeStartDocument("UTF-8", "1.0");
+            startElem(w, rootName, rootNs);
+            ModelDesc desc = MODELS.get(modelKey);
+            for (JVal item : jval.asArr()) {
+                writeModel(w, item, desc, itemName, rootNs, false);
+            }
+            w.writeEndElement();
+            w.writeEndDocument();
+            w.flush();
+            return sw.toString();
+        } catch (java.lang.Exception e) {
+            throw new ModelCheckException("Failed to serialize XML list: " + e.getMessage(), e);
+        }
+    }
+
+    private static void writeModel(javax.xml.stream.XMLStreamWriter w, JVal jval, ModelDesc desc, java.lang.String tagName, java.lang.String ns, boolean isRoot) throws javax.xml.stream.XMLStreamException {
+        java.lang.String prefix = ns != null ? NS_PREFIXES.getOrDefault(ns, "") : "";
+        if (ns != null && !ns.isEmpty()) {
+            if (!prefix.isEmpty()) w.writeStartElement(prefix, tagName, ns);
+            else w.writeStartElement("", tagName, ns);
+        } else {
+            w.writeStartElement(tagName);
+        }
+        if (isRoot) {
+            if (ns != null && !ns.isEmpty()) {
+                if (!prefix.isEmpty()) w.writeNamespace(prefix, ns);
+                else w.writeDefaultNamespace(ns);
+            }
+            for (java.util.Map.Entry<java.lang.String, java.lang.String> e : NS_PREFIXES.entrySet()) {
+                if (!e.getKey().equals(ns) && !e.getValue().isEmpty()) {
+                    w.writeNamespace(e.getValue(), e.getKey());
+                }
+            }
+        }
+        java.util.Map<java.lang.String, JVal> obj = jval.asObj();
+        // Attributes first
+        for (PropDesc p : desc.props) {
+            if (!p.attribute) continue;
+            JVal v = obj.get(p.wireName);
+            if (v == null || v.isNull()) continue;
+            if (p.xmlNs != null && !p.xmlNs.isEmpty()) {
+                java.lang.String ap = NS_PREFIXES.getOrDefault(p.xmlNs, "");
+                if (!ap.isEmpty()) w.writeAttribute(ap, p.xmlNs, p.xmlName, scalarText(v));
+                else w.writeAttribute(p.xmlName, scalarText(v));
+            } else {
+                w.writeAttribute(p.xmlName, scalarText(v));
+            }
+        }
+        // Elements & text
+        for (PropDesc p : desc.props) {
+            if (p.attribute) continue;
+            JVal v = obj.get(p.wireName);
+            if (v == null || v.isNull()) continue;
+            if (p.unwrapped && !p.isArray) {
+                w.writeCharacters(scalarText(v));
+            } else if (p.isArray) {
+                if (!p.unwrapped) startElem(w, p.xmlName, p.xmlNs);
+                java.lang.String iName = p.itemName != null ? p.itemName : p.xmlName;
+                java.lang.String iNs = p.itemNs != null ? p.itemNs : p.xmlNs;
+                for (JVal item : v.asArr()) {
+                    if (p.childModelKey != null) {
+                        writeModel(w, item, MODELS.get(p.childModelKey), iName, iNs, false);
+                    } else {
+                        startElem(w, iName, iNs);
+                        w.writeCharacters(scalarText(item));
+                        w.writeEndElement();
+                    }
+                }
+                if (!p.unwrapped) w.writeEndElement();
+            } else if (p.childModelKey != null) {
+                writeModel(w, v, MODELS.get(p.childModelKey), p.xmlName, p.xmlNs, false);
+            } else {
+                startElem(w, p.xmlName, p.xmlNs);
+                w.writeCharacters(scalarText(v));
+                w.writeEndElement();
+            }
+        }
+        w.writeEndElement();
+    }
+
+    private static void startElem(javax.xml.stream.XMLStreamWriter w, java.lang.String name, java.lang.String ns) throws javax.xml.stream.XMLStreamException {
+        if (ns != null && !ns.isEmpty()) {
+            java.lang.String prefix = NS_PREFIXES.getOrDefault(ns, "");
+            if (!prefix.isEmpty()) w.writeStartElement(prefix, name, ns);
+            else w.writeStartElement("", name, ns);
+        } else {
+            w.writeStartElement(name);
+        }
+    }
+
+    private static java.lang.String scalarText(JVal v) {
+        if (v.isStr()) return v.asStr();
+        if (v.isNum()) return v.asNumText();
+        if (v.isBool()) return java.lang.String.valueOf(v.asBool());
+        return "";
+    }
+
+    private static final class XmlNode {
+        final java.lang.String name;
+        final java.util.Map<java.lang.String, java.lang.String> attrs = new java.util.LinkedHashMap<>();
+        final java.util.List<XmlNode> children = new java.util.ArrayList<>();
+        final java.lang.StringBuilder text = new java.lang.StringBuilder();
+
+        XmlNode(java.lang.String name) { this.name = name; }
+    }
+
+    public static <T> T fromXml(java.lang.String xml, ModelCodec<T> codec, java.lang.String modelKey) {
+        XmlNode root = parseXmlRoot(xml);
+        JVal jval = nodeToJVal(root, MODELS.get(modelKey));
+        return codec.decode(jval);
+    }
+
+    public static <T> java.util.List<T> fromXmlList(java.lang.String xml, ModelCodec<java.util.List<T>> codec, java.lang.String modelKey) {
+        XmlNode root = parseXmlRoot(xml);
+        ModelDesc desc = MODELS.get(modelKey);
+        java.util.List<JVal> items = new java.util.ArrayList<>();
+        for (XmlNode child : root.children) {
+            items.add(nodeToJVal(child, desc));
+        }
+        return codec.decode(JVal.ofArr(items));
+    }
+
+    private static XmlNode parseXmlRoot(java.lang.String xml) {
+        try {
+            javax.xml.parsers.SAXParserFactory spf = javax.xml.parsers.SAXParserFactory.newInstance();
+            spf.setNamespaceAware(true);
+            spf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            spf.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            spf.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            javax.xml.parsers.SAXParser parser = spf.newSAXParser();
+            java.util.Deque<XmlNode> stack = new java.util.ArrayDeque<>();
+            final XmlNode[] root = new XmlNode[1];
+            parser.parse(new org.xml.sax.InputSource(new java.io.StringReader(xml)), new org.xml.sax.helpers.DefaultHandler() {
+                @java.lang.Override
+                public void startElement(java.lang.String uri, java.lang.String localName, java.lang.String qName, org.xml.sax.Attributes attributes) {
+                    if (stack.size() >= MAX_DEPTH) throw new ModelCheckException("XML nesting exceeds maximum depth of " + MAX_DEPTH);
+                    java.lang.String name = (localName != null && !localName.isEmpty()) ? localName : qName;
+                    XmlNode node = new XmlNode(name);
+                    for (int i = 0; i < attributes.getLength(); i++) {
+                        java.lang.String aName = attributes.getLocalName(i);
+                        if (aName == null || aName.isEmpty()) aName = attributes.getQName(i);
+                        node.attrs.put(aName, attributes.getValue(i));
+                    }
+                    if (!stack.isEmpty()) stack.peek().children.add(node);
+                    else root[0] = node;
+                    stack.push(node);
+                }
+
+                @java.lang.Override
+                public void characters(char[] ch, int start, int length) {
+                    if (!stack.isEmpty()) stack.peek().text.append(ch, start, length);
+                }
+
+                @java.lang.Override
+                public void endElement(java.lang.String uri, java.lang.String localName, java.lang.String qName) {
+                    if (!stack.isEmpty()) stack.pop();
+                }
+            });
+            if (root[0] == null) throw new ModelCheckException("Empty XML document");
+            return root[0];
+        } catch (ModelCheckException e) {
+            throw e;
+        } catch (java.lang.Exception e) {
+            throw new ModelCheckException("Malformed XML: " + e.getMessage(), e);
+        }
+    }
+
+    private static JVal nodeToJVal(XmlNode node, ModelDesc desc) {
+        java.util.Map<java.lang.String, JVal> out = new java.util.LinkedHashMap<>();
+        for (PropDesc p : desc.props) {
+            if (p.attribute) {
+                java.lang.String val = node.attrs.get(p.xmlName);
+                if (val != null) out.put(p.wireName, coerceScalar(val, p.wireKind));
+            } else if (p.unwrapped && !p.isArray) {
+                out.put(p.wireName, coerceScalar(node.text.toString(), p.wireKind));
+            } else if (p.isArray) {
+                java.util.List<JVal> list = new java.util.ArrayList<>();
+                if (p.unwrapped) {
+                    java.lang.String matchName = p.itemName != null ? p.itemName : p.xmlName;
+                    for (XmlNode child : node.children) {
+                        if (child.name.equals(matchName)) {
+                            list.add(p.childModelKey != null ? nodeToJVal(child, MODELS.get(p.childModelKey)) : coerceScalar(child.text.toString(), p.wireKind));
+                        }
+                    }
+                    if (!list.isEmpty()) out.put(p.wireName, JVal.ofArr(list));
+                } else {
+                    for (XmlNode wrapper : node.children) {
+                        if (wrapper.name.equals(p.xmlName)) {
+                            for (XmlNode item : wrapper.children) {
+                                list.add(p.childModelKey != null ? nodeToJVal(item, MODELS.get(p.childModelKey)) : coerceScalar(item.text.toString(), p.wireKind));
+                            }
+                            out.put(p.wireName, JVal.ofArr(list));
+                            break;
+                        }
+                    }
+                }
+            } else {
+                for (XmlNode child : node.children) {
+                    if (child.name.equals(p.xmlName)) {
+                        out.put(p.wireName, p.childModelKey != null ? nodeToJVal(child, MODELS.get(p.childModelKey)) : coerceScalar(child.text.toString(), p.wireKind));
+                        break;
+                    }
+                }
+            }
+        }
+        return JVal.ofObj(out);
+    }
+
+    private static JVal coerceScalar(java.lang.String raw, java.lang.String wireKind) {
+        if ("boolean".equals(wireKind)) return JVal.of("true".equals(raw));
+        if ("number".equals(wireKind)) return JVal.ofNum(raw);
+        return JVal.of(raw);
+    }
+}

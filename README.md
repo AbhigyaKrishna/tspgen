@@ -20,6 +20,11 @@ The core is language-neutral; languages and server/client libraries plug in as s
 | `@abhigyakrishna/tspgen-python-httpx-client` | Target: httpx client, sync and async — auth, uploads, files, streams, SSE, pagination, WebSockets |
 | `@abhigyakrishna/tspgen-python-fastapi-server` | Target: FastAPI server — abstract service classes, routers, auth, uploads, streams, SSE, WebSockets |
 | `@abhigyakrishna/tspgen-python-django-server` | Target: Django server — abstract service classes, URL patterns, auth, uploads, streams, SSE |
+| `@abhigyakrishna/tspgen-java` | Java emitter: models, enums, sealed/untagged unions, tuples, XML codecs and shared runtime (`java-version: 11\|17\|21`, `serializer: jackson\|gson`, `@Java.*` decorators) |
+| `@abhigyakrishna/tspgen-java-httpclient` | Target: JDK `java.net.http.HttpClient` SDK — auth, uploads, streams, SSE, pagination, WebSockets, retries |
+| `@abhigyakrishna/tspgen-java-okhttp-client` | Target: OkHttp client SDK — auth, uploads, streams, SSE, pagination, WebSockets, retries |
+| `@abhigyakrishna/tspgen-java-spring-server` | Target: Spring Web MVC server — service interfaces, `@RestController`, auth, uploads, streams, SSE, WebSockets |
+| `@abhigyakrishna/tspgen-java-jaxrs-server` | Target: Jakarta REST (JAX-RS 3.1) server — service interfaces, `@Path` resource and `Application`, auth, uploads, streams, SSE |
 
 ## Usage
 
@@ -46,6 +51,10 @@ npm install -D @abhigyakrishna/tspgen-ts-express-server && npm install express w
 # Python: the emitter and its targets (generated code needs pydantic>=2.11 and httpx / fastapi / django)
 npm install -D @abhigyakrishna/tspgen-python @abhigyakrishna/tspgen-python-httpx-client \
   @abhigyakrishna/tspgen-python-fastapi-server @abhigyakrishna/tspgen-python-django-server
+# Java: the emitter and its targets (Jackson or Gson, JDK HttpClient / OkHttp / Spring Web MVC / Jakarta REST)
+npm install -D @abhigyakrishna/tspgen-java @abhigyakrishna/tspgen-java-httpclient \
+  @abhigyakrishna/tspgen-java-okhttp-client @abhigyakrishna/tspgen-java-spring-server \
+  @abhigyakrishna/tspgen-java-jaxrs-server
 ```
 
 ## Documentation
@@ -58,6 +67,7 @@ npm install -D @abhigyakrishna/tspgen-python @abhigyakrishna/tspgen-python-httpx
 | [TypeScript / Next.js](docs/typescript.md) | Models, zod schemas, grouped and flat Next.js clients, TanStack Query, Server Actions, Express server |
 | [Go](docs/go.md) | Models, `net/http` client and server, Gin server |
 | [Python](docs/python.md) | Pydantic models, httpx client, FastAPI and Django servers |
+| [Java](docs/java.md) | Models (Java 11/17/21, Jackson or Gson), JDK `HttpClient` and OkHttp clients, Spring Web MVC and Jakarta REST servers |
 | [Options reference](docs/options.md) | Every emitter and target option, with kinds and defaults |
 | [Uploads](docs/uploads.md) | Multipart and file bodies |
 | [Authentication](docs/authentication.md) | `@useAuth` |

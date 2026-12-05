@@ -1,0 +1,96 @@
+<%
+const ir = it.ir;
+const rt = ir.runtimePackage;
+const groups = it.groups;
+const wsRoutes = it.wsRoutes;
+const name = it.wsName;
+%>/** Spring WebSocket configuration for operations marked with {@code @meta("java", #{ webSocket: true })}. */
+@org.springframework.context.annotation.Configuration
+@org.springframework.web.socket.config.annotation.EnableWebSocket
+public class <%= name %> implements org.springframework.web.socket.config.annotation.WebSocketConfigurer {
+<% for (const g of groups) { %>
+    private final <%= g.name %>Service _svc_<%= g.attr %>;
+<% } %>
+    private final <%= rt %>.Authenticator authenticator;
+
+    public <%= name %>(
+<% for (const g of groups) { %>
+        <%= g.name %>Service _svc_<%= g.attr %>,
+<% } %>
+        <%= rt %>.Authenticator authenticator
+    ) {
+<% for (const g of groups) { %>
+        this._svc_<%= g.attr %> = _svc_<%= g.attr %>;
+<% } %>
+        this.authenticator = authenticator;
+    }
+
+    @java.lang.Override
+    public void registerWebSocketHandlers(org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry registry) {
+<% for (let i = 0; i < wsRoutes.length; i++) {
+  const entry = wsRoutes[i];
+  const op = entry.op;
+  const rx = it.h.jServer.routeRegex(entry.route);
+%>
+        registry.addHandler(new org.springframework.web.socket.handler.AbstractWebSocketHandler() {
+            private final java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(<%~ it.h.j.str(rx.regex) %>);
+
+            @java.lang.Override
+            public void afterConnectionEstablished(org.springframework.web.socket.WebSocketSession session) throws java.lang.Exception {
+                try {
+                    java.net.URI uri = session.getUri();
+                    java.lang.String path = uri != null ? uri.getRawPath() : "/";
+                    java.lang.String rawQuery = uri != null ? uri.getRawQuery() : null;
+                    java.util.regex.Matcher matcher = pattern.matcher(path);
+                    if (!matcher.matches()) {
+                        session.close(org.springframework.web.socket.CloseStatus.POLICY_VIOLATION);
+                        return;
+                    }
+                    java.util.Map<java.lang.String, java.lang.String> headers = new java.util.LinkedHashMap<>();
+                    for (java.util.Map.Entry<java.lang.String, java.util.List<java.lang.String>> e : session.getHandshakeHeaders().entrySet()) {
+                        headers.put(e.getKey(), java.lang.String.join(", ", e.getValue()));
+                    }
+                    java.util.Map<java.lang.String, java.util.List<java.lang.String>> query = <%= rt %>.ApiHttp.parseQueryString(rawQuery);
+                    java.util.Map<java.lang.String, java.lang.String> cookies = <%= rt %>.ApiHttp.parseCookies(<%= rt %>.ApiHttp.getHeaderIgnoreCase(headers, "Cookie"));
+                    java.util.Map<java.lang.String, java.lang.Object> principals = <%= op.auth
+                      ? `${rt}.ApiHttp.verifyAuth(${rt}.Operations.${entry.authTable}, new java.lang.String[][] { ${op.auth.map((o) => `new java.lang.String[] { ${o.map((a) => it.h.j.str(a)).join(", ")} }`).join(", ")} }, authenticator, session, headers, query, cookies)`
+                      : "java.util.Collections.emptyMap()" %>;
+                    <%= rt %>.RequestContext ctx = new <%= rt %>.RequestContext(session, principals, null, headers);
+<% for (const p of op.params) {
+  const pathIdx = p.location === "path" ? rx.paramNames.indexOf(p.name) : -1;
+  const piece = op.pieces.find((pc) => pc.kind === "param" && pc.text === p.name);
+%>
+                    <%= p.type %> <%= p.name %> = null;
+<% if (p.location === "path" && pathIdx >= 0) { %>
+                    <%= p.name %> = <%= rt %>.ApiHttp.decodePathParam(matcher.group(<%= pathIdx + 1 %>), <%= piece?.operator ? it.h.j.str(piece.operator) : "null" %>, <%~ it.h.j.str(p.wireName) %>, <%= p.array %>, <%= p.json === true %>, <%= p.explode %>, <%~ p.codecExpr %>, <%= p.itemCodecExpr ? p.itemCodecExpr : "null" %>);
+<% } else if (p.location === "query") { %>
+                    {
+                        java.util.List<java.lang.String> _vals = query.get(<%~ it.h.j.str(p.wireName) %>);
+                        if (_vals != null && !_vals.isEmpty()) <%= p.name %> = <%= rt %>.ModelJson.decodeText(_vals.get(0), <%~ p.codecExpr %>);
+                        else if (<%= !p.optional %>) throw new <%= rt %>.ModelCheckException("Missing query param");
+                    }
+<% } else if (p.location === "header") { %>
+                    {
+                        java.lang.String _raw = <%= rt %>.ApiHttp.getHeaderIgnoreCase(headers, <%~ it.h.j.str(p.wireName) %>);
+                        if (_raw != null) <%= p.name %> = <%= rt %>.ModelJson.decodeText(_raw, <%~ p.codecExpr %>);
+                        else if (<%= !p.optional %>) throw new <%= rt %>.ModelCheckException("Missing header");
+                    }
+<% } else if (p.location === "cookie") { %>
+                    {
+                        java.lang.String _raw = cookies.get(<%~ it.h.j.str(p.wireName) %>);
+                        if (_raw != null) <%= p.name %> = <%= rt %>.ModelJson.decodeText(_raw, <%~ p.codecExpr %>);
+                        else if (<%= !p.optional %>) throw new <%= rt %>.ModelCheckException("Missing cookie");
+                    }
+<% } %>
+<% } %>
+                    if (_svc_<%= entry.group.attr %> != null) {
+                        _svc_<%= entry.group.attr %>.<%= op.name %>(<%= it.h.jServer.paramNames(op, ir, "org.springframework.web.socket.WebSocketSession") %>);
+                    }
+                } catch (<%= rt %>.ApiException | <%= rt %>.ModelCheckException e) {
+                    session.close(org.springframework.web.socket.CloseStatus.POLICY_VIOLATION);
+                }
+            }
+        }, <%~ it.h.j.str(rx.displayPath) %>).setAllowedOrigins("*");
+<% } %>
+    }
+}

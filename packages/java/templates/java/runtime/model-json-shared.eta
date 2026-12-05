@@ -1,0 +1,645 @@
+    private static final java.util.regex.Pattern CANONICAL_UUID =
+        java.util.regex.Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+
+    private static final java.util.Map<java.lang.String, java.util.regex.Pattern> PATTERN_CACHE =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static java.util.UUID parseUuid(java.lang.String raw) {
+        if (raw == null || !CANONICAL_UUID.matcher(raw).matches()) {
+            throw new ModelCheckException("Invalid canonical UUID: " + raw);
+        }
+        return java.util.UUID.fromString(raw);
+    }
+
+    public static <T> java.lang.String toJson(T value, ModelCodec<T> codec) {
+        return stringify(codec.encode(value));
+    }
+
+    public static <T> byte[] toJsonBytes(T value, ModelCodec<T> codec) {
+        return toJson(value, codec).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    public static <T> T fromJson(java.lang.String json, ModelCodec<T> codec) {
+        return codec.decode(parse(json));
+    }
+
+    public static <T> T fromJsonBytes(byte[] bytes, ModelCodec<T> codec) {
+        return fromJson(new java.lang.String(bytes, java.nio.charset.StandardCharsets.UTF_8), codec);
+    }
+
+    @java.lang.SuppressWarnings("unchecked")
+    public static JVal encodeDynamic(java.lang.Object v) {
+        if (v == null) return JVal.ofNull();
+        if (v instanceof JVal) return (JVal) v;
+        if (v instanceof java.lang.Boolean) return JVal.of((java.lang.Boolean) v);
+        if (v instanceof java.lang.String) return JVal.of((java.lang.String) v);
+        if (v instanceof java.math.BigDecimal) return JVal.ofNum(((java.math.BigDecimal) v).toPlainString());
+        if (v instanceof java.math.BigInteger) return JVal.ofNum(v.toString());
+        if (v instanceof java.lang.Number) return JVal.ofNum(v.toString());
+        if (v instanceof java.time.Instant) return INSTANT.encode((java.time.Instant) v);
+        if (v instanceof java.time.OffsetDateTime) return OFFSET_DATE_TIME.encode((java.time.OffsetDateTime) v);
+        if (v instanceof java.time.LocalDate) return LOCAL_DATE.encode((java.time.LocalDate) v);
+        if (v instanceof java.time.LocalTime) return LOCAL_TIME.encode((java.time.LocalTime) v);
+        if (v instanceof java.time.Duration) return DURATION.encode((java.time.Duration) v);
+        if (v instanceof java.util.UUID) return UUID_CODEC.encode((java.util.UUID) v);
+        if (v instanceof byte[]) return BYTES_BASE64.encode((byte[]) v);
+        if (v instanceof ApiFile) return API_FILE.encode((ApiFile) v);
+        if (v instanceof java.util.List<?>) {
+            java.util.List<JVal> list = new java.util.ArrayList<>();
+            for (java.lang.Object el : (java.util.List<?>) v) list.add(encodeDynamic(el));
+            return JVal.ofArr(list);
+        }
+        if (v instanceof java.util.Map<?, ?>) {
+            java.util.Map<java.lang.String, JVal> map = new java.util.LinkedHashMap<>();
+            for (java.util.Map.Entry<?, ?> e : ((java.util.Map<?, ?>) v).entrySet()) {
+                map.put(java.lang.String.valueOf(e.getKey()), encodeDynamic(e.getValue()));
+            }
+            return JVal.ofObj(map);
+        }
+        try {
+            java.lang.reflect.Field f = v.getClass().getField("CODEC");
+            ModelCodec<java.lang.Object> codec = (ModelCodec<java.lang.Object>) f.get(null);
+            if (codec != null) return codec.encode(v);
+        } catch (java.lang.Exception ignored) {}
+        for (java.lang.reflect.Method m : v.getClass().getMethods()) {
+            if ("codec".equals(m.getName()) && java.lang.reflect.Modifier.isStatic(m.getModifiers()) && m.getParameterCount() > 0) {
+                boolean allCodecs = true;
+                for (java.lang.Class<?> pt : m.getParameterTypes()) {
+                    if (pt != ModelCodec.class) { allCodecs = false; break; }
+                }
+                if (allCodecs) {
+                    try {
+                        java.lang.Object[] args = new java.lang.Object[m.getParameterCount()];
+                        java.util.Arrays.fill(args, ANY);
+                        ModelCodec<java.lang.Object> codec = (ModelCodec<java.lang.Object>) m.invoke(null, args);
+                        if (codec != null) return codec.encode(v);
+                    } catch (java.lang.Exception ignored) {}
+                }
+            }
+        }
+        return JVal.fromPlainJava(v);
+    }
+
+    public static final ModelCodec<java.lang.Object> ANY = new ModelCodec<java.lang.Object>() {
+        @java.lang.Override public JVal encode(java.lang.Object value) { return encodeDynamic(value); }
+        @java.lang.Override public java.lang.Object decode(JVal node) { return node.toPlainJava(); }
+    };
+
+    public static final ModelCodec<java.lang.Void> VOID = new ModelCodec<java.lang.Void>() {
+        @java.lang.Override public JVal encode(java.lang.Void value) { return JVal.ofNull(); }
+        @java.lang.Override public java.lang.Void decode(JVal node) { return null; }
+    };
+
+    public static final ModelCodec<java.lang.String> STRING = new ModelCodec<java.lang.String>() {
+        @java.lang.Override public JVal encode(java.lang.String value) { return value == null ? JVal.ofNull() : JVal.of(value); }
+        @java.lang.Override public java.lang.String decode(JVal node) { return node.asStr(); }
+    };
+
+    public static final ModelCodec<java.lang.Boolean> BOOLEAN = new ModelCodec<java.lang.Boolean>() {
+        @java.lang.Override public JVal encode(java.lang.Boolean value) { return value == null ? JVal.ofNull() : JVal.of(value); }
+        @java.lang.Override public java.lang.Boolean decode(JVal node) { return node.asBool(); }
+    };
+
+    public static final ModelCodec<java.lang.Boolean> BOOL_STRING = new ModelCodec<java.lang.Boolean>() {
+        @java.lang.Override public JVal encode(java.lang.Boolean value) { return value == null ? JVal.ofNull() : JVal.of(value.toString()); }
+        @java.lang.Override public java.lang.Boolean decode(JVal node) {
+            java.lang.String s = node.asStr();
+            if ("true".equals(s)) return java.lang.Boolean.TRUE;
+            if ("false".equals(s)) return java.lang.Boolean.FALSE;
+            throw new ModelCheckException("Expected boolean string, got: " + s);
+        }
+    };
+
+    private static java.math.BigInteger parseExactInteger(java.lang.String raw) {
+        try {
+            return new java.math.BigInteger(raw);
+        } catch (java.lang.NumberFormatException e) {
+            try {
+                java.math.BigDecimal bd = new java.math.BigDecimal(raw);
+                return bd.toBigIntegerExact();
+            } catch (java.lang.Exception e2) {
+                throw new ModelCheckException("Expected integer, got: " + raw);
+            }
+        }
+    }
+
+    private static long parseExactLongRange(java.lang.String raw, long min, long max) {
+        java.math.BigInteger bi = parseExactInteger(raw);
+        if (bi.compareTo(java.math.BigInteger.valueOf(min)) < 0 || bi.compareTo(java.math.BigInteger.valueOf(max)) > 0) {
+            throw new ModelCheckException("Integer out of range [" + min + ", " + max + "]: " + raw);
+        }
+        return bi.longValue();
+    }
+
+    public static final ModelCodec<java.lang.Byte> INT8 = new ModelCodec<java.lang.Byte>() {
+        @java.lang.Override public JVal encode(java.lang.Byte v) { return v == null ? JVal.ofNull() : JVal.ofNum(v.toString()); }
+        @java.lang.Override public java.lang.Byte decode(JVal n) { return (byte) parseExactLongRange(n.asNumText(), -128L, 127L); }
+    };
+    public static final ModelCodec<java.lang.Byte> BYTE_STRING = new ModelCodec<java.lang.Byte>() {
+        @java.lang.Override public JVal encode(java.lang.Byte v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.lang.Byte decode(JVal n) { return (byte) parseExactLongRange(n.asStr(), -128L, 127L); }
+    };
+
+    public static final ModelCodec<java.lang.Short> INT16 = new ModelCodec<java.lang.Short>() {
+        @java.lang.Override public JVal encode(java.lang.Short v) { return v == null ? JVal.ofNull() : JVal.ofNum(v.toString()); }
+        @java.lang.Override public java.lang.Short decode(JVal n) { return (short) parseExactLongRange(n.asNumText(), -32768L, 32767L); }
+    };
+    public static final ModelCodec<java.lang.Short> SHORT_STRING = new ModelCodec<java.lang.Short>() {
+        @java.lang.Override public JVal encode(java.lang.Short v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.lang.Short decode(JVal n) { return (short) parseExactLongRange(n.asStr(), -32768L, 32767L); }
+    };
+
+    public static final ModelCodec<java.lang.Integer> INT32 = new ModelCodec<java.lang.Integer>() {
+        @java.lang.Override public JVal encode(java.lang.Integer v) { return v == null ? JVal.ofNull() : JVal.ofNum(v.toString()); }
+        @java.lang.Override public java.lang.Integer decode(JVal n) { return (int) parseExactLongRange(n.asNumText(), java.lang.Integer.MIN_VALUE, java.lang.Integer.MAX_VALUE); }
+    };
+    public static final ModelCodec<java.lang.Integer> INT_STRING = new ModelCodec<java.lang.Integer>() {
+        @java.lang.Override public JVal encode(java.lang.Integer v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.lang.Integer decode(JVal n) { return (int) parseExactLongRange(n.asStr(), java.lang.Integer.MIN_VALUE, java.lang.Integer.MAX_VALUE); }
+    };
+
+    public static final ModelCodec<java.lang.Integer> UINT8 = new ModelCodec<java.lang.Integer>() {
+        @java.lang.Override public JVal encode(java.lang.Integer v) { return v == null ? JVal.ofNull() : JVal.ofNum(v.toString()); }
+        @java.lang.Override public java.lang.Integer decode(JVal n) { return (int) parseExactLongRange(n.asNumText(), 0L, 255L); }
+    };
+    public static final ModelCodec<java.lang.Integer> UINT8_STRING = new ModelCodec<java.lang.Integer>() {
+        @java.lang.Override public JVal encode(java.lang.Integer v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.lang.Integer decode(JVal n) { return (int) parseExactLongRange(n.asStr(), 0L, 255L); }
+    };
+
+    public static final ModelCodec<java.lang.Integer> UINT16 = new ModelCodec<java.lang.Integer>() {
+        @java.lang.Override public JVal encode(java.lang.Integer v) { return v == null ? JVal.ofNull() : JVal.ofNum(v.toString()); }
+        @java.lang.Override public java.lang.Integer decode(JVal n) { return (int) parseExactLongRange(n.asNumText(), 0L, 65535L); }
+    };
+    public static final ModelCodec<java.lang.Integer> UINT16_STRING = new ModelCodec<java.lang.Integer>() {
+        @java.lang.Override public JVal encode(java.lang.Integer v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.lang.Integer decode(JVal n) { return (int) parseExactLongRange(n.asStr(), 0L, 65535L); }
+    };
+
+    public static final ModelCodec<java.lang.Long> INT64 = new ModelCodec<java.lang.Long>() {
+        @java.lang.Override public JVal encode(java.lang.Long v) { return v == null ? JVal.ofNull() : JVal.ofNum(v.toString()); }
+        @java.lang.Override public java.lang.Long decode(JVal n) { return parseExactLongRange(n.asNumText(), java.lang.Long.MIN_VALUE, java.lang.Long.MAX_VALUE); }
+    };
+    public static final ModelCodec<java.lang.Long> LONG_STRING = new ModelCodec<java.lang.Long>() {
+        @java.lang.Override public JVal encode(java.lang.Long v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.lang.Long decode(JVal n) { return parseExactLongRange(n.asStr(), java.lang.Long.MIN_VALUE, java.lang.Long.MAX_VALUE); }
+    };
+
+    public static final ModelCodec<java.lang.Long> UINT32 = new ModelCodec<java.lang.Long>() {
+        @java.lang.Override public JVal encode(java.lang.Long v) { return v == null ? JVal.ofNull() : JVal.ofNum(v.toString()); }
+        @java.lang.Override public java.lang.Long decode(JVal n) { return parseExactLongRange(n.asNumText(), 0L, 4294967295L); }
+    };
+    public static final ModelCodec<java.lang.Long> UINT32_STRING = new ModelCodec<java.lang.Long>() {
+        @java.lang.Override public JVal encode(java.lang.Long v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.lang.Long decode(JVal n) { return parseExactLongRange(n.asStr(), 0L, 4294967295L); }
+    };
+
+    public static final ModelCodec<java.lang.Long> SAFEINT = new ModelCodec<java.lang.Long>() {
+        @java.lang.Override public JVal encode(java.lang.Long v) { return v == null ? JVal.ofNull() : JVal.ofNum(v.toString()); }
+        @java.lang.Override public java.lang.Long decode(JVal n) { return parseExactLongRange(n.asNumText(), -9007199254740991L, 9007199254740991L); }
+    };
+    public static final ModelCodec<java.lang.Long> SAFEINT_STRING = new ModelCodec<java.lang.Long>() {
+        @java.lang.Override public JVal encode(java.lang.Long v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.lang.Long decode(JVal n) { return parseExactLongRange(n.asStr(), -9007199254740991L, 9007199254740991L); }
+    };
+
+    private static final java.math.BigInteger MAX_UINT64 = new java.math.BigInteger("18446744073709551615");
+
+    public static final ModelCodec<java.math.BigInteger> UINT64 = new ModelCodec<java.math.BigInteger>() {
+        @java.lang.Override public JVal encode(java.math.BigInteger v) { return v == null ? JVal.ofNull() : JVal.ofNum(v.toString()); }
+        @java.lang.Override public java.math.BigInteger decode(JVal n) {
+            java.math.BigInteger bi = parseExactInteger(n.asNumText());
+            if (bi.signum() < 0 || bi.compareTo(MAX_UINT64) > 0) throw new ModelCheckException("uint64 out of range: " + bi);
+            return bi;
+        }
+    };
+    public static final ModelCodec<java.math.BigInteger> UINT64_STRING = new ModelCodec<java.math.BigInteger>() {
+        @java.lang.Override public JVal encode(java.math.BigInteger v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.math.BigInteger decode(JVal n) {
+            java.math.BigInteger bi = parseExactInteger(n.asStr());
+            if (bi.signum() < 0 || bi.compareTo(MAX_UINT64) > 0) throw new ModelCheckException("uint64 out of range: " + bi);
+            return bi;
+        }
+    };
+
+    public static final ModelCodec<java.math.BigInteger> BIG_INTEGER = new ModelCodec<java.math.BigInteger>() {
+        @java.lang.Override public JVal encode(java.math.BigInteger v) { return v == null ? JVal.ofNull() : JVal.ofNum(v.toString()); }
+        @java.lang.Override public java.math.BigInteger decode(JVal n) { return parseExactInteger(n.asNumText()); }
+    };
+    public static final ModelCodec<java.math.BigInteger> BIG_INT_STRING = new ModelCodec<java.math.BigInteger>() {
+        @java.lang.Override public JVal encode(java.math.BigInteger v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.math.BigInteger decode(JVal n) { return parseExactInteger(n.asStr()); }
+    };
+
+    public static final ModelCodec<java.lang.Float> FLOAT32 = new ModelCodec<java.lang.Float>() {
+        @java.lang.Override public JVal encode(java.lang.Float v) { return v == null ? JVal.ofNull() : JVal.ofNum(v.toString()); }
+        @java.lang.Override public java.lang.Float decode(JVal n) { return java.lang.Float.valueOf(n.asNumText()); }
+    };
+    public static final ModelCodec<java.lang.Float> FLOAT_STRING = new ModelCodec<java.lang.Float>() {
+        @java.lang.Override public JVal encode(java.lang.Float v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.lang.Float decode(JVal n) { return java.lang.Float.valueOf(n.asStr()); }
+    };
+
+    public static final ModelCodec<java.lang.Double> FLOAT64 = new ModelCodec<java.lang.Double>() {
+        @java.lang.Override public JVal encode(java.lang.Double v) { return v == null ? JVal.ofNull() : JVal.ofNum(v.toString()); }
+        @java.lang.Override public java.lang.Double decode(JVal n) { return java.lang.Double.valueOf(n.asNumText()); }
+    };
+    public static final ModelCodec<java.lang.Double> DOUBLE_STRING = new ModelCodec<java.lang.Double>() {
+        @java.lang.Override public JVal encode(java.lang.Double v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.lang.Double decode(JVal n) { return java.lang.Double.valueOf(n.asStr()); }
+    };
+
+    public static final ModelCodec<java.math.BigDecimal> BIG_DECIMAL = new ModelCodec<java.math.BigDecimal>() {
+        @java.lang.Override public JVal encode(java.math.BigDecimal v) { return v == null ? JVal.ofNull() : JVal.ofNum(v.toPlainString()); }
+        @java.lang.Override public java.math.BigDecimal decode(JVal n) {
+            try { return new java.math.BigDecimal(n.asNumText()); }
+            catch (java.lang.NumberFormatException e) { throw new ModelCheckException("Invalid decimal: " + n.asNumText(), e); }
+        }
+    };
+    public static final ModelCodec<java.math.BigDecimal> BIG_DEC_STRING = new ModelCodec<java.math.BigDecimal>() {
+        @java.lang.Override public JVal encode(java.math.BigDecimal v) { return v == null ? JVal.ofNull() : JVal.of(v.toPlainString()); }
+        @java.lang.Override public java.math.BigDecimal decode(JVal n) {
+            try { return new java.math.BigDecimal(n.asStr()); }
+            catch (java.lang.NumberFormatException e) { throw new ModelCheckException("Invalid decimal string: " + n.asStr(), e); }
+        }
+    };
+
+    public static final ModelCodec<byte[]> BYTES_BASE64 = new ModelCodec<byte[]>() {
+        @java.lang.Override public JVal encode(byte[] v) { return v == null ? JVal.ofNull() : JVal.of(java.util.Base64.getEncoder().encodeToString(v)); }
+        @java.lang.Override public byte[] decode(JVal n) {
+            try { return java.util.Base64.getDecoder().decode(n.asStr()); }
+            catch (java.lang.IllegalArgumentException e) { throw new ModelCheckException("Invalid base64 bytes", e); }
+        }
+    };
+    public static final ModelCodec<byte[]> BYTES_BASE64URL = new ModelCodec<byte[]>() {
+        @java.lang.Override public JVal encode(byte[] v) { return v == null ? JVal.ofNull() : JVal.of(java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(v)); }
+        @java.lang.Override public byte[] decode(JVal n) {
+            try { return java.util.Base64.getUrlDecoder().decode(n.asStr()); }
+            catch (java.lang.IllegalArgumentException e) { throw new ModelCheckException("Invalid base64url bytes", e); }
+        }
+    };
+
+    public static final ModelCodec<java.util.UUID> UUID_CODEC = new ModelCodec<java.util.UUID>() {
+        @java.lang.Override public JVal encode(java.util.UUID v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.util.UUID decode(JVal n) { return parseUuid(n.asStr()); }
+    };
+
+    public static final ModelCodec<java.time.Instant> INSTANT = new ModelCodec<java.time.Instant>() {
+        @java.lang.Override public JVal encode(java.time.Instant v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.time.Instant decode(JVal n) {
+            try { return java.time.OffsetDateTime.parse(n.asStr()).toInstant(); }
+            catch (java.lang.Exception e) { throw new ModelCheckException("Invalid ISO-8601 timestamp: " + n.asStr(), e); }
+        }
+    };
+    public static final ModelCodec<java.time.OffsetDateTime> OFFSET_DATE_TIME = new ModelCodec<java.time.OffsetDateTime>() {
+        @java.lang.Override public JVal encode(java.time.OffsetDateTime v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.time.OffsetDateTime decode(JVal n) {
+            try { return java.time.OffsetDateTime.parse(n.asStr()); }
+            catch (java.lang.Exception e) { throw new ModelCheckException("Invalid ISO-8601 offsetDateTime: " + n.asStr(), e); }
+        }
+    };
+    public static final ModelCodec<java.time.Instant> HTTP_DATE_INSTANT = new ModelCodec<java.time.Instant>() {
+        @java.lang.Override public JVal encode(java.time.Instant v) {
+            return v == null ? JVal.ofNull() : JVal.of(java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(v.atOffset(java.time.ZoneOffset.UTC)));
+        }
+        @java.lang.Override public java.time.Instant decode(JVal n) {
+            try { return java.time.ZonedDateTime.parse(n.asStr(), java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant(); }
+            catch (java.lang.Exception e) { throw new ModelCheckException("Invalid RFC 7231 HTTP date: " + n.asStr(), e); }
+        }
+    };
+    public static final ModelCodec<java.time.OffsetDateTime> HTTP_DATE_OFFSET = new ModelCodec<java.time.OffsetDateTime>() {
+        @java.lang.Override public JVal encode(java.time.OffsetDateTime v) {
+            return v == null ? JVal.ofNull() : JVal.of(java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(v.withOffsetSameInstant(java.time.ZoneOffset.UTC)));
+        }
+        @java.lang.Override public java.time.OffsetDateTime decode(JVal n) {
+            try { return java.time.ZonedDateTime.parse(n.asStr(), java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toOffsetDateTime(); }
+            catch (java.lang.Exception e) { throw new ModelCheckException("Invalid RFC 7231 HTTP date: " + n.asStr(), e); }
+        }
+    };
+    public static final ModelCodec<java.time.Instant> UNIX_INSTANT = new ModelCodec<java.time.Instant>() {
+        @java.lang.Override public JVal encode(java.time.Instant v) { return v == null ? JVal.ofNull() : JVal.ofNum(java.lang.Long.toString(v.getEpochSecond())); }
+        @java.lang.Override public java.time.Instant decode(JVal n) {
+            java.math.BigDecimal d = new java.math.BigDecimal(n.asNumText());
+            long secs = d.longValue();
+            long nanos = d.subtract(java.math.BigDecimal.valueOf(secs)).movePointRight(9).longValue();
+            return java.time.Instant.ofEpochSecond(secs, nanos);
+        }
+    };
+    public static final ModelCodec<java.time.OffsetDateTime> UNIX_OFFSET = new ModelCodec<java.time.OffsetDateTime>() {
+        @java.lang.Override public JVal encode(java.time.OffsetDateTime v) { return v == null ? JVal.ofNull() : JVal.ofNum(java.lang.Long.toString(v.toEpochSecond())); }
+        @java.lang.Override public java.time.OffsetDateTime decode(JVal n) {
+            return UNIX_INSTANT.decode(n).atOffset(java.time.ZoneOffset.UTC);
+        }
+    };
+
+    public static final ModelCodec<java.time.LocalDate> LOCAL_DATE = new ModelCodec<java.time.LocalDate>() {
+        @java.lang.Override public JVal encode(java.time.LocalDate v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.time.LocalDate decode(JVal n) {
+            try { return java.time.LocalDate.parse(n.asStr()); }
+            catch (java.lang.Exception e) { throw new ModelCheckException("Invalid plainDate: " + n.asStr(), e); }
+        }
+    };
+    public static final ModelCodec<java.time.LocalTime> LOCAL_TIME = new ModelCodec<java.time.LocalTime>() {
+        @java.lang.Override public JVal encode(java.time.LocalTime v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.time.LocalTime decode(JVal n) {
+            try { return java.time.LocalTime.parse(n.asStr()); }
+            catch (java.lang.Exception e) { throw new ModelCheckException("Invalid plainTime: " + n.asStr(), e); }
+        }
+    };
+    public static final ModelCodec<java.time.Duration> DURATION = new ModelCodec<java.time.Duration>() {
+        @java.lang.Override public JVal encode(java.time.Duration v) { return v == null ? JVal.ofNull() : JVal.of(v.toString()); }
+        @java.lang.Override public java.time.Duration decode(JVal n) {
+            try { return java.time.Duration.parse(n.asStr()); }
+            catch (java.lang.Exception e) { throw new ModelCheckException("Invalid ISO-8601 duration: " + n.asStr(), e); }
+        }
+    };
+    public static final ModelCodec<java.time.Duration> DURATION_SECONDS = new ModelCodec<java.time.Duration>() {
+        @java.lang.Override public JVal encode(java.time.Duration v) {
+            if (v == null) return JVal.ofNull();
+            if (v.getNano() == 0) return JVal.ofNum(java.lang.Long.toString(v.getSeconds()));
+            java.math.BigDecimal secs = java.math.BigDecimal.valueOf(v.getSeconds()).add(java.math.BigDecimal.valueOf(v.getNano(), 9)).stripTrailingZeros();
+            return JVal.ofNum(secs.toPlainString());
+        }
+        @java.lang.Override public java.time.Duration decode(JVal n) {
+            java.math.BigDecimal d = new java.math.BigDecimal(n.asNumText());
+            long secs = d.longValue();
+            long nanos = d.subtract(java.math.BigDecimal.valueOf(secs)).movePointRight(9).longValue();
+            return java.time.Duration.ofSeconds(secs, nanos);
+        }
+    };
+    public static final ModelCodec<java.time.Duration> DURATION_MILLIS = new ModelCodec<java.time.Duration>() {
+        @java.lang.Override public JVal encode(java.time.Duration v) { return v == null ? JVal.ofNull() : JVal.ofNum(java.lang.Long.toString(v.toMillis())); }
+        @java.lang.Override public java.time.Duration decode(JVal n) {
+            java.math.BigDecimal d = new java.math.BigDecimal(n.asNumText());
+            return java.time.Duration.ofNanos(d.movePointRight(6).longValue());
+        }
+    };
+
+    public static final ModelCodec<ApiFile> API_FILE = new ModelCodec<ApiFile>() {
+        @java.lang.Override public JVal encode(ApiFile v) {
+            if (v == null) return JVal.ofNull();
+            java.util.Map<java.lang.String, JVal> m = new java.util.LinkedHashMap<>();
+            m.put("contents", BYTES_BASE64.encode(v.getContent()));
+            if (v.getFilename() != null) m.put("filename", JVal.of(v.getFilename()));
+            if (v.getContentType() != null) m.put("contentType", JVal.of(v.getContentType()));
+            return JVal.ofObj(m);
+        }
+        @java.lang.Override public ApiFile decode(JVal n) {
+            java.util.Map<java.lang.String, JVal> m = n.asObj();
+            byte[] data = m.containsKey("contents") && !m.get("contents").isNull() ? BYTES_BASE64.decode(m.get("contents")) : new byte[0];
+            java.lang.String fn = m.containsKey("filename") && !m.get("filename").isNull() ? m.get("filename").asStr() : null;
+            java.lang.String ct = m.containsKey("contentType") && !m.get("contentType").isNull() ? m.get("contentType").asStr() : "application/octet-stream";
+            return new ApiFile(data, fn, ct);
+        }
+    };
+
+    public static final ModelCodec<java.lang.Object> NULL_LITERAL = new ModelCodec<java.lang.Object>() {
+        @java.lang.Override public JVal encode(java.lang.Object v) { return JVal.ofNull(); }
+        @java.lang.Override public java.lang.Object decode(JVal n) {
+            if (!n.isNull()) throw new ModelCheckException("Expected null literal, got " + n.kind());
+            return null;
+        }
+    };
+
+    public static ModelCodec<java.lang.String> stringLiteral(java.lang.String expected) {
+        return new ModelCodec<java.lang.String>() {
+            @java.lang.Override public JVal encode(java.lang.String v) { return JVal.of(expected); }
+            @java.lang.Override public java.lang.String decode(JVal n) {
+                java.lang.String actual = n.asStr();
+                if (!expected.equals(actual)) throw new ModelCheckException("Expected literal " + expected + ", got " + actual);
+                return actual;
+            }
+        };
+    }
+
+    public static ModelCodec<java.lang.Boolean> booleanLiteral(boolean expected) {
+        return new ModelCodec<java.lang.Boolean>() {
+            @java.lang.Override public JVal encode(java.lang.Boolean v) { return JVal.of(expected); }
+            @java.lang.Override public java.lang.Boolean decode(JVal n) {
+                boolean actual = n.asBool();
+                if (actual != expected) throw new ModelCheckException("Expected literal " + expected + ", got " + actual);
+                return actual;
+            }
+        };
+    }
+
+    public static ModelCodec<java.lang.Long> longLiteral(long expected) {
+        return new ModelCodec<java.lang.Long>() {
+            @java.lang.Override public JVal encode(java.lang.Long v) { return JVal.ofNum(java.lang.Long.toString(expected)); }
+            @java.lang.Override public java.lang.Long decode(JVal n) {
+                long actual = parseExactLongRange(n.asNumText(), java.lang.Long.MIN_VALUE, java.lang.Long.MAX_VALUE);
+                if (actual != expected) throw new ModelCheckException("Expected literal " + expected + ", got " + actual);
+                return actual;
+            }
+        };
+    }
+
+    public static ModelCodec<java.math.BigInteger> bigIntLiteral(java.lang.String expectedText) {
+        final java.math.BigInteger expected = new java.math.BigInteger(expectedText);
+        return new ModelCodec<java.math.BigInteger>() {
+            @java.lang.Override public JVal encode(java.math.BigInteger v) { return JVal.ofNum(expectedText); }
+            @java.lang.Override public java.math.BigInteger decode(JVal n) {
+                java.math.BigInteger actual = BIG_INTEGER.decode(n);
+                if (!expected.equals(actual)) throw new ModelCheckException("Expected literal " + expectedText + ", got " + actual);
+                return actual;
+            }
+        };
+    }
+
+    public static ModelCodec<java.lang.Double> doubleLiteral(double expected) {
+        return new ModelCodec<java.lang.Double>() {
+            @java.lang.Override public JVal encode(java.lang.Double v) { return JVal.ofNum(java.lang.Double.toString(expected)); }
+            @java.lang.Override public java.lang.Double decode(JVal n) {
+                double actual = java.lang.Double.parseDouble(n.asNumText());
+                if (java.lang.Double.compare(actual, expected) != 0) throw new ModelCheckException("Expected literal " + expected + ", got " + actual);
+                return actual;
+            }
+        };
+    }
+
+    public static <T> ModelCodec<T> nullable(ModelCodec<T> inner) {
+        return new ModelCodec<T>() {
+            @java.lang.Override public JVal encode(T v) { return v == null ? JVal.ofNull() : inner.encode(v); }
+            @java.lang.Override public T decode(JVal n) { return n.isNull() ? null : inner.decode(n); }
+        };
+    }
+
+    public static <T> ModelCodec<java.util.List<T>> listOf(ModelCodec<T> item) {
+        return new ModelCodec<java.util.List<T>>() {
+            @java.lang.Override public JVal encode(java.util.List<T> v) {
+                if (v == null) return JVal.ofNull();
+                java.util.List<JVal> out = new java.util.ArrayList<>(v.size());
+                for (T el : v) out.add(item.encode(el));
+                return JVal.ofArr(out);
+            }
+            @java.lang.Override public java.util.List<T> decode(JVal n) {
+                java.util.List<JVal> arr = n.asArr();
+                java.util.List<T> out = new java.util.ArrayList<>(arr.size());
+                for (JVal el : arr) out.add(item.decode(el));
+                return out;
+            }
+        };
+    }
+
+    public static <T> ModelCodec<java.util.List<T>> delimitedList(ModelCodec<T> item, java.lang.String delimiter) {
+        return new ModelCodec<java.util.List<T>>() {
+            @java.lang.Override public JVal encode(java.util.List<T> v) {
+                if (v == null) return JVal.ofNull();
+                java.lang.StringBuilder sb = new java.lang.StringBuilder();
+                for (int i = 0; i < v.size(); i++) {
+                    if (i > 0) sb.append(delimiter);
+                    JVal encoded = item.encode(v.get(i));
+                    sb.append(encoded.isStr() ? encoded.asStr() : encoded.isNum() ? encoded.asNumText() : encoded.toString());
+                }
+                return JVal.of(sb.toString());
+            }
+            @java.lang.Override public java.util.List<T> decode(JVal n) {
+                java.lang.String s = n.asStr();
+                java.util.List<T> out = new java.util.ArrayList<>();
+                if (s.isEmpty()) return out;
+                for (java.lang.String part : s.split(java.util.regex.Pattern.quote(delimiter), -1)) {
+                    out.add(decodeText(part, item));
+                }
+                return out;
+            }
+        };
+    }
+
+    public static <T> ModelCodec<java.util.Map<java.lang.String, T>> mapOf(ModelCodec<T> valueCodec) {
+        return new ModelCodec<java.util.Map<java.lang.String, T>>() {
+            @java.lang.Override public JVal encode(java.util.Map<java.lang.String, T> v) {
+                if (v == null) return JVal.ofNull();
+                java.util.Map<java.lang.String, JVal> out = new java.util.LinkedHashMap<>();
+                for (java.util.Map.Entry<java.lang.String, T> e : v.entrySet()) {
+                    out.put(e.getKey(), valueCodec.encode(e.getValue()));
+                }
+                return JVal.ofObj(out);
+            }
+            @java.lang.Override public java.util.Map<java.lang.String, T> decode(JVal n) {
+                java.util.Map<java.lang.String, JVal> obj = n.asObj();
+                java.util.Map<java.lang.String, T> out = new java.util.LinkedHashMap<>();
+                for (java.util.Map.Entry<java.lang.String, JVal> e : obj.entrySet()) {
+                    out.put(e.getKey(), valueCodec.decode(e.getValue()));
+                }
+                return out;
+            }
+        };
+    }
+
+    /** Encodes a textual value (scalar, enum, literal) to its plain wire string representation. */
+    public static <T> java.lang.String encodeText(T value, ModelCodec<T> codec) {
+        if (value == null) return "";
+        JVal j = codec.encode(value);
+        if (j.isStr()) return j.asStr();
+        if (j.isNum()) return j.asNumText();
+        if (j.isBool()) return java.lang.String.valueOf(j.asBool());
+        if (j.isNull()) return "";
+        return stringify(j);
+    }
+
+    /** Decodes a plain wire text string (from path, query, header, cookie, or text body) using {@code codec}. */
+    public static <T> T decodeText(java.lang.String text, ModelCodec<T> codec) {
+        try {
+            return codec.decode(JVal.of(text));
+        } catch (ModelCheckException first) {
+            if ("true".equals(text) || "false".equals(text)) {
+                try { return codec.decode(JVal.of("true".equals(text))); } catch (ModelCheckException ignored) {}
+            }
+            if (text != null && !text.isEmpty()) {
+                try {
+                    new java.math.BigDecimal(text);
+                    return codec.decode(JVal.ofNum(text));
+                } catch (java.lang.Exception ignored) {}
+            }
+            throw first;
+        }
+    }
+
+    // ---- Validation helpers ----
+
+    public static void checkMinLength(java.lang.String v, int min, java.lang.String label) {
+        if (v.length() < min) throw new ModelCheckException(label + " length must be >= " + min);
+    }
+
+    public static void checkMaxLength(java.lang.String v, int max, java.lang.String label) {
+        if (v.length() > max) throw new ModelCheckException(label + " length must be <= " + max);
+    }
+
+    public static void checkMinBytes(byte[] v, int min, java.lang.String label) {
+        if (v.length < min) throw new ModelCheckException(label + " byte length must be >= " + min);
+    }
+
+    public static void checkMaxBytes(byte[] v, int max, java.lang.String label) {
+        if (v.length > max) throw new ModelCheckException(label + " byte length must be <= " + max);
+    }
+
+    public static void checkPattern(java.lang.String v, java.lang.String regex, java.lang.String label) {
+        java.util.regex.Pattern p = PATTERN_CACHE.computeIfAbsent(regex, java.util.regex.Pattern::compile);
+        if (!p.matcher(v).find()) throw new ModelCheckException(label + " must match pattern " + regex);
+    }
+
+    public static void checkMinItems(java.util.List<?> v, int min, java.lang.String label) {
+        if (v.size() < min) throw new ModelCheckException(label + " size must be >= " + min);
+    }
+
+    public static void checkMaxItems(java.util.List<?> v, int max, java.lang.String label) {
+        if (v.size() > max) throw new ModelCheckException(label + " size must be <= " + max);
+    }
+
+    public static void checkLongRange(java.lang.Number v, long min, long max, java.lang.String label) {
+        long val = v.longValue();
+        if (val < min || val > max) throw new ModelCheckException(label + " must be between " + min + " and " + max);
+    }
+
+    public static void checkBigIntRange(java.math.BigInteger v, java.lang.String min, java.lang.String max, java.lang.String label) {
+        if (v.compareTo(new java.math.BigInteger(min)) < 0 || v.compareTo(new java.math.BigInteger(max)) > 0) {
+            throw new ModelCheckException(label + " must be between " + min + " and " + max);
+        }
+    }
+
+    private static java.math.BigDecimal toBigDecimal(java.lang.Number n) {
+        if (n instanceof java.math.BigDecimal) return (java.math.BigDecimal) n;
+        if (n instanceof java.math.BigInteger) return new java.math.BigDecimal((java.math.BigInteger) n);
+        return new java.math.BigDecimal(n.toString());
+    }
+
+    public static void checkMinValue(java.lang.Number v, java.lang.String bound, boolean exclusive, java.lang.String label) {
+        int cmp = toBigDecimal(v).compareTo(new java.math.BigDecimal(bound));
+        if (exclusive ? cmp <= 0 : cmp < 0) {
+            throw new ModelCheckException(label + " must be " + (exclusive ? "> " : ">= ") + bound);
+        }
+    }
+
+    public static void checkMaxValue(java.lang.Number v, java.lang.String bound, boolean exclusive, java.lang.String label) {
+        int cmp = toBigDecimal(v).compareTo(new java.math.BigDecimal(bound));
+        if (exclusive ? cmp >= 0 : cmp > 0) {
+            throw new ModelCheckException(label + " must be " + (exclusive ? "< " : "<= ") + bound);
+        }
+    }
+
+    public static void checkInstantBound(java.time.Instant v, java.lang.String isoBound, boolean isMin, boolean exclusive, java.lang.String label) {
+        java.time.Instant bound = java.time.OffsetDateTime.parse(isoBound).toInstant();
+        checkComparableBound(v, bound, isMin, exclusive, label);
+    }
+
+    public static <T extends java.lang.Comparable<T>> void checkComparableBound(T v, T bound, boolean isMin, boolean exclusive, java.lang.String label) {
+        int cmp = v.compareTo(bound);
+        if (isMin ? (exclusive ? cmp <= 0 : cmp < 0) : (exclusive ? cmp >= 0 : cmp > 0)) {
+            throw new ModelCheckException(label + " violates bound " + bound);
+        }
+    }
+
+    public static void validateNested(java.lang.Object target) {
+        if (target == null) return;
+        try {
+            java.lang.reflect.Method m = target.getClass().getMethod("validate");
+            m.invoke(target);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            if (e.getCause() instanceof ModelCheckException) throw (ModelCheckException) e.getCause();
+            if (e.getCause() instanceof java.lang.RuntimeException) throw (java.lang.RuntimeException) e.getCause();
+            throw new ModelCheckException("Nested validation failed", e.getCause());
+        } catch (java.lang.NoSuchMethodException ignored) {
+        } catch (java.lang.Exception e) {
+            throw new ModelCheckException("Nested validation failed", e);
+        }
+    }

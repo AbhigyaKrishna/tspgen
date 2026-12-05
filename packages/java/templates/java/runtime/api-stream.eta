@@ -1,0 +1,47 @@
+/** Closeable stream of SSE events, JSON Lines items, or raw binary/text chunks. */
+public final class ApiStream<T> implements java.lang.Iterable<T>, java.lang.AutoCloseable {
+    private final java.util.Iterator<T> iterator;
+    private final java.lang.AutoCloseable closer;
+
+    public ApiStream(java.util.Iterator<T> iterator, java.lang.AutoCloseable closer) {
+        this.iterator = iterator;
+        this.closer = closer;
+    }
+
+    public static <T> ApiStream<T> of(java.lang.Iterable<T> iterable) {
+        return new ApiStream<>(iterable.iterator(), () -> {});
+    }
+
+    @java.lang.Override
+    public java.util.Iterator<T> iterator() {
+        return iterator;
+    }
+
+    public java.util.stream.Stream<T> stream() {
+        java.util.Spliterator<T> split = java.util.Spliterators.spliteratorUnknownSize(iterator, java.util.Spliterator.ORDERED);
+        return java.util.stream.StreamSupport.stream(split, false).onClose(() -> {
+            try {
+                close();
+            } catch (java.lang.Exception e) {
+                throw new java.lang.RuntimeException(e);
+            }
+        });
+    }
+
+    public java.util.List<T> toList() {
+        java.util.List<T> list = new java.util.ArrayList<>();
+        try (ApiStream<T> ignored = this) {
+            while (iterator.hasNext()) list.add(iterator.next());
+        } catch (java.lang.RuntimeException e) {
+            throw e;
+        } catch (java.lang.Exception e) {
+            throw new java.lang.RuntimeException(e);
+        }
+        return list;
+    }
+
+    @java.lang.Override
+    public void close() throws java.lang.Exception {
+        if (closer != null) closer.close();
+    }
+}

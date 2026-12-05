@@ -1,0 +1,35 @@
+plugins {
+    `java-library`
+    `maven-publish`
+}
+
+group = "<%= it.group %>"
+version = "<%= it.version %>"
+
+repositories {
+    mavenCentral()
+}
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(<%= it.javaVersion %>))
+    }
+    sourceSets.main {
+        java.srcDir(".")
+    }
+}
+
+dependencies {
+<% for (const dep of it.dependencies) { %>
+    <%~ dep %>
+<% } %>
+}
+
+publishing {
+    publications {
+        create<MavenPublication>("mavenJava") {
+            from(components["java"])
+            artifactId = "<%= it.artifact %>"
+        }
+    }
+}

@@ -1,0 +1,107 @@
+<%
+const ir = it.ir;
+const rt = ir.runtimePackage;
+const groups = it.groups;
+const name = it.resourceName;
+const verbs = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"];
+%>/** Jakarta REST (JAX-RS 3.1) resource delegating generated routes to {@link ApiDispatcher}. */
+@jakarta.ws.rs.Path("/")
+public class <%= name %> {
+    private final ApiDispatcher dispatcher;
+
+    public <%= name %>(ApiDispatcher dispatcher) {
+        this.dispatcher = java.util.Objects.requireNonNull(dispatcher, "dispatcher must not be null");
+    }
+
+    public <%= name %>(
+<% for (const g of groups) { %>
+        <%= g.name %>Service <%= g.attr %>,
+<% } %>
+        <%= rt %>.Authenticator authenticator
+    ) {
+        this(new ApiDispatcher(<%= groups.map((g) => g.attr).join(", ") %><%= groups.length ? ", " : "" %>authenticator));
+    }
+
+    public <%= name %>(
+<% for (const g of groups) { %>
+        <%= g.name %>Service <%= g.attr %>,
+<% } %>
+        <%= rt %>.Authenticator authenticator,
+        boolean validateApiVersion
+    ) {
+        this(new ApiDispatcher(<%= groups.map((g) => g.attr).join(", ") %><%= groups.length ? ", " : "" %>authenticator, validateApiVersion));
+    }
+<% for (const verb of verbs) { %>
+
+    @jakarta.ws.rs.<%= verb %>
+    public jakarta.ws.rs.core.Response root_<%= verb %>(
+        @jakarta.ws.rs.core.Context jakarta.ws.rs.core.UriInfo uriInfo,
+        @jakarta.ws.rs.core.Context jakarta.ws.rs.core.HttpHeaders httpHeaders,
+        java.io.InputStream body
+    ) {
+        return dispatch(<%~ it.h.j.str(verb) %>, uriInfo, httpHeaders, body);
+    }
+
+    @jakarta.ws.rs.<%= verb %>
+    @jakarta.ws.rs.Path("{path: .+}")
+    public jakarta.ws.rs.core.Response any_<%= verb %>(
+        @jakarta.ws.rs.core.Context jakarta.ws.rs.core.UriInfo uriInfo,
+        @jakarta.ws.rs.core.Context jakarta.ws.rs.core.HttpHeaders httpHeaders,
+        java.io.InputStream body
+    ) {
+        return dispatch(<%~ it.h.j.str(verb) %>, uriInfo, httpHeaders, body);
+    }
+<% } %>
+
+    private jakarta.ws.rs.core.Response dispatch(
+        java.lang.String method,
+        jakarta.ws.rs.core.UriInfo uriInfo,
+        jakarta.ws.rs.core.HttpHeaders httpHeaders,
+        java.io.InputStream body
+    ) {
+        java.util.Map<java.lang.String, java.lang.String> headers = new java.util.LinkedHashMap<>();
+        if (httpHeaders != null && httpHeaders.getRequestHeaders() != null) {
+            for (java.util.Map.Entry<java.lang.String, java.util.List<java.lang.String>> e : httpHeaders.getRequestHeaders().entrySet()) {
+                headers.put(e.getKey(), java.lang.String.join(", ", e.getValue()));
+            }
+        }
+        java.net.URI reqUri = uriInfo.getRequestUri();
+        java.net.URI baseUri = uriInfo.getBaseUri();
+        java.lang.String rawPath = reqUri.getRawPath();
+        java.lang.String basePath = baseUri != null ? baseUri.getRawPath() : "";
+        if (basePath != null && basePath.endsWith("/")) basePath = basePath.substring(0, basePath.length() - 1);
+        java.lang.String relPath = (basePath != null && !basePath.isEmpty() && rawPath.startsWith(basePath))
+            ? rawPath.substring(basePath.length())
+            : rawPath;
+        final java.lang.String effectivePath = relPath.isEmpty() ? "/" : relPath;
+
+        ApiDispatcher.ServerRequest srvReq = new ApiDispatcher.ServerRequest() {
+            @java.lang.Override public java.lang.String method() { return method; }
+            @java.lang.Override public java.lang.String path() { return effectivePath; }
+            @java.lang.Override public java.lang.String rawQuery() { return reqUri.getRawQuery(); }
+            @java.lang.Override public java.util.Map<java.lang.String, java.lang.String> headers() { return headers; }
+            @java.lang.Override public java.io.InputStream bodyStream() { return body != null ? body : new java.io.ByteArrayInputStream(new byte[0]); }
+            @java.lang.Override public java.lang.Object rawRequest() { return uriInfo; }
+        };
+
+        ApiDispatcher.ServerResponse srvResp = dispatcher.handle(srvReq);
+        jakarta.ws.rs.core.Response.ResponseBuilder rb = jakarta.ws.rs.core.Response.status(srvResp.status);
+        for (java.util.Map.Entry<java.lang.String, java.lang.String> e : srvResp.headers.entrySet()) {
+            if (!"content-type".equalsIgnoreCase(e.getKey())) {
+                rb.header(e.getKey(), e.getValue());
+            }
+        }
+        if (srvResp.contentType != null && !srvResp.contentType.isEmpty()) {
+            rb.type(srvResp.contentType);
+        }
+        if (srvResp.streamWriter != null) {
+            rb.entity((jakarta.ws.rs.core.StreamingOutput) out -> {
+                srvResp.streamWriter.write(out);
+                out.flush();
+            });
+        } else if (srvResp.bodyBytes != null && srvResp.bodyBytes.length > 0) {
+            rb.entity(srvResp.bodyBytes);
+        }
+        return rb.build();
+    }
+}

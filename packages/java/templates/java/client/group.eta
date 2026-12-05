@@ -1,0 +1,497 @@
+<%
+const ir = it.ir;
+const rt = ir.runtimePackage;
+const service = it.service;
+const group = it.group;
+const headBoolEnabled = it.features["head-as-boolean"] === true;
+const pageLinksEnabled = it.features["page-links"] === true;
+const reqHelpersEnabled = it.features["request-helpers"] === true;
+const apiVer = it.apiVersion;
+const apiVerConst = it.apiVersionConst;
+const wsReturn = it.wsReturnType;
+const wsListener = it.wsListenerType;
+const doc = it.h.j.javadoc(group.docs, undefined);
+%><% if (doc) { %><%~ doc %>
+<% } %>public final class <%= group.name %>Client {
+    private final ClientBase client;
+    private final <%= it.transportClass %> transport;
+
+    <%= group.name %>Client(ClientBase client, <%= it.transportClass %> transport) {
+        this.client = client;
+        this.transport = transport;
+    }
+<% for (const op of group.operations) {
+  const isHeadBool = it.h.jClient.isHeadBoolean(op, headBoolEnabled);
+  const condParams = reqHelpersEnabled ? it.h.jClient.conditionParams(op) : [];
+  const repParams = reqHelpersEnabled ? it.h.jClient.repeatabilityParams(op) : [];
+  const hasConditions = condParams.length > 0;
+  const reqParams = op.params.filter((p) => !p.optional);
+  const hasOptional = op.params.some((p) => p.optional) || (op.body && op.body.optional);
+  const allMethodParams = [
+    ...op.params.map((p) => ({ type: p.type, name: p.name })),
+    ...(op.body ? [{
+      type: (op.body.kind === "jsonl" || op.body.kind === "raw-bytes" || op.body.kind === "raw-text") ? `java.lang.Iterable<${op.body.type}>` : op.body.type,
+      name: op.body.name,
+    }] : []),
+    ...(op.webSocket ? [{ type: wsListener, name: "listener" }] : []),
+  ];
+  const reqOnlyParams = [
+    ...reqParams.map((p) => ({ type: p.type, name: p.name })),
+    ...(op.body && !op.body.optional ? [{
+      type: (op.body.kind === "jsonl" || op.body.kind === "raw-bytes" || op.body.kind === "raw-text") ? `java.lang.Iterable<${op.body.type}>` : op.body.type,
+      name: op.body.name,
+    }] : []),
+    ...(op.webSocket ? [{ type: wsListener, name: "listener" }] : []),
+  ];
+  let returnType;
+  if (op.webSocket) returnType = wsReturn;
+  else if (isHeadBool) returnType = "boolean";
+  else if (op.reply) returnType = `${rt}.Reply<${op.successType}>`;
+  else if (op.stream) returnType = `${rt}.ApiStream<${op.successType}>`;
+  else if (op.successType === "java.lang.Void") returnType = "void";
+  else returnType = op.successType;
+  const odoc = it.h.j.javadoc(op.docs, op.deprecated, "    ");
+%>
+
+<% if (hasOptional && reqOnlyParams.length !== allMethodParams.length) { %>
+<% if (odoc) { %><%~ odoc %>
+<% } %><% if (op.deprecated !== undefined) { %>    @java.lang.Deprecated
+<% } %>    public <%= returnType %> <%= op.name %>(<%= reqOnlyParams.map((p) => `${p.type} ${p.name}`).join(", ") %>) {
+        <%= returnType === "void" ? "" : "return " %><%= op.name %>(<%= [
+          ...op.params.map((p) => p.optional ? "null" : p.name),
+          ...(op.body ? [op.body.optional ? "null" : op.body.name] : []),
+          ...(op.webSocket ? ["listener"] : []),
+        ].join(", ") %>);
+    }
+<% } %>
+<% if (hasConditions && !op.webSocket) {
+  const hasIfMatch = condParams.some((p) => p.wireName.toLowerCase() === "if-match");
+  const hasIfNoneMatch = condParams.some((p) => p.wireName.toLowerCase() === "if-none-match");
+  const hasIfModifiedSince = condParams.some((p) => p.wireName.toLowerCase() === "if-modified-since");
+  const hasIfUnmodifiedSince = condParams.some((p) => p.wireName.toLowerCase() === "if-unmodified-since");
+%>
+
+    /** Convenience overload applying {@link <%= rt %>.RequestConditions}. */
+    public <%= returnType %> <%= op.name %>(<%= [...allMethodParams.map((p) => `${p.type} ${p.name}`), `${rt}.RequestConditions conditions`].join(", ") %>) {
+        if (conditions != null) {
+<% if (!hasIfMatch) { %>
+            if (conditions.getIfMatch() != null) throw new java.lang.IllegalArgumentException("Operation '<%~ op.name %>' does not declare header 'If-Match'");
+<% } %>
+<% if (!hasIfNoneMatch) { %>
+            if (conditions.getIfNoneMatch() != null) throw new java.lang.IllegalArgumentException("Operation '<%~ op.name %>' does not declare header 'If-None-Match'");
+<% } %>
+<% if (!hasIfModifiedSince) { %>
+            if (conditions.getIfModifiedSince() != null) throw new java.lang.IllegalArgumentException("Operation '<%~ op.name %>' does not declare header 'If-Modified-Since'");
+<% } %>
+<% if (!hasIfUnmodifiedSince) { %>
+            if (conditions.getIfUnmodifiedSince() != null) throw new java.lang.IllegalArgumentException("Operation '<%~ op.name %>' does not declare header 'If-Unmodified-Since'");
+<% } %>
+<% for (const cp of condParams) { const lc = cp.wireName.toLowerCase(); %>
+            if (<%= cp.name %> == null) {
+<% if (lc === "if-match") { %>
+                if (conditions.getIfMatch() != null) <%= cp.name %> = conditions.getIfMatch();
+<% } else if (lc === "if-none-match") { %>
+                if (conditions.getIfNoneMatch() != null) <%= cp.name %> = conditions.getIfNoneMatch();
+<% } else if (lc === "if-modified-since") { %>
+                if (conditions.getIfModifiedSince() != null) <%= cp.name %> = <%= cp.type === "java.time.Instant" ? "conditions.getIfModifiedSince()" : `conditions.getIfModifiedSince().toString()` %>;
+<% } else if (lc === "if-unmodified-since") { %>
+                if (conditions.getIfUnmodifiedSince() != null) <%= cp.name %> = <%= cp.type === "java.time.Instant" ? "conditions.getIfUnmodifiedSince()" : `conditions.getIfUnmodifiedSince().toString()` %>;
+<% } %>
+            }
+<% } %>
+        }
+        <%= returnType === "void" ? "" : "return " %><%= op.name %>(<%= allMethodParams.map((p) => p.name).join(", ") %>);
+    }
+<% } %>
+
+<% if (odoc) { %><%~ odoc %>
+<% } %><% if (op.deprecated !== undefined) { %>    @java.lang.Deprecated
+<% } %>    public <%= returnType %> <%= op.name %>(<%= allMethodParams.map((p) => `${p.type} ${p.name}`).join(", ") %>) {
+<% if (repParams.length > 0 && !op.webSocket) { %>
+<% for (const rp of repParams) { const lc = rp.wireName.toLowerCase(); %>
+<% if (lc === "repeatability-request-id") { %>
+        final <%= rp.type %> _rep_<%= rp.name %> = <%= rp.name %> != null ? <%= rp.name %> : <%= rp.type === "java.util.UUID" ? "java.util.UUID.randomUUID()" : "java.util.UUID.randomUUID().toString()" %>;
+<% } else if (lc === "repeatability-first-sent") { %>
+        final <%= rp.type %> _rep_<%= rp.name %> = <%= rp.name %> != null ? <%= rp.name %> : <%= rp.type === "java.time.Instant" ? "java.time.Instant.now()" : `${rt}.ModelJson.HTTP_DATE_INSTANT.encode(java.time.Instant.now()).asStr()` %>;
+<% } %>
+<% } %>
+<% } %>
+        java.util.function.Supplier<ClientBase.HttpRequestData> _reqFactory = () -> {
+            java.lang.StringBuilder _path = new java.lang.StringBuilder();
+<% for (const piece of op.pieces) { %>
+<% if (piece.kind === "literal") { %>
+            _path.append(<%~ it.h.j.str(piece.text) %>);
+<% } else { const p = op.params.find((x) => x.name === piece.text); %>
+            if (<%= piece.text %> != null) {
+                @java.lang.SuppressWarnings("unchecked")
+                <%= rt %>.ModelCodec<java.lang.Object> _pc = (<%= rt %>.ModelCodec<java.lang.Object>) (<%= rt %>.ModelCodec<?>) <%~ p.codecExpr %>;
+                _path.append(<%= rt %>.ApiHttp.expandPathParam(<%= piece.operator ? it.h.j.str(piece.operator) : "null" %>, <%~ it.h.j.str(piece.wire ?? piece.text) %>, <%= piece.exploded ? it.h.j.str(piece.exploded) : "null" %>, <%= piece.continued === true %>, <%= piece.text %>, _pc));
+            }
+<% } %>
+<% } %>
+            java.lang.String _url = <%= rt %>.ApiHttp.joinBaseUrl(client.baseUrl, _path.toString());
+            ClientBase.HttpRequestData _req = new ClientBase.HttpRequestData(<%~ it.h.j.str(op.verb.toUpperCase()) %>, _url);
+<% if (op.accept) { %>
+            _req.headers.put("Accept", <%~ it.h.j.str(op.accept) %>);
+<% } %>
+<% if (apiVer && apiVerConst) { %>
+            if (client.apiVersion != null) {
+<% if (apiVer.in === "query") { %>
+                _req.query.add(new java.lang.String[] { <%~ it.h.j.str(apiVer.name) %>, client.apiVersion });
+<% } else { %>
+                _req.headers.put(<%~ it.h.j.str(apiVer.name) %>, client.apiVersion);
+<% } %>
+            }
+<% } %>
+<% for (const p of op.params) {
+  const repMatch = repParams.find((r) => r.name === p.name);
+  const varExpr = repMatch ? `_rep_${p.name}` : p.name;
+%>
+<% if (p.location === "query") { %>
+            if (<%= varExpr %> != null) {
+<% if (p.array && p.itemCodecExpr) { %>
+<% if (p.explode) { %>
+                for (<%= p.itemType %> _el : <%= varExpr %>) {
+                    _req.query.add(new java.lang.String[] { <%~ it.h.j.str(p.wireName) %>, <%= rt %>.ModelJson.encodeText(_el, <%~ p.itemCodecExpr %>) });
+                }
+<% } else { %>
+                java.lang.StringBuilder _joined = new java.lang.StringBuilder();
+                for (int _i = 0; _i < <%= varExpr %>.size(); _i++) {
+                    if (_i > 0) _joined.append(<%~ it.h.j.str(p.delimiter) %>);
+                    _joined.append(<%= rt %>.ModelJson.encodeText(<%= varExpr %>.get(_i), <%~ p.itemCodecExpr %>));
+                }
+                _req.query.add(new java.lang.String[] { <%~ it.h.j.str(p.wireName) %>, _joined.toString() });
+<% } %>
+<% } else if (p.json) { %>
+                _req.query.add(new java.lang.String[] { <%~ it.h.j.str(p.wireName) %>, <%= rt %>.ModelJson.toJson(<%= varExpr %>, <%~ p.codecExpr %>) });
+<% } else { %>
+                _req.query.add(new java.lang.String[] { <%~ it.h.j.str(p.wireName) %>, <%= rt %>.ModelJson.encodeText(<%= varExpr %>, <%~ p.codecExpr %>) });
+<% } %>
+            }
+<% } else if (p.location === "header") { %>
+            if (<%= varExpr %> != null) {
+<% if (p.array && p.itemCodecExpr) { %>
+                java.lang.StringBuilder _joined = new java.lang.StringBuilder();
+                for (int _i = 0; _i < <%= varExpr %>.size(); _i++) {
+                    if (_i > 0) _joined.append(<%~ it.h.j.str(p.delimiter) %>);
+                    _joined.append(<%= rt %>.ModelJson.encodeText(<%= varExpr %>.get(_i), <%~ p.itemCodecExpr %>));
+                }
+                _req.headers.put(<%~ it.h.j.str(p.wireName) %>, _joined.toString());
+<% } else if (p.json) { %>
+                _req.headers.put(<%~ it.h.j.str(p.wireName) %>, <%= rt %>.ModelJson.toJson(<%= varExpr %>, <%~ p.codecExpr %>));
+<% } else { %>
+                _req.headers.put(<%~ it.h.j.str(p.wireName) %>, <%= rt %>.ModelJson.encodeText(<%= varExpr %>, <%~ p.codecExpr %>));
+<% } %>
+            }
+<% } else if (p.location === "cookie") { %>
+            if (<%= varExpr %> != null) {
+<% if (p.json) { %>
+                _req.cookies.put(<%~ it.h.j.str(p.wireName) %>, <%= rt %>.ModelJson.toJson(<%= varExpr %>, <%~ p.codecExpr %>));
+<% } else { %>
+                _req.cookies.put(<%~ it.h.j.str(p.wireName) %>, <%= rt %>.ModelJson.encodeText(<%= varExpr %>, <%~ p.codecExpr %>));
+<% } %>
+            }
+<% } %>
+<% } %>
+<% if (op.body) { const b = op.body; %>
+            if (<%= b.name %> != null) {
+<% if (b.kind === "json") { %>
+                _req.contentType = <%~ it.h.j.str(b.contentType) %>;
+                _req.bodyBytes = <%= rt %>.ModelJson.toJsonBytes(<%= b.name %>, <%~ b.codecExpr %>);
+<% } else if (b.kind === "xml" && b.xml) { %>
+                _req.contentType = <%~ it.h.j.str(b.contentType) %>;
+<% if (b.xml.isArray) { %>
+                _req.bodyBytes = <%= rt %>.XmlCodec.toXmlList(<%= b.name %>, <%~ b.codecExpr %>, <%~ it.h.j.str(b.xml.modelKey) %>, <%~ it.h.j.str(b.xml.rootName) %>, <%~ it.h.j.str(b.xml.itemName ?? "item") %>, <%= b.xml.rootNs ? it.h.j.str(b.xml.rootNs) : "null" %>).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+<% } else { %>
+                _req.bodyBytes = <%= rt %>.XmlCodec.toXml(<%= b.name %>, <%~ b.codecExpr %>, <%~ it.h.j.str(b.xml.modelKey) %>, <%~ it.h.j.str(b.xml.rootName) %>, <%= b.xml.rootNs ? it.h.j.str(b.xml.rootNs) : "null" %>).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+<% } %>
+<% } else if (b.kind === "text") { %>
+                _req.contentType = <%~ it.h.j.str(b.contentType) %>;
+                _req.bodyBytes = <%= rt %>.ModelJson.encodeText(<%= b.name %>, <%~ b.codecExpr %>).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+<% } else if (b.kind === "bytes") { %>
+                _req.contentType = <%~ it.h.j.str(b.contentType) %>;
+                _req.bodyBytes = <%= b.name %>;
+<% } else if (b.kind === "file") { %>
+                _req.contentType = <%= b.name %>.getContentType() != null ? <%= b.name %>.getContentType() : <%~ it.h.j.str(b.contentType) %>;
+                _req.bodyBytes = <%= b.name %>.getContent();
+                if (<%= b.name %>.getFilename() != null) {
+                    _req.headers.put("Content-Disposition", "attachment; filename=\"" + <%= b.name %>.getFilename() + "\"");
+                }
+<% } else if (b.kind === "multipart") { %>
+                java.lang.String _boundary = "----tspgen-" + java.util.UUID.randomUUID().toString().replace("-", "");
+                _req.contentType = <%~ it.h.j.str(b.contentType) %> + "; boundary=" + _boundary;
+                _req.bodyBytes = <%= rt %>.ApiHttp.encodeMultipart(_boundary, <%= b.name %>.toMultipartParts());
+<% } else if (b.kind === "jsonl") { %>
+                _req.contentType = <%~ it.h.j.str(b.contentType) %>;
+                java.util.List<byte[]> _chunks = new java.util.ArrayList<>();
+                for (<%= b.type %> _item : <%= b.name %>) {
+                    _chunks.add((<%= rt %>.ModelJson.toJson(_item, <%~ b.codecExpr %>) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                _req.bodyChunks = _chunks;
+<% } else if (b.kind === "raw-bytes") { %>
+                _req.contentType = <%~ it.h.j.str(b.contentType) %>;
+                _req.bodyChunks = <%= b.name %>;
+<% } else if (b.kind === "raw-text") { %>
+                _req.contentType = <%~ it.h.j.str(b.contentType) %>;
+                java.util.List<byte[]> _chunks = new java.util.ArrayList<>();
+                for (java.lang.String _item : <%= b.name %>) {
+                    _chunks.add(_item.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                _req.bodyChunks = _chunks;
+<% } %>
+            }
+<% } %>
+            return _req;
+        };
+<% if (op.webSocket) { %>
+        ClientBase.HttpRequestData _wsReq = _reqFactory.get();
+        for (java.util.Map.Entry<java.lang.String, java.lang.String> _e : client.defaultHeaders.entrySet()) {
+            if (<%= rt %>.ApiHttp.getHeaderIgnoreCase(_wsReq.headers, _e.getKey()) == null) _wsReq.headers.put(_e.getKey(), _e.getValue());
+        }
+        client.applyAuth(_wsReq, <%= rt %>.Operations.<%= service.authTable %>, <%= op.auth ? `new java.lang.String[][] { ${op.auth.map((o) => `new java.lang.String[] { ${o.map((a) => it.h.j.str(a)).join(", ")} }`).join(", ")} }` : "null" %>);
+        return transport.openWebSocket(<%= rt %>.ApiHttp.toWebSocketUrl(_wsReq.fullUrl()), _wsReq.effectiveHeaders(), listener);
+    }
+<% } else {
+  const authExpr = op.auth ? `new java.lang.String[][] { ${op.auth.map((o) => `new java.lang.String[] { ${o.map((a) => it.h.j.str(a)).join(", ")} }`).join(", ")} }` : "null";
+  const authSchemesExpr = `${rt}.Operations.${service.authTable}`;
+  const errorResponses = op.responses.filter((r) => r.isError);
+  const successResponses = op.responses.filter((r) => !r.isError);
+%>
+<% if (op.stream === "sse") {
+  const sseResp = successResponses.find((r) => r.body?.kind === "sse");
+  const events = sseResp?.body?.events;
+  const termSet = events?.filter((e) => e.terminal).map((e) => it.h.j.str(e.name)) ?? [];
+%>
+        <%= rt %>.ApiHttp.SseDecoder<<%= op.successType.slice(`${rt}.SseEvent<`.length, -1) %>> _dec = (_evName, _data) -> {
+<% if (events?.length) { %>
+<% for (const ev of events) { %>
+            if (<%~ it.h.j.str(ev.name) %>.equals(_evName)) {
+                return <%= ev.kind === "text" ? `${rt}.ModelJson.decodeText(_data, ${ev.codecExpr})` : `${rt}.ModelJson.fromJson(_data, ${ev.codecExpr})` %>;
+            }
+<% } %>
+            return <%~ events[0].kind === "text" ? `${rt}.ModelJson.decodeText(_data, ${events[0].codecExpr})` : `${rt}.ModelJson.fromJson(_data, ${events[0].codecExpr})` %>;
+<% } else { %>
+            return _data;
+<% } %>
+        };
+        java.util.Set<java.lang.String> _term = <%= termSet.length ? `new java.util.HashSet<>(java.util.Arrays.asList(${termSet.join(", ")}))` : "java.util.Collections.emptySet()" %>;
+        return client.openSseStream(<%~ it.h.j.str(op.path) %>, _reqFactory, <%= authSchemesExpr %>, <%= authExpr %>, _dec, _term, _resp -> {
+            if (_resp.status < 200 || _resp.status >= 300) {
+                try { throw decodeError_<%= op.name %>(_resp); } finally { _resp.close(); }
+            }
+        });
+    }
+<% } else if (op.stream) {
+  const stResp = successResponses.find((r) => r.body);
+%>
+        ClientBase.HttpResponseData _resp = client.execute(<%~ it.h.j.str(op.path) %>, () -> {
+            ClientBase.HttpRequestData _r = _reqFactory.get();
+            _r.streamResponse = true;
+            return _r;
+        }, <%= authSchemesExpr %>, <%= authExpr %>, true);
+        if (_resp.status < 200 || _resp.status >= 300) {
+            try { throw decodeError_<%= op.name %>(_resp); } finally { _resp.close(); }
+        }
+<% if (op.stream === "jsonl") { %>
+        <%= rt %>.ApiStream<<%= op.successType %>> _s = <%= rt %>.ApiHttp.readJsonlStream(_resp.bodyStream, <%~ stResp.body.codecExpr %>);
+        return new <%= rt %>.ApiStream<>(_s.iterator(), () -> { _s.close(); _resp.close(); });
+<% } else if (op.stream === "raw-bytes") { %>
+        <%= rt %>.ApiStream<byte[]> _s = <%= rt %>.ApiHttp.readByteChunks(_resp.bodyStream);
+        return new <%= rt %>.ApiStream<>(_s.iterator(), () -> { _s.close(); _resp.close(); });
+<% } else { %>
+        <%= rt %>.ApiStream<java.lang.String> _s = <%= rt %>.ApiHttp.readTextChunks(_resp.bodyStream, <%= rt %>.ApiHttp.extractCharset(_resp.header("Content-Type")));
+        return new <%= rt %>.ApiStream<>(_s.iterator(), () -> { _s.close(); _resp.close(); });
+<% } %>
+    }
+<% } else { %>
+        try (ClientBase.HttpResponseData _resp = client.execute(<%~ it.h.j.str(op.path) %>, _reqFactory, <%= authSchemesExpr %>, <%= authExpr %>, true)) {
+<% if (isHeadBool) { %>
+            if (_resp.status >= 200 && _resp.status < 300) return true;
+            if (_resp.status == 404) return false;
+            throw decodeError_<%= op.name %>(_resp);
+<% } else { %>
+            <%= returnType === "void" ? "" : "return " %>decodeSuccess_<%= op.name %>(_resp);
+<% } %>
+        }
+    }
+<% } %>
+
+    private <%= rt %>.ApiException decodeError_<%= op.name %>(ClientBase.HttpResponseData _resp) {
+        int _status = _resp.status;
+        byte[] _raw = _resp.readAllBytes();
+        java.lang.String _ct = <%= rt %>.ApiHttp.baseMediaType(_resp.header("Content-Type"));
+        if ("application/problem+json".equals(_ct)) {
+            return new <%= rt %>.ApiException(_status, new java.lang.String(_raw, java.nio.charset.StandardCharsets.UTF_8), _resp.headers);
+        }
+<% for (const er of errorResponses) { %>
+        if (<%~ it.h.j.statusMatchExpr(er, "_status") %>) {
+<% if (er.body && er.body.kind === "json") { %>
+            try { return new <%= rt %>.ApiException(_status, <%= rt %>.ModelJson.fromJsonBytes(_raw, <%~ er.body.codecExpr %>), _resp.headers); }
+            catch (java.lang.Exception ignored) {}
+<% } else if (er.body && er.body.kind === "xml" && er.body.xml) { %>
+            try { return new <%= rt %>.ApiException(_status, <%= rt %>.XmlCodec.fromXml(new java.lang.String(_raw, java.nio.charset.StandardCharsets.UTF_8), <%~ er.body.codecExpr %>, <%~ it.h.j.str(er.body.xml.modelKey) %>), _resp.headers); }
+            catch (java.lang.Exception ignored) {}
+<% } else if (er.body && er.body.kind === "text") { %>
+            try { return new <%= rt %>.ApiException(_status, <%= rt %>.ModelJson.decodeText(new java.lang.String(_raw, java.nio.charset.StandardCharsets.UTF_8), <%~ er.body.codecExpr %>), _resp.headers); }
+            catch (java.lang.Exception ignored) {}
+<% } %>
+        }
+<% } %>
+        return new <%= rt %>.ApiException(_status, _raw.length > 0 ? new java.lang.String(_raw, java.nio.charset.StandardCharsets.UTF_8) : null, _resp.headers);
+    }
+
+<% if (!op.stream && !isHeadBool) { %>
+    @java.lang.SuppressWarnings("unchecked")
+    private <%= returnType %> decodeSuccess_<%= op.name %>(ClientBase.HttpResponseData _resp) {
+        int _status = _resp.status;
+        java.lang.String _ct = <%= rt %>.ApiHttp.baseMediaType(_resp.header("Content-Type"));
+<% for (const sr of successResponses) { %>
+        if (<%~ it.h.j.statusMatchExpr(sr, "_status") %><% if (sr.body && successResponses.filter((x) => it.h.j.statusMatchExpr(x, "_status") === it.h.j.statusMatchExpr(sr, "_status")).length > 1) { %> && <%= rt %>.ApiHttp.mediaMatches(_ct, <%~ it.h.j.str(sr.body.contentType) %>)<% } %>) {
+<% if (!sr.body) { %>
+            <% if (op.reply) { %>return new <%= rt %>.Reply<<%= op.successType %>>(null, _status, _resp.headers);<% } else if (returnType === "void") { %>return;<% } else { %>return null;<% } %>
+<% } else { const sb = sr.body; %>
+            byte[] _raw = _resp.readAllBytes();
+<% if (sb.kind === "json") { %>
+            <%= sb.type %> _val = <%= rt %>.ModelJson.fromJsonBytes(_raw, <%~ sb.codecExpr %>);
+<% } else if (sb.kind === "xml" && sb.xml) { %>
+<% if (sb.xml.isArray) { %>
+            <%= sb.type %> _val = <%= rt %>.XmlCodec.fromXmlList(new java.lang.String(_raw, java.nio.charset.StandardCharsets.UTF_8), <%~ sb.codecExpr %>, <%~ it.h.j.str(sb.xml.modelKey) %>);
+<% } else { %>
+            <%= sb.type %> _val = <%= rt %>.XmlCodec.fromXml(new java.lang.String(_raw, java.nio.charset.StandardCharsets.UTF_8), <%~ sb.codecExpr %>, <%~ it.h.j.str(sb.xml.modelKey) %>);
+<% } %>
+<% } else if (sb.kind === "text") { %>
+            <%= sb.type %> _val = <%= rt %>.ModelJson.decodeText(new java.lang.String(_raw, <%= rt %>.ApiHttp.extractCharset(_resp.header("Content-Type"))), <%~ sb.codecExpr %>);
+<% } else if (sb.kind === "bytes") { %>
+            byte[] _val = _raw;
+<% } else if (sb.kind === "file") { %>
+            <%= rt %>.ApiFile _val = new <%= rt %>.ApiFile(_raw, <%= rt %>.ApiHttp.extractFilename(_resp.header("Content-Disposition")), _resp.header("Content-Type"));
+<% } else if (sb.kind === "multipart" && sb.form) { %>
+            <%= sb.form.fqn %> _val = <%= sb.form.fqn %>.fromMultipartParts(<%= rt %>.ApiHttp.parseMultipart(_raw, _resp.header("Content-Type")));
+<% } else { %>
+            <%= sb.type %> _val = null;
+<% } %>
+            <% if (op.reply) { %>return new <%= rt %>.Reply<<%= op.successType %>>((<%= op.successType %>) _val, _status, _resp.headers);<% } else if (returnType === "void") { %>return;<% } else { %>return (<%= returnType %>) _val;<% } %>
+<% } %>
+        }
+<% } %>
+        throw decodeError_<%= op.name %>(_resp);
+    }
+<% } %>
+<% if (op.paging && !op.stream && !isHeadBool) {
+  const pg = op.paging;
+  const pageType = returnType;
+  const itemType = pg.itemType;
+  const extractField = (f, pageVar) => {
+    if (f.kind === "header") return `${pageVar}.getHeader(${it.h.j.str(f.header)})`;
+    const root = op.reply ? `${pageVar}.getBody()` : pageVar;
+    return `${root} != null ? ${f.steps.reduce((acc, s) => `(${acc} != null ? ${acc}.${s.getter}() : null)`, root)} : null`;
+  };
+  const bodyObj = op.reply ? "_page.getBody()" : "_page";
+  const itemsExpr = pg.items.reduce((acc, s) => `(${acc} != null ? ${acc}.${s.getter}() : null)`, bodyObj);
+%>
+
+    /** Fetches a single page from an absolute or relative paging link (strips credentials if cross-origin). */
+    public <%= pageType %> <%= op.name %>FromLink(java.lang.String linkUrl) {
+        java.lang.String _resolved = <%= rt %>.ApiHttp.joinBaseUrl(client.baseUrl, linkUrl);
+        boolean _sameOrigin = <%= rt %>.ApiHttp.sameOrigin(client.baseUrl, _resolved);
+        try (ClientBase.HttpResponseData _resp = client.execute(<%~ it.h.j.str(op.path) %>, () -> new ClientBase.HttpRequestData("GET", _resolved), <%= authSchemesExpr %>, <%= authExpr %>, _sameOrigin)) {
+            return decodeSuccess_<%= op.name %>(_resp);
+        }
+    }
+
+<% if (hasOptional && reqOnlyParams.length !== allMethodParams.length) { %>
+    /** Lazily iterates every page of {@link #<%= op.name %>} with default optional parameters. */
+    public java.lang.Iterable<<%= pageType %>> <%= op.name %>Pages(<%= reqOnlyParams.map((p) => `${p.type} ${p.name}`).join(", ") %>) {
+        return <%= op.name %>Pages(<%= [...op.params.map((p) => p.optional ? "null" : p.name), ...(op.body ? [op.body.optional ? "null" : op.body.name] : [])].join(", ") %>);
+    }
+
+    /** Lazily iterates every item across all pages of {@link #<%= op.name %>} with default optional parameters. */
+    public java.lang.Iterable<<%= itemType %>> <%= op.name %>Items(<%= reqOnlyParams.map((p) => `${p.type} ${p.name}`).join(", ") %>) {
+        return <%= op.name %>Items(<%= [...op.params.map((p) => p.optional ? "null" : p.name), ...(op.body ? [op.body.optional ? "null" : op.body.name] : [])].join(", ") %>);
+    }
+<% } %>
+
+    /** Lazily iterates every page of {@link #<%= op.name %>}. */
+    public java.lang.Iterable<<%= pageType %>> <%= op.name %>Pages(<%= allMethodParams.map((p) => `${p.type} ${p.name}`).join(", ") %>) {
+        return () -> new java.util.Iterator<<%= pageType %>>() {
+            private <%= pageType %> nextPage = <%= op.name %>(<%= allMethodParams.map((p) => p.name).join(", ") %>);
+            private final java.util.Set<java.lang.String> seen = new java.util.HashSet<>();
+<% if (pg.offset) { %>
+            private long currentOffset = <%= pg.offset.paramName %> != null ? ((java.lang.Number) <%= pg.offset.paramName %>).longValue() : 0L;
+<% } else if (pg.pageIndex) { %>
+            private long currentIndex = <%= pg.pageIndex.paramName %> != null ? ((java.lang.Number) <%= pg.pageIndex.paramName %>).longValue() : 0L;
+<% } %>
+
+            @java.lang.Override public boolean hasNext() { return nextPage != null; }
+
+            @java.lang.Override public <%= pageType %> next() {
+                if (nextPage == null) throw new java.util.NoSuchElementException();
+                <%= pageType %> _page = nextPage;
+                nextPage = null;
+<% if (pg.nextLink) { %>
+                java.lang.Object _nl = <%~ extractField(pg.nextLink, "_page") %>;
+                if (_nl != null && !_nl.toString().isEmpty()) {
+                    java.lang.String _link = _nl.toString();
+                    if (!seen.add(_link)) throw new java.lang.IllegalStateException("Paging loop detected for link: " + _link);
+                    nextPage = <%= op.name %>FromLink(_link);
+                }
+<% } else if (pg.token) { const tokParam = op.params.find((p) => p.name === pg.token.paramName); %>
+                java.lang.Object _tk = <%~ extractField(pg.token.response, "_page") %>;
+                if (_tk != null && !_tk.toString().isEmpty()) {
+                    java.lang.String _tok = _tk.toString();
+                    if (!seen.add(_tok)) throw new java.lang.IllegalStateException("Paging loop detected for token: " + _tok);
+                    <%= pg.token.paramType %> _tokVal = <%= tokParam ? `${rt}.ModelJson.decodeText(_tok, ${tokParam.codecExpr})` : "_tok" %>;
+                    nextPage = <%= op.name %>(<%= allMethodParams.map((p) => p.name === pg.token.paramName ? "_tokVal" : p.name).join(", ") %>);
+                }
+<% } else if (pg.offset) { %>
+                java.util.List<<%= itemType %>> _items = <%~ itemsExpr %>;
+                if (_items != null && !_items.isEmpty()) {
+                    currentOffset += _items.size();
+                    <%= pg.offset.paramType %> _nextOff = <%= pg.offset.paramType === "java.lang.Integer" ? "(int) currentOffset" : "currentOffset" %>;
+                    nextPage = <%= op.name %>(<%= allMethodParams.map((p) => p.name === pg.offset.paramName ? "_nextOff" : p.name).join(", ") %>);
+                }
+<% } else if (pg.pageIndex) { %>
+                java.util.List<<%= itemType %>> _items = <%~ itemsExpr %>;
+                if (_items != null && !_items.isEmpty()) {
+                    currentIndex += 1L;
+                    <%= pg.pageIndex.paramType %> _nextIdx = <%= pg.pageIndex.paramType === "java.lang.Integer" ? "(int) currentIndex" : "currentIndex" %>;
+                    nextPage = <%= op.name %>(<%= allMethodParams.map((p) => p.name === pg.pageIndex.paramName ? "_nextIdx" : p.name).join(", ") %>);
+                }
+<% } %>
+                return _page;
+            }
+        };
+    }
+
+    /** Lazily iterates every item across all pages of {@link #<%= op.name %>}. */
+    public java.lang.Iterable<<%= itemType %>> <%= op.name %>Items(<%= allMethodParams.map((p) => `${p.type} ${p.name}`).join(", ") %>) {
+        return () -> new java.util.Iterator<<%= itemType %>>() {
+            private final java.util.Iterator<<%= pageType %>> pages = <%= op.name %>Pages(<%= allMethodParams.map((p) => p.name).join(", ") %>).iterator();
+            private java.util.Iterator<<%= itemType %>> items = java.util.Collections.emptyIterator();
+
+            private void advance() {
+                while (!items.hasNext() && pages.hasNext()) {
+                    <%= pageType %> _page = pages.next();
+                    java.util.List<<%= itemType %>> _list = <%~ itemsExpr %>;
+                    items = _list != null ? _list.iterator() : java.util.Collections.emptyIterator();
+                }
+            }
+
+            @java.lang.Override public boolean hasNext() { advance(); return items.hasNext(); }
+            @java.lang.Override public <%= itemType %> next() { advance(); return items.next(); }
+        };
+    }
+<% if (pageLinksEnabled) { %>
+<% for (const [suffix, field] of [["PrevPage", pg.prevLink], ["FirstPage", pg.firstLink], ["LastPage", pg.lastLink]]) { if (!field) continue; %>
+
+    public <%= pageType %> <%= op.name %><%= suffix %>(<%= pageType %> page) {
+        if (page == null) return null;
+        java.lang.Object _link = <%~ extractField(field, "page") %>;
+        return (_link != null && !_link.toString().isEmpty()) ? <%= op.name %>FromLink(_link.toString()) : null;
+    }
+<% } %>
+<% } %>
+<% } %>
+<% } %>
+<% } %>
+}

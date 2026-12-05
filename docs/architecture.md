@@ -5,8 +5,8 @@ package at any level without touching the others.
 
 ```
 core            @abhigyakrishna/tspgen-core
-  └─ language   @abhigyakrishna/tspgen-kotlin | -typescript | -go | your own
-       └─ framework   -kotlin-ktor-server, -ts-nextjs-client, -go-gin-server, … | your own
+  └─ language   @abhigyakrishna/tspgen-kotlin | -typescript | -go | -python | -java | your own
+       └─ framework   -kotlin-ktor-server, -ts-nextjs-client, -go-gin-server, -python-fastapi-server, -java-spring-server, … | your own
 ```
 
 | Layer | Owns | Exposes | Must not |

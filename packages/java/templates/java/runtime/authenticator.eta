@@ -1,0 +1,11 @@
+/**
+ * Server-side credential verifier for {@code @useAuth}.
+ * Return a non-null principal to accept the credential, or {@code null} to reject it.
+ * For {@code basic} schemes, {@code credential} is {@code String[] { username, password }};
+ * for {@code bearer} and {@code apiKey} schemes it is a {@code String};
+ * for {@code custom} schemes it is the raw request object.
+ */
+@java.lang.FunctionalInterface
+public interface Authenticator {
+    java.lang.Object authenticate(AuthScheme scheme, java.lang.Object credential, RequestContext ctx);
+}

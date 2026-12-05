@@ -1,0 +1,22 @@
+/** Metadata of one declared {@code @useAuth} scheme. */
+public final class AuthScheme {
+    private final java.lang.String id;
+    private final java.lang.String attr;
+    private final java.lang.String kind;
+    private final java.lang.String location;
+    private final java.lang.String wireName;
+
+    public AuthScheme(java.lang.String id, java.lang.String attr, java.lang.String kind, java.lang.String location, java.lang.String wireName) {
+        this.id = id;
+        this.attr = attr;
+        this.kind = kind;
+        this.location = location;
+        this.wireName = wireName;
+    }
+
+    public java.lang.String getId() { return id; }
+    public java.lang.String getAttr() { return attr; }
+    public java.lang.String getKind() { return kind; }
+    public java.lang.String getLocation() { return location; }
+    public java.lang.String getWireName() { return wireName; }
+}

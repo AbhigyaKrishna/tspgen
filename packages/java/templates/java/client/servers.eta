@@ -1,0 +1,31 @@
+<%
+const service = it.service;
+const rt = it.ir.runtimePackage;
+const first = service.servers[0];
+const firstHasAllDefaults = first && (!first.variables || first.variables.every((v) => v.default !== undefined));
+%>/** Server URL builders generated from {@code @server} declarations on <%= service.name %>. */
+public final class <%= service.name %>Servers {
+    private <%= service.name %>Servers() {}
+
+<% if (firstHasAllDefaults) { %>
+    public static java.lang.String defaultUrl() {
+        return url(<%= (first.variables ?? []).map((v) => it.h.j.str(v.default ?? "")).join(", ") %>);
+    }
+<% } %>
+<% for (let i = 0; i < service.servers.length; i++) { const srv = service.servers[i]; const mName = i === 0 ? "url" : `url${i + 1}`; const vars = srv.variables ?? []; %>
+    public static java.lang.String <%= mName %>(<%= vars.map((v) => `java.lang.String ${it.h.j.fieldName(v.name)}`).join(", ") %>) {
+        java.lang.String result = <%~ it.h.j.str(srv.url) %>;
+<% for (const v of vars) { const vn = it.h.j.fieldName(v.name); %>
+        java.lang.String _<%= vn %> = <%= vn %> != null ? <%= vn %> : <%= v.default !== undefined ? it.h.j.str(v.default) : "null" %>;
+        if (_<%= vn %> == null) throw new java.lang.IllegalArgumentException("Server variable '<%~ v.name %>' is required");
+<% if (v.values?.length) { %>
+        if (!(<%= v.values.map((val) => `${it.h.j.str(val)}.equals(_${vn})`).join(" || ") %>)) {
+            throw new java.lang.IllegalArgumentException("Invalid value for server variable '<%~ v.name %>': " + _<%= vn %>);
+        }
+<% } %>
+        result = result.replace("{<%~ v.name %>}", _<%= vn %>);
+<% } %>
+        return result;
+    }
+<% } %>
+}

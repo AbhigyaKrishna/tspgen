@@ -1,0 +1,539 @@
+<%
+const ir = it.ir;
+const rt = ir.runtimePackage;
+const groups = it.groups;
+const routeSets = it.routeSets;
+const maxBodySize = it.maxBodySize;
+const apiVer = it.apiVersion;
+const otel = it.features.opentelemetry === true;
+const swagger = it.swagger;
+%>/** Framework-agnostic HTTP request dispatcher shared by generated Java server adapters. */
+public final class ApiDispatcher {
+    public interface ServerRequest {
+        java.lang.String method();
+        java.lang.String path();
+        java.lang.String rawQuery();
+        java.util.Map<java.lang.String, java.lang.String> headers();
+        java.io.InputStream bodyStream() throws java.io.IOException;
+        java.lang.Object rawRequest();
+    }
+
+    public interface StreamWriter {
+        void write(java.io.OutputStream out) throws java.io.IOException;
+    }
+
+    public static final class ServerResponse {
+        public final int status;
+        public final java.lang.String contentType;
+        public final java.util.Map<java.lang.String, java.lang.String> headers;
+        public final byte[] bodyBytes;
+        public final StreamWriter streamWriter;
+
+        public ServerResponse(int status, java.lang.String contentType, java.util.Map<java.lang.String, java.lang.String> headers, byte[] bodyBytes, StreamWriter streamWriter) {
+            this.status = status;
+            this.contentType = contentType;
+            this.headers = headers != null ? headers : java.util.Collections.emptyMap();
+            this.bodyBytes = bodyBytes;
+            this.streamWriter = streamWriter;
+        }
+    }
+
+    private static final long MAX_BODY_SIZE = <%= maxBodySize %>L;
+<% for (const g of groups) { %>
+    private final <%= g.name %>Service _svc_<%= g.attr %>;
+<% } %>
+    private final <%= rt %>.Authenticator authenticator;
+    private final boolean validateApiVersion;
+
+    public ApiDispatcher(
+<% for (const g of groups) { %>
+        <%= g.name %>Service _svc_<%= g.attr %>,
+<% } %>
+        <%= rt %>.Authenticator authenticator,
+        boolean validateApiVersion
+    ) {
+<% for (const g of groups) { %>
+        this._svc_<%= g.attr %> = _svc_<%= g.attr %>;
+<% } %>
+        this.authenticator = authenticator;
+        this.validateApiVersion = validateApiVersion;
+    }
+
+    public ApiDispatcher(
+<% for (const g of groups) { %>
+        <%= g.name %>Service _svc_<%= g.attr %>,
+<% } %>
+        <%= rt %>.Authenticator authenticator
+    ) {
+        this(<%= groups.map((g) => `_svc_${g.attr}`).join(", ") %><%= groups.length ? ", " : "" %>authenticator, true);
+    }
+
+<% for (let i = 0; i < routeSets.length; i++) {
+  const set = routeSets[i];
+  const rx = it.h.jServer.routeRegex(set[0].route);
+%>
+    private static final java.util.regex.Pattern ROUTE_<%= i %> = java.util.regex.Pattern.compile(<%~ it.h.j.str(rx.regex) %>);
+<% } %>
+
+    public ServerResponse handle(ServerRequest req) {
+        java.lang.String method = req.method().toUpperCase(java.util.Locale.ROOT);
+        java.lang.String path = req.path();
+        if (path == null || path.isEmpty()) path = "/";
+<% if (swagger) { %>
+        if ("GET".equals(method) && <%~ it.h.j.str(swagger.docs) %>.equals(path)) {
+            return swaggerHtml();
+        }
+        if ("GET".equals(method) && <%~ it.h.j.str(swagger.openapi) %>.equals(path)) {
+            return swaggerOpenApi();
+        }
+<% } %>
+        java.util.Set<java.lang.String> allowedMethods = new java.util.LinkedHashSet<>();
+        java.util.function.Supplier<ServerResponse> headFallback = null;
+<% for (let i = 0; i < routeSets.length; i++) {
+  const set = routeSets[i];
+  if (set[0].op.webSocket) continue;
+  const verb = set[0].op.verb.toUpperCase();
+  const rx = it.h.jServer.routeRegex(set[0].route);
+%>
+        {
+            final java.util.regex.Matcher _m = ROUTE_<%= i %>.matcher(path);
+            if (_m.matches()) {
+                allowedMethods.add(<%~ it.h.j.str(verb) %>);
+                if (<%~ it.h.j.str(verb) %>.equals(method)) {
+                    return dispatchWithTracing(req, method, <%~ it.h.j.str(rx.displayPath) %>, () -> handleRoute_<%= i %>(req, _m, false));
+                }
+<% if (verb === "GET") { %>
+                if ("HEAD".equals(method) && headFallback == null) {
+                    headFallback = () -> dispatchWithTracing(req, method, <%~ it.h.j.str(rx.displayPath) %>, () -> handleRoute_<%= i %>(req, _m, true));
+                }
+<% } %>
+            }
+        }
+<% } %>
+        if (headFallback != null) return headFallback.get();
+        if (!allowedMethods.isEmpty()) {
+            java.util.Map<java.lang.String, java.lang.String> h = new java.util.LinkedHashMap<>();
+            h.put("Allow", java.lang.String.join(", ", allowedMethods));
+            return jsonProblem(405, "Method Not Allowed", h);
+        }
+        return jsonProblem(404, "Not Found", java.util.Collections.emptyMap());
+    }
+
+    private ServerResponse dispatchWithTracing(ServerRequest req, java.lang.String method, java.lang.String routeTemplate, java.util.function.Supplier<ServerResponse> action) {
+<% if (otel) { %>
+        io.opentelemetry.api.OpenTelemetry otel = io.opentelemetry.api.GlobalOpenTelemetry.get();
+        io.opentelemetry.context.Context extracted = otel.getPropagators().getTextMapPropagator().extract(
+            io.opentelemetry.context.Context.current(),
+            req.headers(),
+            new io.opentelemetry.context.propagation.TextMapGetter<java.util.Map<java.lang.String, java.lang.String>>() {
+                @java.lang.Override public java.lang.Iterable<java.lang.String> keys(java.util.Map<java.lang.String, java.lang.String> c) { return c.keySet(); }
+                @java.lang.Override public java.lang.String get(java.util.Map<java.lang.String, java.lang.String> c, java.lang.String key) { return <%= rt %>.ApiHttp.getHeaderIgnoreCase(c, key); }
+            }
+        );
+        io.opentelemetry.api.trace.Span span = otel.getTracer("tspgen-java")
+            .spanBuilder(method + " " + routeTemplate)
+            .setParent(extracted)
+            .setSpanKind(io.opentelemetry.api.trace.SpanKind.SERVER)
+            .setAttribute("http.request.method", method)
+            .setAttribute("http.route", routeTemplate)
+            .startSpan();
+        try (io.opentelemetry.context.Scope scope = span.makeCurrent()) {
+            ServerResponse resp = action.get();
+            span.setAttribute("http.response.status_code", (long) resp.status);
+            if (resp.status >= 500) span.setStatus(io.opentelemetry.api.trace.StatusCode.ERROR);
+            return resp;
+        } catch (java.lang.Throwable t) {
+            span.recordException(t);
+            span.setStatus(io.opentelemetry.api.trace.StatusCode.ERROR);
+            throw t;
+        } finally {
+            span.end();
+        }
+<% } else { %>
+        return action.get();
+<% } %>
+    }
+<% for (let i = 0; i < routeSets.length; i++) {
+  const set = routeSets[i];
+  if (set[0].op.webSocket) continue;
+%>
+
+    private ServerResponse handleRoute_<%= i %>(ServerRequest req, java.util.regex.Matcher matcher, boolean stripBodyForHead) {
+        try {
+<% if (set.length === 1) { %>
+            ServerResponse resp = invokeOp_<%= i %>_0(req, matcher);
+            return stripBodyForHead ? new ServerResponse(resp.status, resp.contentType, resp.headers, new byte[0], null) : resp;
+<% } else { %>
+            java.lang.String ct = <%= rt %>.ApiHttp.getHeaderIgnoreCase(req.headers(), "Content-Type");
+            java.lang.String acc = <%= rt %>.ApiHttp.getHeaderIgnoreCase(req.headers(), "Accept");
+            boolean hasBody = ct != null && !ct.isEmpty();
+            int idx = <%= rt %>.ApiHttp.negotiate(
+                ct, hasBody, acc,
+                new java.lang.String[][] { <%= set.map((r) => it.h.jServer.nullableStringArray(r.op.consumes ?? [null])).join(", ") %> },
+                new java.lang.String[][] { <%= set.map((r) => it.h.jServer.nullableStringArray(r.op.produces)).join(", ") %> }
+            );
+            if (idx == -415) return jsonProblem(415, "Unsupported Media Type", java.util.Collections.emptyMap());
+            if (idx == -406) return jsonProblem(406, "Not Acceptable", java.util.Collections.emptyMap());
+            ServerResponse resp;
+            switch (idx) {
+<% for (let k = 0; k < set.length; k++) { %>
+                case <%= k %>: resp = invokeOp_<%= i %>_<%= k %>(req, matcher); break;
+<% } %>
+                default: return jsonProblem(415, "Unsupported Media Type", java.util.Collections.emptyMap());
+            }
+            return stripBodyForHead ? new ServerResponse(resp.status, resp.contentType, resp.headers, new byte[0], null) : resp;
+<% } %>
+        } catch (<%= rt %>.ModelCheckException e) {
+            return jsonProblem(400, e.getMessage() != null ? e.getMessage() : "Bad Request", java.util.Collections.emptyMap());
+        } catch (<%= rt %>.ApiException e) {
+            return errorResponse(e, null);
+        } catch (java.lang.Exception e) {
+            return jsonProblem(500, "Internal Server Error", java.util.Collections.emptyMap());
+        }
+    }
+<% for (let k = 0; k < set.length; k++) {
+  const entry = set[k];
+  const op = entry.op;
+  const rx = it.h.jServer.routeRegex(entry.route);
+  const apiVerConst = apiVer ? it.apiVersionsByService[entry.serviceId] : undefined;
+  const errorResponses = op.responses.filter((r) => r.isError);
+  const successResponses = op.responses.filter((r) => !r.isError);
+%>
+
+    @java.lang.SuppressWarnings("unchecked")
+    private ServerResponse invokeOp_<%= i %>_<%= k %>(ServerRequest req, java.util.regex.Matcher matcher) throws java.lang.Exception {
+        if (this._svc_<%= entry.group.attr %> == null) {
+            return jsonProblem(501, "Service <%= entry.group.name %> is not registered", java.util.Collections.emptyMap());
+        }
+        java.util.Map<java.lang.String, java.lang.String> headers = req.headers();
+        java.util.Map<java.lang.String, java.util.List<java.lang.String>> query = <%= rt %>.ApiHttp.parseQueryString(req.rawQuery());
+        java.util.Map<java.lang.String, java.lang.String> cookies = <%= rt %>.ApiHttp.parseCookies(<%= rt %>.ApiHttp.getHeaderIgnoreCase(headers, "Cookie"));
+<% if (apiVer && apiVerConst) { %>
+        if (validateApiVersion) {
+            java.lang.String _ver = <%= apiVer.in === "query"
+              ? `(query.containsKey(${it.h.j.str(apiVer.name)}) && !query.get(${it.h.j.str(apiVer.name)}).isEmpty()) ? query.get(${it.h.j.str(apiVer.name)}).get(0) : null`
+              : `${rt}.ApiHttp.getHeaderIgnoreCase(headers, ${it.h.j.str(apiVer.name)})` %>;
+            if (!<%= ir.packageName %>.ApiVersion.<%= apiVerConst %>.equals(_ver)) {
+                throw new <%= rt %>.ModelCheckException("Invalid or missing API version; expected " + <%= ir.packageName %>.ApiVersion.<%= apiVerConst %>);
+            }
+        }
+<% } %>
+        java.util.Map<java.lang.String, java.lang.Object> principals = <%= op.auth
+          ? `${rt}.ApiHttp.verifyAuth(${rt}.Operations.${entry.authTable}, new java.lang.String[][] { ${op.auth.map((o) => `new java.lang.String[] { ${o.map((a) => it.h.j.str(a)).join(", ")} }`).join(", ")} }, authenticator, req.rawRequest(), headers, query, cookies)`
+          : "java.util.Collections.emptyMap()" %>;
+        <%= rt %>.RequestContext ctx = new <%= rt %>.RequestContext(req.rawRequest(), principals, <%= rt %>.ApiHttp.getHeaderIgnoreCase(headers, "Last-Event-ID"), headers);
+<% for (const p of op.params) {
+  const pathIdx = p.location === "path" ? rx.paramNames.indexOf(p.name) : -1;
+  const piece = op.pieces.find((pc) => pc.kind === "param" && pc.text === p.name);
+%>
+        <%= p.type %> <%= p.name %> = null;
+<% if (p.location === "path") { %>
+<% if (pathIdx >= 0) { %>
+        {
+            java.lang.String _raw = matcher.group(<%= pathIdx + 1 %>);
+            <%= p.name %> = <%= rt %>.ApiHttp.decodePathParam(_raw, <%= piece?.operator ? it.h.j.str(piece.operator) : "null" %>, <%~ it.h.j.str(p.wireName) %>, <%= p.array %>, <%= p.json === true %>, <%= p.explode %>, <%~ p.codecExpr %>, <%= p.itemCodecExpr ? p.itemCodecExpr : "null" %>);
+        }
+<% } %>
+<% } else if (p.location === "query") { %>
+        {
+            java.util.List<java.lang.String> _vals = query.get(<%~ it.h.j.str(p.wireName) %>);
+            if (_vals != null && !_vals.isEmpty()) {
+<% if (p.array && p.itemCodecExpr) { %>
+                java.util.List<<%= p.itemType %>> _list = new java.util.ArrayList<>();
+<% if (p.explode) { %>
+                for (java.lang.String _s : _vals) _list.add(<%= rt %>.ModelJson.decodeText(_s, <%~ p.itemCodecExpr %>));
+<% } else { %>
+                for (java.lang.String _s : _vals.get(0).split(java.util.regex.Pattern.quote(<%~ it.h.j.str(p.delimiter) %>), -1)) {
+                    if (!_s.isEmpty() || _vals.get(0).contains(<%~ it.h.j.str(p.delimiter) %>)) _list.add(<%= rt %>.ModelJson.decodeText(_s, <%~ p.itemCodecExpr %>));
+                }
+<% } %>
+                <%= p.name %> = _list;
+<% } else if (p.json) { %>
+                <%= p.name %> = <%= rt %>.ModelJson.fromJson(_vals.get(0), <%~ p.codecExpr %>);
+<% } else { %>
+                <%= p.name %> = <%= rt %>.ModelJson.decodeText(_vals.get(0), <%~ p.codecExpr %>);
+<% } %>
+            } else if (<%= !p.optional %>) {
+                throw new <%= rt %>.ModelCheckException(<%~ it.h.j.str(`Missing required query parameter '${p.wireName}'`) %>);
+            }
+        }
+<% } else if (p.location === "header") { %>
+        {
+            java.lang.String _raw = <%= rt %>.ApiHttp.getHeaderIgnoreCase(headers, <%~ it.h.j.str(p.wireName) %>);
+            if (_raw != null) {
+<% if (p.array && p.itemCodecExpr) { %>
+                java.util.List<<%= p.itemType %>> _list = new java.util.ArrayList<>();
+                for (java.lang.String _s : _raw.split(java.util.regex.Pattern.quote(<%~ it.h.j.str(p.delimiter) %>), -1)) {
+                    _list.add(<%= rt %>.ModelJson.decodeText(_s.trim(), <%~ p.itemCodecExpr %>));
+                }
+                <%= p.name %> = _list;
+<% } else if (p.json) { %>
+                <%= p.name %> = <%= rt %>.ModelJson.fromJson(_raw, <%~ p.codecExpr %>);
+<% } else { %>
+                <%= p.name %> = <%= rt %>.ModelJson.decodeText(_raw, <%~ p.codecExpr %>);
+<% } %>
+            } else if (<%= !p.optional %>) {
+                throw new <%= rt %>.ModelCheckException(<%~ it.h.j.str(`Missing required header '${p.wireName}'`) %>);
+            }
+        }
+<% } else if (p.location === "cookie") { %>
+        {
+            java.lang.String _raw = cookies.get(<%~ it.h.j.str(p.wireName) %>);
+            if (_raw != null) {
+<% if (p.json) { %>
+                <%= p.name %> = <%= rt %>.ModelJson.fromJson(_raw, <%~ p.codecExpr %>);
+<% } else { %>
+                <%= p.name %> = <%= rt %>.ModelJson.decodeText(_raw, <%~ p.codecExpr %>);
+<% } %>
+            } else if (<%= !p.optional %>) {
+                throw new <%= rt %>.ModelCheckException(<%~ it.h.j.str(`Missing required cookie '${p.wireName}'`) %>);
+            }
+        }
+<% } %>
+<% if (p.checks.length) { %>
+        if (<%= p.name %> != null) {
+            <%= p.type %> v = <%= p.name %>;
+<% for (const chk of p.checks) { %>
+            <%~ chk %>
+<% } %>
+        }
+<% } %>
+<% } %>
+<% if (op.body) { const b = op.body;
+  const isReqStream = b.kind === "jsonl" || b.kind === "raw-bytes" || b.kind === "raw-text";
+  const bodyVarType = isReqStream ? `${rt}.ApiStream<${b.type}>` : b.type;
+%>
+        <%= bodyVarType %> <%= b.name %> = null;
+        {
+            java.lang.String _reqCt = <%= rt %>.ApiHttp.getHeaderIgnoreCase(headers, "Content-Type");
+<% if (isReqStream) { %>
+<% if (b.kind === "jsonl") { %>
+            <%= b.name %> = <%= rt %>.ApiHttp.readJsonlStream(req.bodyStream(), <%~ b.codecExpr %>);
+<% } else if (b.kind === "raw-bytes") { %>
+            <%= b.name %> = <%= rt %>.ApiHttp.readByteChunks(req.bodyStream());
+<% } else { %>
+            <%= b.name %> = <%= rt %>.ApiHttp.readTextChunks(req.bodyStream(), <%= rt %>.ApiHttp.extractCharset(_reqCt));
+<% } %>
+<% } else { %>
+            byte[] _bodyBytes = <%= rt %>.ApiHttp.readBounded(req.bodyStream(), MAX_BODY_SIZE);
+            if (_bodyBytes.length > 0) {
+<% if (b.kind === "json") { %>
+                <%= b.name %> = <%= rt %>.ModelJson.fromJsonBytes(_bodyBytes, <%~ b.codecExpr %>);
+<% } else if (b.kind === "xml" && b.xml) { %>
+                if (_reqCt != null && !<%= rt %>.ApiHttp.baseMediaType(_reqCt).contains("xml")) {
+                    return jsonProblem(415, "Expected XML request body", java.util.Collections.emptyMap());
+                }
+<% if (b.xml.isArray) { %>
+                <%= b.name %> = <%= rt %>.XmlCodec.fromXmlList(new java.lang.String(_bodyBytes, java.nio.charset.StandardCharsets.UTF_8), <%~ b.codecExpr %>, <%~ it.h.j.str(b.xml.modelKey) %>);
+<% } else { %>
+                <%= b.name %> = <%= rt %>.XmlCodec.fromXml(new java.lang.String(_bodyBytes, java.nio.charset.StandardCharsets.UTF_8), <%~ b.codecExpr %>, <%~ it.h.j.str(b.xml.modelKey) %>);
+<% } %>
+<% } else if (b.kind === "text") { %>
+                <%= b.name %> = <%= rt %>.ModelJson.decodeText(new java.lang.String(_bodyBytes, <%= rt %>.ApiHttp.extractCharset(_reqCt)), <%~ b.codecExpr %>);
+<% } else if (b.kind === "bytes") { %>
+                <%= b.name %> = _bodyBytes;
+<% } else if (b.kind === "file") { %>
+                <%= b.name %> = new <%= rt %>.ApiFile(_bodyBytes, <%= rt %>.ApiHttp.extractFilename(<%= rt %>.ApiHttp.getHeaderIgnoreCase(headers, "Content-Disposition")), _reqCt);
+<% } else if (b.kind === "multipart" && b.form) { %>
+                <%= b.name %> = <%= b.form.fqn %>.fromMultipartParts(<%= rt %>.ApiHttp.parseMultipart(_bodyBytes, _reqCt));
+<% } %>
+            } else if (<%= !b.optional %>) {
+<% if (b.kind === "bytes") { %>
+                <%= b.name %> = new byte[0];
+<% } else if (b.kind === "file") { %>
+                <%= b.name %> = new <%= rt %>.ApiFile(new byte[0], null, _reqCt);
+<% } else if (b.kind === "text" && b.type === "java.lang.String") { %>
+                <%= b.name %> = "";
+<% } else { %>
+                throw new <%= rt %>.ModelCheckException("Missing required request body");
+<% } %>
+            }
+<% } %>
+        }
+<% } %>
+        try {
+<%
+  const callArgs = it.h.jServer.paramNames(op, ir);
+  const retType = it.h.jServer.serviceMethodReturn(op, ir);
+%>
+<% if (retType === "void") { %>
+            this._svc_<%= entry.group.attr %>.<%= op.name %>(<%= callArgs %>);
+            return new ServerResponse(<%= op.defaultStatus %>, null, java.util.Collections.emptyMap(), new byte[0], null);
+<% } else { %>
+            <%= retType %> _res = this._svc_<%= entry.group.attr %>.<%= op.name %>(<%= callArgs %>);
+            int _status = <%= op.reply ? "_res.getStatus()" : op.defaultStatus %>;
+            java.util.Map<java.lang.String, java.lang.String> _outHeaders = <%= op.reply ? "new java.util.LinkedHashMap<>(_res.getHeaders())" : "new java.util.LinkedHashMap<>()" %>;
+            java.lang.Object _body = <%= op.reply ? "_res.getBody()" : "_res" %>;
+            java.lang.String _chosenCt = <%= rt %>.ApiHttp.getHeaderIgnoreCase(_outHeaders, "Content-Type");
+            if (_body == null) {
+                return new ServerResponse(_status, _chosenCt, _outHeaders, new byte[0], null);
+            }
+<% for (const sr of successResponses) { if (!sr.body) continue; const sb = sr.body;
+  const sameStatusCount = successResponses.filter((x) => it.h.j.statusMatchExpr(x, "_status") === it.h.j.statusMatchExpr(sr, "_status")).length;
+%>
+            if (<%~ it.h.j.statusMatchExpr(sr, "_status") %><% if (sameStatusCount > 1) { %> && (_chosenCt != null ? <%= rt %>.ApiHttp.mediaMatches(_chosenCt, <%~ it.h.j.str(sb.contentType) %>) : true)<% } %>) {
+<% if (sb.kind === "sse") { %>
+                java.util.Iterator<<%= sb.type %>> _it = ((java.lang.Iterable<<%= sb.type %>>) _body).iterator();
+                boolean _hasFirst = _it.hasNext();
+                <%= sb.type %> _first = _hasFirst ? _it.next() : null;
+                StreamWriter _sw = _out -> {
+                    java.util.function.Function<<%= sb.type %>, java.lang.String> _enc = _ev -> {
+<% if (sb.events?.length) { %>
+                        java.lang.String _en = _ev.getEvent();
+<% for (const ev of sb.events) { %>
+                        if (<%~ it.h.j.str(ev.name) %>.equals(_en)) {
+                            return <%= ev.kind === "text" ? `${rt}.ModelJson.encodeText((${ev.type}) _ev.getData(), ${ev.codecExpr})` : `${rt}.ModelJson.toJson((${ev.type}) _ev.getData(), ${ev.codecExpr})` %>;
+                        }
+<% } %>
+<% } %>
+                        return _ev.getData() != null ? java.lang.String.valueOf(_ev.getData()) : "";
+                    };
+                    if (_hasFirst) {
+                        _out.write(<%= rt %>.ApiHttp.formatSseEvent(_first, _enc).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        _out.flush();
+                    }
+                    while (_it.hasNext()) {
+                        _out.write(<%= rt %>.ApiHttp.formatSseEvent(_it.next(), _enc).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        _out.flush();
+                    }
+                };
+                return new ServerResponse(_status, "text/event-stream; charset=utf-8", _outHeaders, null, _sw);
+<% } else if (sb.kind === "jsonl") { %>
+                java.util.Iterator<<%= sb.type %>> _it = ((java.lang.Iterable<<%= sb.type %>>) _body).iterator();
+                boolean _hasFirst = _it.hasNext();
+                <%= sb.type %> _first = _hasFirst ? _it.next() : null;
+                StreamWriter _sw = _out -> {
+                    if (_hasFirst) {
+                        _out.write((<%= rt %>.ModelJson.toJson(_first, <%~ sb.codecExpr %>) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        _out.flush();
+                    }
+                    while (_it.hasNext()) {
+                        _out.write((<%= rt %>.ModelJson.toJson(_it.next(), <%~ sb.codecExpr %>) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        _out.flush();
+                    }
+                };
+                return new ServerResponse(_status, <%~ it.h.j.str(sb.contentType) %>, _outHeaders, null, _sw);
+<% } else if (sb.kind === "raw-bytes") { %>
+                java.util.Iterator<byte[]> _it = ((java.lang.Iterable<byte[]>) _body).iterator();
+                boolean _hasFirst = _it.hasNext();
+                byte[] _first = _hasFirst ? _it.next() : null;
+                StreamWriter _sw = _out -> {
+                    if (_hasFirst && _first != null) { _out.write(_first); _out.flush(); }
+                    while (_it.hasNext()) { byte[] _c = _it.next(); if (_c != null) { _out.write(_c); _out.flush(); } }
+                };
+                return new ServerResponse(_status, <%~ it.h.j.str(sb.contentType) %>, _outHeaders, null, _sw);
+<% } else if (sb.kind === "raw-text") { %>
+                java.util.Iterator<java.lang.String> _it = ((java.lang.Iterable<java.lang.String>) _body).iterator();
+                boolean _hasFirst = _it.hasNext();
+                java.lang.String _first = _hasFirst ? _it.next() : null;
+                StreamWriter _sw = _out -> {
+                    if (_hasFirst && _first != null) { _out.write(_first.getBytes(java.nio.charset.StandardCharsets.UTF_8)); _out.flush(); }
+                    while (_it.hasNext()) { java.lang.String _c = _it.next(); if (_c != null) { _out.write(_c.getBytes(java.nio.charset.StandardCharsets.UTF_8)); _out.flush(); } }
+                };
+                return new ServerResponse(_status, <%~ it.h.j.str(sb.contentType) %>, _outHeaders, null, _sw);
+<% } else if (sb.kind === "json") { %>
+                byte[] _bytes = <%= rt %>.ModelJson.toJsonBytes((<%= sb.type %>) _body, <%~ sb.codecExpr %>);
+                return new ServerResponse(_status, _chosenCt != null ? _chosenCt : <%~ it.h.j.str(sb.contentType) %>, _outHeaders, _bytes, null);
+<% } else if (sb.kind === "xml" && sb.xml) { %>
+<% if (sb.xml.isArray) { %>
+                byte[] _bytes = <%= rt %>.XmlCodec.toXmlList((<%= sb.type %>) _body, <%~ sb.codecExpr %>, <%~ it.h.j.str(sb.xml.modelKey) %>, <%~ it.h.j.str(sb.xml.rootName) %>, <%~ it.h.j.str(sb.xml.itemName ?? "item") %>, <%= sb.xml.rootNs ? it.h.j.str(sb.xml.rootNs) : "null" %>).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+<% } else { %>
+                byte[] _bytes = <%= rt %>.XmlCodec.toXml((<%= sb.type %>) _body, <%~ sb.codecExpr %>, <%~ it.h.j.str(sb.xml.modelKey) %>, <%~ it.h.j.str(sb.xml.rootName) %>, <%= sb.xml.rootNs ? it.h.j.str(sb.xml.rootNs) : "null" %>).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+<% } %>
+                return new ServerResponse(_status, _chosenCt != null ? _chosenCt : <%~ it.h.j.str(sb.contentType) %>, _outHeaders, _bytes, null);
+<% } else if (sb.kind === "text") { %>
+                byte[] _bytes = <%= rt %>.ModelJson.encodeText((<%= sb.type %>) _body, <%~ sb.codecExpr %>).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                return new ServerResponse(_status, _chosenCt != null ? _chosenCt : <%~ it.h.j.str(sb.contentType) %>, _outHeaders, _bytes, null);
+<% } else if (sb.kind === "bytes") { %>
+                return new ServerResponse(_status, _chosenCt != null ? _chosenCt : <%~ it.h.j.str(sb.contentType) %>, _outHeaders, (byte[]) _body, null);
+<% } else if (sb.kind === "file") { %>
+                <%= rt %>.ApiFile _f = (<%= rt %>.ApiFile) _body;
+                if (_f.getFilename() != null && <%= rt %>.ApiHttp.getHeaderIgnoreCase(_outHeaders, "Content-Disposition") == null) {
+                    _outHeaders.put("Content-Disposition", "attachment; filename=\"" + _f.getFilename() + "\"");
+                }
+                return new ServerResponse(_status, _f.getContentType() != null ? _f.getContentType() : <%~ it.h.j.str(sb.contentType) %>, _outHeaders, _f.getContent(), null);
+<% } else if (sb.kind === "multipart" && sb.form) { %>
+                java.lang.String _boundary = "----tspgen-" + java.util.UUID.randomUUID().toString().replace("-", "");
+                byte[] _bytes = <%= rt %>.ApiHttp.encodeMultipart(_boundary, ((<%= sb.form.fqn %>) _body).toMultipartParts());
+                return new ServerResponse(_status, <%~ it.h.j.str(sb.contentType) %> + "; boundary=" + _boundary, _outHeaders, _bytes, null);
+<% } %>
+            }
+<% } %>
+            return new ServerResponse(_status, _chosenCt, _outHeaders, new byte[0], null);
+<% } %>
+        } catch (<%= rt %>.ApiException _apiErr) {
+            return errorResponse(_apiErr, _err -> {
+                int _st = _err.getStatus();
+<% for (const er of errorResponses) { if (!er.body) continue; const eb = er.body; %>
+                if (<%~ it.h.j.statusMatchExpr(er, "_st") %> && _err.getBody() != null) {
+<% if (eb.kind === "json") { %>
+                    try {
+                        byte[] _b = <%= rt %>.ModelJson.toJsonBytes((<%= eb.type %>) _err.getBody(), <%~ eb.codecExpr %>);
+                        return new ServerResponse(_st, <%~ it.h.j.str(eb.contentType) %>, _err.getHeaders(), _b, null);
+                    } catch (java.lang.ClassCastException ignored) {}
+<% } else if (eb.kind === "xml" && eb.xml) { %>
+                    try {
+                        byte[] _b = <%= rt %>.XmlCodec.toXml((<%= eb.type %>) _err.getBody(), <%~ eb.codecExpr %>, <%~ it.h.j.str(eb.xml.modelKey) %>, <%~ it.h.j.str(eb.xml.rootName) %>, <%= eb.xml.rootNs ? it.h.j.str(eb.xml.rootNs) : "null" %>).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                        return new ServerResponse(_st, <%~ it.h.j.str(eb.contentType) %>, _err.getHeaders(), _b, null);
+                    } catch (java.lang.ClassCastException ignored) {}
+<% } else if (eb.kind === "text") { %>
+                    try {
+                        byte[] _b = <%= rt %>.ModelJson.encodeText((<%= eb.type %>) _err.getBody(), <%~ eb.codecExpr %>).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                        return new ServerResponse(_st, <%~ it.h.j.str(eb.contentType) %>, _err.getHeaders(), _b, null);
+                    } catch (java.lang.ClassCastException ignored) {}
+<% } %>
+                }
+<% } %>
+                return null;
+            });
+        }
+    }
+<% } %>
+<% } %>
+
+    private static ServerResponse errorResponse(<%= rt %>.ApiException e, java.util.function.Function<<%= rt %>.ApiException, ServerResponse> typedEncoder) {
+        if (typedEncoder != null) {
+            ServerResponse typed = typedEncoder.apply(e);
+            if (typed != null) return typed;
+        }
+        java.lang.Object body = e.getBody();
+        if (body == null) return new ServerResponse(e.getStatus(), null, e.getHeaders(), new byte[0], null);
+        java.lang.String msg = java.lang.String.valueOf(body);
+        return jsonProblem(e.getStatus(), msg, e.getHeaders());
+    }
+
+    private static ServerResponse jsonProblem(int status, java.lang.String detail, java.util.Map<java.lang.String, java.lang.String> headers) {
+        java.util.Map<java.lang.String, <%= rt %>.JVal> obj = new java.util.LinkedHashMap<>();
+        obj.put("detail", <%= rt %>.JVal.of(detail != null ? detail : ""));
+        byte[] bytes = <%= rt %>.ModelJson.stringify(<%= rt %>.JVal.ofObj(obj)).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return new ServerResponse(status, "application/problem+json", headers, bytes, null);
+    }
+<% if (swagger) { %>
+
+    private static ServerResponse swaggerHtml() {
+        java.lang.String html = "<!doctype html><html><head><meta charset=\"utf-8\"><title>API Docs</title>"
+            + "<link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui.css\">"
+            + "</head><body><div id=\"swagger-ui\"></div>"
+            + "<script src=\"https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui-bundle.js\"></script>"
+            + "<script>SwaggerUIBundle({url:<%~ it.h.j.str(swagger.openapi) %>,dom_id:'#swagger-ui'});</script>"
+            + "</body></html>";
+        return new ServerResponse(200, "text/html; charset=utf-8", java.util.Collections.emptyMap(), html.getBytes(java.nio.charset.StandardCharsets.UTF_8), null);
+    }
+
+    private static ServerResponse swaggerOpenApi() {
+        java.lang.String source = <%~ it.h.j.str(swagger.source) %>;
+        if (source.startsWith("http://") || source.startsWith("https://")) {
+            java.util.Map<java.lang.String, java.lang.String> h = new java.util.LinkedHashMap<>();
+            h.put("Location", source);
+            return new ServerResponse(302, null, h, new byte[0], null);
+        }
+        try {
+            byte[] data = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(source));
+            java.lang.String ct = source.endsWith(".json") ? "application/json" : "application/yaml";
+            return new ServerResponse(200, ct, java.util.Collections.emptyMap(), data, null);
+        } catch (java.io.IOException e) {
+            return jsonProblem(404, "OpenAPI document not found", java.util.Collections.emptyMap());
+        }
+    }
+<% } %>
+}

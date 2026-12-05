@@ -1,0 +1,13 @@
+<%
+const g = it.group;
+const ir = it.ir;
+%>/** Mock implementation of {@link <%= g.name %>Service} returning schema-valid sample responses. For development only. */
+public class Mock<%= g.name %>Service implements <%= g.name %>Service {
+<% for (const plan of it.plans) { const op = plan.op; %>
+    @java.lang.Override
+    public <%= it.h.jServer.serviceMethodReturn(op, ir) %> <%= op.name %>(<%= it.h.jServer.paramSignature(op, ir, it.wsSessionType) %>) {
+        <%~ plan.bodyCode %>
+    }
+
+<% } %>
+}

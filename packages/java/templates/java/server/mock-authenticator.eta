@@ -1,0 +1,9 @@
+<%
+const rt = it.ir.runtimePackage;
+%>/** Development-only authenticator that accepts every credential. Do not use in production. */
+public class MockAuthenticator implements <%= rt %>.Authenticator {
+    @java.lang.Override
+    public java.lang.Object authenticate(<%= rt %>.AuthScheme scheme, java.lang.Object credential, <%= rt %>.RequestContext ctx) {
+        return credential != null ? credential : "mock-principal";
+    }
+}

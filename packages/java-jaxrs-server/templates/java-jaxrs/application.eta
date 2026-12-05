@@ -1,0 +1,38 @@
+<%
+const ir = it.ir;
+const rt = ir.runtimePackage;
+const groups = it.groups;
+const resName = it.resourceName;
+const appName = it.appName;
+%>/** Jakarta REST {@link jakarta.ws.rs.core.Application} registering {@link <%= resName %>}. */
+public class <%= appName %> extends jakarta.ws.rs.core.Application {
+    private final java.util.Set<java.lang.Object> singletons;
+
+    public <%= appName %>(<%= resName %> resource) {
+        this.singletons = java.util.Collections.singleton(java.util.Objects.requireNonNull(resource, "resource must not be null"));
+    }
+
+    public <%= appName %>(
+<% for (const g of groups) { %>
+        <%= g.name %>Service <%= g.attr %>,
+<% } %>
+        <%= rt %>.Authenticator authenticator
+    ) {
+        this(new <%= resName %>(<%= groups.map((g) => g.attr).join(", ") %><%= groups.length ? ", " : "" %>authenticator));
+    }
+
+    public <%= appName %>(
+<% for (const g of groups) { %>
+        <%= g.name %>Service <%= g.attr %>,
+<% } %>
+        <%= rt %>.Authenticator authenticator,
+        boolean validateApiVersion
+    ) {
+        this(new <%= resName %>(<%= groups.map((g) => g.attr).join(", ") %><%= groups.length ? ", " : "" %>authenticator, validateApiVersion));
+    }
+
+    @java.lang.Override
+    public java.util.Set<java.lang.Object> getSingletons() {
+        return singletons;
+    }
+}

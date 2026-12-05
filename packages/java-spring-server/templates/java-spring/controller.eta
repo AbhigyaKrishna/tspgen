@@ -1,0 +1,98 @@
+<%
+const ir = it.ir;
+const rt = ir.runtimePackage;
+const groups = it.groups;
+const name = it.controllerName;
+%>/** Spring Web MVC controller delegating generated routes to {@link ApiDispatcher}. */
+@org.springframework.web.bind.annotation.RestController
+public class <%= name %> {
+    private final ApiDispatcher dispatcher;
+
+    public <%= name %>(ApiDispatcher dispatcher) {
+        this.dispatcher = java.util.Objects.requireNonNull(dispatcher, "dispatcher must not be null");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public <%= name %>(
+<% for (const g of groups) { %>
+        @org.springframework.beans.factory.annotation.Autowired(required = false) <%= g.name %>Service <%= g.attr %>,
+<% } %>
+        @org.springframework.beans.factory.annotation.Autowired(required = false) <%= rt %>.Authenticator authenticator
+    ) {
+        this(new ApiDispatcher(<%= groups.map((g) => g.attr).join(", ") %><%= groups.length ? ", " : "" %>authenticator));
+    }
+
+    public <%= name %>(
+<% for (const g of groups) { %>
+        <%= g.name %>Service <%= g.attr %>,
+<% } %>
+        <%= rt %>.Authenticator authenticator,
+        boolean validateApiVersion
+    ) {
+        this(new ApiDispatcher(<%= groups.map((g) => g.attr).join(", ") %><%= groups.length ? ", " : "" %>authenticator, validateApiVersion));
+    }
+
+    @org.springframework.web.bind.annotation.RequestMapping(
+        value = "/**",
+        method = {
+            org.springframework.web.bind.annotation.RequestMethod.GET,
+            org.springframework.web.bind.annotation.RequestMethod.POST,
+            org.springframework.web.bind.annotation.RequestMethod.PUT,
+            org.springframework.web.bind.annotation.RequestMethod.PATCH,
+            org.springframework.web.bind.annotation.RequestMethod.DELETE,
+            org.springframework.web.bind.annotation.RequestMethod.HEAD
+        }
+    )
+    public void handle(
+        jakarta.servlet.http.HttpServletRequest request,
+        jakarta.servlet.http.HttpServletResponse response
+    ) throws java.io.IOException {
+        java.util.Map<java.lang.String, java.lang.String> headers = new java.util.LinkedHashMap<>();
+        java.util.Enumeration<java.lang.String> names = request.getHeaderNames();
+        if (names != null) {
+            while (names.hasMoreElements()) {
+                java.lang.String h = names.nextElement();
+                java.util.Enumeration<java.lang.String> vals = request.getHeaders(h);
+                java.lang.StringBuilder sb = new java.lang.StringBuilder();
+                while (vals.hasMoreElements()) {
+                    if (sb.length() > 0) sb.append(", ");
+                    sb.append(vals.nextElement());
+                }
+                headers.put(h, sb.toString());
+            }
+        }
+        java.lang.String ctxPath = request.getContextPath();
+        java.lang.String rawUri = request.getRequestURI();
+        java.lang.String path = (ctxPath != null && !ctxPath.isEmpty() && rawUri.startsWith(ctxPath))
+            ? rawUri.substring(ctxPath.length())
+            : rawUri;
+
+        ApiDispatcher.ServerRequest srvReq = new ApiDispatcher.ServerRequest() {
+            @java.lang.Override public java.lang.String method() { return request.getMethod(); }
+            @java.lang.Override public java.lang.String path() { return path; }
+            @java.lang.Override public java.lang.String rawQuery() { return request.getQueryString(); }
+            @java.lang.Override public java.util.Map<java.lang.String, java.lang.String> headers() { return headers; }
+            @java.lang.Override public java.io.InputStream bodyStream() throws java.io.IOException { return request.getInputStream(); }
+            @java.lang.Override public java.lang.Object rawRequest() { return request; }
+        };
+
+        ApiDispatcher.ServerResponse srvResp = dispatcher.handle(srvReq);
+        response.setStatus(srvResp.status);
+        for (java.util.Map.Entry<java.lang.String, java.lang.String> e : srvResp.headers.entrySet()) {
+            if (!"content-type".equalsIgnoreCase(e.getKey())) {
+                response.setHeader(e.getKey(), e.getValue());
+            }
+        }
+        if (srvResp.contentType != null && !srvResp.contentType.isEmpty()) {
+            response.setContentType(srvResp.contentType);
+        }
+        if (srvResp.streamWriter != null) {
+            srvResp.streamWriter.write(response.getOutputStream());
+            response.getOutputStream().flush();
+        } else if (srvResp.bodyBytes != null && srvResp.bodyBytes.length > 0) {
+            response.setContentLength(srvResp.bodyBytes.length);
+            response.getOutputStream().write(srvResp.bodyBytes);
+            response.getOutputStream().flush();
+        }
+    }
+}

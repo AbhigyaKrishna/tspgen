@@ -1,0 +1,42 @@
+/** Conditional HTTP request headers ({@code If-Match}, {@code If-None-Match}, {@code If-Modified-Since}, {@code If-Unmodified-Since}). */
+public final class RequestConditions {
+    private final java.lang.String ifMatch;
+    private final java.lang.String ifNoneMatch;
+    private final java.time.Instant ifModifiedSince;
+    private final java.time.Instant ifUnmodifiedSince;
+
+    public RequestConditions(
+        java.lang.String ifMatch,
+        java.lang.String ifNoneMatch,
+        java.time.Instant ifModifiedSince,
+        java.time.Instant ifUnmodifiedSince
+    ) {
+        this.ifMatch = ifMatch;
+        this.ifNoneMatch = ifNoneMatch;
+        this.ifModifiedSince = ifModifiedSince;
+        this.ifUnmodifiedSince = ifUnmodifiedSince;
+    }
+
+    public static RequestConditions unchanged(Reply<?> reply) {
+        java.lang.String etag = reply != null ? reply.getHeader("ETag") : null;
+        return new RequestConditions(etag, null, null, null);
+    }
+
+    public static RequestConditions changed(Reply<?> reply) {
+        java.lang.String etag = reply != null ? reply.getHeader("ETag") : null;
+        return new RequestConditions(null, etag, null, null);
+    }
+
+    public static RequestConditions ifMatch(java.lang.String etag) {
+        return new RequestConditions(etag, null, null, null);
+    }
+
+    public static RequestConditions ifNoneMatch(java.lang.String etag) {
+        return new RequestConditions(null, etag, null, null);
+    }
+
+    public java.lang.String getIfMatch() { return ifMatch; }
+    public java.lang.String getIfNoneMatch() { return ifNoneMatch; }
+    public java.time.Instant getIfModifiedSince() { return ifModifiedSince; }
+    public java.time.Instant getIfUnmodifiedSince() { return ifUnmodifiedSince; }
+}

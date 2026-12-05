@@ -1,0 +1,142 @@
+/**
+ * Lightweight, exact-number JSON AST bridging generated codecs with either Jackson or Gson.
+ */
+<% const sealed = it.h.j.isJava17(it.ir); %>
+public <%= sealed ? "sealed " : "" %>interface JVal<%= sealed ? " permits JVal.Null, JVal.Bool, JVal.Num, JVal.Str, JVal.Arr, JVal.Obj" : "" %> {
+    enum Kind { NULL, BOOL, NUM, STR, ARR, OBJ }
+
+    Kind kind();
+
+    default boolean isNull() { return kind() == Kind.NULL; }
+    default boolean isBool() { return kind() == Kind.BOOL; }
+    default boolean isNum() { return kind() == Kind.NUM; }
+    default boolean isStr() { return kind() == Kind.STR; }
+    default boolean isArr() { return kind() == Kind.ARR; }
+    default boolean isObj() { return kind() == Kind.OBJ; }
+
+    default boolean asBool() { throw new ModelCheckException("Expected JSON boolean, got " + kind()); }
+    default java.lang.String asNumText() { throw new ModelCheckException("Expected JSON number, got " + kind()); }
+    default java.lang.String asStr() { throw new ModelCheckException("Expected JSON string, got " + kind()); }
+    default java.util.List<JVal> asArr() { throw new ModelCheckException("Expected JSON array, got " + kind()); }
+    default java.util.Map<java.lang.String, JVal> asObj() { throw new ModelCheckException("Expected JSON object, got " + kind()); }
+
+    static Null ofNull() { return Null.INSTANCE; }
+    static Bool of(boolean v) { return v ? Bool.TRUE : Bool.FALSE; }
+    static Num ofNum(java.lang.String raw) { return new Num(raw); }
+    static Str of(java.lang.String v) { return new Str(v); }
+    static Arr ofArr(java.util.List<JVal> items) { return new Arr(items); }
+    static Obj ofObj(java.util.Map<java.lang.String, JVal> entries) { return new Obj(entries); }
+
+    default java.lang.Object toPlainJava() {
+        switch (kind()) {
+            case NULL: return null;
+            case BOOL: return asBool();
+            case STR: return asStr();
+            case NUM: {
+                java.lang.String t = asNumText();
+                if (!t.contains(".") && !t.contains("e") && !t.contains("E")) {
+                    try { return java.lang.Long.valueOf(t); } catch (java.lang.NumberFormatException ignored) {}
+                    return new java.math.BigInteger(t);
+                }
+                return new java.math.BigDecimal(t);
+            }
+            case ARR: {
+                java.util.List<java.lang.Object> list = new java.util.ArrayList<>();
+                for (JVal v : asArr()) list.add(v.toPlainJava());
+                return list;
+            }
+            case OBJ: {
+                java.util.Map<java.lang.String, java.lang.Object> map = new java.util.LinkedHashMap<>();
+                for (java.util.Map.Entry<java.lang.String, JVal> e : asObj().entrySet()) {
+                    map.put(e.getKey(), e.getValue().toPlainJava());
+                }
+                return map;
+            }
+            default: return null;
+        }
+    }
+
+    static JVal fromPlainJava(java.lang.Object v) {
+        if (v == null) return ofNull();
+        if (v instanceof JVal) return (JVal) v;
+        if (v instanceof java.lang.Boolean) return of((java.lang.Boolean) v);
+        if (v instanceof java.lang.String) return of((java.lang.String) v);
+        if (v instanceof java.math.BigDecimal) return ofNum(((java.math.BigDecimal) v).toPlainString());
+        if (v instanceof java.math.BigInteger) return ofNum(v.toString());
+        if (v instanceof java.lang.Number) return ofNum(v.toString());
+        if (v instanceof java.util.List<?>) {
+            java.util.List<JVal> list = new java.util.ArrayList<>();
+            for (java.lang.Object el : (java.util.List<?>) v) list.add(fromPlainJava(el));
+            return ofArr(list);
+        }
+        if (v instanceof java.util.Map<?, ?>) {
+            java.util.Map<java.lang.String, JVal> map = new java.util.LinkedHashMap<>();
+            for (java.util.Map.Entry<?, ?> e : ((java.util.Map<?, ?>) v).entrySet()) {
+                map.put(java.lang.String.valueOf(e.getKey()), fromPlainJava(e.getValue()));
+            }
+            return ofObj(map);
+        }
+        return of(java.lang.String.valueOf(v));
+    }
+
+    final class Null implements JVal {
+        public static final Null INSTANCE = new Null();
+        private Null() {}
+        @java.lang.Override public Kind kind() { return Kind.NULL; }
+        @java.lang.Override public boolean equals(java.lang.Object o) { return o instanceof Null; }
+        @java.lang.Override public int hashCode() { return 0; }
+        @java.lang.Override public java.lang.String toString() { return "null"; }
+    }
+
+    final class Bool implements JVal {
+        public static final Bool TRUE = new Bool(true);
+        public static final Bool FALSE = new Bool(false);
+        private final boolean value;
+        private Bool(boolean value) { this.value = value; }
+        @java.lang.Override public Kind kind() { return Kind.BOOL; }
+        @java.lang.Override public boolean asBool() { return value; }
+        @java.lang.Override public boolean equals(java.lang.Object o) { return o instanceof Bool && ((Bool) o).value == value; }
+        @java.lang.Override public int hashCode() { return java.lang.Boolean.hashCode(value); }
+        @java.lang.Override public java.lang.String toString() { return java.lang.String.valueOf(value); }
+    }
+
+    final class Num implements JVal {
+        private final java.lang.String raw;
+        public Num(java.lang.String raw) { this.raw = java.util.Objects.requireNonNull(raw); }
+        @java.lang.Override public Kind kind() { return Kind.NUM; }
+        @java.lang.Override public java.lang.String asNumText() { return raw; }
+        @java.lang.Override public boolean equals(java.lang.Object o) { return o instanceof Num && raw.equals(((Num) o).raw); }
+        @java.lang.Override public int hashCode() { return raw.hashCode(); }
+        @java.lang.Override public java.lang.String toString() { return raw; }
+    }
+
+    final class Str implements JVal {
+        private final java.lang.String value;
+        public Str(java.lang.String value) { this.value = java.util.Objects.requireNonNull(value); }
+        @java.lang.Override public Kind kind() { return Kind.STR; }
+        @java.lang.Override public java.lang.String asStr() { return value; }
+        @java.lang.Override public boolean equals(java.lang.Object o) { return o instanceof Str && value.equals(((Str) o).value); }
+        @java.lang.Override public int hashCode() { return value.hashCode(); }
+        @java.lang.Override public java.lang.String toString() { return value; }
+    }
+
+    final class Arr implements JVal {
+        private final java.util.List<JVal> items;
+        public Arr(java.util.List<JVal> items) { this.items = items; }
+        @java.lang.Override public Kind kind() { return Kind.ARR; }
+        @java.lang.Override public java.util.List<JVal> asArr() { return items; }
+        @java.lang.Override public boolean equals(java.lang.Object o) { return o instanceof Arr && items.equals(((Arr) o).items); }
+        @java.lang.Override public int hashCode() { return items.hashCode(); }
+        @java.lang.Override public java.lang.String toString() { return items.toString(); }
+    }
+
+    final class Obj implements JVal {
+        private final java.util.Map<java.lang.String, JVal> entries;
+        public Obj(java.util.Map<java.lang.String, JVal> entries) { this.entries = entries; }
+        @java.lang.Override public Kind kind() { return Kind.OBJ; }
+        @java.lang.Override public java.util.Map<java.lang.String, JVal> asObj() { return entries; }
+        @java.lang.Override public boolean equals(java.lang.Object o) { return o instanceof Obj && entries.equals(((Obj) o).entries); }
+        @java.lang.Override public int hashCode() { return entries.hashCode(); }
+        @java.lang.Override public java.lang.String toString() { return entries.toString(); }
+    }
+}

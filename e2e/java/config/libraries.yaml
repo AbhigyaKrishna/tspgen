@@ -1,0 +1,12 @@
+emit:
+  - "@abhigyakrishna/tspgen-java"
+options:
+  "@abhigyakrishna/tspgen-java":
+    emitter-output-dir: "{project-root}/../generated/libraries"
+    package: libraries.models
+    uuid: java
+    targets:
+      - "@abhigyakrishna/tspgen-java-httpclient": { package: libraries.client, features: { opentelemetry: true } }
+      - "@abhigyakrishna/tspgen-java-okhttp-client": { package: libraries.okhttp, features: { opentelemetry: true } }
+      - "@abhigyakrishna/tspgen-java-spring-server": { package: libraries.spring, features: { opentelemetry: true } }
+      - "@abhigyakrishna/tspgen-java-jaxrs-server": { package: libraries.jaxrs, features: { opentelemetry: true } }

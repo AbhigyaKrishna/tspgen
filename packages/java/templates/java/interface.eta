@@ -1,0 +1,41 @@
+<%
+const i = it.item;
+const rt = it.ir.runtimePackage;
+const useSealed = it.h.j.isJava17(it.ir) && i.canSeal && i.permits.length > 0;
+const doc = it.h.j.javadoc(i.docs, i.deprecated);
+const ext = i.parentInterfaces.length ? ` extends ${i.parentInterfaces.join(", ")}` : "";
+const perms = useSealed ? ` permits ${i.permits.join(", ")}` : "";
+%><% if (doc) { %><%~ doc %>
+<% } %><% if (i.deprecated !== undefined) { %>@java.lang.Deprecated
+<% } %><% for (const ann of i.annotations) { %><%~ ann %>
+<% } %>public <%= useSealed ? "sealed " : "" %>interface <%= i.name %><%= ext %><%= perms %> {
+<% for (const g of i.getters) { const gdoc = it.h.j.javadoc(g.docs, undefined, "    "); %>
+<% if (gdoc) { %><%~ gdoc %>
+<% } %>    <%= g.type %> <%= g.getter %>();
+<% } %>
+
+    <%= rt %>.ModelCodec<<%= i.name %>> CODEC = new <%= rt %>.ModelCodec<<%= i.name %>>() {
+        @java.lang.Override
+        public <%= rt %>.JVal encode(<%= i.name %> value) {
+            if (value == null) return <%= rt %>.JVal.ofNull();
+<% for (const m of i.mapping) { %>
+            if (value instanceof <%= m.fqn %>) return <%= m.codecExpr %>.encode((<%= m.fqn %>) value);
+<% } %>
+            throw new <%= rt %>.ModelCheckException("Unknown <%= i.name %> subtype: " + value.getClass().getName());
+        }
+
+        @java.lang.Override
+        public <%= i.name %> decode(<%= rt %>.JVal node) {
+            java.util.Map<java.lang.String, <%= rt %>.JVal> obj = node.asObj();
+            <%= rt %>.JVal disc = obj.get(<%~ it.h.j.str(i.discriminatorProperty) %>);
+            if (disc == null || !disc.isStr()) {
+                throw new <%= rt %>.ModelCheckException("Missing discriminator property '<%~ i.discriminatorProperty %>' on <%= i.name %>");
+            }
+            java.lang.String tag = disc.asStr();
+<% for (const m of i.mapping) { %>
+            if (<%~ it.h.j.str(m.value) %>.equals(tag)) return <%= m.codecExpr %>.decode(node);
+<% } %>
+            throw new <%= rt %>.ModelCheckException("Unknown discriminator value '" + tag + "' for <%= i.name %>");
+        }
+    };
+}

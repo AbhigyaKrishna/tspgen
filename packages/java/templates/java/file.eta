@@ -1,0 +1,5 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.j.comment(it.ctx.headerText) %>
+
+<% } %>package <%= it.packageName %>;
+
+<%~ include(it.body, it) %>
