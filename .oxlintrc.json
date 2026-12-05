@@ -136,6 +136,7 @@
         "typescript/no-unsafe-return": "off",
         "typescript/prefer-nullish-coalescing": "off",
         "typescript/prefer-optional-chain": "off",
+        "typescript/require-array-sort-compare": "off",
         "typescript/restrict-plus-operands": "off",
         "typescript/restrict-template-expressions": "off",
         "unicorn/no-array-reverse": "off",

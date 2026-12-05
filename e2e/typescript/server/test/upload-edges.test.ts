@@ -58,7 +58,7 @@ const handlers: PetStoreApiHandlers = {
     remove: ({ petId }) => {
       if (petId === 404) throw new NotFoundError(404, { message: "gone" });
     },
-    latest: ({ dates }) => [...dates].sort().at(-1) ?? "",
+    latest: ({ dates }) => [...dates].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).at(-1) ?? "",
   },
   toys: {
     list: () => [
