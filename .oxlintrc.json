@@ -137,7 +137,9 @@
         "typescript/prefer-nullish-coalescing": "off",
         "typescript/prefer-optional-chain": "off",
         "typescript/restrict-plus-operands": "off",
-        "typescript/restrict-template-expressions": "off"
+        "typescript/restrict-template-expressions": "off",
+        "unicorn/no-array-reverse": "off",
+        "unicorn/no-array-sort": "off"
       }
     },
     {
