@@ -32,4 +32,4 @@ export { kotlinHelpers } from "./helpers.js";
 export { declImports, organizeImports } from "./imports.js";
 export { kotlinxImports } from "./serialization/kotlinx.js";
 export { apiDeclImports } from "./imports.js";
-export { headerRef } from "./transform/operations.js";
+export { headerRef, isWebSocketOperation } from "./transform/operations.js";

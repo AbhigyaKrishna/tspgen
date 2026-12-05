@@ -1,7 +1,12 @@
 import {
   apiVersionOptionSchema,
+  compareRoutes,
   defineFeatures,
+  groupRouteSets,
+  routeVariants as expandRouteVariants,
+  sortRoutes,
   type FileSpec,
+  type RoutePiece,
 } from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic } from "./lib.js";
@@ -121,96 +126,14 @@ export function paramsAt(op: JavaOperation, location: JavaParam["location"]): Ja
   return op.params.filter((p) => p.location === location);
 }
 
-/** One piece of an expanded server route. */
-export type RoutePiece = { kind: "literal"; text: string } | { kind: "param"; text: string; wire: string; catchAll: boolean };
+export { compareRoutes, type RoutePiece };
 
 /**
  * Expands an operation's RFC 6570 path pieces into concrete server routes (one per optional-parameter combination).
  * Throws for `#fragment` expressions.
  */
 export function routeVariants(op: JavaOperation): RoutePiece[][] {
-  let variants: RoutePiece[][] = [[]];
-  const add = (pieces: RoutePiece[]) => { variants = variants.map((v) => [...v, ...pieces]); };
-  for (const piece of op.pieces) {
-    if (piece.kind === "literal") {
-      add([{ kind: "literal", text: piece.text }]);
-      continue;
-    }
-    const op_ = piece.operator ?? "";
-    if (op_ === "#") throw new Error(`path expression '{#${piece.wire ?? piece.text}}'`);
-    const param: RoutePiece = {
-      kind: "param",
-      text: piece.text,
-      wire: piece.wire ?? piece.text,
-      catchAll: op_ === "+" || (op_ === "/" && piece.exploded !== undefined),
-    };
-    const prefix =
-      op_ === ";"
-        ? piece.exploded === "record"
-          ? ";"
-          : `;${piece.wire ?? piece.text}=`
-        : op_ === "/" || op_ === "."
-          ? op_
-          : piece.continued
-            ? ","
-            : "";
-    const present: RoutePiece[] = prefix ? [{ kind: "literal", text: prefix }, param] : [param];
-    if (!piece.optional) add(present);
-    else variants = variants.flatMap((v) => [[...v, ...present], v]);
-  }
-  return variants.map((v) => {
-    const merged: RoutePiece[] = [];
-    for (const piece of v) {
-      const prev = merged[merged.length - 1];
-      if (piece.kind === "literal" && prev?.kind === "literal") prev.text += piece.text;
-      else merged.push({ ...piece });
-    }
-    for (const piece of merged) if (piece.kind === "literal") piece.text = piece.text.replace(/\/{2,}/g, "/");
-    if (merged.length === 0) merged.push({ kind: "literal", text: "/" });
-    return merged;
-  });
-}
-
-function segmentRanks(pieces: RoutePiece[]): { text: string; rank: number }[] {
-  const segments: { text: string; literal: boolean; param: boolean; catchAll: boolean }[] = [
-    { text: "", literal: false, param: false, catchAll: false },
-  ];
-  for (const piece of pieces) {
-    if (piece.kind === "param") {
-      const last = segments[segments.length - 1]!;
-      last.text += "{}";
-      last.param = true;
-      last.catchAll ||= piece.catchAll;
-      continue;
-    }
-    piece.text.split("/").forEach((chunk, i) => {
-      if (i > 0) segments.push({ text: "", literal: false, param: false, catchAll: false });
-      const last = segments[segments.length - 1]!;
-      last.text += chunk;
-      if (chunk) last.literal = true;
-    });
-  }
-  return segments.filter((s) => s.text !== "").map((s) => ({
-    text: s.text,
-    rank: s.catchAll ? 3 : !s.param ? 0 : s.literal ? 1 : 2,
-  }));
-}
-
-export function compareRoutes(a: RoutePiece[], b: RoutePiece[]): number {
-  const x = segmentRanks(a);
-  const y = segmentRanks(b);
-  for (let i = 0; i < Math.min(x.length, y.length); i++) {
-    if (x[i]!.text === y[i]!.text && x[i]!.rank === y[i]!.rank) continue;
-    const diff = x[i]!.rank - y[i]!.rank;
-    if (diff !== 0) return diff;
-    if (x[i]!.rank === 1) {
-      const longer = y[i]!.text.indexOf("{}") - x[i]!.text.indexOf("{}") || y[i]!.text.length - x[i]!.text.length;
-      if (longer !== 0) return longer;
-    }
-    break;
-  }
-  const catchAll = (s: { rank: number }[]) => (s.some((r) => r.rank === 3) ? 1 : 0);
-  return catchAll(x) - catchAll(y) || y.length - x.length;
+  return expandRouteVariants(op.pieces);
 }
 
 export interface ServerRoute {
@@ -261,55 +184,18 @@ export function orderedRoutes(
       }
     }
   }
-  return all
-    .map((entry, index) => ({ entry, index }))
-    .sort((a, b) => compareRoutes(a.entry.route, b.entry.route) || a.index - b.index)
-    .map(({ entry }) => entry);
-}
-
-function shapeKey(entry: ServerRoute): string {
-  return `${entry.op.webSocket ? "ws" : entry.op.verb} ${entry.route.map((p) => (p.kind === "literal" ? p.text : p.catchAll ? "{*}" : "{}")).join("")}`;
-}
-
-function media(type: string | null): string {
-  return type === null ? "" : type.split(";")[0]!.trim().toLowerCase();
-}
-
-function disjoint(a: (string | null)[], b: (string | null)[]): boolean {
-  const left = new Set(a.map(media));
-  return !b.some((type) => left.has(media(type)));
-}
-
-function distinguishable(a: JavaOperation, b: JavaOperation): boolean {
-  if (disjoint(a.consumes ?? [null], b.consumes ?? [null])) return true;
-  return a.produces.length > 0 && b.produces.length > 0 && disjoint(a.produces, b.produces);
+  return sortRoutes(all);
 }
 
 /** Groups routes sharing verb + path shape (`@sharedRoute`) so servers dispatch them by Content-Type / Accept. */
 export function routeSets(routes: ServerRoute[], program: Program, target: string): RouteSet[] {
-  const sets = new Map<string, RouteSet>();
-  const reported = new Set<string>();
-  for (const entry of routes) {
-    const key = shapeKey(entry);
-    const set = sets.get(key);
-    if (!set) {
-      sets.set(key, [entry]);
-      continue;
-    }
-    if (set.some((other) => other.op === entry.op)) continue;
-    const clash = entry.op.webSocket ? set[0] : set.find((other) => !distinguishable(other.op, entry.op));
-    if (!clash) {
-      set.push(entry);
-    } else if (!reported.has(entry.op.id)) {
-      reported.add(entry.op.id);
-      reportDiagnostic(program, {
-        code: "unsupported-server-route",
-        format: { target, id: entry.op.id, reason: `it shares its method and path with '${clash.op.id}' and no Accept or Content-Type tells them apart` },
-        target: NoTarget,
-      });
-    }
-  }
-  return [...sets.values()];
+  return groupRouteSets(routes, (entry, clash) => {
+    reportDiagnostic(program, {
+      code: "unsupported-server-route",
+      format: { target, id: entry.op.id, reason: `it shares its method and path with '${clash.op.id}' and no Accept or Content-Type tells them apart` },
+      target: NoTarget,
+    });
+  });
 }
 
 /** Compiles a `RoutePiece[]` into a Java regex pattern + ordered captured parameter names (used by both Spring & JAX-RS). */

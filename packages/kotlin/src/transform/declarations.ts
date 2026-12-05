@@ -1,6 +1,5 @@
 import type {
   ApiIR,
-  ConstraintsIR,
   CustomScalarIR,
   DecoratorData,
   EnumIR,
@@ -14,8 +13,6 @@ import type {
   UnionIR,
 } from "@abhigyakrishna/tspgen-core";
 import {
-  declarationScopes,
-  metaBoolean,
   metaScopes,
   metaStrings,
   reportDiagnostic as reportCoreDiagnostic,
@@ -24,21 +21,23 @@ import {
   type ResolvedFeatures,
 } from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
-import { qualifyText } from "../imports.js";
 import { kotlinString } from "../kotlin-string.js";
 import { reportDiagnostic, type EnumMemberNaming } from "../lib.js";
-import { camel, identifier, typeName, upperSnake } from "../naming.js";
+import { camel, identifier, typeName } from "../naming.js";
+import { collectionChecks, constraintChecks, propertyChecks, type CheckContext } from "./checks.js";
+import {
+  countNamedUses,
+  enumMemberName,
+  needsGenericCodec,
+  unionShapeOf,
+  type UnionShape,
+} from "./declaration-helpers.js";
 import { decoratorArg, decoratorArgs } from "./decorators.js";
 import { renderDefault } from "./defaults.js";
-import { boundChecks } from "./bounds.js";
 import { EncodingBuilder } from "./encodings.js";
 import type {
   KtDataClass,
   KtDecl,
-  KtEnum,
-  KtEnumMember,
-  KtEvent,
-  KtEvents,
   KtProperty,
   KtSealedInterface,
   KtStream,
@@ -47,7 +46,6 @@ import type {
   KtValueClass,
   ScalarStyle,
 } from "./model.js";
-import { jsonShape } from "./json-shape.js";
 import { mappedPackage } from "./packages.js";
 import {
   fqnTypeUse,
@@ -58,14 +56,12 @@ import {
   nullable,
   scalarTypeUse,
   serializedIn,
-  serializerExpr,
   type DateTimeMapping,
   type DecimalMapping,
   type UuidMapping,
   UUID_TYPES,
 } from "./type-map.js";
-
-type UnionShape = "enum" | "string-alias" | "open-enum" | "sealed-interface" | "untagged" | "json";
+import { fillEnumDecl, fillUnionDecl, nestUnionVariants, type UnionContext } from "./unions.js";
 
 export interface DeclarationOptions {
   modelsPackage: string;
@@ -83,15 +79,6 @@ export interface DeclarationOptions {
 }
 
 const SCALAR_STYLES: readonly ScalarStyle[] = ["inline", "typealias", "value-class"];
-
-function needsGenericCodec(type: KtTypeUse): boolean {
-  if (type.generic && serializerExpr(type)) return true;
-  return Boolean((type.element && needsGenericCodec(type.element)) || (type.value && needsGenericCodec(type.value)));
-}
-
-function items(n: number): string {
-  return `${n} ${n === 1 ? "item" : "items"}`;
-}
 
 /** Builds Kotlin declarations for every IR type and resolves TypeRefs to Kotlin type uses. */
 export class DeclarationBuilder {
@@ -597,253 +584,45 @@ export class DeclarationBuilder {
     };
     if (style === "typealias") return { ...base, kind: "typealias", target: value };
     const c = this.options.validation ? s.constraints : undefined;
-    const checks = c ? this.constraintChecks("value", name, c, value, false) : [];
+    const checks = c ? constraintChecks("value", name, c, value, false) : [];
     this.throwsModelCheck(base, checks);
     return { ...base, kind: "value-class", value, checks };
   }
 
   private unionShape(u: UnionIR): UnionShape {
-    const types = u.variants.map((v) => v.type);
-    const stringLiterals = types.filter((t) => t.kind === "literal" && typeof t.value === "string").length;
-    if (stringLiterals === types.length) return "enum";
-    const strings = types.filter((t) => t.kind === "scalar" && t.name === "string").length;
-    if (stringLiterals > 0 && stringLiterals + strings === types.length) {
-      return this.options.features?.values["open-enums"] ? "open-enum" : "string-alias";
-    }
-    if (
-      u.discriminator?.envelope === "none" &&
-      types.every((t) => {
-        const model = t.kind === "named" && !t.args?.length ? this.types.get(t.id) : undefined;
-        return model?.kind === "model" && !model.typeParameters?.length;
-      })
-    ) {
-      return "sealed-interface";
-    }
-    return u.jsonLines || u.discriminator?.envelope === "object" || this.options.features?.values["untagged-unions"] ? "untagged" : "json";
+    return unionShapeOf(u, this.types, this.options.features);
   }
 
   private memberName(name: string): string {
-    return this.options.enumMemberNaming === "PascalCase" ? typeName(name) : upperSnake(name);
+    return enumMemberName(name, this.options.enumMemberNaming);
   }
 
-  private uniqueMemberName(raw: string, taken: Set<string>): string {
-    let candidate = raw;
-    for (let suffix = 2; taken.has(candidate); suffix++) candidate = `${raw}_${suffix}`;
-    taken.add(candidate);
-    return identifier(candidate);
+  private unionContext(): UnionContext {
+    return {
+      program: this.program,
+      types: this.types,
+      decls: this.decls,
+      nested: this.nested,
+      enumMemberNaming: this.options.enumMemberNaming,
+      features: this.options.features,
+      unionShape: (u) => this.unionShape(u),
+      typeUse: (ref) => this.typeUse(ref),
+      enumValues: (ref) => this.enumValues(ref),
+      chain: (model) => this.chain(model),
+      annotations: (item, where) => this.annotations(item, where),
+    };
   }
 
   private fillEnum(e: EnumIR): void {
-    const decl = this.decls.get(e.id)!;
-    if (decl.kind === "enum") {
-      decl.jsonValues = e.members.some((member) => typeof member.value === "number") || undefined;
-      if (decl.jsonValues) decl.serializerName = "Serializer";
-      const taken = new Set<string>();
-      decl.members = e.members.map(
-        (m): KtEnumMember => ({
-          name: this.uniqueMemberName(decoratorArg(m.decorators, "Kotlin.name") ?? this.memberName(m.name), taken),
-          serialName: String(m.value),
-          value: m.value,
-          ...(m.numericText ? { numericText: m.numericText } : {}),
-          ...(m.docs ? { docs: m.docs } : {}),
-          annotations: this.annotations(m, `${e.id}.${m.name}`),
-          meta: metaScopes(m.decorators),
-        }),
-      );
-      this.fillUnknown(decl, e);
-      if (decl.jsonValues && !decl.unknown) {
-        while (decl.members.some((member) => member.name === decl.serializerName)) decl.serializerName += "_";
-      }
-      return;
-    }
-    if (decl.kind === "typealias") {
-      const integers = e.members.every((m) => Number.isInteger(m.value));
-      decl.target = scalarTypeUse(integers ? "int32" : "float64");
-      reportDiagnostic(this.program, { code: "numeric-enum", format: { id: e.id, type: decl.target.text }, target: NoTarget });
-    }
+    fillEnumDecl(this.unionContext(), e);
   }
 
   private fillUnion(u: UnionIR): void {
-    const decl = this.decls.get(u.id)!;
-    if (decl.kind === "events") {
-      this.fillEvents(u, decl);
-      return;
-    }
-    const shape = this.unionShape(u);
-    if (decl.kind === "value-class" && shape === "open-enum") {
-      const taken = new Set<string>();
-      decl.constants = u.variants.flatMap((variant) => variant.type.kind === "literal" && typeof variant.type.value === "string"
-        ? [{ name: this.uniqueMemberName(this.memberName(variant.name ?? variant.type.value), taken), value: variant.type.value,
-          ...(variant.docs ? { docs: variant.docs } : {}),
-          annotations: this.annotations({ ...variant, decorators: variant.decorators ?? {} }, `${u.id}.${variant.name ?? variant.type.value}`) }]
-        : []);
-      return;
-    }
-    if (decl.kind === "untagged-union") {
-      const names = new Set(["Serializer"]);
-      const preciseNumbers = Boolean(this.options.features?.values["precise-numbers"]);
-      decl.variants = u.variants.map((v, index) => {
-        const base = typeName(v.name ?? (v.type.kind === "named" ? this.types.get(v.type.id)?.name : undefined) ?? `Variant${index + 1}`);
-        let name = base;
-        for (let suffix = 2; names.has(name); suffix++) name = `${base}${suffix}`;
-        names.add(name);
-        return { name, type: this.typeUse(v.type), guard: jsonShape(v.type, this.types, preciseNumbers),
-          ...(v.docs ? { docs: v.docs } : {}), annotations: this.annotations({ ...v, decorators: v.decorators ?? {} }, `${u.id}.${v.name ?? index}`),
-          ...(v.type.kind === "literal" ? { literal: v.type.numericText ?? JSON.stringify(v.type.value) } : {}) };
-      });
-      const nested = new Set(["Serializer", ...decl.variants.map((v) => v.name)]);
-      for (const variant of decl.variants) {
-        const collisions = variant.type.imports.filter((fqn) => nested.has(fqn.slice(fqn.lastIndexOf(".") + 1)));
-        variant.type = { ...variant.type, text: qualifyText(variant.type.text, collisions),
-          ...(variant.type.serialText ? { serialText: qualifyText(variant.type.serialText, collisions) } : {}) };
-      }
-      // Enum variants sharing a value: the first one declaring it wins.
-      const values = u.variants.map((v) => this.enumValues(v.type));
-      decl.variants.forEach((variant, i) => {
-        const after = decl.variants.filter((_, j) => j < i && values[j].some((value) => values[i].includes(value))).map((v) => v.name);
-        if (after.length > 0) variant.after = after;
-      });
-      if (u.discriminator?.envelope === "object") {
-        decl.discriminator = { property: u.discriminator.property, envelopeProperty: u.discriminator.envelopeProperty };
-        decl.variants.forEach((variant, index) => {
-          variant.guard = kotlinString(u.variants[index].name ?? String(index));
-        });
-      }
-      return;
-    }
-    if (decl.kind === "enum") {
-      const taken = new Set<string>();
-      decl.members = u.variants.map((v) => {
-        const value = v.type.kind === "literal" ? String(v.type.value) : "";
-        return {
-          name: this.uniqueMemberName(this.memberName(v.name ?? value), taken),
-          serialName: value,
-          ...(v.docs ? { docs: v.docs } : {}),
-          annotations: this.annotations({ ...v, decorators: v.decorators ?? {} }, `${u.id}.${v.name ?? value}`),
-          meta: {},
-        };
-      });
-      this.fillUnknown(decl, u);
-    } else if (decl.kind === "sealed-interface") {
-      const variantDocs = u.variants.flatMap((variant, index) => {
-        const text = [variant.docs, variant.deprecated !== undefined ? `Deprecated: ${variant.deprecated}` : undefined].filter(Boolean).join(" ");
-        return text ? [`${variant.name ?? `Variant ${index + 1}`}: ${text}`] : [];
-      });
-      const docsEnabled = this.options.features?.at("docs", resolveMeta(metaScopes(u.decorators), "kotlin"), "union") !== false;
-      if (docsEnabled && variantDocs.length) decl.docs = [decl.docs, ...variantDocs].filter(Boolean).join("\n\n");
-      for (const variant of u.variants) {
-        if (variant.type.kind !== "named") continue;
-        const target = this.decls.get(variant.type.id);
-        if (target?.kind !== "data-class") continue;
-        target.implements.push(decl.fqn);
-        if (target.serialName === undefined && variant.name) target.serialName = variant.name;
-        target.properties = target.properties.filter((p) => p.wireName !== decl.discriminator);
-        target.discriminator = decl.discriminator;
-      }
-    } else if (decl.kind === "typealias") {
-      if (shape === "string-alias") {
-        decl.target = scalarTypeUse("string");
-      } else {
-        decl.target = JSON_ELEMENT;
-        reportDiagnostic(this.program, { code: "unsupported-union", format: { id: u.id }, target: NoTarget });
-      }
-    }
+    fillUnionDecl(this.unionContext(), u);
   }
 
-  /** `features.enum-unknown`: the fallback member (`UNKNOWN` / `Unknown`; `_` appended when a member has that name). */
-  private fillUnknown(decl: KtEnum, source: EnumIR | UnionIR): void {
-    const meta = resolveMeta(declarationScopes(source.decorators, source.namespaceDecorators), "kotlin");
-    if (!this.options.features?.at("enum-unknown", meta, source.kind)) return;
-    const taken = (name: string) => decl.members.some((m) => m.name === name);
-    const freeName = (base: string): string => {
-      let name = base;
-      while (taken(name)) name += "_";
-      return name;
-    };
-    const unknownBase = this.options.enumMemberNaming === "PascalCase" ? "Unknown" : "UNKNOWN";
-    decl.unknown = freeName(unknownBase);
-    // The nested `Serializer` object shares the class's namespace with the members; a member named `Serializer`
-    // (any naming convention) would otherwise redeclare it.
-    let serializerName = "Serializer";
-    while (taken(serializerName) || serializerName === decl.unknown) serializerName += "_";
-    decl.serializerName = serializerName;
-  }
-
-  /**
-   * One nested class per event, named after the variant (an unnamed one after its literal payload, else its event
-   * name). A nested class shadows same-named types inside the interface, so names the payload types use (and the
-   * interface's own) get an `Event` suffix.
-   */
-  private fillEvents(u: UnionIR, decl: KtEvents): void {
-    const events = u.events ?? [];
-    const payloads = events.map((e) => (e.payload.kind === "literal" ? undefined : this.typeUse(e.payload)));
-    const referenced = new Set([decl.name, ...payloads.flatMap((p) => (p ? identifiers(p.text) : []))]);
-    const taken = new Set<string>();
-    decl.events = events.map((e, i): KtEvent => {
-      const variant = u.variants[i]?.name;
-      const literal = e.payload.kind === "literal" ? e.payload.value : undefined;
-      const label = variant ?? (literal !== undefined && /[A-Za-z]/.test(String(literal)) ? String(literal) : e.name);
-      const base = typeName(label.replace(/[^A-Za-z0-9]+/g, " ").trim());
-      let name = base;
-      for (let n = 1; referenced.has(name) || taken.has(name); n++) name = `${base}Event${n > 1 ? n : ""}`;
-      taken.add(name);
-      const json = /[/+]json(;|$)/.test(e.contentType);
-      const source = u.variants[i];
-      const annotations = source ? this.annotations({ ...source, decorators: source.decorators ?? {} }, `${u.id}.${source.name ?? i}`) : [];
-      return {
-        ...(annotations.length ? { annotations } : {}),
-        name,
-        event: e.name,
-        ...(literal !== undefined ? { literal: json ? JSON.stringify(literal) : String(literal) } : { data: payloads[i]! }),
-        json,
-        terminal: e.terminal,
-        ...(e.docs ? { docs: e.docs } : {}),
-      };
-    });
-  }
-
-  /**
-   * Moves the variants of a sealed union that nothing else references inside it, named after their
-   * variant key (`catalog` → `Catalog`) unless @Kotlin.name renames the model.
-   */
   private nestVariants(u: UnionIR, uses: Map<string, number>): void {
-    const parent = this.decls.get(u.id);
-    if (parent?.kind !== "sealed-interface") return;
-    const candidates = u.variants.flatMap((variant) => {
-      if (variant.type.kind !== "named" || uses.get(variant.type.id) !== 1) return [];
-      const decl = this.decls.get(variant.type.id);
-      const source = this.types.get(variant.type.id);
-      if (decl?.kind !== "data-class" || source?.kind !== "model") return [];
-      // Kotlin requires sealed inheritors in the sealed type's package: nesting must not move a variant
-      // away from a @discriminator base it extends.
-      const sealedBases = this.chain(source)
-        .slice(0, -1)
-        .map((m) => this.decls.get(m.id))
-        .filter((d) => d?.kind === "sealed-interface");
-      if (sealedBases.some((d) => d!.package !== parent.package)) return [];
-      return [{ variant, id: variant.type.id, decl, source }];
-    });
-    // Inside the interface a nested class shadows any type of the same simple name, so a nested name must
-    // not be one the interface or its variants refer to (`catalog: CatalogSource { catalog: Catalog }`),
-    // the interface's own name, or a sibling's.
-    const referenced = new Set([
-      parent.name,
-      ...[parent, ...candidates.map((c) => c.decl)].flatMap((d) => d.properties.flatMap((p) => identifiers(p.type.text))),
-    ]);
-    const taken = new Set<string>();
-    for (const { variant, id, decl, source } of candidates) {
-      const preferred = decoratorArg(source.decorators, "Kotlin.name") ?? (variant.name ? typeName(variant.name) : decl.name);
-      const name = [preferred, decl.name].find((n) => !referenced.has(n) && !taken.has(n));
-      if (!name) continue;
-      taken.add(name);
-      const nestedId = id;
-      decl.name = name;
-      decl.package = parent.package;
-      decl.fqn = `${parent.fqn}.${name}`;
-      this.decls.delete(nestedId);
-      this.nested.set(nestedId, { parent, decl });
-      parent.variants.push(decl);
-    }
+    nestUnionVariants(this.unionContext(), u, uses);
   }
 
   private fillModel(model: ModelIR): void {
@@ -926,7 +705,7 @@ export class DeclarationBuilder {
       if (decl.additional && this.options.validation !== false) {
         const model = this.types.get(id);
         const ref = model?.kind === "model" ? this.chain(model).findLast((item) => item.additionalProperties)?.additionalProperties : undefined;
-        if (ref) generated.push(...this.collectionChecks({ kind: "map", of: ref }, decl.additional.type, decl.additional.name, decl.additional.name));
+        if (ref) generated.push(...collectionChecks(this.checkContext(), { kind: "map", of: ref }, decl.additional.type, decl.additional.name, decl.additional.name));
       }
       const meta = metaStrings(this.program, resolveMeta(decl.meta, "kotlin"), "checks", id);
       this.throwsModelCheck(decl, [...generated, ...meta.filter((line) => /\bModelCheckException\b/.test(line))]);
@@ -1039,98 +818,17 @@ export class DeclarationBuilder {
     return prop;
   }
 
-  /**
-   * Check lines (throwing `ModelCheckException`) for a property: its constraint decorators when `validation` is on, and the
-   * `notBlank` meta flag (an explicit request, so emitted regardless of `validation`). Typealias scalars are checked
-   * as their base type; value-class scalars through `.value`, minus the constraints the class checks itself.
-   */
-  private checks(p: PropertyIR, prop: KtProperty, where: string): string[] {
-    if (prop.presence) {
-      const inner = this.checks(p, { ...prop, presence: undefined, name: `${prop.name}.value`, type: prop.presence }, where);
-      return inner.length ? [`if (${prop.name} is OptionalValue.Present) {`, ...inner.map((line) => `    ${line}`), "}"] : [];
-    }
-    const notBlank = metaBoolean(this.program, resolveMeta(prop.meta, "kotlin"), "notBlank", where) === true;
-    let c = this.options.validation ? p.constraints : undefined;
-    let expr = prop.name;
-    let type = prop.type;
-    if (type.underlying) {
-      if (type.wrapper === "value-class") {
-        c = c && withoutScalarConstraints(c, p.type);
-        expr = `${prop.name}.value`;
-      }
-      type = { ...type.underlying, nullable: type.nullable };
-    }
-    const checks = this.constraintChecks(expr, p.name, c, type, notBlank, prop.name);
-    if (this.options.validation !== false) {
-      checks.push(...this.literalChecks(p.type, prop.name, type.nullable));
-      checks.push(...this.collectionChecks(p.type, prop.type, prop.name, p.name));
-    }
-    return checks;
-  }
-
-  private literalChecks(ref: TypeRef, expression: string, nullableValue: boolean): string[] {
-    if (ref.kind === "nullable") return this.literalChecks(ref.of, expression, true);
-    if (ref.kind !== "literal" || ref.value === null) return [];
-    const literal = this.defaultLiteral(ref.numericText ?? ref.value, ref, this.typeUse(ref));
-    if (literal === undefined) return [];
-    const condition = `${nullableValue ? `${expression} == null || ` : ""}${expression} == ${literal}`;
-    return [`if (!(${condition})) throw ModelCheckException(${kotlinString(`${expression} must equal ${String(ref.value)}`)})`];
-  }
-
-  private collectionChecks(ref: TypeRef, type: KtTypeUse, expression: string, label: string, depth = 0): string[] {
-    if (ref.kind === "nullable") return this.collectionChecks(ref.of, type, expression, label, depth);
-    if (ref.kind !== "array" && ref.kind !== "map") return [];
-    const element = ref.of;
-    const itemType = ref.kind === "array" ? type.element : type.value;
-    if (!itemType) return [];
-    const item = `item${depth}`;
-    const scalar = element.kind === "nullable" ? element.of : element;
-    const constraints = scalar.kind === "scalar" && itemType.wrapper !== "value-class" ? scalar.custom?.constraints : undefined;
-    const underlying = itemType.underlying;
-    const value = itemType.wrapper === "value-class" ? `${item}.value` : item;
-    const checks = this.constraintChecks(value, `${label} item`, constraints, underlying ? { ...underlying, nullable: itemType.nullable } : itemType, false, item);
-    checks.push(...this.literalChecks(element, item, itemType.nullable));
-    checks.push(...this.collectionChecks(element, itemType, item, label, depth + 1));
-    if (!checks.length) return [];
-    const values = ref.kind === "map" ? `${expression}${type.nullable ? "?" : ""}.values` : expression;
-    return [`${values}${type.nullable ? "?" : ""}.forEach { ${item} ->`, ...checks.map((check) => `    ${check}`), "}"];
-  }
-
-  /** Lines checking `c` (and `notBlank`) on `expr` of `type`; `guard` is null-checked first when nullable. */
-  private constraintChecks(
-    expr: string,
-    label: string,
-    c: ConstraintsIR | undefined,
-    type: KtTypeUse,
-    notBlank: boolean,
-    guard = expr,
-  ): string[] {
-    if (!c && !notBlank) return [];
-    const name = expr;
-    const base = type.text.replace(/\?$/, "");
-    const out: string[] = [];
-    const add = (condition: string, message: string) => {
-      const guarded = type.nullable ? `${guard} == null || ${condition}` : condition;
-      out.push(`if (!(${guarded})) throw ModelCheckException(${kotlinString(message)})`);
+  private checkContext(): CheckContext {
+    return {
+      program: this.program,
+      validation: this.options.validation,
+      typeUse: (ref) => this.typeUse(ref),
+      defaultLiteral: (value, ref, type) => this.defaultLiteral(value, ref, type),
     };
-    if (notBlank && base === "String") add(`${name}.isNotBlank()`, `${label} must not be blank`);
-    if (!c) return out;
-    if (base === "String") {
-      // isNotBlank() already rules out the empty string.
-      if (c.minLength === 1) {
-        if (!notBlank) add(`${name}.isNotEmpty()`, `${label} must not be empty`);
-      } else if (c.minLength !== undefined) {
-        add(`${name}.length >= ${c.minLength}`, `${label} must be at least ${c.minLength} characters`);
-      }
-      if (c.maxLength !== undefined) add(`${name}.length <= ${c.maxLength}`, `${label} must be at most ${c.maxLength} characters`);
-      if (c.pattern !== undefined) add(`Regex(${kotlinString(c.pattern)}).containsMatchIn(${name})`, `${label} must match ${c.pattern}`);
-    }
-    if (base.startsWith("List<")) {
-      if (c.minItems !== undefined) add(`${name}.size >= ${c.minItems}`, `${label} must have at least ${items(c.minItems)}`);
-      if (c.maxItems !== undefined) add(`${name}.size <= ${c.maxItems}`, `${label} must have at most ${items(c.maxItems)}`);
-    }
-    for (const check of boundChecks(name, label, c, type)) add(check.condition, check.message);
-    return out;
+  }
+
+  private checks(p: PropertyIR, prop: KtProperty, where: string): string[] {
+    return propertyChecks(this.checkContext(), p, prop, where);
   }
 
   private defaultLiteral(value: unknown, ref: TypeRef, type: KtTypeUse): string | undefined {
@@ -1161,61 +859,4 @@ export class DeclarationBuilder {
       }
     }
   }
-}
-
-/** How often each named type is referenced across the IR's types and services. */
-function countNamedUses(api: ApiIR): Map<string, number> {
-  const uses = new Map<string, number>();
-  const count = (id: string | undefined) => {
-    if (id) uses.set(id, (uses.get(id) ?? 0) + 1);
-  };
-  const visit = (ref: TypeRef | undefined): void => {
-    if (!ref) return;
-    switch (ref.kind) {
-      case "named":
-        count(ref.id);
-        ref.args?.forEach(visit);
-        return;
-      case "array":
-      case "map":
-      case "nullable":
-        visit(ref.of);
-        return;
-    }
-  };
-  for (const t of api.types) {
-    if (t.kind === "model") {
-      t.properties.forEach((p) => visit(p.type));
-      visit(t.additionalProperties);
-      count(t.baseId);
-      t.templateArgs?.forEach(visit);
-    } else if (t.kind === "union") {
-      t.variants.forEach((v) => visit(v.type));
-    }
-  }
-  for (const group of api.services.flatMap((s) => s.groups)) {
-    for (const op of group.operations) {
-      op.params.forEach((p) => visit(p.type));
-      visit(op.body?.type);
-      for (const r of op.responses) {
-        visit(r.body?.type);
-        r.headers.forEach((h) => visit(h.type));
-      }
-    }
-  }
-  return uses;
-}
-
-/** `c` without the constraints a value-class property's scalar already checks in its own init block. */
-function withoutScalarConstraints(c: ConstraintsIR, ref: TypeRef): ConstraintsIR | undefined {
-  const scalar = ref.kind === "nullable" ? ref.of : ref;
-  const own = scalar.kind === "scalar" ? scalar.custom?.constraints : undefined;
-  if (!own) return c;
-  const rest = Object.entries(c).filter(([key, value]) => own[key as keyof ConstraintsIR] !== value);
-  return rest.length > 0 ? (Object.fromEntries(rest) as ConstraintsIR) : undefined;
-}
-
-/** Simple identifiers in a Kotlin type expression (`Map<String, List<Pet>>` → Map, String, List, Pet). */
-function identifiers(text: string): string[] {
-  return text.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
 }

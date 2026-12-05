@@ -512,9 +512,9 @@ public final class ApiDispatcher {
 
     private static ServerResponse swaggerHtml() {
         java.lang.String html = "<!doctype html><html><head><meta charset=\"utf-8\"><title>API Docs</title>"
-            + "<link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui.css\">"
+            + "<link rel=\"stylesheet\" href=\"<%= swagger.ui.cdn %>/swagger-ui.css\" integrity=\"<%= swagger.ui.cssIntegrity %>\" crossorigin=\"anonymous\">"
             + "</head><body><div id=\"swagger-ui\"></div>"
-            + "<script src=\"https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui-bundle.js\"></script>"
+            + "<script src=\"<%= swagger.ui.cdn %>/swagger-ui-bundle.js\" integrity=\"<%= swagger.ui.jsIntegrity %>\" crossorigin=\"anonymous\"></script>"
             + "<script>SwaggerUIBundle({url:<%~ it.h.j.str(swagger.openapi) %>,dom_id:'#swagger-ui'});</script>"
             + "</body></html>";
         return new ServerResponse(200, "text/html; charset=utf-8", java.util.Collections.emptyMap(), html.getBytes(java.nio.charset.StandardCharsets.UTF_8), null);

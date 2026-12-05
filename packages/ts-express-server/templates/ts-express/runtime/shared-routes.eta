@@ -1,0 +1,60 @@
+<% if (it.shared) { -%>
+
+// ── Shared routes ──────────────────────────────────────────────────────────────
+
+/** One of several operations with the same verb and path: the media types it returns and reads. */
+export interface RouteAlternative {
+  accepts?: readonly string[];
+  consumes?: readonly string[];
+  /** The request body may be left out. */
+  bodyOptional?: boolean;
+}
+
+/** How much `accept` wants a media type (0: not at all): the weight of the most specific range matching it. */
+function quality(accept: string, type: string): number {
+  const [main, sub] = type.toLowerCase().split(";")[0]!.trim().split("/");
+  let best = 0;
+  let specificity = -1;
+  for (const range of accept.toLowerCase().split(",")) {
+    const [name, ...params] = range.split(";").map((p) => p.trim());
+    const [rangeMain, rangeSub] = name!.split("/");
+    const level = rangeMain === "*" && rangeSub === "*" ? 0 : rangeMain === main && rangeSub === "*" ? 1 : rangeMain === main && rangeSub === sub ? 2 : -1;
+    if (level <= specificity) continue;
+    const weight = Number(params.find((p) => p.startsWith("q="))?.slice(2) ?? 1);
+    specificity = level;
+    best = Number.isFinite(weight) ? Math.min(1, Math.max(0, weight)) : 0;
+  }
+  return best;
+}
+
+function reads(alternative: RouteAlternative, contentType: string | undefined): boolean {
+  if (!alternative.consumes) return contentType === undefined;
+  if (contentType === undefined) return alternative.bodyOptional === true;
+  return alternative.consumes.some((type) => quality(type, contentType) > 0);
+}
+
+/** Which alternative serves a request, by its Content-Type (415 when none reads it), then its Accept (406 when none fits). */
+function choose(req: Request, alternatives: readonly RouteAlternative[]): number {
+  const all = alternatives.map((alternative, index) => ({ alternative, index }));
+  const contentType = hasBody(req) ? req.headers["content-type"] : undefined;
+  const bodies = new Set(alternatives.map((a) => JSON.stringify(a.consumes))).size > 1 || alternatives[0]?.consumes !== undefined;
+  const readable = bodies ? all.filter((x) => reads(x.alternative, contentType)) : all;
+  if (readable.length === 0) throw new HttpError(415, { message: "Unsupported Media Type" }, "Unsupported Media Type");
+  const accept = req.headers.accept ?? "*/*";
+  let chosen: { index: number; weight: number } | undefined;
+  for (const { alternative, index } of readable) {
+    const weight = alternative.accepts ? Math.max(...alternative.accepts.map((type) => quality(accept, type))) : 0;
+    if (weight > (chosen?.weight ?? 0)) chosen = { index, weight };
+  }
+  // Without a match, an operation that returns no body still fits any Accept.
+  const index = chosen?.index ?? readable.find((x) => !x.alternative.accepts)?.index;
+  if (index === undefined) throw new HttpError(406, { message: "Not Acceptable" }, "Not Acceptable");
+  return index;
+}
+
+/** Lets a request through when it is for this alternative, else on to the next route. */
+export function when(alternatives: readonly RouteAlternative[], index: number): RequestHandler {
+  return (req, _res, next) => next(choose(req, alternatives) === index ? undefined : "route");
+}
+<% } -%>
+

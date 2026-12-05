@@ -1,0 +1,127 @@
+<% if (it.otel) { -%>
+// ── OpenTelemetry ──────────────────────────────────────────────────────────────
+
+/** Each traced request's SERVER span and the context it is active in, by response (see serverSpan). */
+const spans = new WeakMap<Response, { span: Span; context: Context }>();
+
+/**
+ * Middleware starting a request's OpenTelemetry SERVER span, named "<METHOD> <route>" with the operation's route
+ * template (e.g. "GET /pets/{id}", also its `http.route`) and continuing the trace context the global propagator
+ * extracts from the request headers. The span ends when the response is finished (or the connection closes), with
+ * `http.response.status_code`; a 5xx status, or an unexpected error reaching the router's error handler, marks it
+ * as failed. Spans go to the global tracer provider.
+ */
+export function serverSpan(route: string): RequestHandler {
+  return (req, res, next) => {
+    const parent = propagation.extract(context.active(), req.headers);
+    const span = trace.getTracer("@abhigyakrishna/tspgen-ts-express-server").startSpan(
+      `${req.method} ${route}`,
+      { kind: SpanKind.SERVER, attributes: { "http.request.method": req.method, "http.route": route } },
+      parent,
+    );
+    const active = trace.setSpan(parent, span);
+    spans.set(res, { span, context: active });
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      span.setAttribute("http.response.status_code", res.statusCode);
+      if (res.statusCode >= 500) {
+        span.setAttribute("error.type", String(res.statusCode));
+        span.setStatus({ code: SpanStatusCode.ERROR });
+      }
+      span.end();
+    };
+    res.once("finish", end);
+    res.once("close", end);
+    context.with(active, next);
+  };
+}
+
+/** Runs a route handler in its request's span context (body parsers may resume outside it), so spans it starts nest under it. */
+export function inSpan(handler: (req: Request, res: Response) => Promise<void>): RequestHandler {
+  return (req, res) => {
+    const entry = spans.get(res);
+    return entry ? context.with(entry.context, () => handler(req, res)) : handler(req, res);
+  };
+}
+
+/** Records an unexpected error on the request's span and marks it as failed. */
+function failSpan(res: Response, error: unknown): void {
+  const span = spans.get(res)?.span;
+  if (!span) return;
+  if (error instanceof Error) span.recordException(error);
+  span.setAttribute("error.type", error instanceof Error ? error.name : "Error");
+  span.setStatus({ code: SpanStatusCode.ERROR, ...(error instanceof Error ? { message: error.message } : {}) });
+}
+
+<% } -%>
+// ── Errors ─────────────────────────────────────────────────────────────────────
+
+/** An error class whose body is encoded by a schema (date codecs) before it is written. */
+export type ErrorEncoder = readonly [errorClass: abstract new (...args: never[]) => HttpError, encode: (body: unknown) => unknown];
+
+<% if (it.xml) { -%>
+const xmlResponses = new WeakMap<Response, { encoders: readonly ErrorEncoder[]; contentType: string }>();
+
+/** Writes errors of these classes as XML on this response. */
+export function xmlErrors(res: Response, encoders: readonly ErrorEncoder[], contentType: string): void {
+  xmlResponses.set(res, { encoders, contentType });
+}
+
+<% } -%>
+/** Express error middleware: `HttpError`s become their status and JSON body, parse failures a 4xx `{ message }`. */
+export function errorHandler(options: RouterOptions, encoders: readonly ErrorEncoder[] = []): ErrorRequestHandler {
+  return async (error: unknown, req: Request, res: Response, next: NextFunction) => {
+<% if (it.otel) { -%>
+    if (res.headersSent) {
+      failSpan(res, error);
+      return next(error);
+    }
+<% } else { -%>
+    if (res.headersSent) return next(error);
+<% } -%>
+    if (error instanceof HttpError) {
+      res.status(error.status);
+      if (error.body === undefined) {
+        res.end();
+        return;
+      }
+      const encoder = encoders.find(([cls]) => error instanceof cls);
+      try {
+<% if (it.xml) { -%>
+        const xml = xmlResponses.get(res);
+        const xmlEncoder = xml?.encoders.find(([cls]) => error instanceof cls);
+        if (xml && xmlEncoder) {
+          res.type(xml.contentType).send(xmlEncoder[1](error.body) as string);
+          return;
+        }
+<% } -%>
+<% if (it.exact) { -%>
+        res.type("application/json").send(stringifyJson(encoder ? encoder[1](error.body) : error.body));
+<% } else { -%>
+        res.json(encoder ? encoder[1](error.body) : error.body);
+<% } -%>
+      } catch (failure) {
+        next(failure);
+      }
+      return;
+    }
+    const status = (error as { status?: unknown } | null)?.status;
+    if (typeof status === "number" && status >= 400 && status < 500 && (error as { expose?: unknown }).expose) {
+      res.status(status).json({ message: (error as Error).message });
+      return;
+    }
+<% if (it.otel) { -%>
+    failSpan(res, error);
+<% } -%>
+    // Request loggers (e.g. pino-http) read the error of a failed response from res.err.
+    (res as { err?: unknown }).err ??= error;
+    if (!options.onError) return next(error);
+    try {
+      await options.onError(error, { req, res });
+    } catch (failure) {
+      next(failure);
+    }
+  };
+}

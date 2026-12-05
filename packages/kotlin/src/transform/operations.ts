@@ -1,4 +1,4 @@
-import { isDefaultStatus, isFixedStatus, isXmlBody, isXmlMediaType, mergeScopes, metaScopes, type ApiIR, type MetaScopes, type OperationIR, type PagingFieldIR, type PagingParamIR, type TypeRef, type StatusCodes } from "@abhigyakrishna/tspgen-core";
+import { isDefaultStatus, isFixedStatus, isXmlBody, isXmlMediaType, mergeScopes, metaScopes, resolveMeta, type ApiIR, type MetaScopes, type OperationIR, type PagingFieldIR, type PagingParamIR, type TypeRef, type StatusCodes } from "@abhigyakrishna/tspgen-core";
 import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic } from "../lib.js";
 import { camel, identifier, typeName } from "../naming.js";
@@ -482,4 +482,19 @@ export class ApiBuilder {
     error.exception = typeOf(entry.decl);
     return error;
   }
+}
+
+/**
+ * Checks whether an operation is marked `webSocket: true` under `@meta("kotlin", …)` / `@meta("kotlin:<target>", …)`
+ * and enforces the HTTP handshake shape (GET, no request body, no success body or headers).
+ */
+export function isWebSocketOperation(op: KtOperation, target: string): boolean {
+  const value = resolveMeta(op.meta, "kotlin", target).webSocket;
+  if (value === undefined || value === false) return false;
+  if (value !== true) throw new Error(`webSocket metadata on '${op.id}' must be a boolean`);
+  const hasSuccessPayload = op.responses.some((response) => !response.isError && (response.body || response.headers.length > 0));
+  if (op.verb !== "get" || op.body || hasSuccessPayload) {
+    throw new Error(`WebSocket '${op.id}' must be a GET operation without request bodies, success bodies or success headers`);
+  }
+  return true;
 }

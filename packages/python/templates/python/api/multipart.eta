@@ -1,0 +1,112 @@
+# -- multipart --------------------------------------------------------------------------------------------------------
+
+
+class Part(_Lazy):
+    """One part of a multipart form: a ``file``, ``text`` or ``json`` value, possibly repeated."""
+
+    def __init__(self, field: str, wire: str, kind: str, annotation: Annotation, *, multi: bool = False, optional: bool = False, content_type: str | None = None) -> None:
+        super().__init__(annotation)
+        self.field = field
+        self.wire = wire
+        self.kind = kind
+        self.multi = multi
+        self.optional = optional
+        self.content_type = content_type
+
+
+_PARAM = _re.compile(r';\s*([A-Za-z0-9_*-]+)\s*=\s*("(?:[^"\\]|\\.)*"|[^;]*)')
+
+
+def _header_params(value: str) -> tuple[str, dict[str, str]]:
+    main, _, rest = value.partition(";")
+    params: dict[str, str] = {}
+    for key, raw in _PARAM.findall(";" + rest):
+        raw = raw.strip()
+        if raw.startswith('"') and raw.endswith('"'):
+            raw = raw[1:-1].replace('\\"', '"')
+        params[key.lower()] = raw
+    return main.strip().lower(), params
+
+
+def _quote(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "").replace("\n", "") + '"'
+
+
+def _encode_form(form: _t.Any, parts: tuple[Part, ...], media: str) -> tuple[bytes, str]:
+    boundary = "tspgen-" + _uuid.uuid4().hex
+    out = bytearray()
+    for part in parts:
+        value = getattr(form, part.field, None)
+        if value is None:
+            continue
+        for item in (value if part.multi else [value]):
+            disposition = f"form-data; name={_quote(part.wire)}"
+            if part.kind == "file":
+                file = item if isinstance(item, File) else File(bytes(item))
+                if file.filename is not None:
+                    disposition += f"; filename={_quote(file.filename)}"
+                content_type = file.content_type or part.content_type or "application/octet-stream"
+                body = file.content
+            elif part.kind == "json":
+                content_type = "application/json"
+                body = part.to_json(item)
+            else:
+                content_type = "text/plain; charset=utf-8"
+                body = part.to_text(item).encode("utf-8")
+            out += f"--{boundary}\r\nContent-Disposition: {disposition}\r\nContent-Type: {content_type}\r\n\r\n".encode("utf-8")
+            out += body + b"\r\n"
+    out += f"--{boundary}--\r\n".encode("ascii")
+    return bytes(out), f"{media}; boundary={boundary}"
+
+
+def _split_multipart(content: bytes, content_type: str) -> list[tuple[dict[str, str], bytes]]:
+    _, params = _header_params(content_type)
+    boundary = params.get("boundary")
+    if not boundary:
+        raise ValueError("multipart body without a boundary")
+    delimiter = b"--" + boundary.encode("latin-1")
+    parts: list[tuple[dict[str, str], bytes]] = []
+    for chunk in content.split(delimiter)[1:]:
+        if chunk.startswith(b"--"):
+            break
+        chunk = chunk[2:] if chunk.startswith(b"\r\n") else chunk.lstrip(b"\n")
+        head, sep, body = chunk.partition(b"\r\n\r\n")
+        if not sep:
+            head, sep, body = chunk.partition(b"\n\n")
+        if body.endswith(b"\r\n"):
+            body = body[:-2]
+        elif body.endswith(b"\n"):
+            body = body[:-1]
+        headers: dict[str, str] = {}
+        for line in head.decode("utf-8", "replace").splitlines():
+            key, _, value = line.partition(":")
+            if key:
+                headers[key.strip().lower()] = value.strip()
+        parts.append((headers, body))
+    return parts
+
+
+def _decode_form(content: bytes, content_type: str, cls: type, parts: tuple[Part, ...]) -> _t.Any:
+    received: dict[str, list[tuple[dict[str, str], bytes]]] = {}
+    for headers, body in _split_multipart(content, content_type):
+        _, params = _header_params(headers.get("content-disposition", ""))
+        received.setdefault(params.get("name", ""), []).append((headers, body))
+    values: dict[str, _t.Any] = {}
+    for part in parts:
+        items = []
+        for headers, body in received.get(part.wire, []):
+            if part.kind == "file":
+                _, params = _header_params(headers.get("content-disposition", ""))
+                items.append(File(body, params.get("filename"), headers.get("content-type")))
+            elif part.kind == "json":
+                items.append(part.from_json(body))
+            else:
+                items.append(part.from_text(body.decode("utf-8")))
+        if not items:
+            if not part.optional and not part.multi:
+                raise ValueError(f"missing multipart part {part.wire!r}")
+            continue
+        values[part.field] = items if part.multi else items[0]
+    return cls(**values)
+
+

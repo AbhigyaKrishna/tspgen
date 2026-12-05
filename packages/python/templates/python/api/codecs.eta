@@ -1,0 +1,129 @@
+# -- text and JSON codecs ---------------------------------------------------------------------------------------------
+
+
+class _Lazy:
+    def __init__(self, annotation: Annotation) -> None:
+        self._annotation = annotation
+        self._adapter: _p.TypeAdapter[_t.Any] | None = None
+
+    @property
+    def annotation(self) -> _t.Any:
+        return self._annotation()
+
+    @property
+    def adapter(self) -> _p.TypeAdapter[_t.Any]:
+        if self._adapter is None:
+            self._adapter = _p.TypeAdapter(self._annotation())
+        return self._adapter
+
+    def to_json(self, value: _t.Any) -> bytes:
+        return _rt.exact_json(self.adapter.dump_json(value, by_alias=True, context=_rt.EXACT))
+
+    def from_json(self, content: bytes | str) -> _t.Any:
+        return _rt.validate_json(self.adapter, content)
+
+    def to_text(self, value: _t.Any) -> str:
+        if isinstance(value, _enum.Enum):
+            value = value.value
+        if isinstance(value, str):
+            return value
+        return _text(_json.loads(self.to_json(value), parse_float=_decimal.Decimal))
+
+    def from_text(self, text: str) -> _t.Any:
+        try:
+            return self.adapter.validate_python(text)
+        except _p.ValidationError:
+            try:
+                return self.adapter.validate_json(text)
+            except (_p.ValidationError, ValueError):
+                pass
+            raise
+
+    def matches(self, value: _t.Any) -> bool:
+        annotation = self.annotation
+        if _t.get_origin(annotation) is _t.Literal:
+            return value in _t.get_args(annotation)
+        return isinstance(annotation, type) and isinstance(value, annotation)
+
+    @property
+    def literal(self) -> bool:
+        return _t.get_origin(self.annotation) is _t.Literal
+
+
+def _text(value: _t.Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return ""
+    if isinstance(value, _decimal.Decimal):
+        return format(value, "f" if -30 < value.adjusted() < 30 else "e")
+    if isinstance(value, (dict, list)):
+        return _json.dumps(value, separators=(",", ":"), default=float)
+    return str(value)
+
+
+class Param(_Lazy):
+    """An operation parameter: where it travels and how its value is written."""
+
+    def __init__(
+        self,
+        name: str,
+        wire: str,
+        location: str,
+        annotation: Annotation,
+        *,
+        optional: bool = False,
+        array: bool = False,
+        explode: bool = False,
+        delimiter: str = ",",
+        json: bool = False,
+    ) -> None:
+        super().__init__(annotation)
+        self.name = name
+        self.wire = wire
+        self.location = location
+        self.optional = optional
+        self.array = array
+        self.explode = explode
+        self.delimiter = delimiter
+        self.json = json
+
+    def format(self, value: _t.Any) -> list[str]:
+        """Wire texts of a value: one per item of an exploded array, else one."""
+        if self.json:
+            return [self.to_json(value).decode("utf-8")]
+        jsonable = _json.loads(self.to_json(value), parse_float=_decimal.Decimal)
+        if self.array and isinstance(jsonable, list):
+            items = [_text(item) for item in jsonable]
+            return items if self.explode and self.location == "query" else [self.delimiter.join(items)]
+        return [_text(jsonable)]
+
+    def parse(self, texts: _t.Sequence[str]) -> _t.Any:
+        """Validates wire texts (raises ``pydantic.ValidationError``)."""
+        if self.json:
+            return self.from_json(texts[0])
+        if self.array:
+            items: list[str] = []
+            for text in texts:
+                if text == "":
+                    continue
+                if self.explode and self.location == "query":
+                    items.append(text)
+                else:
+                    items.extend(text.split(self.delimiter))
+            return self._validate_items(items)
+        return self.from_text(texts[0])
+
+    def _validate_items(self, items: list[str]) -> _t.Any:
+        try:
+            return self.adapter.validate_python(items)
+        except _p.ValidationError:
+            decoded: list[_t.Any] = []
+            for item in items:
+                try:
+                    decoded.append(_json.loads(item))
+                except ValueError:
+                    decoded.append(item)
+            return self.adapter.validate_python(decoded)
+
+

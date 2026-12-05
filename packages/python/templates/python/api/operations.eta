@@ -1,0 +1,360 @@
+# -- operations -------------------------------------------------------------------------------------------------------
+
+Status = _t.Union[int, tuple[int, int], None]
+
+
+class ResponseSpec:
+    """One declared response: a status (``(low, high)`` range, ``None`` for default), error flag and body."""
+
+    def __init__(self, status: Status, error: bool, body: Body | None = None, headers: tuple[str, ...] = ()) -> None:
+        self.status = status
+        self.error = error
+        self.body = body
+        self.headers = headers
+
+    def covers(self, status: int) -> bool:
+        if self.status is None:
+            return True
+        if isinstance(self.status, tuple):
+            return self.status[0] <= status <= self.status[1]
+        return self.status == status
+
+    @property
+    def rank(self) -> int:
+        return 2 if self.status is None else 1 if isinstance(self.status, tuple) else 0
+
+    @property
+    def example_status(self) -> int:
+        if isinstance(self.status, int):
+            return self.status
+        if isinstance(self.status, tuple):
+            return self.status[0]
+        return 500 if self.error else 200
+
+
+@_dataclasses.dataclass(frozen=True)
+class Auth:
+    """An auth scheme: ``bearer``, ``basic``, ``apiKey`` (header, query parameter or cookie) or ``custom``."""
+
+    attr: str
+    kind: str
+    location: str
+    wire: str
+
+
+<% if (it.uses.replyPaging) { %>PagingField = _t.Union[tuple[str, ...], str]
+"""An attribute path into the page body, or the name of a response header."""
+
+
+<% } %>@_dataclasses.dataclass(frozen=True)
+class Paging:
+    """How a ``@list`` operation pages: attribute paths into the page body and the parameters that select a page."""
+
+    items: tuple[str, ...]
+<% const field = it.uses.replyPaging ? "PagingField" : "tuple[str, ...]"; %>    next_link: <%~ field %> | None = None
+    token: tuple[<%~ field %>, str] | None = None
+    offset: str | None = None
+    page_index: str | None = None
+    page_size: str | None = None
+<% if (it.uses.pageLinks) { %>    prev_link: <%~ field %> | None = None
+    first_link: <%~ field %> | None = None
+    last_link: <%~ field %> | None = None
+<% } %>
+    @staticmethod
+    def _at(page: _t.Any, path: <%~ field %>) -> _t.Any:
+<% if (it.uses.replyPaging) { %>        if isinstance(path, str):
+            headers = page.headers if isinstance(page, Reply) else {}
+            return next((value for key, value in headers.items() if key.lower() == path.lower()), None)
+        if isinstance(page, Reply):
+            page = page.body
+<% } %>        for name in path:
+            if page is None:
+                return None
+            page = page.get(name) if isinstance(page, dict) else getattr(page, name, None)
+        return page
+
+<% if (it.uses.pageLinks) { %>    def link_of(self, page: _t.Any, kind: str) -> str | None:
+        """The ``prev``, ``first`` or ``last`` page link of a page."""
+        path = {"prev": self.prev_link, "first": self.first_link, "last": self.last_link}[kind]
+        link = self._at(page, path) if path is not None else None
+        return str(link) if link else None
+
+<% } %>    def items_of(self, page: _t.Any) -> list[_t.Any]:
+        return list(self._at(page, self.items) or [])
+
+    def next(self, page: _t.Any, args: dict[str, _t.Any]) -> tuple[str | None, dict[str, _t.Any] | None]:
+        """The next request: ``(link, None)``, ``(None, args)`` or ``(None, None)`` when done."""
+        items = self.items_of(page)
+        if self.next_link is not None:
+            link = self._at(page, self.next_link)
+            return (str(link), None) if link else (None, None)
+        if self.token is not None:
+            token = self._at(page, self.token[0])
+            return (None, {**args, self.token[1]: token}) if token else (None, None)
+        if not items:
+            return None, None
+        if self.offset is not None:
+            return None, {**args, self.offset: (args.get(self.offset) or 0) + len(items)}
+        if self.page_index is not None:
+            return None, {**args, self.page_index: (args.get(self.page_index) or 0) + 1}
+        return None, None
+
+
+_RESERVED = ":/?#[]@!$&'()*+,;="
+<% if (it.uses.pathExpansion) { %>
+
+def _expand(param: Param, operator: str, continued: bool, value: _t.Any, safe: str) -> str:
+    """RFC 6570 expansion of an array or structured path parameter; nested values travel as JSON."""
+    data = _json.loads(param.to_json(value), parse_float=_decimal.Decimal)
+
+    def quoted(item: _t.Any) -> str:
+        return _urlparse.quote(_text(item), safe=safe)
+
+    separator = operator if operator in ("/", ".", ";") else ","
+    record = isinstance(data, dict) and not any(isinstance(item, (dict, list)) for item in data.values())
+    named = operator == ";"
+    if record and param.explode:
+        text = separator.join(f"{quoted(key)}={quoted(item)}" for key, item in data.items())
+        named = False
+    elif record:
+        text = ",".join(quoted(part) for pair in data.items() for part in pair)
+    elif param.array and isinstance(data, list):
+        joiner = _urlparse.quote(param.delimiter, safe=",")
+        if param.explode:
+            joiner = f";{param.wire}=" if operator == ";" else separator
+        text = joiner.join(quoted(item) for item in data)
+    else:
+        text = _urlparse.quote(param.to_json(value).decode("utf-8"), safe=safe)
+    prefix = operator if operator in ("/", ".", ";", "#") else ""
+    if continued:
+        prefix = separator
+    return prefix + (f"{param.wire}={text}" if named else text)
+
+
+def _parse_path(spec: OperationSpec, param: Param, text: str) -> _t.Any:
+    """Server side: the value of a path parameter (its text is what the route's literals leave)."""
+    operator = next((p[0] for p in spec.path if not isinstance(p, str) and p[1] == param.name), "")
+    separator = operator if operator in ("/", ".", ";") else ","
+    if param.array and param.explode:
+        items = text.split(f";{param.wire}=" if operator == ";" else separator)
+        return param._validate_items(items)
+    if not param.json or text[:1] in ("{", "[", '"'):
+        return param.parse([text])
+    if param.explode:
+        pairs = [tuple(part.partition("=")[::2]) for part in text.split(separator) if "=" in part]
+        if len(pairs) != text.count(separator) + 1:
+            raise ValueError("expected name=value pairs")
+    else:
+        parts = text.split(",")
+        if len(parts) % 2:
+            raise ValueError("expected names and values in turn")
+        pairs = list(zip(parts[::2], parts[1::2]))
+    return param.adapter.validate_strings(dict(pairs))
+
+<% } %>
+
+class OperationSpec:
+    """Everything a client or server needs to know about one HTTP operation.
+
+    ``path`` holds literal text and ``(operator, name, continued)`` RFC 6570 parameter expressions.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        method: str,
+        path: tuple[_t.Any, ...],
+        *,
+        params: tuple[Param, ...] = (),
+        body: Body | None = None,
+        body_name: str | None = None,
+        body_optional: bool = False,
+        responses: tuple[ResponseSpec, ...] = (),
+        default_status: int = 200,
+        reply: bool = False,
+        auth: tuple[tuple[str, ...], ...] | None = None,
+        paging: Paging | None = None,
+        websocket: bool = False,
+<% if (it.uses.accept) { %>        accept: str | None = None,
+<% } %>    ) -> None:
+        self.name = name
+        self.method = method
+        self.path = path
+        self.params = params
+        self.body = body
+        self.body_name = body_name
+        self.body_optional = body_optional
+        self.responses = tuple(sorted(responses, key=lambda r: r.rank))
+        self.default_status = default_status
+        self.reply = reply
+        self.auth = auth
+        self.paging = paging
+        self.websocket = websocket
+<% if (it.uses.accept) { %>        self.accept = accept
+<% } %>
+    def param(self, name: str) -> Param:
+        return next(p for p in self.params if p.name == name)
+
+    def response(self, status: int, content_type: str | None = None) -> ResponseSpec | None:
+        """The declared response for a status; several for one status are told apart by media type."""
+        covering = [r for r in self.responses if r.covers(status)]
+        if content_type and len(covering) > 1:
+            media = _header_params(content_type)[0]
+            rank = covering[0].rank
+            for response in covering:
+                if response.rank == rank and response.body is not None and _header_params(response.body.content_type)[0] == media:
+                    return response
+        return covering[0] if covering else None
+
+    @property
+    def success(self) -> ResponseSpec | None:
+        return next((r for r in self.responses if not r.error), None)
+
+    @property
+    def streamed(self) -> bool:
+        success = self.success
+        return success is not None and success.body is not None and success.body.streamed
+
+    @property
+    def has_stream(self) -> bool:
+        """Some success response is streamed (a client must read the response lazily)."""
+        return any(not r.error and r.body is not None and r.body.streamed for r in self.responses)
+
+    # -- client side ------------------------------------------------------------------------------------------
+
+    def url_path(self, args: _t.Mapping[str, _t.Any]) -> str:
+        """The request path: RFC 6570 expressions expanded with percent-encoded parameter values."""
+        out: list[str] = []
+        for piece in self.path:
+            if isinstance(piece, str):
+                out.append(piece)
+                continue
+            operator, name, continued = piece
+            value = args.get(name)
+            if value is None:
+                continue
+            param = self.param(name)
+<% if (it.uses.pathExpansion) { %>            if param.array or param.json:
+                out.append(_expand(param, operator, continued, value, _RESERVED if operator in ("+", "#") else ""))
+                continue
+<% } %>            texts = param.format(value)
+            safe = _RESERVED if operator in ("+", "#") else ""
+            quoted = [_urlparse.quote(t, safe=safe) for t in texts]
+            if operator in ("", "/"):
+                quoted = [q.replace(".", "%2E") if q in (".", "..") else q for q in quoted]
+            text = ",".join(quoted)
+            if continued:
+                separator = {"/": "/", ".": ".", ";": ";"}.get(operator, ",")
+                out.append(separator + (f"{param.wire}={text}" if operator == ";" else text))
+            elif operator in ("/", ".", "#"):
+                out.append(operator + text)
+            elif operator == ";":
+                out.append(f";{param.wire}" + (f"={text}" if text else ""))
+            else:
+                out.append(text)
+        return "".join(out) or "/"
+
+    def response_error(self, status: int, headers: _t.Mapping[str, str], content: bytes) -> ApiError:
+        spec = self.response(status)
+        body: _t.Any = content.decode("utf-8", "replace") if content else None
+        if spec is not None and spec.body is not None and content and not spec.body.streamed:
+            try:
+                body = spec.body.decode(content, headers.get("content-type"), headers)
+            except (_p.ValidationError, ValueError):
+                pass
+        return ApiError(status, body, headers=dict(headers), content=content)
+
+    def is_error(self, status: int) -> bool:
+        spec = self.response(status)
+        return spec is None or spec.error or status >= 400
+
+    def decode(self, status: int, headers: _t.Mapping[str, str], content: bytes) -> _t.Any:
+        """The result of a buffered response: the decoded success body (a ``Reply`` when ``reply``); raises ``ApiError``."""
+        if self.is_error(status):
+            raise self.response_error(status, headers, content)
+        spec = self.response(status, headers.get("content-type"))
+        assert spec is not None
+        value = spec.body.decode(content, headers.get("content-type"), headers) if spec.body is not None and (content or spec.body.kind == "file") else None
+        if self.reply:
+            return Reply(value, status, dict(headers))
+        return value
+
+    # -- server side ------------------------------------------------------------------------------------------
+
+    def encode_result(self, result: _t.Any) -> tuple[int, _t.Any, str | None, dict[str, str]]:
+        """Status, content (bytes or a chunk iterator), content type and headers of a service result."""
+        headers: dict[str, str] = {}
+        status = self.default_status
+        if isinstance(result, Reply):
+            status = result.status if result.status is not None else self.default_status
+            headers = {k: str(v) for k, v in result.headers.items()}
+            result = result.body
+        content, content_type, extra = self._encode(status, result, _content_type(headers))
+        return status, content, content_type, {**extra, **{k: v for k, v in headers.items() if k.lower() != "content-type"}}
+
+    def encode_error(self, error: ApiError) -> tuple[int, _t.Any, str | None, dict[str, str]]:
+        """Status, content, content type and headers of an ``ApiError`` raised by a service."""
+        status = error.status
+        if status is None:
+            candidates = [r for r in self.responses if r.error and r.body is not None and r.body.matches(error.body)]
+            status = candidates[0].example_status if candidates else 500
+        content, content_type, extra = self._encode(status, error.body)
+        return status, content, content_type, {**extra, **{k: str(v) for k, v in error.headers.items()}}
+
+    def _encode(self, status: int, value: _t.Any, content_type: str | None = None) -> tuple[_t.Any, str | None, dict[str, str]]:
+        spec = self.response(status, content_type)
+        if spec is not None and spec.body is not None and <%~ it.uses.xml ? 'spec.body.kind in ("json", "xml")' : 'spec.body.kind == "json"' %>:
+            annotation = spec.body.annotation
+            if isinstance(annotation, type) and issubclass(annotation, _p.BaseModel) and not isinstance(value, annotation):
+                spec = None  # an undeclared body for this status (e.g. a plain message): sent as is
+        if spec is not None and spec.body is not None and value is not None:
+            if spec.body.streamed:
+                chunks = spec.body.encode_stream(value)
+                if not hasattr(chunks, "__aiter__"):
+                    chunks = prime(chunks)
+                return chunks, spec.body.content_type, {"Cache-Control": "no-cache"} if spec.body.kind == "sse" else {}
+            return spec.body.encode(value)
+        if value is None:
+            return None, None, {}
+        if isinstance(value, bytes):
+            return value, "application/octet-stream", {}
+        if isinstance(value, str):
+            return value.encode("utf-8"), "text/plain; charset=utf-8", {}
+        return _json.dumps(_pc.to_jsonable_python(value, by_alias=True)).encode("utf-8"), "application/json", {}
+
+
+def _content_type(headers: _t.Mapping[str, str]) -> str | None:
+    return next((v for k, v in headers.items() if k.lower() == "content-type"), None)
+
+
+def prime(chunks: _t.Iterator[bytes]) -> _t.Iterator[bytes]:
+    """Runs a stream up to its first chunk now, so an ``ApiError`` raised before it becomes an error response."""
+    try:
+        first = next(chunks)
+    except StopIteration:
+        return iter(())
+
+    def rest() -> _t.Iterator[bytes]:
+        yield first
+        yield from chunks
+
+    return rest()
+
+
+async def aprime(chunks: _t.AsyncIterator[bytes]) -> _t.AsyncIterator[bytes]:
+    """``prime`` for async streams."""
+    try:
+        first = await chunks.__anext__()
+    except StopAsyncIteration:
+        first = None
+
+    async def rest() -> _t.AsyncIterator[bytes]:
+        if first is None:
+            return
+        yield first
+        async for chunk in chunks:
+            yield chunk
+
+    return rest()
+
+

@@ -1,0 +1,347 @@
+// ── Request bodies ─────────────────────────────────────────────────────────────
+
+function hasBody(req: Request): boolean {
+  return req.headers["content-length"] !== undefined ? req.headers["content-length"] !== "0" : req.headers["transfer-encoding"] !== undefined;
+}
+
+/** The parsed request body; undefined when the request had none. */
+export function requestBody(req: Request, where: string, required: boolean): unknown {
+  const body: unknown = req.body;
+  const empty = body === undefined || (Buffer.isBuffer(body) && body.length === 0 && !hasBody(req));
+  if (empty) return required ? fail(where, "is required") : undefined;
+  return body;
+}
+
+<% if (it.xml) { -%>
+/** An XML request body, read by `decode`; XML it refuses is a 400. */
+export function xmlBody(req: Request, decode: (text: string) => unknown, where: string, required: boolean): unknown {
+  const body = requestBody(req, where, required);
+  if (typeof body !== "string") return body === undefined ? undefined : fail(where, "must be XML");
+  try {
+    return decode(body);
+  } catch (error) {
+    return fail(where, "is not valid: " + (error as Error).message);
+  }
+}
+
+<% } -%>
+/** A raw (binary or file) request body as a Uint8Array, or a Blob carrying the request's content type. */
+export function rawBody(req: Request, file: boolean): Uint8Array | Blob | undefined {
+  const body: unknown = req.body;
+  if (!Buffer.isBuffer(body)) return undefined;
+  const bytes = new Uint8Array(body);
+  return file ? new Blob([bytes], { type: req.headers["content-type"] ?? "" }) : bytes;
+}
+
+/** One part of a multipart body or response: wire name, object key (when it differs) and decoding. */
+export interface PartSpec {
+  name: string;
+  key?: string;
+  kind: "file" | "text" | "json";
+  multi: boolean;
+  optional?: boolean;
+  /** How a text part decodes (default string). */
+  decode?: ParamKind;
+  /** Media type a file or JSON part is written with. */
+  contentType?: string;
+<% if (it.partEncode) { -%>
+  /** The value as written (dates in their declared form). */
+  encode?: (value: unknown) => unknown;
+<% } -%>
+<% if (it.schemaLib === "zod") { -%>
+  /** zod schema of one value, checked (and decoded) when reading. */
+  schema?: z.ZodType;
+<% } else if (it.schemaLib === "effect") { -%>
+  /** Effect schema of one value, checked (and decoded) when reading. */
+  schema?: Schema.Codec<unknown, unknown>;
+<% } -%>
+}
+
+interface ReceivedPart {
+  name?: string;
+  filename?: string;
+  contentType?: string;
+  data: Uint8Array<ArrayBuffer>;
+}
+
+function dispositionName(disposition: string | undefined): string | undefined {
+  if (!disposition) return undefined;
+  const extended = /filename\*\s*=\s*([^;]+)/i.exec(disposition)?.[1]?.trim();
+  if (extended) {
+    const value = extended.replace(/^[^']*'[^']*'/, "");
+    try {
+      return decodeURIComponent(value.replace(/^"|"$/g, ""));
+    } catch {
+      return value;
+    }
+  }
+  const plain = /filename\s*=\s*("(?:[^"\\]|\\.)*"|[^;]+)/i.exec(disposition)?.[1]?.trim();
+  return plain?.startsWith('"') ? plain.slice(1, -1).replace(/\\(.)/g, "$1") : plain;
+}
+
+const MAX_MULTIPART_PARTS = 10_000;
+const CRLF_CRLF = Buffer.from("\r\n\r\n");
+const LF_LF = Buffer.from("\n\n");
+
+/** Splits a buffered multipart body (any `multipart/*` subtype) on its boundary into parts with their headers. */
+function splitParts(bytes: Uint8Array, contentType: string): ReceivedPart[] {
+  const boundary = /boundary\s*=\s*(?:"([^"]+)"|([^;]+))/i.exec(contentType);
+  const rawBoundary = (boundary?.[1] ?? boundary?.[2])?.trim();
+  if (!rawBoundary) throw new RequestValidationError("multipart request body without a boundary");
+  const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const delimiter = Buffer.from(`--${rawBoundary}`, "utf8");
+  const parts: ReceivedPart[] = [];
+  let start = buf.indexOf(delimiter, 0);
+  while (start >= 0) {
+    let offset = start + delimiter.length;
+    if (buf[offset] === 0x2d && buf[offset + 1] === 0x2d) break;
+    if (buf[offset] === 0x0d) offset++;
+    if (buf[offset] === 0x0a) offset++;
+    const next = buf.indexOf(delimiter, offset);
+    if (next < 0) break;
+    if (parts.length >= MAX_MULTIPART_PARTS) {
+      throw new HttpError(413, { message: `multipart request body exceeds maximum of ${MAX_MULTIPART_PARTS} parts` }, "Payload Too Large");
+    }
+    let end = next;
+    if (end > offset && buf[end - 1] === 0x0a) end--;
+    if (end > offset && buf[end - 1] === 0x0d) end--;
+    const chunk = buf.subarray(offset, end);
+    const crlfSplit = chunk.indexOf(CRLF_CRLF);
+    const lfSplit = chunk.indexOf(LF_LF);
+    const split = crlfSplit >= 0 && (lfSplit < 0 || crlfSplit < lfSplit) ? crlfSplit : lfSplit;
+    const sepLen = split < 0 ? 0 : split === crlfSplit ? 4 : 2;
+    const head = split < 0 ? "" : new TextDecoder().decode(chunk.subarray(0, split));
+    const bodyStart = split < 0 ? 0 : split + sepLen;
+    const headers = new Map<string, string>();
+    for (const line of head.split(/\r?\n/)) {
+      const colon = line.indexOf(":");
+      if (colon > 0) headers.set(line.slice(0, colon).trim().toLowerCase(), line.slice(colon + 1).trim());
+    }
+    const disposition = headers.get("content-disposition");
+    const name = disposition ? /(?:^|;)\s*name\s*=\s*(?:"([^"]*)"|([^;]+))/i.exec(disposition) : null;
+    const filename = dispositionName(disposition);
+    const partType = headers.get("content-type");
+    parts.push({
+      ...(name ? { name: (name[1] ?? name[2])!.trim() } : {}),
+      ...(filename !== undefined ? { filename } : {}),
+      ...(partType !== undefined ? { contentType: partType } : {}),
+      data: new Uint8Array(chunk.subarray(bodyStart)),
+    });
+    start = next;
+  }
+  return parts;
+}
+
+/**
+ * A multipart request body (read by the raw parser) as an object keyed by part: files as Files (Blobs without a
+ * file name), JSON parts parsed, text parts decoded; repeated parts as arrays. Parts without a known name
+ * (multipart/mixed, tuple bodies) are matched by position. A missing required part is a 400.
+ */
+export function multipartBody(req: Request, parts: readonly PartSpec[], where: string, required: boolean): Record<string, unknown> | undefined {
+  const body: unknown = req.body;
+  if (!Buffer.isBuffer(body) || (body.length === 0 && !hasBody(req))) return required ? fail(where, "is required") : undefined;
+  const contentType = req.headers["content-type"] ?? "";
+  if (!/^multipart\//i.test(contentType)) fail(where, "must be multipart");
+  const received = splitParts(body, contentType);
+  const result: Record<string, unknown> = {};
+  const byName = new Map<string, ReceivedPart[]>();
+  // Only parts without a name (multipart/mixed, tuple bodies) are matched by position; unknown names are ignored.
+  const unnamed: ReceivedPart[] = [];
+  for (const p of received) {
+    if (p.name === undefined || p.name === "") {
+      unnamed.push(p);
+    } else {
+      let list = byName.get(p.name);
+      if (!list) {
+        list = [];
+        byName.set(p.name, list);
+      }
+      list.push(p);
+    }
+  }
+  let position = 0;
+  for (const part of parts) {
+    let entries = part.name !== "" ? (byName.get(part.name) ?? []) : [];
+    if (entries.length === 0 && position < unnamed.length) {
+      entries = part.multi ? unnamed.slice(position) : [unnamed[position]!];
+      position += entries.length;
+    }
+    const label = `${where} part '${part.name}'`;
+    if (entries.length === 0) {
+      if (!part.optional && !part.multi) fail(label, "is required");
+      if (part.multi && !part.optional) result[part.key ?? part.name] = [];
+      continue;
+    }
+    const values = entries.map((entry) => {
+      let value: unknown;
+      if (part.kind === "file") {
+        const type = entry.contentType ?? "";
+        value = entry.filename !== undefined ? new File([entry.data], entry.filename, { type }) : new Blob([entry.data], { type });
+      } else {
+        const text = new TextDecoder().decode(entry.data);
+        value = part.kind === "json" ? decodeValue(text, "json", label) : decodeValue(text, part.decode ?? "string", label);
+      }
+<% if (it.schemaLib) { -%>
+      if (part.schema) value = check(part.schema, value, label);
+<% } -%>
+      return value;
+    });
+    result[part.key ?? part.name] = part.multi ? values : values[0];
+  }
+  return result;
+}
+
+async function* chunks(req: Request): AsyncGenerator<Buffer> {
+  for await (const chunk of req as AsyncIterable<Buffer | string>) yield typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+}
+
+const MAX_JSON_LINE = 16 * 1024 * 1024;
+
+/** A JSON Lines request body: one JSON value per line (blank lines skipped), read as the handler iterates. */
+export async function* jsonLinesBody(
+  req: Request,
+  check?: (item: unknown, where: string) => unknown,
+  maxLineLength = MAX_JSON_LINE,
+): AsyncGenerator<unknown, void, undefined> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let line = 0;
+  const parse = (text: string) => {
+    line++;
+    const where = `request body line ${line}`;
+    const value = decodeValue(text, "json", where);
+    return check ? check(value, where) : value;
+  };
+  for await (const chunk of chunks(req)) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let pos = 0;
+    let newline: number;
+    while ((newline = buffer.indexOf("\n", pos)) >= 0) {
+      if (newline - pos > maxLineLength) {
+        throw new HttpError(413, { message: `request body line ${line + 1} exceeds maximum length` }, "Payload Too Large");
+      }
+      const text = buffer.slice(pos, newline).replace(/\r$/, "");
+      pos = newline + 1;
+      if (text.trim() !== "") yield parse(text);
+    }
+    if (pos > 0) buffer = buffer.slice(pos);
+    if (buffer.length > maxLineLength) {
+      throw new HttpError(413, { message: `request body line ${line + 1} exceeds maximum length` }, "Payload Too Large");
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.length > maxLineLength) {
+    throw new HttpError(413, { message: `request body line ${line + 1} exceeds maximum length` }, "Payload Too Large");
+  }
+  if (buffer.trim() !== "") yield parse(buffer.replace(/\r$/, ""));
+}
+
+/** A raw request stream: byte chunks as they arrive, or text decoded with the request's charset (UTF-8 default). */
+export function rawStreamBody(req: Request, kind: "bytes"): AsyncGenerator<Uint8Array, void, undefined>;
+export function rawStreamBody(req: Request, kind: "text"): AsyncGenerator<string, void, undefined>;
+export async function* rawStreamBody(req: Request, kind: "bytes" | "text"): AsyncGenerator<Uint8Array | string, void, undefined> {
+  if (kind === "bytes") {
+    for await (const chunk of chunks(req)) yield new Uint8Array(chunk);
+    return;
+  }
+  let charset = /charset\s*=\s*"?([^";]+)"?/i.exec(req.headers["content-type"] ?? "")?.[1]?.trim().toLowerCase() ?? "utf-8";
+  let pending: Uint8Array | undefined = charset === "utf-16" ? new Uint8Array(0) : undefined;
+  const makeDecoder = (encoding: string): TextDecoder => {
+    try {
+      return new TextDecoder(encoding, { fatal: true });
+    } catch {
+      throw new RequestValidationError(`unsupported charset '${encoding}'`);
+    }
+  };
+  let decoder = pending ? undefined : makeDecoder(charset);
+  for await (const chunk of chunks(req)) {
+    let bytes: Uint8Array = chunk;
+    if (pending) {
+      // Plain UTF-16: the byte order mark decides, big-endian without one.
+      const joined = new Uint8Array(pending.length + bytes.length);
+      joined.set(pending);
+      joined.set(bytes, pending.length);
+      if (joined.length < 2) {
+        pending = joined;
+        continue;
+      }
+      charset = joined[0] === 0xff && joined[1] === 0xfe ? "utf-16le" : "utf-16be";
+      bytes = joined;
+      pending = undefined;
+      decoder = makeDecoder(charset);
+    }
+    let text: string;
+    try {
+      text = decoder!.decode(bytes, { stream: true });
+    } catch {
+      throw new RequestValidationError(`invalid ${charset} byte sequence in request body`);
+    }
+    if (text) yield text;
+  }
+  let rest: string;
+  try {
+    rest = decoder?.decode() ?? "";
+  } catch {
+    throw new RequestValidationError(`invalid ${charset} byte sequence in request body`);
+  }
+  if (rest) yield rest;
+}
+<% if (it.schemaLib === "zod") { -%>
+
+/** Validates (and, for codecs, decodes) `value` with `schema`, or fails the request with a 400. */
+export function check<T>(schema: z.ZodType<T>, value: unknown, where: string): T {
+  const result = schema.safeParse(value);
+  if (result.success) return result.data;
+  throw new RequestValidationError(`${where} is invalid`, result.error.issues);
+}
+
+/** Encodes a JSON response value with its schema (codecs turn `Date`s into wire values); `validate` checks it first. */
+export function encodeWith<T>(schema: z.ZodType<T>, value: unknown, codec: boolean, validate: boolean, operation: string): unknown {
+  if (codec) {
+    const result = z.safeEncode(schema as z.ZodType<unknown, T>, value as T);
+    if (!result.success) throw new ResponseValidationError(operation, result.error.issues);
+    return result.data;
+  }
+  if (validate) {
+    const result = schema.safeParse(value);
+    if (!result.success) throw new ResponseValidationError(operation, result.error.issues);
+  }
+  return value;
+}
+<% } else if (it.schemaLib === "effect") { -%>
+
+interface StandardResult {
+  value?: unknown;
+  issues?: readonly { message: string; path?: readonly (PropertyKey | { key: PropertyKey })[] }[];
+}
+
+const standards = new WeakMap<object, { "~standard": { validate(value: unknown): StandardResult | Promise<StandardResult> } }>();
+
+/** Validates (and decodes) `value` with an Effect `schema`, or fails the request with a 400 listing the issues. */
+export function check<S extends Schema.Codec<unknown, unknown>>(schema: S, value: unknown, where: string): S["Type"] {
+  let standard = standards.get(schema);
+  if (!standard) {
+    standard = Schema.toStandardSchemaV1(schema as never) as unknown as NonNullable<typeof standard>;
+    standards.set(schema, standard);
+  }
+  const result = standard["~standard"].validate(value);
+  if (result instanceof Promise) throw new Error(`${where}: asynchronous schemas are not supported`);
+  if (!result.issues) return result.value as S["Type"];
+  const issues = result.issues.map((issue) => ({
+    message: issue.message,
+    ...(issue.path ? { path: issue.path.map((p) => (typeof p === "object" ? p.key : p)).map((k) => (typeof k === "symbol" ? String(k) : k)) } : {}),
+  }));
+  throw new RequestValidationError(`${where} is invalid`, issues);
+}
+
+/** Encodes a JSON response value with its Effect schema (which also checks it) when `codec` or `validate`. */
+export function encodeWith(schema: Schema.Codec<unknown, unknown>, value: unknown, codec: boolean, validate: boolean, operation: string): unknown {
+  if (!codec && !validate) return value;
+  try {
+    return Schema.encodeUnknownSync(schema as never)(value);
+  } catch (error) {
+    throw new ResponseValidationError(operation, [{ message: (error as Error).message }]);
+  }
+}
+<% } -%>
+

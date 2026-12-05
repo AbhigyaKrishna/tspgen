@@ -1,4 +1,4 @@
-private const val SWAGGER_UI = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0"
+private const val SWAGGER_UI = <%~ it.h.str(it.swaggerUi.cdn) %>
 
 /**
  * Serves the OpenAPI document of the <%= it.service.name %> API at [openApiRoute] and Swagger UI at [docsPath]. [openApi] is a file read on
@@ -32,11 +32,11 @@ private const val SWAGGER_UI = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.3
             <head>
             <meta charset="utf-8">
             <title>${<%~ it.h.str(it.service.name + " API") %>.escapeHTML()}</title>
-            <link rel="stylesheet" href="$SWAGGER_UI/swagger-ui.css" integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc" crossorigin="anonymous">
+            <link rel="stylesheet" href="$SWAGGER_UI/swagger-ui.css" integrity="<%= it.swaggerUi.cssIntegrity %>" crossorigin="anonymous">
             </head>
             <body>
             <div id="swagger-ui" data-url="${url.escapeHTML()}"></div>
-            <script src="$SWAGGER_UI/swagger-ui-bundle.js" integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+" crossorigin="anonymous"></script>
+            <script src="$SWAGGER_UI/swagger-ui-bundle.js" integrity="<%= it.swaggerUi.jsIntegrity %>" crossorigin="anonymous"></script>
             <script>SwaggerUIBundle({ url: document.getElementById("swagger-ui").dataset.url, dom_id: "#swagger-ui" })</script>
             </body>
             </html>

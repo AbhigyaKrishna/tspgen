@@ -6,6 +6,17 @@ export { collectDefault, ExactNumericDefault } from "./ir/defaults.js";
 export { isXmlBody, isXmlMediaType, loadXmlLibrary, usesXmlLibrary, type XmlLibrary } from "./ir/xml.js";
 export { pagingStrategy, type PagingStrategy } from "./ir/paging.js";
 export { pathTemplateSegments, type PathOperator, type PathPiece } from "./ir/uri-template.js";
+export {
+  compareRoutes,
+  distinguishableByMediaType,
+  groupRouteSets,
+  routeShape,
+  routeVariants,
+  sortRoutes,
+  type NegotiableOperation,
+  type RoutePiece,
+  type TemplatePathPiece,
+} from "./routes.js";
 export { isDefaultStatus, isFixedStatus, statusRank } from "./http.js";
 export { buildApiIR, type BuildOptions } from "./ir/build.js";
 export {
@@ -60,4 +71,11 @@ export {
 } from "./features.js";
 export { declarationScopes } from "./ir/feature-meta.js";
 export { checkMovedOptions, movedOptionSchemas, type MovedOptions } from "./moved-options.js";
+export {
+  SWAGGER_ROUTE_PATTERN,
+  SWAGGER_UI,
+  validateSwaggerRoutes,
+  type SwaggerRouteOptions,
+  type ValidatedSwaggerRoutes,
+} from "./swagger.js";
 export { authDocs, authHeader, authHeaderConflicts, authKind, authQueryConflicts, authSchemeTarget, operationTarget, type AuthKind } from "./auth.js";

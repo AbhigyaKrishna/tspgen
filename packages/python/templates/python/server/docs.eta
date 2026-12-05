@@ -7,9 +7,9 @@ import json
 import pathlib
 import posixpath
 
-SWAGGER_UI_VERSION = "5.36.0"
-SWAGGER_UI_CSS_HASH = "sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc"
-SWAGGER_UI_JS_HASH = "sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+"
+SWAGGER_UI_VERSION = <%~ it.h.py.str(it.swaggerUi.version) %>
+SWAGGER_UI_CSS_HASH = <%~ it.h.py.str(it.swaggerUi.cssIntegrity) %>
+SWAGGER_UI_JS_HASH = <%~ it.h.py.str(it.swaggerUi.jsIntegrity) %>
 TITLE = <%~ it.h.py.str(it.title) %>
 OPENAPI: str | None = <%~ it.source ? it.h.py.str(it.source) : "None" %>
 """File path or URL of the OpenAPI document."""

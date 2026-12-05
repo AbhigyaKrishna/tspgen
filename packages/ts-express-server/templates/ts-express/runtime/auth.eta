@@ -1,0 +1,103 @@
+// ── Auth ───────────────────────────────────────────────────────────────────────
+
+/**
+ * A scheme an operation accepts: bearer (also OAuth2 / OpenID Connect), basic, an API key, or a `custom` scheme the
+ * server cannot read itself (checked only by its CustomAuthVerifier; `challenge`: its http scheme name).
+ */
+export interface AuthScheme {
+  id: string;
+  kind: "bearer" | "basic" | "apiKey" | "custom";
+  in?: "header" | "query" | "cookie";
+  name?: string;
+  challenge?: string;
+}
+
+export interface BasicCredentials {
+  username: string;
+  password: string;
+}
+
+/** Checks one credential; resolve true to accept it (store what you learn, e.g. on `ctx.res.locals`). */
+export type AuthVerifier<T> = (credential: T, ctx: AuthContext) => boolean | Promise<boolean>;
+
+/**
+ * Checks a custom scheme by reading the request itself: true accepts, false rejects a credential that was sent,
+ * undefined means none of this scheme was sent (so a NoAuth alternative can still admit the call).
+ */
+export type CustomAuthVerifier = (ctx: AuthContext) => boolean | undefined | Promise<boolean | undefined>;
+
+function credential(req: RequestLike, scheme: AuthScheme): string | BasicCredentials | undefined {
+  if (scheme.kind === "apiKey") {
+    const name = scheme.name ?? "";
+    return scheme.in === "query" ? queryParam(req, name) : scheme.in === "cookie" ? cookieParam(req, name) : headerParam(req, name);
+  }
+  const header = headerParam(req, "authorization");
+  const match = header ? /^(\S+)\s+(.+)$/.exec(header.trim()) : null;
+  if (!match || match[1]!.toLowerCase() !== scheme.kind) return undefined;
+  if (scheme.kind === "bearer") return match[2]!;
+  const decoded = Buffer.from(match[2]!, "base64").toString("utf8");
+  const colon = decoded.indexOf(":");
+  return colon < 0 ? undefined : { username: decoded.slice(0, colon), password: decoded.slice(colon + 1) };
+}
+
+/**
+ * Authorizes a call: some alternative (in order) must have every scheme's credential present and accepted by its
+ * verifier. An empty alternative (NoAuth) admits calls that send none of the credentials; a credential that is sent
+ * must still be accepted. A custom scheme is checked by its CustomAuthVerifier alone; without one it fails.
+ * Otherwise a 401 (with `WWW-Authenticate` for bearer, basic and custom http schemes) is thrown.
+ */
+export async function authorize(ctx: AuthContext, alternatives: readonly (readonly AuthScheme[])[], verifiers: object = {}): Promise<void> {
+  const hasOwn = (id: string) => Object.prototype.hasOwnProperty.call(verifiers, id);
+  let presented = false;
+  const customResults = new Map<string, boolean | undefined>();
+  const checkCustom = async (scheme: AuthScheme): Promise<boolean | undefined> => {
+    if (customResults.has(scheme.id)) return customResults.get(scheme.id);
+    const check = hasOwn(scheme.id) ? (verifiers as Record<string, CustomAuthVerifier | undefined>)[scheme.id] : undefined;
+    const result = check ? await check(ctx) : undefined;
+    customResults.set(scheme.id, result);
+    if (result !== undefined) presented = true;
+    return result;
+  };
+  for (const alternative of alternatives) {
+    if (alternative.length === 0) continue;
+    let ok = true;
+    for (const scheme of alternative) {
+      if (scheme.kind === "custom") {
+        const result = await checkCustom(scheme);
+        if (result === true) continue;
+        ok = false;
+        break;
+      }
+      const value = credential(ctx.req, scheme);
+      if (value !== undefined) presented = true;
+      const verify = hasOwn(scheme.id) ? (verifiers as Record<string, AuthVerifier<unknown> | undefined>)[scheme.id] : undefined;
+      if (value === undefined || !verify || !(await verify(value, ctx))) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return;
+  }
+  if (alternatives.some((a) => a.length === 0)) {
+    if (!presented) {
+      for (const scheme of alternatives.flat()) {
+        if (scheme.kind === "custom") {
+          if ((await checkCustom(scheme)) !== undefined) {
+            presented = true;
+            break;
+          }
+        } else if (credential(ctx.req, scheme) !== undefined) {
+          presented = true;
+          break;
+        }
+      }
+    }
+    if (!presented) return;
+  }
+  const challenges = [
+    ...new Set(alternatives.flat().flatMap((s) => (s.kind === "bearer" ? ["Bearer"] : s.kind === "basic" ? ["Basic"] : s.kind === "custom" && s.challenge ? [s.challenge] : []))),
+  ];
+  if (challenges.length > 0) ctx.res?.setHeader("www-authenticate", challenges.join(", "));
+  throw new HttpError(401, { message: "Unauthorized" }, "Unauthorized");
+}
+

@@ -1,8 +1,15 @@
-import type { FileSpec } from "@abhigyakrishna/tspgen-core";
+import {
+  compareRoutes,
+  groupRouteSets,
+  routeVariants as expandRouteVariants,
+  sortRoutes,
+  type FileSpec,
+  type RoutePiece,
+} from "@abhigyakrishna/tspgen-core";
 import { pyString, validPackage, versionedPackage } from "./naming.js";
 import { NoTarget, type Program } from "@typespec/compiler";
 import { reportDiagnostic } from "./lib.js";
-import type { PyGroup, PyIR, PyOperation, PyParam, PyPathPiece } from "./transform/index.js";
+import type { PyGroup, PyIR, PyOperation, PyParam } from "./transform/index.js";
 
 /** JSON-schema property of a Python target's `package` option. */
 export function packageOptionSchema(fallback: string): object {
@@ -91,40 +98,14 @@ export function groupsOf(ir: PyIR) {
 }
 
 
-/** One server route of an operation: literal text and parameters (`catchAll`: a trailing reserved `{+path}`). */
-export type RoutePiece = { kind: "literal"; text: string } | { kind: "param"; text: string; catchAll: boolean };
+export { compareRoutes, type RoutePiece };
 
 /**
  * The server routes of an operation: one per combination of present optional parameters, reserved expansions and
  * exploded path segments as catch-alls. Throws for fragments, which clients do not send.
  */
-export function routeVariants(op: PyOperation): RoutePiece[][] | string {
-  let variants: RoutePiece[][] = [[]];
-  const add = (pieces: RoutePiece[]) => { variants = variants.map((v) => [...v, ...pieces]); };
-  op.pieces.forEach((piece) => {
-    if (piece.kind === "literal") return add([{ kind: "literal", text: piece.text }]);
-    const op_ = piece.operator ?? "";
-    if (op_ === "#") throw new Error(`path expression '{#${piece.wire ?? piece.text}}'`);
-    const param: RoutePiece = { kind: "param", text: piece.text, catchAll: op_ === "+" || (op_ === "/" && piece.exploded !== undefined) };
-    // What the client writes before the value (see `OperationSpec.url_path`).
-    const prefix = op_ === ";" ? (piece.exploded === "record" ? ";" : `;${piece.wire ?? piece.text}=`)
-      : op_ === "/" || op_ === "." ? op_ : piece.continued ? "," : "";
-    const present: RoutePiece[] = prefix ? [{ kind: "literal", text: prefix }, param] : [param];
-    if (!piece.optional) return add(present);
-    variants = variants.flatMap((v) => [[...v, ...present], v]);
-  });
-  // Merge literals and drop doubled or trailing slashes left by absent optional segments.
-  return variants.map((v) => {
-    const merged: RoutePiece[] = [];
-    for (const piece of v) {
-      const prev = merged[merged.length - 1];
-      if (piece.kind === "literal" && prev?.kind === "literal") prev.text += piece.text;
-      else merged.push({ ...piece });
-    }
-    for (const piece of merged) if (piece.kind === "literal") piece.text = piece.text.replace(/\/{2,}/g, "/");
-    if (merged.length === 0) merged.push({ kind: "literal", text: "/" });
-    return merged;
-  });
+export function routeVariants(op: PyOperation): RoutePiece[][] {
+  return expandRouteVariants(op.pieces);
 }
 
 function safeVariants(op: PyOperation): RoutePiece[][] | string {
@@ -133,50 +114,6 @@ function safeVariants(op: PyOperation): RoutePiece[][] | string {
   } catch (error) {
     return (error as Error).message;
   }
-}
-
-/** Path segments of a route, ranked 0 (literal), 1 (literal with a parameter) or 2 (a whole parameter); 3 catch-all. */
-function segmentRanks(pieces: RoutePiece[]): { text: string; rank: number }[] {
-  const segments: { text: string; literal: boolean; param: boolean; catchAll: boolean }[] = [{ text: "", literal: false, param: false, catchAll: false }];
-  for (const piece of pieces) {
-    if (piece.kind === "param") {
-      const last = segments[segments.length - 1]!;
-      last.text += "{}";
-      last.param = true;
-      last.catchAll ||= piece.catchAll;
-      continue;
-    }
-    piece.text.split("/").forEach((chunk, i) => {
-      if (i > 0) segments.push({ text: "", literal: false, param: false, catchAll: false });
-      const last = segments[segments.length - 1]!;
-      last.text += chunk;
-      if (chunk) last.literal = true;
-    });
-  }
-  return segments.filter((s) => s.text !== "").map((s) => ({ text: s.text, rank: s.catchAll ? 3 : !s.param ? 0 : s.literal ? 1 : 2 }));
-}
-
-/**
- * Compares routes for routers that try them in order (Starlette, Django): at the first segment where two routes
- * differ, a literal sorts before a partial parameter, a whole-segment parameter, then a catch-all; otherwise longer
- * routes first. `/pets/failure` thus precedes `/pets/{id}`.
- */
-export function compareRoutes(a: RoutePiece[], b: RoutePiece[]): number {
-  const x = segmentRanks(a);
-  const y = segmentRanks(b);
-  for (let i = 0; i < Math.min(x.length, y.length); i++) {
-    if (x[i]!.text === y[i]!.text && x[i]!.rank === y[i]!.rank) continue;
-    const diff = x[i]!.rank - y[i]!.rank;
-    if (diff !== 0) return diff;
-    // Of two partly literal segments, the longer literal start (then the longer segment) is the more specific.
-    if (x[i]!.rank === 1) {
-      const longer = y[i]!.text.indexOf("{}") - x[i]!.text.indexOf("{}") || y[i]!.text.length - x[i]!.text.length;
-      if (longer !== 0) return longer;
-    }
-    break;
-  }
-  const catchAll = (s: { rank: number }[]) => (s.some((r) => r.rank === 3) ? 1 : 0);
-  return catchAll(x) - catchAll(y) || y.length - x.length;
 }
 
 export interface ServerRoute {
@@ -212,62 +149,24 @@ export function orderedRoutes(
       }
     }
   }
-  return all.map((entry, index) => ({ entry, index }))
-    .sort((a, b) => compareRoutes(a.entry.route, b.entry.route) || a.index - b.index)
-    .map(({ entry }) => entry);
+  return sortRoutes(all);
 }
 
 /** Routes of one HTTP method and path shape; several are dispatched by media type. */
 export type RouteSet = ServerRoute[];
-
-function shapeKey(entry: ServerRoute): string {
-  return `${entry.op.webSocket ? "ws" : entry.op.verb} ${entry.route.map((p) => (p.kind === "literal" ? p.text : p.catchAll ? "{*}" : "{}")).join("")}`;
-}
-
-function media(type: string | null): string {
-  return type === null ? "" : type.split(";")[0]!.trim().toLowerCase();
-}
-
-function disjoint(a: (string | null)[], b: (string | null)[]): boolean {
-  const left = new Set(a.map(media));
-  return !b.some((type) => left.has(media(type)));
-}
-
-/** Whether the request's Content-Type or Accept header tells two operations apart. */
-function distinguishable(a: PyOperation, b: PyOperation): boolean {
-  if (disjoint(a.consumes ?? [null], b.consumes ?? [null])) return true;
-  return a.produces.length > 0 && b.produces.length > 0 && disjoint(a.produces, b.produces);
-}
 
 /**
  * Groups routes (ordered by `orderedRoutes`) sharing a method and path shape. An operation no header tells apart
  * from an earlier one is reported (`unsupported-server-route`) and dropped.
  */
 export function routeSets(routes: ServerRoute[], program: Program, target: string): RouteSet[] {
-  const sets = new Map<string, RouteSet>();
-  const reported = new Set<string>();
-  for (const entry of routes) {
-    const key = shapeKey(entry);
-    const set = sets.get(key);
-    if (!set) {
-      sets.set(key, [entry]);
-      continue;
-    }
-    // Another variant of an operation already served here.
-    if (set.some((other) => other.op === entry.op)) continue;
-    const clash = entry.op.webSocket ? set[0] : set.find((other) => !distinguishable(other.op, entry.op));
-    if (!clash) {
-      set.push(entry);
-    } else if (!reported.has(entry.op.id)) {
-      reported.add(entry.op.id);
-      reportDiagnostic(program, {
-        code: "unsupported-server-route",
-        format: { target, id: entry.op.id, reason: `it shares its method and path with '${clash.op.id}' and no Accept or Content-Type tells them apart` },
-        target: NoTarget,
-      });
-    }
-  }
-  return [...sets.values()];
+  return groupRouteSets(routes, (entry, clash) => {
+    reportDiagnostic(program, {
+      code: "unsupported-server-route",
+      format: { target, id: entry.op.id, reason: `it shares its method and path with '${clash.op.id}' and no Accept or Content-Type tells them apart` },
+      target: NoTarget,
+    });
+  });
 }
 
 /** Python tuple expressions of the media types `_api.negotiate` chooses by. */

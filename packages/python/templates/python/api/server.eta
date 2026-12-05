@@ -1,0 +1,332 @@
+# -- server request decoding ------------------------------------------------------------------------------------------
+
+
+class BadRequest(Exception):
+    """A request a server cannot decode: a missing or malformed parameter or body."""
+
+    def __init__(self, errors: list[dict[str, _t.Any]]) -> None:
+        super().__init__(errors)
+        self.errors = errors
+
+    def json(self) -> bytes:
+        return _json.dumps({"detail": self.errors}, default=str).encode("utf-8")
+
+
+def _issues(loc: list[_t.Any], error: _p.ValidationError) -> list[dict[str, _t.Any]]:
+    return [
+        {"loc": [*loc, *issue["loc"]], "msg": issue["msg"], "type": issue["type"]}
+        for issue in error.errors(include_url=False, include_context=False, include_input=False)
+    ]
+
+
+def parse_args(
+    spec: OperationSpec,
+    path: _t.Mapping[str, str],
+    query: _t.Callable[[str], list[str]],
+    header: _t.Callable[[str], str | None],
+    cookie: _t.Callable[[str], str | None],
+    content: bytes | None = None,
+    chunks: _t.Any = None,
+    *,
+    only: _t.Collection[str] | None = None,
+    body: bool = True,
+) -> dict[str, _t.Any]:
+    """Server side: the service arguments of a request, validated; raises ``BadRequest``.
+
+    Streamed request bodies are read from ``chunks`` (an iterable or async iterable of bytes) and passed on lazily.
+    """
+    args: dict[str, _t.Any] = {}
+    errors: list[dict[str, _t.Any]] = []
+    for param in spec.params:
+        if only is not None and param.name not in only:
+            continue
+        if param.location == "path":
+            texts = [path[param.name]] if path.get(param.name) not in (None, "") else []
+        elif param.location == "query":
+            texts = query(param.wire)
+        else:
+            value = (header if param.location == "header" else cookie)(param.wire)
+            texts = [] if value is None else [value]
+        if not texts:
+            if not param.optional:
+                errors.append({"loc": [param.location, param.wire], "msg": "Field required", "type": "missing"})
+            continue
+        try:
+            args[param.name] = <%~ it.uses.pathExpansion ? '_parse_path(spec, param, texts[0]) if param.location == "path" else param.parse(texts)' : "param.parse(texts)" %>
+        except _p.ValidationError as error:
+            errors.extend(_issues([param.location, param.wire], error))
+        except ValueError as error:
+            errors.append({"loc": [param.location, param.wire], "msg": str(error), "type": "value_error"})
+    body_spec = spec.body if body else None
+    body = body_spec
+    if body is not None and spec.body_name is not None:
+        if body.streamed:
+            args[spec.body_name] = body.decode_stream(chunks if chunks is not None else iter([content or b""]))
+        elif not content and body.kind not in ("file", "bytes", "text"):
+            if not spec.body_optional:
+                errors.append({"loc": ["body"], "msg": "Field required", "type": "missing"})
+        elif not content and spec.body_optional:
+            pass
+        else:
+            try:
+                headers = {"content-disposition": header("content-disposition") or ""}
+                args[spec.body_name] = body.decode(content or b"", header("content-type"), headers)
+            except _p.ValidationError as error:
+                errors.extend(_issues(["body"], error))
+            except (ValueError, TypeError) as error:
+                errors.append({"loc": ["body"], "msg": str(error), "type": "value_error"})
+    if errors:
+        raise BadRequest(errors)
+    return args
+
+
+def check_api_version(expected: str, location: str, name: str, header: _t.Callable[[str], str | None], query: _t.Callable[[str], str | None]) -> None:
+    """Server side: raises ``BadRequest`` unless the request carries the expected API version."""
+    value = header(name) if location == "header" else query(name)
+    if value != expected:
+        raise BadRequest([{"loc": [location, name], "msg": f"API version must be {expected!r}", "type": "api_version"}])
+
+
+<% if (it.uses.shared) { %># -- content negotiation ----------------------------------------------------------------------------------------------
+
+
+class NotNegotiable(Exception):
+    """No operation of a shared route fits the request's media types (415 or 406)."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+    def json(self) -> bytes:
+        return _json.dumps({"detail": str(self)}).encode("utf-8")
+
+
+def _media(value: str) -> str:
+    return value.partition(";")[0].strip().lower()
+
+
+def _covers(pattern: str, media: str) -> int:
+    """How specifically a media range covers a media type: 3 exact, 2 ``type/*``, 1 ``*/*``, 0 not at all."""
+    if pattern == media:
+        return 3
+    if pattern in ("*/*", "*"):
+        return 1
+    return 2 if pattern.endswith("/*") and media.startswith(pattern[:-1]) else 0
+
+
+def _ranges(accept: str) -> list[tuple[str, float]]:
+    ranges: list[tuple[str, float]] = []
+    for entry in accept.split(","):
+        media, *params = entry.split(";")
+        if not media.strip():
+            continue
+        quality = 1.0
+        for param in params:
+            key, _, value = param.partition("=")
+            if key.strip().lower() == "q":
+                value = value.strip()
+                quality = float(value) if _re.fullmatch(r"0(\.\d*)?|1(\.0*)?", value, _re.ASCII) else 0.0
+        ranges.append((_media(media), quality))
+    return ranges
+
+
+def _quality(media: str, ranges: list[tuple[str, float]]) -> float:
+    """The quality the most specific matching range gives a media type (itself possibly a wildcard)."""
+    best = (0, 0.0)
+    for pattern, quality in ranges:
+        rank = _covers(pattern, media) or (1 if _covers(media, pattern) else 0)
+        if rank:
+            best = max(best, (rank, quality))
+    return best[1]
+
+
+def negotiate(
+    candidates: _t.Sequence[tuple[tuple[str | None, ...], tuple[str, ...]]], content_type: str | None, accept: str | None
+) -> tuple[int, str | None]:
+    """Server side: the operation of a shared route a request is for, and the media type it accepts.
+
+    ``candidates`` hold the request and the response media types of each operation (``None``: no request body).
+    Operations with different request media types are told apart by ``Content-Type``, the others by ``Accept``.
+    """
+    chosen = list(range(len(candidates)))
+    if len(chosen) == 1:
+        return 0, None
+    if len({frozenset(_media(c or "") for c in consumes) for consumes, _ in candidates}) > 1:
+        ranks: dict[int, int] = {}
+        for index in chosen:
+            consumes = candidates[index][0]
+            if content_type:
+                ranks[index] = max((_covers(_media(c), _media(content_type)) for c in consumes if c is not None), default=0)
+            else:
+                ranks[index] = 1 if None in consumes else 0
+        best = max(ranks.values())
+        if best == 0:
+            raise NotNegotiable(415, "unsupported request content type")
+        chosen = [index for index in chosen if ranks[index] == best]
+    ranges = _ranges(accept) if accept else []
+    if not ranges:
+        return chosen[0], next(iter(candidates[chosen[0]][1]), None)
+    found: tuple[float, int, str | None] | None = None
+    for index in chosen:
+        produces = candidates[index][1]
+        if not produces:
+            return index, None
+        for value in produces:
+            quality = _quality(_media(value), ranges)
+            if quality > 0 and (found is None or quality > found[0]):
+                found = (quality, index, value)
+    if found is None:
+        raise NotNegotiable(406, "no acceptable response media type")
+    return found[1], found[2]
+
+
+<% } %># -- authentication ---------------------------------------------------------------------------------------------------
+
+
+class Authenticator:
+    """Verifies credentials for generated servers.
+
+    Override ``authenticate`` (sync, or async for FastAPI). ``credential`` is the bearer token, the
+    ``(username, password)`` pair, the API key, or the request itself for ``custom`` schemes. Return a principal
+    (anything but ``None``) to accept it; services read it as ``ctx.principals[scheme.attr]``.
+    """
+
+    def authenticate(self, scheme: Auth, credential: _t.Any, ctx: RequestContext) -> _t.Any:
+        return None
+
+
+def credential(
+    scheme: Auth,
+    header: _t.Callable[[str], str | None],
+    query: _t.Callable[[str], str | None],
+    cookie: _t.Callable[[str], str | None],
+    request: _t.Any = None,
+) -> _t.Any:
+    """The credential a request carries for ``scheme``, or ``None``."""
+    if scheme.kind == "custom":
+        return request
+    if scheme.kind == "apiKey":
+        lookup = {"header": header, "query": query, "cookie": cookie}[scheme.location]
+        return lookup(scheme.wire) or None
+    value = header("Authorization") or ""
+    kind, _, token = value.partition(" ")
+    if scheme.kind == "bearer":
+        return (token.strip() or None) if kind.lower() == "bearer" else None
+    if kind.lower() != "basic":
+        return None
+    try:
+        username, sep, password = _base64.b64decode(token.strip(), validate=True).decode("utf-8").partition(":")
+    except ValueError:
+        return None
+    return (username, password) if sep else None
+
+
+def _unauthorized(schemes: list[Auth]) -> ApiError:
+    challenges = [("Basic" if s.kind == "basic" else "Bearer" if s.kind == "bearer" else None) for s in schemes]
+    challenge = ", ".join(sorted({c for c in challenges if c})) or "Bearer"
+    return ApiError(401, {"error": "unauthorized"}, headers={"WWW-Authenticate": challenge})
+
+
+def _options(spec: OperationSpec, schemes: _t.Mapping[str, Auth]) -> list[list[Auth]]:
+    return [[schemes[attr] for attr in option] for option in spec.auth or ()]
+
+
+def authenticate(
+    spec: OperationSpec,
+    schemes: _t.Mapping[str, Auth],
+    authenticator: Authenticator | None,
+    ctx: RequestContext,
+    header: _t.Callable[[str], str | None],
+    query: _t.Callable[[str], str | None],
+    cookie: _t.Callable[[str], str | None],
+) -> None:
+    """Checks the operation's ``@useAuth`` alternatives; raises a 401 ``ApiError`` when none is satisfied."""
+    if spec.auth is None:
+        return
+    options = _options(spec, schemes)
+    for option in options:
+        principals: dict[str, _t.Any] = {}
+        for scheme in option:
+            value = credential(scheme, header, query, cookie, ctx.request)
+            principal = None if value is None or authenticator is None else authenticator.authenticate(scheme, value, ctx)
+            if principal is None:
+                break
+            principals[scheme.attr] = principal
+        else:
+            ctx.principals.update(principals)
+            return
+    raise _unauthorized([s for o in options for s in o])
+
+
+async def authenticate_async(
+    spec: OperationSpec,
+    schemes: _t.Mapping[str, Auth],
+    authenticator: Authenticator | None,
+    ctx: RequestContext,
+    header: _t.Callable[[str], str | None],
+    query: _t.Callable[[str], str | None],
+    cookie: _t.Callable[[str], str | None],
+) -> None:
+    """``authenticate`` for async authenticators."""
+    if spec.auth is None:
+        return
+    options = _options(spec, schemes)
+    for option in options:
+        principals: dict[str, _t.Any] = {}
+        for scheme in option:
+            value = credential(scheme, header, query, cookie, ctx.request)
+            principal = None if value is None or authenticator is None else authenticator.authenticate(scheme, value, ctx)
+            if _inspect.isawaitable(principal):
+                principal = await principal
+            if principal is None:
+                break
+            principals[scheme.attr] = principal
+        else:
+            ctx.principals.update(principals)
+            return
+    raise _unauthorized([s for o in options for s in o])
+
+
+@_dataclasses.dataclass
+class OutgoingRequest:
+    """A client request being built: custom auth hooks may change any part of it."""
+
+    method: str
+    url: str
+    params: list[tuple[str, str]]
+    headers: dict[str, str]
+    cookies: dict[str, str]
+
+
+def apply_credentials(
+    spec: OperationSpec,
+    schemes: _t.Mapping[str, Auth],
+    credentials: _t.Mapping[str, _t.Any],
+    request: OutgoingRequest,
+    custom_auth: _t.Callable[[Auth, OutgoingRequest], None] | None = None,
+) -> None:
+    """Client side: adds the credentials of the first ``@useAuth`` alternative the client can satisfy."""
+    for option in _options(spec, schemes):
+        values = [credentials.get(scheme.attr) for scheme in option]
+        if any(value is None and not (scheme.kind == "custom" and custom_auth) for scheme, value in zip(option, values)):
+            continue
+        for scheme, value in zip(option, values):
+            if scheme.kind == "custom":
+                assert custom_auth is not None
+                custom_auth(scheme, request)
+                continue
+            if callable(value):
+                value = value()
+            if scheme.kind == "bearer":
+                request.headers["Authorization"] = f"Bearer {value}"
+            elif scheme.kind == "basic":
+                username, password = value
+                token = _base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
+                request.headers["Authorization"] = f"Basic {token}"
+            elif scheme.location == "query":
+                request.params.append((scheme.wire, str(value)))
+            elif scheme.location == "cookie":
+                request.cookies[scheme.wire] = str(value)
+            else:
+                request.headers[scheme.wire] = str(value)
+        return

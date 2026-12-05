@@ -2,29 +2,10 @@ import {
   getDiscriminatedUnion,
   getDiscriminator,
   getEncode,
-  getFormat,
-  getEntityName,
   getFriendlyName,
   getLifecycleVisibilityEnum,
   getReturnTypeVisibilityFilter,
-  getMaxItems,
-  getMaxLength,
-  getMaxValue,
-  getMaxValueAsNumeric,
-  getMaxValueForScalar,
-  getMaxValueExclusive,
-  getMaxValueExclusiveAsNumeric,
-  getMaxValueExclusiveForScalar,
-  getMinItems,
-  getMinLength,
-  getMinValue,
-  getMinValueAsNumeric,
-  getMinValueForScalar,
-  getMinValueExclusive,
-  getMinValueExclusiveAsNumeric,
-  getMinValueExclusiveForScalar,
   getNamespaceFullName,
-  getPattern,
   getTypeName,
   isArrayModelType,
   isNullType,
@@ -35,7 +16,6 @@ import {
   NoTarget,
   resolveEncodedName,
   serializeValueAsJson,
-  type Entity,
   type Enum,
   type EnumMember,
   type Model,
@@ -51,34 +31,38 @@ import {
 import { createMetadataInfo, getHttpPart, getVisibilitySuffix, HttpVisibilityProvider, isBody, isBodyRoot, isMetadata, isOrExtendsHttpFile, resolveRequestVisibility, Visibility, type HttpVerb } from "@typespec/http";
 import { reportDiagnostic } from "../lib.js";
 import { pascal } from "../naming.js";
+import { collectConstraints, propertyConstraints } from "./constraints.js";
 import { collectDecorators, namespaceDecoratorsField } from "./decorators.js";
 import { docInfo } from "./docs.js";
 import { collectDefault } from "./defaults.js";
+import { EncodingResolver } from "./encodings.js";
+import { GenericAnalyzer } from "./generics.js";
 import { isEventsUnion, type SseLibraries } from "./sse.js";
+import {
+  constrainedScalar,
+  defaultEventContentType,
+  hasParts,
+  isBytes,
+  isPartType,
+  isStdScalar,
+  literalValues,
+  scalarChain,
+  scalarFormat,
+  shape,
+  splitNamespace,
+  stdScalarName,
+  templateArgsName,
+  templateArgTypes,
+  typeId,
+} from "./type-helpers.js";
 import type { ConstraintsIR, CustomScalarIR, EnumIR, EventIR, ModelIR, PartIR, PropertyIR, TypeIR, TypeRef, UnionIR } from "./types.js";
 import { xmlInfo, xmlProperty, type XmlLibrary } from "./xml.js";
 import type { ResolvedService } from "./versioning.js";
 
+export { hasParts, isBytes, isPartType, splitNamespace };
+
 const UNKNOWN: TypeRef = { kind: "unknown" };
 const FILE: TypeRef = { kind: "file" };
-/** Std roots `@encode(string)` turns into JSON strings (base-10 integers, decimal strings). */
-const STRING_ENCODABLE = new Set(["int64", "uint64", "integer", "safeint", "decimal", "decimal128"]);
-/** Encodings naming a scalar's default JSON form: accepted without a warning. */
-const DEFAULT_ENCODINGS: Record<string, readonly string[]> = {
-  utcDateTime: ["rfc3339"],
-  offsetDateTime: ["rfc3339"],
-  duration: ["ISO8601"],
-  bytes: ["base64"],
-};
-const WIRE_ENCODINGS: Record<string, readonly string[]> = {
-  utcDateTime: ["rfc3339", "rfc7231", "unixTimestamp"],
-  offsetDateTime: ["rfc3339", "rfc7231", "unixTimestamp"],
-  duration: ["ISO8601", "seconds", "milliseconds"],
-  bytes: ["base64", "base64url"],
-};
-const ARRAY_DELIMITERS: Record<string, string> = {
-  pipeDelimited: "|", spaceDelimited: " ", commaDelimited: ",", newlineDelimited: "\n",
-};
 
 interface CollectorOptions {
   generics: boolean | ((declaration: Model) => boolean);
@@ -117,21 +101,10 @@ export class TypeCollector {
     this.ids.set(type, id);
     if (!this.sources.has(id)) this.sources.set(id, type);
   }
-  /** Template declarations checked by `declarationGeneric`. */
-  private readonly genericDeclarations = new Map<Model, boolean>();
-  /** Declarations currently being checked by `declarationGeneric` (to avoid permanently caching tentative cycle results). */
-  private readonly genericVisiting = new Set<Model>();
-  /** `genericsFor` results by declaration, so a `generics` callback runs once per template declaration. */
-  private readonly genericsCache = new Map<Model, boolean>();
+  private readonly generics: GenericAnalyzer;
   /** Ids already reported by `version-conflict`. */
   private readonly conflicts = new Set<string>();
-  /**
-   * Declarations already reported by `unsupported-encoding`, keyed by the declaring node (see
-   * `declaringEncodeTarget`): spread, `model … is …` and template-instantiated copies of a property share their
-   * origin's node, so keying on it (rather than e.g. `getTypeName`, which differs per copy) collapses every copy
-   * of the same written `@encode` into one warning.
-   */
-  private readonly encodingReported = new Set<unknown>();
+  private readonly encodings: EncodingResolver;
   /**
    * `CustomScalarIR` by the `Scalar` it describes, so every `TypeRef.custom` pointing at the same scalar shares one
    * object (see `getCustomScalars`): a mutation (e.g. `stripDocs` deleting `docs`) is then visible through every
@@ -159,6 +132,15 @@ export class TypeCollector {
     },
   ) {
     this.metadata = createMetadataInfo(program, { canonicalVisibility: Visibility.Read });
+    this.encodings = new EncodingResolver(program, options);
+    this.generics = new GenericAnalyzer({
+      program,
+      generics: options.generics,
+      wireEncodings: options.wireEncodings,
+      isHttpEnvelope: (model) => this.isHttpEnvelope(model),
+      stdCollectionArgs: (model) => this.stdCollectionArgs(model),
+      serviceDeclarations: () => this.service?.declarations,
+    });
   }
 
   request<T>(operation: Operation, verb: HttpVerb, build: () => T): T {
@@ -249,7 +231,7 @@ export class TypeCollector {
       const id = ids.get(source);
       if (id) return id;
     }
-    const generic = this.options.payloadVisibility ? undefined : this.genericTemplate(source);
+    const generic = this.options.payloadVisibility ? undefined : this.generics.genericTemplate(source);
     if (!generic) return undefined;
     for (const ids of this.idMaps.values()) {
       const id = ids.get(generic.declaration);
@@ -311,7 +293,7 @@ export class TypeCollector {
           !isOrExtendsHttpFile(this.program, m)
         ) {
           // Partial instances inside template declarations (`Link<T>`) are not types of their own.
-          if (this.mentionsTemplateParameter(m)) return;
+          if (this.generics.mentionsTemplateParameter(m)) return;
           // A template instance that can be generic contributes its declaration, not a model of its own.
           if (!this.genericRef(m, m.name)) this.collectModel(m, m.name);
         }
@@ -385,7 +367,7 @@ export class TypeCollector {
    * declaration (`unsupported-encoding`) and ignored, rather than silently dropped.
    */
   propertyRef(prop: ModelProperty, hint: string, state: ModelProperty = prop): TypeRef {
-    return this.applyEncode(this.ref(prop.type, hint), state);
+    return this.encodings.apply(this.ref(prop.type, hint), state);
   }
 
   /**
@@ -395,72 +377,7 @@ export class TypeCollector {
    * wrap it back into an array.
    */
   encodeRef(ref: TypeRef, state: ModelProperty): TypeRef {
-    return this.applyEncode(ref, state);
-  }
-
-  private applyEncode(ref: TypeRef, state: ModelProperty): TypeRef {
-    const data = getEncode(this.program, state);
-    if (!data) return ref;
-    const target = ref.kind === "nullable" ? ref.of : ref;
-    const arrayEncoding = data.encoding?.split(".").at(-1);
-    if (this.options.wireEncodings && target.kind === "array" && arrayEncoding && Object.hasOwn(ARRAY_DELIMITERS, arrayEncoding)) {
-      const encoded: TypeRef = { ...target, delimiter: ARRAY_DELIMITERS[arrayEncoding] };
-      return ref.kind === "nullable" ? { kind: "nullable", of: encoded } : encoded;
-    }
-    if (target.kind !== "scalar") {
-      this.reportUnsupportedEncoding(state, data.encoding ?? "string");
-      return ref;
-    }
-    const encoding = this.encoding(state, target.name);
-    const wireEncoding = this.wireEncoding(state, target.name);
-    const encoded: TypeRef = {
-      kind: "scalar",
-      name: target.name,
-      ...(target.custom ? { custom: target.custom } : {}),
-      ...(encoding ? { encoding } : {}),
-      ...(wireEncoding ? { wireEncoding } : {}),
-    };
-    return ref.kind === "nullable" ? { kind: "nullable", of: encoded } : encoded;
-  }
-
-  /**
-   * `"string"` for `@encode(string)` on a string-encodable number; undefined for none or a scalar's default JSON
-   * encoding. Anything else is reported once per declaration and ignored.
-   */
-  private encoding(target: ModelProperty | Scalar, root: string): "string" | undefined {
-    const data = getEncode(this.program, target);
-    if (!data) return undefined;
-    const encoding = data.encoding ?? "string";
-    if (encoding === "string" && STRING_ENCODABLE.has(root)) return "string";
-    if (DEFAULT_ENCODINGS[root]?.includes(encoding)) return undefined;
-    if (this.wireEncoding(target, root)) return undefined;
-    this.reportUnsupportedEncoding(target, encoding);
-    return undefined;
-  }
-
-  private wireEncoding(target: ModelProperty | Scalar, root: string) {
-    if (!this.options.wireEncodings && !this.options.stringEncodings) return undefined;
-    const data = getEncode(this.program, target);
-    if (!data) return undefined;
-    const name = data.encoding ?? "string";
-    if (name === "string" && (/^(u?int|integer|safeint|float|numeric|decimal)/.test(root) || root === "boolean")) {
-      return STRING_ENCODABLE.has(root) ? undefined : { name, type: "string" };
-    }
-    if (!this.options.wireEncodings) return undefined;
-    const supported = WIRE_ENCODINGS[root] ?? [];
-    return supported.includes(name) ? { name, type: this.stdScalarName(data.type) } : undefined;
-  }
-
-  /**
-   * Reports `unsupported-encoding` once per declaration: the key and diagnostic target are the declaring node of
-   * `source`'s `@encode` (see `declaringEncodeTarget`), so spread, `model … is …` and template-instantiated copies
-   * of the same declared property warn only once, no matter how many copies are collected.
-   */
-  private reportUnsupportedEncoding(source: ModelProperty | Scalar, encoding: string): void {
-    const { key, target } = declaringEncodeTarget(source);
-    if (this.encodingReported.has(key)) return;
-    this.encodingReported.add(key);
-    reportDiagnostic(this.program, { code: "unsupported-encoding", format: { encoding, where: getTypeName(source) }, target });
+    return this.encodings.apply(ref, state);
   }
 
   private isCollection(model: Model): boolean {
@@ -531,127 +448,12 @@ export class TypeCollector {
   /** `Page<Pet>` → the generic `Page` (collected once) with args [Pet], when the template can be generic. */
   private genericRef(instance: Model, hint: string): TypeRef | undefined {
     if (this.options.payloadVisibility) return undefined;
-    const generic = this.genericTemplate(instance);
+    const generic = this.generics.genericTemplate(instance);
     if (!generic) return undefined;
     // Decorators do not run on template declarations, so docs, encoded names and constraints come
     // from the instance's properties.
     const id = this.collectModel(generic.declaration, generic.declaration.name, instance);
     return { kind: "named", id, args: generic.args.map((arg, i) => this.ref(arg, `${hint}Arg${i + 1}`)) };
-  }
-
-  /** The declaration and type arguments of an instance that can be emitted as a use of a generic model. */
-  private genericTemplate(instance: Model): { declaration: Model; args: Type[] } | undefined {
-    const args = instance.templateMapper?.args ?? [];
-    if (args.length === 0 || !instance.templateNode) return undefined;
-    const declaration =
-      this.service?.declarations.get(instance.templateNode) ?? this.program.checker.getTypeForNode(instance.templateNode);
-    if (declaration.kind !== "Model" || !isTemplateDeclaration(declaration)) return undefined;
-    if (!this.genericsFor(declaration)) return undefined;
-    const types = args.filter(
-      (arg): arg is Type =>
-        (arg as { entityKind?: string }).entityKind === "Type" &&
-        ((arg as Type).kind !== "Intrinsic" || (arg as { name?: string }).name === "unknown"),
-    );
-    if (types.length !== args.length || !this.expressible(instance, declaration)) return undefined;
-    return this.declarationGeneric(declaration) ? { declaration, args: types } : undefined;
-  }
-
-  /**
-   * Whether a template declaration may be emitted as a generic model (the `generics` option or callback). A
-   * callback's result is cached per declaration, so it runs once even when the declaration is referenced from
-   * several instances.
-   */
-  private genericsFor(declaration: Model): boolean {
-    const { generics } = this.options;
-    if (typeof generics !== "function") return generics;
-    const cached = this.genericsCache.get(declaration);
-    if (cached !== undefined) return cached;
-    const result = generics(declaration);
-    this.genericsCache.set(declaration, result);
-    return result;
-  }
-
-  /**
-   * A template is generic unless it needs per-instance models: a base model or discriminator, HTTP
-   * metadata, `...T` spreads (instance and declaration properties differ), a `Record` spread of a type
-   * parameter (the declaration has no indexer yet) or a @friendlyName. Decorators do not run on
-   * declarations, so those are found among the declaration's applications.
-   */
-  private expressible(instance: Model, declaration: Model): boolean {
-    if (declaration.baseModel || getDiscriminator(this.program, instance)) return false;
-    if (applies(declaration, "discriminator") || applies(declaration, "friendlyName")) return false;
-    if (getFriendlyName(this.program, instance)) return false;
-    if (this.isHttpEnvelope(declaration) || this.isHttpEnvelope(instance)) return false;
-    if (instance.indexer && !declaration.indexer) return false;
-    if (this.options.wireEncodings && [...instance.properties.values()].some((property) => {
-      const declared = declaration.properties.get(property.name);
-      return getEncode(this.program, property) && declared && this.mentionsTemplateParameter(declared.type);
-    })) return false;
-    const names = (m: Model) => [...m.properties.keys()].join("\0");
-    return names(instance) === names(declaration);
-  }
-
-  /**
-   * Whether every use of a type parameter in the declaration can be written in a generic class: directly,
-   * in arrays/records, `T | null`, or as an argument of another generic template. An anonymous model or a
-   * union mentioning `T` would need a generic declaration of its own, so such templates stay per-instance.
-   */
-  private declarationGeneric(declaration: Model): boolean {
-    const known = this.genericDeclarations.get(declaration);
-    if (known !== undefined) return known;
-    if (this.genericVisiting.has(declaration)) return true;
-    const isRoot = this.genericVisiting.size === 0;
-    this.genericVisiting.add(declaration);
-    let ok: boolean;
-    try {
-      ok = [...declaration.properties.values()].every((p) => this.genericSafe(p.type));
-    } finally {
-      this.genericVisiting.delete(declaration);
-    }
-    if (!ok || isRoot) this.genericDeclarations.set(declaration, ok);
-    return ok;
-  }
-
-  private genericSafe(type: Type): boolean {
-    if (!this.mentionsTemplateParameter(type)) return true;
-    switch (type.kind) {
-      case "TemplateParameter":
-        return true;
-      case "Model": {
-        const [element] = this.stdCollectionArgs(type);
-        if (element) return this.genericSafe(element);
-        if (isArrayModelType(type) || isRecordModelType(type)) return this.genericSafe(type.indexer!.value);
-        const generic = this.genericTemplate(type);
-        return generic !== undefined && generic.args.every((arg) => this.genericSafe(arg));
-      }
-      case "Union": {
-        const variants = [...type.variants.values()].filter((v) => !isNullType(v.type));
-        return !type.name && variants.length === 1 && this.genericSafe(variants[0].type);
-      }
-      default:
-        return false;
-    }
-  }
-
-  private mentionsTemplateParameter(type: Type, seen = new Set<Type>()): boolean {
-    if (seen.has(type)) return false;
-    seen.add(type);
-    switch (type.kind) {
-      case "TemplateParameter":
-        return true;
-      case "ModelProperty":
-        return this.mentionsTemplateParameter(type.type, seen);
-      case "Model":
-        if ((type.templateMapper?.args ?? []).some((a) => isType(a) && this.mentionsTemplateParameter(a, seen))) return true;
-        if (type.indexer && this.mentionsTemplateParameter(type.indexer.value, seen)) return true;
-        return !type.name && [...type.properties.values()].some((p) => this.mentionsTemplateParameter(p.type, seen));
-      case "Union":
-        return [...type.variants.values()].some((v) => this.mentionsTemplateParameter(v.type, seen));
-      case "Tuple":
-        return type.values.some((value) => this.mentionsTemplateParameter(value, seen));
-      default:
-        return false;
-    }
   }
 
   /**
@@ -670,17 +472,17 @@ export class TypeCollector {
   }
 
   private scalarRef(scalar: Scalar): TypeRef {
-    const name = this.stdScalarName(scalar);
-    if (this.isStd(scalar) && !(this.options.wireEncodings && scalar.name === "unixTimestamp32")) return { kind: "scalar", name };
+    const name = stdScalarName(scalar, this.options.wireEncodings);
+    if (isStdScalar(scalar) && !(this.options.wireEncodings && scalar.name === "unixTimestamp32")) return { kind: "scalar", name };
     // The nearest @encode along the user scalar chain (starting at this scalar itself) applies.
     const encoding = this.nearestEncoding(scalar, name);
     let wireEncoding;
     for (let current: Scalar | undefined = scalar; current; current = current.baseScalar) {
       if (!getEncode(this.program, current)) continue;
-      wireEncoding = this.wireEncoding(current, name);
+      wireEncoding = this.encodings.wireEncoding(current, name);
       break;
     }
-    const custom = !this.isStd(scalar) ? this.customScalar(scalar, name, encoding) : undefined;
+    const custom = !isStdScalar(scalar) ? this.customScalar(scalar, name, encoding) : undefined;
     if (wireEncoding && custom) custom.wireEncoding = wireEncoding;
     return {
       kind: "scalar",
@@ -693,9 +495,9 @@ export class TypeCollector {
 
   /** The nearest `@encode` from `scalar` up its base chain to (not including) `root`'s std scalar; absent without one. */
   private nearestEncoding(scalar: Scalar, root: string): "string" | undefined {
-    for (let current: Scalar | undefined = scalar; current && !this.isStd(current); current = current.baseScalar) {
+    for (let current: Scalar | undefined = scalar; current && !isStdScalar(current); current = current.baseScalar) {
       if (!getEncode(this.program, current)) continue;
-      return this.encoding(current, root);
+      return this.encodings.stringEncoding(current, root);
     }
     return undefined;
   }
@@ -707,7 +509,7 @@ export class TypeCollector {
   private customScalar(scalar: Scalar, root: string, encoding: "string" | undefined): CustomScalarIR {
     const cached = this.customScalars.get(scalar);
     if (cached) return cached;
-    const constraints = this.collectConstraints(scalarChain(scalar));
+    const constraints = collectConstraints(this.program, scalarChain(scalar), this.options.exactLiterals === true);
     const ir: CustomScalarIR = {
       id: getTypeName(scalar),
       name: scalar.name,
@@ -722,17 +524,6 @@ export class TypeCollector {
     };
     this.customScalars.set(scalar, ir);
     return ir;
-  }
-
-  private stdScalarName(scalar: Scalar): string {
-    let current = scalar;
-    while (current.baseScalar && !this.isStd(current)) current = current.baseScalar;
-    if (this.options.wireEncodings && current.name === "unixTimestamp32" && current.baseScalar) current = current.baseScalar;
-    return current.name;
-  }
-
-  private isStd(scalar: Scalar): boolean {
-    return scalar.namespace !== undefined && getNamespaceFullName(scalar.namespace) === "TypeSpec";
   }
 
   /**
@@ -846,8 +637,8 @@ export class TypeCollector {
       decorators: collectDecorators(prop),
     };
     if (this.describeXml) ir.xml = xmlProperty(this.program, this.options.xmlLibrary, state);
-    const constraints = this.mentionsTemplateParameter(prop.type)
-      ? this.collectConstraints([state])
+    const constraints = this.generics.mentionsTemplateParameter(prop.type)
+      ? collectConstraints(this.program, [state], this.options.exactLiterals === true)
       : this.constraints(state);
     if (constraints) ir.constraints = constraints;
     if (state.defaultValue) ir.default = this.options.exactLiterals ? collectDefault(this.program, state.defaultValue, state.type)
@@ -860,48 +651,7 @@ export class TypeCollector {
    * undefined when none. Scalar-level constraints of array items (`Slug[]`) are not collected.
    */
   constraints(prop: ModelProperty): ConstraintsIR | undefined {
-    const scalar = constrainedScalar(prop.type);
-    return this.collectConstraints(scalar ? [prop, ...scalarChain(scalar)] : [prop]);
-  }
-
-  /** The first value of each constraint decorator among `sources`, in order; undefined when none applies. */
-  private collectConstraints(sources: readonly Type[]): ConstraintsIR | undefined {
-    const first = <T>(get: (program: Program, target: Type) => T | undefined): T | undefined => {
-      for (const source of sources) {
-        const value = get(this.program, source);
-        if (value !== undefined) return value;
-      }
-      return undefined;
-    };
-    const all: ConstraintsIR = {
-      minLength: first(getMinLength),
-      maxLength: first(getMaxLength),
-      minItems: first(getMinItems),
-      maxItems: first(getMaxItems),
-      minValue: first(getMinValue),
-      maxValue: first(getMaxValue),
-      minValueExclusive: first(getMinValueExclusive),
-      maxValueExclusive: first(getMaxValueExclusive),
-      pattern: first(getPattern),
-    };
-    if (this.options.exactLiterals) {
-      const numericBounds = Object.fromEntries([
-        ["minValue", first(getMinValueAsNumeric)], ["maxValue", first(getMaxValueAsNumeric)],
-        ["minValueExclusive", first(getMinValueExclusiveAsNumeric)], ["maxValueExclusive", first(getMaxValueExclusiveAsNumeric)],
-      ].flatMap(([key, value]) => typeof value === "object" && value.asNumber() === null ? [[key, value.toString()]] : []));
-      if (Object.keys(numericBounds).length) all.numericBounds = numericBounds;
-      const scalarBounds = Object.fromEntries([
-        ["minValue", first(getMinValueForScalar)], ["maxValue", first(getMaxValueForScalar)],
-        ["minValueExclusive", first(getMinValueExclusiveForScalar)], ["maxValueExclusive", first(getMaxValueExclusiveForScalar)],
-      ].flatMap(([key, value]) => {
-        if (typeof value !== "object") return [];
-        const logical = collectDefault(this.program, value, value.scalar);
-        return typeof logical === "string" ? [[key, logical]] : [];
-      }));
-      if (Object.keys(scalarBounds).length) all.scalarBounds = scalarBounds;
-    }
-    const set = Object.entries(all).filter(([, value]) => value !== undefined);
-    return set.length > 0 ? (Object.fromEntries(set) as ConstraintsIR) : undefined;
+    return propertyConstraints(this.program, prop, this.options.exactLiterals === true);
   }
 
   private collectEnum(e: Enum): string {
@@ -1036,205 +786,4 @@ export class TypeCollector {
     }
     return id;
   }
-}
-
-/** "text/plain" for string payloads (scalars deriving from string, string literals), "application/json" otherwise. */
-/** `@format` nearest along a scalar's own base chain (e.g. "uuid"), as `{ format }`. */
-function scalarFormat(program: Program, scalar: Scalar): { format?: string } {
-  for (let current: Scalar | undefined = scalar; current; current = current.baseScalar) {
-    const format = getFormat(program, current);
-    if (format) return { format };
-  }
-  return {};
-}
-
-function defaultEventContentType(type: Type): string {
-  if (type.kind === "String") return "text/plain";
-  for (let current = type.kind === "Scalar" ? type : undefined; current; current = current.baseScalar) {
-    if (current.name === "string" && current.namespace && getNamespaceFullName(current.namespace) === "TypeSpec") {
-      return "text/plain";
-    }
-  }
-  return "application/json";
-}
-
-/** What distinguishes versions of a declaration: its properties, members or variants. */
-function shape(type: Type): string {
-  switch (type.kind) {
-    case "Model": {
-      const base = type.baseModel ? `extends:${typeId(type.baseModel)}|` : "";
-      const indexer = type.indexer ? `[${typeId(type.indexer.value)}]|` : "";
-      return base + indexer + [...type.properties.values()].map((p) => `${p.name}${p.optional ? "?" : ""}:${typeId(p.type)}`).join(",");
-    }
-    case "Enum":
-      return [...type.members.values()].map((m) => `${m.name}=${m.value ?? m.name}`).join(",");
-    case "Union":
-      return [...type.variants.values()].map((v) => `${String(v.name)}:${typeId(v.type)}`).join(",");
-    default:
-      return "";
-  }
-}
-
-/** The root of a `sourceProperty` chain: where a `model … is …` or `...spread` copy's property originates. */
-function rootProperty(prop: ModelProperty): ModelProperty {
-  let current = prop;
-  while (current.sourceProperty) current = current.sourceProperty;
-  return current;
-}
-
-/**
- * The dedupe key and diagnostic target for an `unsupported-encoding` report on `source`: the node where `@encode`
- * was actually written. Spread, `model … is …` and template-instantiated copies of a property share their origin's
- * node (only new `ModelProperty` wrapper objects are created per copy), so keying on the node — rather than e.g.
- * `getTypeName`, which differs per copy (`M.a` vs `N.a` vs `Container<string>.stamp`) — collapses every copy of the
- * same declared `@encode` into one warning. `source.sourceProperty` is followed to the root first because a copy's
- * own node is not always defined (an `is`-copy may lack one); the property/scalar itself is the key when neither is.
- */
-function declaringEncodeTarget(source: ModelProperty | Scalar) {
-  const root = source.kind === "ModelProperty" ? rootProperty(source) : source;
-  const target = root.node ?? root;
-  return { key: target as unknown, target };
-}
-
-/** The `bytes` scalar or a scalar extending it. */
-export function isBytes(type: Type): boolean {
-  for (let current = type.kind === "Scalar" ? type : undefined; current; current = current.baseScalar) {
-    if (current.name === "bytes" && current.namespace && getNamespaceFullName(current.namespace) === "TypeSpec") return true;
-  }
-  return false;
-}
-
-/** `HttpPart<T>` or `HttpPart<T>[]`. */
-export function isPartType(program: Program, type: Type): boolean {
-  if (type.kind !== "Model") return false;
-  if (getHttpPart(program, type)) return true;
-  return isArrayModelType(type) && type.indexer.value.kind === "Model" && getHttpPart(program, type.indexer.value) !== undefined;
-}
-
-/** Whether `model` declares (not inherits) `HttpPart` properties. */
-export function hasParts(program: Program, model: Model): boolean {
-  return [...model.properties.values()].some((p) => isPartType(program, p.type));
-}
-
-function literalValues(type: Type): (string | number | boolean)[] {
-  switch (type.kind) {
-    case "String":
-    case "Number":
-    case "Boolean":
-      return [type.value];
-    case "EnumMember":
-      return [type.value ?? type.name];
-    case "UnionVariant":
-      return literalValues(type.type);
-    case "Union":
-      return [...type.variants.values()].flatMap((v) => literalValues(v.type));
-    default:
-      return [];
-  }
-}
-
-function templateArgsName(type: Model | Union | Enum): string {
-  const args = (type as { templateMapper?: { args: readonly unknown[] } }).templateMapper?.args ?? [];
-  return args
-    .map((raw) => {
-      if (!raw || typeof raw !== "object") return "";
-      const a =
-        "entityKind" in raw && raw.entityKind === "Indeterminate" && "type" in raw && raw.type && typeof raw.type === "object"
-          ? raw.type
-          : raw;
-      if ("kind" in a && (a.kind === "String" || a.kind === "Number" || a.kind === "Boolean") && "value" in a) {
-        return pascal(String(a.value));
-      }
-      if (
-        "valueKind" in a &&
-        (a.valueKind === "StringValue" || a.valueKind === "NumericValue" || a.valueKind === "BooleanValue") &&
-        "value" in a
-      ) {
-        return pascal(String(a.value));
-      }
-      if (!("name" in a) || typeof a.name !== "string") return "";
-      // Nested instances contribute their own arguments, so Maybe<Maybe<int32>> and Maybe<Maybe<string>> differ.
-      const nested =
-        "kind" in a && (a.kind === "Model" || a.kind === "Union" || a.kind === "Enum")
-          ? templateArgsName(a as Model | Union | Enum)
-          : "";
-      return pascal(a.name) + nested;
-    })
-    .join("");
-}
-
-/**
- * `getTypeName`, except that template instances of unions keep their arguments (`S.Maybe<int32>`) — the compiler
- * prints a union instance as its bare name, so instances would share an id — including when nested in another
- * instance's arguments (`S.Maybe<S.Maybe<int32>>`, `S.Maybe<S.Box<S.Maybe<int32>>>`). Values print as in
- * `getEntityName`. Ids of everything else (non-template types, model instances without union-instance arguments)
- * are exactly `getTypeName`'s.
- */
-function typeId(entity: Entity): string {
-  if (!isType(entity)) return getEntityName(entity);
-  switch (entity.kind) {
-    case "Union":
-      if (entity.name && isTemplateInstance(entity)) return `${getTypeName(entity)}${templateArgsId(entity.templateMapper.args)}`;
-      if (!entity.name && entity.expression) return [...entity.variants.values()].map((v) => typeId(v.type)).join(" | ");
-      return getTypeName(entity);
-    case "Model":
-      if (isArrayModelType(entity) && entity.name === "Array") return `${typeId(entity.indexer.value)}[]`;
-      if (entity.name && isTemplateInstance(entity)) {
-        // The compiler prints `<name><args>` with args via `getEntityName`: swap that suffix for recursive ids.
-        const args = entity.templateMapper.args;
-        const name = getTypeName(entity);
-        const suffix = `<${args.map((a) => getEntityName(a)).join(", ")}>`;
-        if (name.endsWith(suffix)) return name.slice(0, -suffix.length) + templateArgsId(args);
-      }
-      return getTypeName(entity);
-    case "Tuple":
-      return `[${entity.values.map(typeId).join(", ")}]`;
-    default:
-      return getTypeName(entity);
-  }
-}
-
-function templateArgsId(args: readonly Entity[]): string {
-  return args.length ? `<${args.map(typeId).join(", ")}>` : "";
-}
-
-export function splitNamespace(fullName: string): string[] {
-  return fullName ? fullName.split(".") : [];
-}
-
-function templateArgTypes(model: Model): Type[] {
-  return (model.templateMapper?.args ?? []).filter(
-    (arg): arg is Type =>
-      typeof arg === "object" &&
-      arg !== null &&
-      (arg as { entityKind?: string }).entityKind === "Type" &&
-      (arg as Type).kind !== "Intrinsic",
-  );
-}
-
-function isType(entity: unknown): entity is Type {
-  return typeof entity === "object" && entity !== null && (entity as { entityKind?: string }).entityKind === "Type";
-}
-
-/** Whether a decorator named `name` is applied to `type` (also on template declarations, where it does not run). */
-function applies(type: Model, name: string): boolean {
-  return type.decorators.some((d) => d.definition?.name === `@${name}` || d.decorator.name === `$${name}`);
-}
-
-/** The scalar of `Scalar` or of an anonymous `Scalar | null`; undefined otherwise. */
-function constrainedScalar(type: Type): Scalar | undefined {
-  if (type.kind === "Scalar") return type;
-  if (type.kind !== "Union" || type.name) return undefined;
-  const variants = [...type.variants.values()];
-  const nonNull = variants.filter((v) => !isNullType(v.type));
-  return nonNull.length === 1 && nonNull.length < variants.length && nonNull[0].type.kind === "Scalar"
-    ? nonNull[0].type
-    : undefined;
-}
-
-/** Constraint precedence follows the nearest scalar before its base scalars. */
-function scalarChain(scalar: Scalar): Scalar[] {
-  const chain: Scalar[] = [];
-  for (let current: Scalar | undefined = scalar; current; current = current.baseScalar) chain.push(current);
-  return chain;
 }

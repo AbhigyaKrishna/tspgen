@@ -1,0 +1,275 @@
+// ── Responses ──────────────────────────────────────────────────────────────────
+
+/** A parameter or response header value as sent. */
+export function wireValue(value: unknown, kind: ParamKind = "string"): string {
+  if (value instanceof Date) {
+    return kind === "unixDate" ? String(Math.floor(value.getTime() / 1000)) : kind === "date" ? value.toISOString() : value.toUTCString();
+  }
+  if (Array.isArray(value)) return value.map((item) => wireValue(item, kind)).join(", ");
+  return kind === "json" ? <%= it.exact ? "stringifyJson" : "JSON.stringify" %>(value) : String(value);
+}
+
+/** Sets a response header unless the value is undefined. */
+export function setHeader(res: Response, name: string, value: unknown, kind: ParamKind = "string"): void {
+  if (value !== undefined) res.setHeader(name, wireValue(value, kind));
+}
+
+/**
+ * A result whose status no declared response has: an integer status is written without a body; anything else (a
+ * handler returning the wrong shape) throws a `ResponseValidationError`.
+ */
+export function undeclaredStatus(res: Response, status: unknown, operation: string): void {
+  if (typeof status !== "number" || !Number.isInteger(status) || status < 100 || status > 999) {
+    throw new ResponseValidationError(operation, [{ message: `result status ${String(status)} is not a status code; return { status, body?, headers? }` }]);
+  }
+  res.status(status).end();
+}
+
+/** How a response body is written. */
+export type BodyKind = "json" |<%= it.xml ? ' "xml" |' : "" %> "text" | "bytes" | "file" | "jsonl" | "byteStream" | "textStream" | "sse" | "multipart";
+
+function isIterable(value: unknown): boolean {
+  return typeof value === "object" && value !== null && (Symbol.asyncIterator in value || Symbol.iterator in value || value instanceof ReadableStream);
+}
+
+/** Whether a variant body value has the shape `kind` writes (variants sharing a status are told apart by it). */
+export function bodyIs(value: unknown, kind: BodyKind): boolean {
+  switch (kind) {
+    case "bytes":
+      return value instanceof Uint8Array;
+    case "file":
+      return value instanceof Blob;
+    case "text":
+      return typeof value !== "object" || value instanceof Date;
+    case "jsonl":
+    case "byteStream":
+    case "textStream":
+    case "sse":
+      return isIterable(value) && !Array.isArray(value) && !(value instanceof Uint8Array);
+    default:
+      return !(value instanceof Uint8Array) && !(value instanceof Blob);
+  }
+}
+
+async function* items(source: unknown): AsyncGenerator<unknown> {
+  if (source instanceof ReadableStream) {
+    const reader = (source as ReadableStream<unknown>).getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        yield value;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+  yield* source as AsyncIterable<unknown>;
+}
+
+/** Writes chunks as the source yields them; stops (closing the source) when the client goes away. */
+async function stream(res: Response, source: unknown, write: (item: unknown) => string | Buffer | undefined | "end"): Promise<void> {
+  const iterator = items(source);
+  let closed = false;
+  const onClose = () => {
+    closed = true;
+    void iterator.return(undefined).catch(() => undefined);
+  };
+  res.once("close", onClose);
+  try {
+    for await (const item of iterator) {
+      if (closed) break;
+      const chunk = write(item);
+      if (chunk === "end") break;
+      if (chunk === undefined) continue;
+      const drained = res.write(chunk);
+      // Compression middleware (if the app adds one) buffers output; push each chunk out as it is written.
+      (res as { flush?: () => void }).flush?.();
+      if (!drained) {
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            res.off("drain", done);
+            res.off("close", done);
+            resolve();
+          };
+          res.once("drain", done);
+          res.once("close", done);
+        });
+      }
+    }
+  } finally {
+    res.off("close", onClose);
+    if (!res.writableEnded) res.end();
+  }
+}
+
+/** Text in UTF-8, UTF-16LE/BE or plain UTF-16 (big-endian, with a byte order mark before the first chunk). */
+function encodeText(text: string, charset: string, first: boolean): Buffer {
+  if (charset === "utf-8" || charset === "utf8" || !charset.startsWith("utf-16")) return Buffer.from(text, "utf8");
+  const little = charset === "utf-16le";
+  const bom = charset === "utf-16" && first;
+  const bytes = Buffer.alloc(text.length * 2 + (bom ? 2 : 0));
+  let offset = 0;
+  if (bom) {
+    bytes[0] = 0xfe;
+    bytes[1] = 0xff;
+    offset = 2;
+  }
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    bytes[offset + i * 2 + (little ? 0 : 1)] = unit & 0xff;
+    bytes[offset + i * 2 + (little ? 1 : 0)] = unit >> 8;
+  }
+  return bytes;
+}
+
+/** How a typed server-sent event is written (`event:` name, data encoding, literal data, end of stream). */
+export interface EventSpec {
+  event: string;
+  data: "json" | "text" | "number" | "boolean";
+  literal?: string;
+  terminal?: boolean;
+}
+
+/**
+ * Optional fields of a server-sent event a handler yields: `id` (sent as `id:`, what a reconnecting client sends back as
+ * `Last-Event-ID`) and `retry` (`retry:`, the client's reconnection delay in milliseconds).
+ */
+export interface SseFields {
+  id?: string;
+  retry?: number;
+}
+
+function sseFrame(event: string | undefined, data: string, id?: unknown, retry?: unknown): string {
+  // CR and LF would end the line early and forge fields; clients ignore an id containing NUL.
+  const safeEvent = event !== undefined ? event.replace(/[\r\n]/g, "") : undefined;
+  const idLine = typeof id === "string" && !id.includes("\0") ? `id: ${id.replace(/[\r\n]/g, "")}\n` : "";
+  const retryLine = typeof retry === "number" && Number.isSafeInteger(retry) && retry >= 0 ? `retry: ${retry}\n` : "";
+  return (safeEvent !== undefined && safeEvent !== "message" ? `event: ${safeEvent}\n` : "") + idLine + retryLine + data.split(/\r\n|\r|\n/).map((line) => `data: ${line}\n`).join("") + "\n";
+}
+
+/** Writes a multipart response: each part's values (repeated parts once per value) with their headers. */
+function multipart(parts: readonly PartSpec[], value: Record<string, unknown>, boundary: string): Promise<Buffer> {
+  return (async () => {
+    const chunks: Buffer[] = [];
+    for (const part of parts) {
+      const raw = value[part.key ?? part.name];
+      if (raw === undefined) continue;
+      for (const <%= it.partEncode ? "entry" : "item" %> of part.multi && Array.isArray(raw) ? raw : [raw]) {
+<% if (it.partEncode) { -%>
+        const item: unknown = part.encode ? part.encode(entry) : entry;
+<% } -%>
+        let data: Buffer;
+        let type: string;
+        let filename: string | undefined;
+        if (part.kind === "file") {
+          const blob = item as Blob;
+          data = Buffer.from(await blob.arrayBuffer());
+          type = blob.type || part.contentType || "application/octet-stream";
+          const name = (blob as { name?: unknown }).name;
+          filename = typeof name === "string" && name !== "" ? name : undefined;
+        } else if (part.kind === "json") {
+          data = Buffer.from(<%= it.exact ? "stringifyJson" : "JSON.stringify" %>(item));
+          type = part.contentType ?? "application/json";
+        } else {
+          data = Buffer.from(item instanceof Date ? item.toISOString() : String(item));
+          type = "text/plain; charset=utf-8";
+        }
+        const safePartName = part.name.replace(/[\r\n\0]/g, "").replace(/"/g, "%22");
+        const safeFilename = filename !== undefined ? filename.replace(/[\r\n\0]/g, "") : undefined;
+        const disposition = part.name !== "" ? `form-data; name="${safePartName}"${safeFilename !== undefined ? `; filename="${safeFilename.replace(/"/g, "%22")}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}` : ""}` : undefined;
+        const head = [`--${boundary}`, ...(disposition ? [`Content-Disposition: ${disposition}`] : []), `Content-Type: ${type}`, "", ""].join("\r\n");
+        chunks.push(Buffer.from(head), data, Buffer.from("\r\n"));
+      }
+    }
+    chunks.push(Buffer.from(`--${boundary}--\r\n`));
+    return Buffer.concat(chunks);
+  })();
+}
+
+/** Extra inputs of `send` for streamed, typed-event and multipart bodies. */
+export interface SendOptions {
+  /** Encodes one JSON Lines item (codecs). */
+  encode?: (item: unknown) => unknown;
+  /** Typed server-sent events; untyped streams write `SseMessage`s as they are. */
+  events?: readonly EventSpec[];
+  /** Parts of a multipart response. */
+  parts?: readonly PartSpec[];
+}
+
+/** Writes `status` and `body` (already encoded for JSON) as `kind`; no body when `body` is undefined. */
+export async function send(res: Response, status: number, kind: BodyKind, body: unknown, contentType?: string, options: SendOptions = {}): Promise<void> {
+  res.status(status);
+  const streamed = kind === "jsonl" || kind === "byteStream" || kind === "textStream" || kind === "sse";
+  if (body === undefined && !streamed) {
+    res.end();
+    return;
+  }
+  switch (kind) {
+    case "json":
+      res.type(contentType ?? "application/json").send(<%= it.exact ? "stringifyJson" : "JSON.stringify" %>(body));
+      return;
+<% if (it.xml) { -%>
+    case "xml":
+      res.type(contentType ?? "application/xml").send(body as string);
+      return;
+<% } -%>
+    case "text":
+      res.type(contentType ?? "text/plain").send(body instanceof Date ? body.toISOString() : String(body));
+      return;
+    case "bytes":
+      res.type(contentType ?? "application/octet-stream").send(Buffer.from(body as Uint8Array));
+      return;
+    case "file": {
+      const blob = body as Blob;
+      const name = (blob as { name?: unknown }).name;
+      if (typeof name === "string" && name !== "") res.attachment(name);
+      res.type(blob.type || contentType || "application/octet-stream").send(Buffer.from(await blob.arrayBuffer()));
+      return;
+    }
+    case "multipart": {
+      const boundary = `----tspgen${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+      const payload = await multipart(options.parts ?? [], body as Record<string, unknown>, boundary);
+      res.setHeader("content-type", `${contentType ?? "multipart/form-data"}; boundary=${boundary}`);
+      res.send(payload);
+      return;
+    }
+    case "sse": {
+      res.setHeader("content-type", contentType ?? "text/event-stream");
+      res.setHeader("cache-control", "no-cache");
+      res.flushHeaders();
+      const specs = options.events;
+      await stream(res, body ?? [], (rawItem) => {
+        const meta = rawItem as SseFields;
+        const event = (specs && options.encode ? options.encode(rawItem) : rawItem) as { event?: string; data?: unknown };
+        if (!specs) return sseFrame(event.event, String(event.data ?? ""), meta.id, meta.retry);
+        const named = specs.filter((s) => s.event === (event.event ?? "message"));
+        const wire = (s: EventSpec) => (s.literal !== undefined ? s.literal : s.data === "json" ? <%= it.exact ? "stringifyJson" : "JSON.stringify" %>(event.data) : String(event.data));
+        const spec = named.find((s) => s.literal !== undefined && s.literal === wire({ ...s, literal: undefined })) ?? named.find((s) => s.literal === undefined) ?? named[0];
+        if (!spec) return undefined;
+        const frame = sseFrame(spec.event, wire(spec), meta.id, meta.retry);
+        if (!spec.terminal) return frame;
+        res.write(frame);
+        (res as { flush?: () => void }).flush?.();
+        return "end";
+      });
+      return;
+    }
+    default: {
+      const type = contentType ?? (kind === "jsonl" ? "application/jsonl" : kind === "textStream" ? "text/plain" : "application/octet-stream");
+      // res.type would rewrite the charset parameter; text streams are encoded in the declared one.
+      res.setHeader("content-type", type);
+      res.flushHeaders();
+      const charset = /charset\s*=\s*"?([^";]+)"?/i.exec(type)?.[1]?.trim().toLowerCase() ?? "utf-8";
+      let first = true;
+      await stream(res, body ?? [], (item) => {
+        if (kind === "jsonl") return <%= it.exact ? "stringifyJson" : "JSON.stringify" %>(options.encode ? options.encode(item) : item) + "\n";
+        if (kind !== "textStream") return Buffer.from(item as Uint8Array);
+        const chunk = encodeText(String(item), charset, first);
+        first = false;
+        return chunk;
+      });
+    }
+  }
+}
+

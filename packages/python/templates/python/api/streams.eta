@@ -1,0 +1,294 @@
+# -- streams ----------------------------------------------------------------------------------------------------------
+
+
+_BREAK = _re.compile(r"\r\n|\n|\r")
+MAX_LINE = 16 * 1024 * 1024
+
+
+class _Lines:
+    """Splits byte chunks into text lines (``\\n``, ``\\r\\n`` or ``\\r``) of at most ``MAX_LINE`` characters."""
+
+    def __init__(self, limit: int = MAX_LINE) -> None:
+        self._pending: list[str] = []
+        self._size = 0
+        self._cr = False
+        self._limit = limit
+        self._decoder = __import__("codecs").getincrementaldecoder("utf-8")()
+
+    def feed(self, chunk: bytes) -> list[str]:
+        text = ("\r" if self._cr else "") + self._decoder.decode(chunk)
+        self._cr = text.endswith("\r")
+        if self._cr:
+            text = text[:-1]
+        if not _BREAK.search(text):
+            self._keep(text)
+            return []
+        lines = _BREAK.split("".join(self._pending) + text)
+        self._pending, self._size = [], 0
+        self._keep(lines.pop())
+        for line in lines:
+            if len(line) > self._limit:
+                raise ValueError(f"stream line exceeds {self._limit} characters")
+        return lines
+
+    def _keep(self, text: str) -> None:
+        if text:
+            self._pending.append(text)
+            self._size += len(text)
+        if self._size > self._limit:
+            raise ValueError(f"stream line exceeds {self._limit} characters")
+
+    def end(self) -> list[str]:
+        rest = "".join(self._pending) + ("\r" if self._cr else "") + self._decoder.decode(b"", final=True)
+        self._pending, self._size, self._cr = [], 0, False
+        return [line for line in _BREAK.split(rest) if line] if rest else []
+
+
+class _SseParser:
+    def __init__(self) -> None:
+        self._data: list[str] = []
+        self._size = 0
+        self._event: str | None = None
+        self._id: str | None = None
+        self._retry: int | None = None
+
+    def line(self, line: str) -> tuple[str | None, str, str | None, int | None] | None:
+        if line == "":
+            if not self._data:
+                self._event = None
+                return None
+            event = (self._event, "\n".join(self._data), self._id, self._retry)
+            self._data, self._size, self._event, self._retry = [], 0, None, None
+            return event
+        if line.startswith(":"):
+            return None
+        name, _, value = line.partition(":")
+        value = value[1:] if value.startswith(" ") else value
+        if name == "data":
+            self._size += len(value) + 1
+            if self._size > MAX_LINE:
+                raise ValueError(f"server-sent event exceeds {MAX_LINE} characters")
+            self._data.append(value)
+        elif name == "event":
+            self._event = value
+        elif name == "id" and "\x00" not in value:
+            self._id = value
+        elif name == "retry" and value.isascii() and value.isdigit():
+            self._retry = int(value)
+        return None
+
+
+class Events:
+    """The events of a typed server-sent event stream: payload codecs by event name, terminal events."""
+
+    def __init__(self, events: tuple[tuple[str, str, Annotation, bool], ...]) -> None:
+        self.events = {name: (kind, _Lazy(annotation), terminal) for name, kind, annotation, terminal in events}
+
+    def terminal(self, name: str | None) -> bool:
+        entry = self.events.get(name or "message")
+        return entry is not None and entry[2]
+
+    def decode(self, name: str | None, data: str) -> tuple[_t.Any, bool]:
+        entry = self.events.get(name or "message")
+        if entry is None:
+            return data, False
+        kind, codec, terminal = entry
+        return (codec.from_json(data) if kind == "json" else codec.from_text(data)), terminal
+
+    def encode(self, item: _t.Any) -> tuple[str, str, bool]:
+        value = item.data if isinstance(item, SseEvent) else item
+        name = item.event if isinstance(item, SseEvent) else None
+        if name is None:
+            ranked = sorted(self.events.items(), key=lambda entry: not entry[1][1].literal)
+            name = next((n for n, (_, codec, _) in ranked if codec.matches(value)), None)
+        if name is None:
+            name = next(iter(self.events), "message")
+        kind, codec, terminal = self.events.get(name, ("text", _Lazy(lambda: str), False))
+        text = codec.to_json(value).decode("utf-8") if kind == "json" else codec.to_text(value)
+        return name, text, terminal
+
+
+def _sse_frame(name: str | None, data: str, item: _t.Any) -> bytes:
+    lines = []
+    if isinstance(item, SseEvent) and item.id is not None:
+        lines.append(f"id: {_one_line(str(item.id))}")
+    if name and name != "message":
+        lines.append(f"event: {_one_line(name)}")
+    if isinstance(item, SseEvent) and item.retry is not None:
+        lines.append(f"retry: {item.retry}")
+    lines.extend(f"data: {line}" for line in _BREAK.split(data))
+    return ("\n".join(lines) + "\n\n").encode("utf-8")
+
+
+def _one_line(value: str) -> str:
+    return value.replace("\r", "").replace("\n", "")
+
+
+class Body(_Lazy):
+    """A request or response body.
+
+    ``kind``: ``json``, ``text``, ``bytes``, ``file``, ``multipart`` (``form`` class and ``parts``), or a stream:
+    ``sse`` (``events``), ``jsonl``, ``raw-bytes``, ``raw-text`` (the annotation is one element).
+    """
+
+    def __init__(
+        self,
+        kind: str,
+        content_type: str,
+        annotation: Annotation,
+        *,
+        parts: tuple[Part, ...] = (),
+        events: Events | None = None,
+<% if (it.uses.xml) { %>        xml: _xml.Root | None = None,
+<% } %>    ) -> None:
+        super().__init__(annotation)
+<% if (it.uses.xml) { %>        self.xml = xml
+<% } %>        self.kind = kind
+        self.content_type = content_type
+        self.parts = parts
+        self.events = events
+
+    @property
+    def streamed(self) -> bool:
+        return self.kind in ("sse", "jsonl", "raw-bytes", "raw-text")
+
+    # buffered bodies
+
+    def encode(self, value: _t.Any) -> tuple[bytes, str, dict[str, str]]:
+        """Content, content type and extra headers of a buffered body."""
+        if self.kind == "bytes":
+            return bytes(value), self.content_type, {}
+        if self.kind == "text":
+            return self.to_text(value).encode("utf-8"), self.content_type, {}
+        if self.kind == "file":
+            file = value if isinstance(value, File) else File(bytes(value))
+            declared = self.content_type if "*" not in self.content_type else "application/octet-stream"
+            headers = {"Content-Disposition": f"attachment; filename={_quote(file.filename)}"} if file.filename else {}
+            return file.content, file.content_type or declared, headers
+        if self.kind == "multipart":
+            content, content_type = _encode_form(value, self.parts, self.content_type)
+            return content, content_type, {}
+<% if (it.uses.xml) { %>        if self.kind == "xml":
+            assert self.xml is not None
+            return _xml.encode(self.xml, _json.loads(self.to_json(value), parse_float=_decimal.Decimal)), self.content_type, {}
+<% } %><% if (it.uses.mergePatch) { %>        if _header_params(self.content_type)[0] == "application/merge-patch+json":
+            return _rt.exact_json(self.adapter.dump_json(value, by_alias=True, context=_rt.MERGE_PATCH)), self.content_type, {}
+<% } %>        return self.to_json(value), self.content_type, {}
+
+    def decode(self, content: bytes, content_type: str | None = None, headers: _t.Mapping[str, str] | None = None) -> _t.Any:
+        if self.kind == "bytes":
+            return content
+        if self.kind == "text":
+            return self.from_text(content.decode("utf-8"))
+        if self.kind == "file":
+            disposition = (headers or {}).get("content-disposition") or (headers or {}).get("Content-Disposition") or ""
+            _, params = _header_params(disposition)
+            return File(content, params.get("filename"), content_type)
+        if self.kind == "multipart":
+            return _decode_form(content, content_type or self.content_type, self.annotation, self.parts)
+<% if (it.uses.xml) { %>        if self.kind == "xml":
+            assert self.xml is not None
+            return self.adapter.validate_python(_xml.decode(self.xml, content))
+<% } %>        return self.from_json(content)
+
+    # streams
+
+    def encode_stream(self, items: _t.Any) -> _t.Any:
+        """Wire chunks of a stream of elements: a generator for an iterable, an async generator for an async one."""
+        if hasattr(items, "__aiter__"):
+
+            async def agen() -> _t.AsyncIterator[bytes]:
+                async for item in items:
+                    chunk, last = self._chunk(item)
+                    yield chunk
+                    if last:
+                        return
+
+            return agen()
+
+        def gen() -> _t.Iterator[bytes]:
+            for item in items:
+                chunk, last = self._chunk(item)
+                yield chunk
+                if last:
+                    return
+
+        return gen()
+
+    def _chunk(self, item: _t.Any) -> tuple[bytes, bool]:
+        if self.kind == "jsonl":
+            return self.to_json(item) + b"\n", False
+        if self.kind == "raw-bytes":
+            return bytes(item), False
+        if self.kind == "raw-text":
+            return str(item).encode("utf-8"), False
+        if self.events is not None:
+            name, data, terminal = self.events.encode(item)
+            return _sse_frame(name, data, item), terminal
+        data = item.data if isinstance(item, SseEvent) else item
+        return _sse_frame(item.event if isinstance(item, SseEvent) else None, str(data), item), False
+
+    def decode_stream(self, chunks: _t.Any) -> _t.Any:
+        """Elements of a stream of wire chunks: sync for an iterable, async for an async iterable."""
+        if hasattr(chunks, "__aiter__"):
+
+            async def agen() -> _t.AsyncIterator[_t.Any]:
+                state = self._decoder()
+                async for chunk in chunks:
+                    for item, last in state(chunk):
+                        yield item
+                        if last:
+                            return
+                for item, _ in state(None):
+                    yield item
+
+            return agen()
+
+        def gen() -> _t.Iterator[_t.Any]:
+            state = self._decoder()
+            for chunk in chunks:
+                for item, last in state(chunk):
+                    yield item
+                    if last:
+                        return
+            for item, _ in state(None):
+                yield item
+
+        return gen()
+
+    def _decoder(self) -> _t.Callable[[bytes | None], list[tuple[_t.Any, bool]]]:
+        if self.kind == "raw-bytes":
+            return lambda chunk: [(chunk, False)] if chunk else []
+        if self.kind == "raw-text":
+            decoder = __import__("codecs").getincrementaldecoder("utf-8")()
+
+            def text(chunk: bytes | None) -> list[tuple[_t.Any, bool]]:
+                value = decoder.decode(chunk or b"", final=chunk is None)
+                return [(value, False)] if value else []
+
+            return text
+        lines = _Lines()
+        if self.kind == "jsonl":
+
+            def jsonl(chunk: bytes | None) -> list[tuple[_t.Any, bool]]:
+                found = lines.feed(chunk) if chunk is not None else lines.end()
+                return [(self.from_json(line), False) for line in found if line.strip()]
+
+            return jsonl
+        parser = _SseParser()
+
+        def sse(chunk: bytes | None) -> list[tuple[_t.Any, bool]]:
+            found = lines.feed(chunk) if chunk is not None else lines.end() + [""]
+            out: list[tuple[_t.Any, bool]] = []
+            for line in found:
+                event = parser.line(line)
+                if event is None:
+                    continue
+                name, data, event_id, retry = event
+                value, terminal = self.events.decode(name, data) if self.events is not None else (data, False)
+                out.append((SseEvent(value, name or "message", event_id, retry), terminal))
+            return out
+
+        return sse
+
+

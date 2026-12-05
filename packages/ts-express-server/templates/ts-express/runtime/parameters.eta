@@ -1,0 +1,164 @@
+// ── Parameters ─────────────────────────────────────────────────────────────────
+
+/**
+ * How a raw parameter value decodes: one scalar kind, or a "|"-joined set for scalar unions (numeric text becomes a
+ * number, "true"/"false" a boolean, when the set has them; else the text when it has "string").
+ */
+export type ParamKind = "string" | "number" | "boolean" | "date" | "unixDate" | "json"<%= it.exact ? ' | "bigint" | "integer" | "decimal"' : "" %> | `${"string" | "number" | "boolean"}|${string}`;
+
+function fail(where: string, problem: string): never {
+  throw new RequestValidationError(`${where} ${problem}`);
+}
+
+/** One raw value as `kind`; `where` names it in errors (e.g. "query parameter 'limit'"). */
+export function decodeValue(raw: string, kind: ParamKind, where: string): unknown {
+  switch (kind) {
+    case "number": {
+      const value = raw.trim() === "" ? Number.NaN : Number(raw);
+      return !Number.isFinite(value) ? fail(where, "must be a number") : value;
+    }
+    case "boolean":
+      return raw === "true" ? true : raw === "false" ? false : fail(where, 'must be "true" or "false"');
+    case "date":
+    case "unixDate": {
+      const value = kind === "unixDate" ? new Date(Number(raw) * 1000) : new Date(raw);
+      return raw.trim() === "" || Number.isNaN(value.getTime()) ? fail(where, "must be a date") : value;
+    }
+<% if (it.exact) { -%>
+    case "bigint":
+      return /^-?\d+$/.test(raw.trim()) ? BigInt(raw.trim()) : fail(where, "must be an integer");
+    case "integer":
+      return /^-?\d+$/.test(raw.trim()) ? raw.trim() : fail(where, "must be an integer");
+    case "decimal":
+      return /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(raw.trim()) ? raw.trim() : fail(where, "must be a number");
+<% } -%>
+    case "json":
+      try {
+        return <%= it.exact ? "parseJson" : "JSON.parse" %>(raw);
+      } catch {
+        return fail(where, "must be JSON");
+      }
+    case "string":
+      return raw;
+    default: {
+      const kinds = kind.split("|");
+      if (kinds.includes("number") && raw.trim() !== "" && Number.isFinite(Number(raw))) return Number(raw);
+      if (kinds.includes("boolean") && (raw === "true" || raw === "false")) return raw === "true";
+      return kinds.includes("string") ? raw : fail(where, `must be one of: ${kinds.join(", ")}`);
+    }
+  }
+}
+
+/** An optional or required single parameter. */
+export function decodeParam(raw: string | undefined, kind: ParamKind, where: string, required: boolean): unknown {
+  if (raw === undefined) return required ? fail(where, "is required") : undefined;
+  return decodeValue(raw, kind, where);
+}
+
+/** An optional or required list parameter (already split into items). */
+export function decodeList(raw: readonly string[] | undefined, kind: ParamKind, where: string, required: boolean): unknown[] | undefined {
+  if (raw === undefined) return required ? fail(where, "is required") : undefined;
+  return raw.map((item, i) => decodeValue(item, kind, `${where} item ${i}`));
+}
+
+/** Items of a delimited value ("" is no items). */
+export function split(raw: string | undefined, delimiter: string): string[] | undefined {
+  if (raw === undefined) return undefined;
+  return raw === "" ? [] : raw.split(delimiter);
+}
+
+/** A path parameter; a wildcard (`*name`) parameter's segments joined with "/". */
+export function pathParam(req: RequestLike, name: string): string | undefined {
+  const value = req.params?.[name];
+  return Array.isArray(value) ? value.join("/") : value;
+}
+
+const queries = new WeakMap<RequestLike, URLSearchParams>();
+
+function searchParams(req: RequestLike): URLSearchParams {
+  let params = queries.get(req);
+  if (!params) {
+    const url = req.originalUrl ?? req.url ?? "";
+    const index = url.indexOf("?");
+    params = new URLSearchParams(index < 0 ? "" : url.slice(index + 1));
+    queries.set(req, params);
+  }
+  return params;
+}
+
+/** The first value of a query parameter (read from the URL, whatever query parser the app uses). */
+export function queryParam(req: RequestLike, name: string): string | undefined {
+  return searchParams(req).get(name) ?? undefined;
+}
+
+/** Every value of a repeated (exploded) query parameter; undefined when absent. */
+export function queryParams(req: RequestLike, name: string): string[] | undefined {
+  const values = searchParams(req).getAll(name);
+  return values.length === 0 ? undefined : values;
+}
+
+/** A request header (repeated headers joined with ", "). */
+export function headerParam(req: RequestLike, name: string): string | undefined {
+  const value = req.headers[name.toLowerCase()];
+  return Array.isArray(value) ? value.join(", ") : value;
+}
+
+<% if (it.apiVersion) { -%>
+/** Where requests carry the version a service serves, and the version. */
+export interface ApiVersionCheck {
+  in: "header" | "query";
+  name: string;
+  version: string;
+}
+
+/** Rejects (400, `RequestValidationError`) a request whose version header/query parameter is missing or not the served one; `check` undefined (validation off) accepts any. */
+export function requireApiVersion(req: RequestLike, check: ApiVersionCheck | undefined): void {
+  if (check === undefined) return;
+  const label = `${check.name} ${check.in === "header" ? "header" : "query parameter"}`;
+  const actual = check.in === "header" ? headerParam(req, check.name) : queryParam(req, check.name);
+  if (actual === undefined) throw new RequestValidationError(`Missing ${label}: expected "${check.version}"`);
+  if (actual !== check.version) throw new RequestValidationError(`Unsupported ${label}: expected "${check.version}"`);
+}
+
+<% } -%>
+<% if (it.allVersions) { -%>
+/** Whether a request names another version than the served one: another router may serve it. */
+export function otherVersion(req: RequestLike, check: ApiVersionCheck | undefined): boolean {
+  if (check === undefined) return false;
+  const actual = check.in === "header" ? headerParam(req, check.name) : queryParam(req, check.name);
+  return actual !== undefined && actual !== check.version;
+}
+
+<% } -%>
+<% if (it.contentTypes) { -%>
+/** The declared media type a request's Content-Type stands for, whatever its parameters (charset); else the header itself. */
+export function contentTypeParam(req: RequestLike, declared: readonly string[]): string | undefined {
+  const value = headerParam(req, "content-type");
+  const media = (text: string) => text.split(";")[0]!.trim().toLowerCase();
+  // Without a body, there is no type to check.
+  if (value === undefined) return req.headers["content-length"] === undefined && req.headers["transfer-encoding"] === undefined ? declared[0] : undefined;
+  return declared.find((type) => type === value) ?? declared.find((type) => media(type) === media(value)) ?? value;
+}
+
+<% } -%>
+/** Items of a comma-separated header value. */
+export function headerList(req: RequestLike, name: string): string[] | undefined {
+  const value = headerParam(req, name);
+  return value === undefined ? undefined : value.split(",").map((item) => item.trim()).filter((item) => item !== "");
+}
+
+/** A cookie of the request's Cookie header (no cookie-parser needed). */
+export function cookieParam(req: RequestLike, name: string): string | undefined {
+  for (const pair of (headerParam(req, "cookie") ?? "").split(";")) {
+    const index = pair.indexOf("=");
+    if (index < 0 || pair.slice(0, index).trim() !== name) continue;
+    const value = pair.slice(index + 1).trim().replace(/^"(.*)"$/, "$1");
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  }
+  return undefined;
+}
+

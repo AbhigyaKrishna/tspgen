@@ -1,12 +1,9 @@
+import { SWAGGER_UI } from "@abhigyakrishna/tspgen-core";
 import { posix } from "node:path";
 import type { GoServerOptions } from "../options.js";
 import type { GoIR } from "../transform.js";
 import type { GoServerRoute } from "./routes.js";
 import type { GoServerTransport } from "./transport.js";
-
-const SWAGGER_UI = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0";
-const CSS_INTEGRITY = "sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc";
-const BUNDLE_INTEGRITY = "sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+";
 
 const escapeHTML = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 /** A JavaScript string literal safe inside a script element. */
@@ -43,11 +40,11 @@ export function serverDocs(options: GoServerOptions, ir: GoIR, routes: GoServerR
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<title>${title}</title>`,
-    `<link rel="stylesheet" href="${SWAGGER_UI}/swagger-ui.css" integrity="${CSS_INTEGRITY}" crossorigin="anonymous">`,
+    `<link rel="stylesheet" href="${SWAGGER_UI.cdn}/swagger-ui.css" integrity="${SWAGGER_UI.cssIntegrity}" crossorigin="anonymous">`,
     "</head>",
     "<body>",
     '<div id="swagger-ui"></div>',
-    `<script src="${SWAGGER_UI}/swagger-ui-bundle.js" integrity="${BUNDLE_INTEGRITY}" crossorigin="anonymous"></script>`,
+    `<script src="${SWAGGER_UI.cdn}/swagger-ui-bundle.js" integrity="${SWAGGER_UI.jsIntegrity}" crossorigin="anonymous"></script>`,
     `<script>SwaggerUIBundle({ url: ${scriptString(document)}, dom_id: "#swagger-ui" });</script>`,
     "</body>",
     "</html>",

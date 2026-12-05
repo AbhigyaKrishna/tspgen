@@ -1,0 +1,141 @@
+# -- values ---------------------------------------------------------------------------------------------------------
+
+
+class ApiError(Exception):
+    """An HTTP error response.
+
+    Clients raise it for error statuses (``body`` is the decoded error model when the operation declares one for the
+    status, else the raw text). Service implementations raise it to send an error response; ``status`` may be left
+    out when the body's type is declared for exactly one error status.
+    """
+
+    def __init__(
+        self,
+        status: int | None = None,
+        body: _t.Any = None,
+        *,
+        headers: _t.Mapping[str, str] | None = None,
+        content: bytes | None = None,
+    ) -> None:
+        self.status = status
+        self.body = body
+        self.headers = dict(headers or {})
+        self.content = content
+        super().__init__(f"HTTP {status}" if status is not None else "HTTP error", body)
+
+
+@_dataclasses.dataclass
+class Reply(_t.Generic[T]):
+    """A response with an explicit status and headers (clients return one when the operation declares headers or
+    several success statuses; services may return one to choose them)."""
+
+    body: T
+    status: int | None = None
+    headers: dict[str, str] = _dataclasses.field(default_factory=dict)
+
+
+@_dataclasses.dataclass
+class RequestContext:
+    """Per-request data passed to service implementations."""
+
+    request: _t.Any
+    """The framework's request (FastAPI ``Request`` / ``WebSocket``, Django ``HttpRequest``)."""
+    principals: dict[str, _t.Any] = _dataclasses.field(default_factory=dict)
+    """What the authenticator returned, by auth scheme attribute name."""
+    last_event_id: str | None = None
+    """``Last-Event-ID`` of a resumed server-sent event stream."""
+
+
+@_dataclasses.dataclass
+class SseReconnect:
+    """Client reconnection of server-sent event streams (GET and HEAD operations only).
+
+    When a stream ends or fails before a terminal event, the client waits ``delay`` seconds (or the server's last
+    ``retry:``) and sends the request again with ``Last-Event-ID``, at most ``max_attempts`` times in a row.
+    """
+
+    max_attempts: int = 5
+    delay: float = 1.0
+
+
+@_dataclasses.dataclass
+class File:
+    """An ``Http.File``: contents with an optional file name and content type."""
+
+    content: bytes
+    filename: str | None = None
+    content_type: str | None = None
+
+    @property
+    def text(self) -> str:
+        return self.content.decode("utf-8")
+
+
+@_dataclasses.dataclass
+class SseEvent(_t.Generic[T]):
+    """One server-sent event: ``data`` is decoded by the event's declared payload type."""
+
+    data: T
+    event: str | None = None
+    id: str | None = None
+    retry: int | None = None
+
+
+class Stream(_t.Generic[T]):
+    """A streamed response body (iterate it once; close it, or use it as a context manager)."""
+
+    def __init__(self, items: _t.Iterator[T], close: _t.Callable[[], None], status: int = 200, headers: _t.Mapping[str, str] | None = None) -> None:
+        self._items = items
+        self._close = close
+        self.status = status
+        self.headers = dict(headers or {})
+
+    def __iter__(self) -> _t.Iterator[T]:
+        return self
+
+    def __next__(self) -> T:
+        try:
+            return next(self._items)
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        self._close()
+
+    def __enter__(self) -> Stream[T]:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+class AsyncStream(_t.Generic[T]):
+    """An asynchronously streamed response body."""
+
+    def __init__(self, items: _t.AsyncIterator[T], close: _t.Callable[[], _t.Awaitable[None]], status: int = 200, headers: _t.Mapping[str, str] | None = None) -> None:
+        self._items = items
+        self._close = close
+        self.status = status
+        self.headers = dict(headers or {})
+
+    def __aiter__(self) -> _t.AsyncIterator[T]:
+        return self
+
+    async def __anext__(self) -> T:
+        try:
+            return await self._items.__anext__()
+        except BaseException:
+            await self.close()
+            raise
+
+    async def close(self) -> None:
+        await self._close()
+
+    async def __aenter__(self) -> AsyncStream[T]:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.close()
+
+
