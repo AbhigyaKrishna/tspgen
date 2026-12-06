@@ -227,7 +227,7 @@ features:
 
 The five lossless gates default to `true`; `optional-presence`, `lifecycle-models`, and `raw-streams` default to `false` (see [Options reference](options.md#abhigyakrishnatspgen-kotlin) to toggle any gate individually).
 
-- **`lifecycle-models`:** Projects separate create/update/read shapes from HTTP request visibility and `@returnTypeVisibility` (e.g. a read-only `id` is omitted from create payloads; a create-only `password` is omitted from read payloads), specializing templates when needed. In TypeSpec 1.16, PATCH properties retain their declared optionality—declare partial update models with `?`.
+- **`lifecycle-models`:** Projects separate create/update/read shapes from HTTP request visibility and `@returnTypeVisibility` (e.g. a read-only `id` is omitted from create payloads; a create-only `password` is omitted from read payloads), specializing templates when needed. In TypeSpec 1.16+, PATCH properties retain their declared optionality—declare partial update models with `?`.
 
 See [type mapping](type-mapping.md) for encodings and number mappings, [uploads](uploads.md) for typed
 file/multipart responses and tuple uploads, and [streaming](server-sent-events.md#json-lines-kotlin) for

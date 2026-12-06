@@ -4,9 +4,11 @@
 
 This matrix describes **tspgen 0.6.1**, audited against implementation and tests on 2026-12-06.
 It covers the shipped **Kotlin, TypeScript, Go, Python, and Java** emitters rather than the capabilities of the
-TypeSpec compiler or third-party emitters. The repository pins
-`@typespec/compiler` and `@typespec/http` **1.16.0**, and versioning/events/streams/SSE
-libraries **0.86.0**; see [`packages/core/package.json`](../packages/core/package.json).
+TypeSpec compiler or third-party emitters. All packages declare peer ranges for
+`@typespec/compiler` and `@typespec/http` **`^1.16.0`**, and optional peer ranges for
+`@typespec/events`, `@typespec/sse`, `@typespec/streams`, `@typespec/versioning`, and
+`@typespec/xml` **`>=0.86.0 <1.0.0`**; the monorepo and CI test against **`1.18.0`** / **`0.88.0`**
+(see [`packages/core/package.json`](../packages/core/package.json)).
 
 **Jump to:**
 [Languages & targets](#languages-and-generated-targets) ·
@@ -308,6 +310,7 @@ Tests: [Ktor client](../packages/kotlin-ktor-client/test/client.test.ts),
 | Generated API version constant | Yes: `features.api-version` | Yes: `features.api-version` | Yes: `features.api-version` | Yes: `features.api-version` | Yes: `features.api-version` |
 | `@doc` / deprecation metadata | Yes: KDoc and `@Deprecated` on declarations, properties, enum/union wrapper members, clients and services; parameter metadata becomes `@param` KDoc; shared sealed-variant metadata is documented on the union | Yes: JSDoc and `@deprecated` on declarations, properties, enum members, parameters, operations, hooks, actions and clients; union variant metadata listed on the union; flat methods get `@param` lines | Yes: doc comments on types, fields, enum members, union variants, request fields, client methods and service methods; `#deprecated` adds a `Deprecated:` paragraph (reported by gopls/staticcheck) | Yes: docstrings on classes, enums, services, client and service methods; field `description` / `deprecated`; `.. deprecated::` notes | Yes: Javadoc and `@Deprecated` on classes, interfaces, enums, members, services, clients and methods |
 | `@friendlyName` and configured naming | Yes | Yes | Yes | Yes | Yes |
+| TCGC (`@azure-tools/typespec-client-generator-core`, e.g. `@clientName`) | No: deliberately ignored in favor of `@Kotlin.*` / `@meta`; preserved on `ApiIR` for plugins | No: deliberately ignored in favor of `@TS.*` / `@meta`; preserved on `ApiIR` for plugins | No: deliberately ignored in favor of `@meta`; preserved on `ApiIR` for plugins | No: deliberately ignored in favor of `@meta`; preserved on `ApiIR` for plugins | No: deliberately ignored in favor of `@Java.*` / `@meta`; preserved on `ApiIR` for plugins |
 | Arbitrary custom decorator semantics | No automatic behavior; captured for plugins/templates | Same | Same | Same | Same |
 | Visibility/lifecycle-specific model projections | Opt-in: `features.lifecycle-models` creates HTTP lifecycle payload projections | Opt-in: same feature on the TypeScript emitter (`UserCreate`, `UserUpdate`, …) | Opt-in: same feature on the Go emitter; HTTP targets use the projections | Opt-in: same feature on the Python emitter | Opt-in: same feature on the Java emitter |
 | `model-collection: reachable`, `include-services`, `include-operations`, `include-types` | Opt-in: shared selection before language transforms | Same | Same | Same | Same |
@@ -320,8 +323,8 @@ needed at incompatible versions warn `version-conflict`; see [versioning](versio
 
 Enable Kotlin `features.lifecycle-models` to generate distinct read/create/update payloads
 using HTTP lifecycle visibility, including recursive and collection references. PATCH fields
-follow the pinned HTTP library: explicitly declare optional properties (implicit PATCH optionality
-is disabled by default in TypeSpec 1.16). TypeScript, Go, Python and Java accept the same feature on their emitters. Custom decorators
+follow the HTTP library default: explicitly declare optional properties (implicit PATCH optionality
+is disabled by default in TypeSpec 1.16+). TypeScript, Go, Python and Java accept the same feature on their emitters. Custom decorators
 are retained as metadata, not executed as new generation features. `@meta` keys are
 language/target-specific, so a Kotlin customization does not imply a Go equivalent.
 

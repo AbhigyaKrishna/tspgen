@@ -49,6 +49,13 @@ Each layer reports diagnostics under its own TypeSpec library name:
 
 Framework packages declare their diagnostics in `src/lib.ts` with `createTypeSpecLibrary`.
 
+## Why Eta Templates Instead of Alloy / `@typespec/emitter-framework`?
+
+Microsoft's `@typespec/emitter-framework` and Alloy (`@alloy-js/*`) are a strong choice for JSX/TSX-driven emitters in Alloy-supported languages. `tspgen` deliberately uses a shared `ApiIR` plus layered [Eta](https://eta.js.org) templates instead for two reasons:
+
+1. **Uniform five-language coverage:** `tspgen` generates models, clients, and servers across Kotlin, TypeScript, Go, Python, and Java from one pipeline—without waiting on or maintaining JSX component libraries for every target language.
+2. **Zero-friction user customization:** Teams can override any individual template partial via `template-dir` (or transform the IR with a zero-build TypeScript plugin via `plugins:`) without writing TSX or setting up a JSX compilation step.
+
 ---
 
 **Next:** Read [Adding a language or library](extending.md) for step-by-step implementation instructions, or [Customizing output](customizing-output.md) to write templates and plugins.

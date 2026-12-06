@@ -69,3 +69,11 @@ model User {
 @Java.packageName("com.acme.shared")
 model Money { amount: string; }
 ```
+
+## Interop with TCGC (`@azure-tools/typespec-client-generator-core`)
+
+`tspgen` **deliberately does not execute** decorators from `@azure-tools/typespec-client-generator-core` (TCGC), such as `@clientName`, `@access`, `@usage`, or `@flattenProperty`.
+
+- **Why:** TCGC is client-only and designed around Azure SDK conventions, whereas `tspgen` emits both clients and servers from a single contract without coupling to Azure libraries.
+- **What to use instead:** Use `@Kotlin.*`, `@TS.*`, `@Java.*`, and [`@meta`](language-metadata.md) (for Go, Python, and target-specific hints). Just like a TCGC `client.tsp` file, you can keep language-specific overrides out of your main contract by applying them with `@@` augment decorators in a separate `.tsp` file.
+- **Migrating an existing TCGC spec:** Unknown decorators—including TCGC decorators—are preserved as metadata on `ApiIR`, so a project-local [plugin](customizing-output.md) can read `@clientName` (or any custom decorator) during `transformIR` if you need compatibility with an existing spec.

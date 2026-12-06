@@ -11,9 +11,9 @@
 <p align="center">
   <a href="https://github.com/AbhigyaKrishna/tspgen/actions/workflows/ci.yml"><img src="https://github.com/AbhigyaKrishna/tspgen/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/AbhigyaKrishna/tspgen/releases"><img src="https://img.shields.io/github/v/release/AbhigyaKrishna/tspgen?style=flat-square&amp;color=4f46e5" alt="Release" /></a>
-  <a href="https://typespec.io"><img src="https://img.shields.io/badge/TypeSpec-1.16-0284c7?style=flat-square" alt="TypeSpec 1.16" /></a>
+  <a href="https://typespec.io"><img src="https://img.shields.io/badge/TypeSpec-1.16%2B-0284c7?style=flat-square" alt="TypeSpec 1.16+ (tested on 1.18.0)" /></a>
   <a href="docs/compatibility.md"><img src="https://img.shields.io/badge/5%20Languages-14%20Targets-7c3aed?style=flat-square" alt="5 Languages, 14 Targets" /></a>
-  <a href="e2e/README.md#microsofts-conformance-specs"><img src="https://img.shields.io/badge/http--specs-66%20Specs-0891b2?style=flat-square" alt="66 Microsoft http-specs Conformance Specs" /></a>
+  <a href="e2e/README.md#microsofts-conformance-specs"><img src="https://img.shields.io/badge/http--specs-67%20Specs-0891b2?style=flat-square" alt="67 Microsoft http-specs Conformance Specs" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License" /></a>
 </p>
 
@@ -406,6 +406,20 @@ Yes. Override any individual [Eta](https://eta.js.org) partial with `template-di
 
 </details>
 
+<details>
+<summary><strong>Does tspgen honor TCGC decorators (<code>@azure-tools/typespec-client-generator-core</code>, e.g. <code>@clientName</code>)?</strong></summary>
+
+No—by design. TCGC is client-only and oriented around Azure SDK conventions, whereas `tspgen` generates both clients and servers from one contract without coupling to Azure packages. Use [`@Kotlin.*` / `@TS.*` / `@Java.*`](docs/decorators.md) and [`@meta`](docs/language-metadata.md) (which can be applied in separate `@@` augment files just like a TCGC `client.tsp`). Unknown decorators—including TCGC ones—are still preserved on `ApiIR`, so a lightweight [plugin](docs/customizing-output.md) can read `@clientName` if you are migrating an existing TCGC spec.
+
+</details>
+
+<details>
+<summary><strong>Why Eta templates instead of Alloy / <code>@typespec/emitter-framework</code>?</strong></summary>
+
+`@typespec/emitter-framework` and Alloy are well-suited to JSX/TSX-based generation in Alloy-supported languages, but `tspgen` targets five full stacks (Kotlin, TypeScript, Go, Python, and Java) and makes end-user template overrides a first-class feature. Compiling to a shared `ApiIR` and rendering through layered [Eta](https://eta.js.org) templates lets teams override any single partial via `template-dir`—or hook the IR with a zero-build plugin—without learning TSX or maintaining a JSX build step, while still keeping uniform multi-language coverage across clients and servers.
+
+</details>
+
 ---
 
 ## Development
@@ -414,7 +428,7 @@ Yes. Override any individual [Eta](https://eta.js.org) partial with `template-di
 pnpm install
 pnpm check       # build, typecheck, oxlint, oxfmt
 pnpm test        # 208 unit & emitter test suites (vitest)
-pnpm e2e         # 5-language HTTP round-trip E2E + 66 Microsoft http-specs conformance specs
+pnpm e2e         # 5-language HTTP round-trip E2E + 67 Microsoft http-specs conformance specs
 ```
 
 | Requirement | Needed For |
