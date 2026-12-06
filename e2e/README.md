@@ -1,9 +1,8 @@
-# End-to-end tests
+[← Back to README](../README.md) · [Documentation](../docs/README.md) · [Compatibility](../docs/compatibility.md)
 
-`spec/` owns the TypeSpec contracts for all languages. Add models, operations, and
-feature fixtures there. Language-specific emitter metadata and options live in
-`config/`. Generation reads the shared sources directly, without copies or
-forwarding entrypoints.
+# End-to-End & Conformance Tests
+
+`spec/` owns the shared TypeSpec contracts for **all five languages** (Go, Python, Java, Kotlin, and TypeScript). Add models, operations, and feature fixtures there. Language-specific emitter metadata and options live in `config/`. Generation reads the shared sources directly without copies or forwarding entrypoints.
 
 Each language has separate suites for the targets it supports:
 
@@ -23,21 +22,19 @@ projects with independent test tasks and reports.
 
 ## Shared features
 
-[`spec/features.tsp`](spec/features.tsp) is generated and exercised by all three
-languages. Go and Kotlin round-trip generated clients against generated servers;
-TypeScript runs its generated client against a local HTTP test server.
+[`spec/features.tsp`](spec/features.tsp) is generated and exercised across all five languages (Go, Python, Java, Kotlin, and TypeScript), round-tripping generated clients against generated servers (and a local HTTP test server for the TypeScript client suite).
 
 The contract covers constrained models, enums, encoded JSON names, timestamps,
 decimals, defaults, nullability, generic pages, typed errors, escaped paths,
 query/header parameters, collection bodies, discriminated inheritance, scalar
 unions, and additional properties. Tests follow each emitter's supported
-behavior: all three languages retain additional properties (TypeScript through
+behavior: every language retains additional properties (TypeScript through
 index signatures and Zod `.catchall`). TypeScript fills property defaults only
 when `features.defaults` is enabled; the shared suite leaves it off, so defaults
 remain schema documentation there. See the
 [compatibility matrix](../docs/compatibility.md) for the per-language detail.
 
-The pet-store and versioning contracts are also shared by Kotlin and TypeScript.
+The pet-store and versioning contracts are shared across languages as well.
 Other fixtures in `spec/` cover uploads, streaming, authentication, model mapping,
 and target options. Import these fixtures as emitter support expands; do not
 copy or independently redefine them.
@@ -47,8 +44,8 @@ the central sources. Each language suite depends on that workspace package.
 
 ## Microsoft's conformance specs
 
-`conformance/` generates every spec of the pinned `@typespec/http-specs` with all four emitters and their targets, then
-compiles the Go, Kotlin and TypeScript output and imports the Python output. An error, or a warning not listed in
+`conformance/` generates every spec of the pinned `@typespec/http-specs` with all five emitters and their targets, then
+compiles the Go, Java, Kotlin, and TypeScript output and imports the Python output. An error, or a warning not listed in
 `conformance/allowed.json`, fails the run; so does a listed warning that no longer appears. It does not call Microsoft's
 mock server.
 
@@ -65,8 +62,8 @@ From the repository root:
 pnpm e2e
 ```
 
-After `pnpm build`, run a language with `pnpm --filter tspgen-e2e-go test`, `pnpm --filter tspgen-e2e-python test`,
-`pnpm --filter tspgen-e2e-kotlin test`, or
+After `pnpm build`, run a single language with `pnpm --filter tspgen-e2e-go test`, `pnpm --filter tspgen-e2e-python test`,
+`pnpm --filter tspgen-e2e-java test`, `pnpm --filter tspgen-e2e-kotlin test`, or
 `pnpm --filter tspgen-e2e-typescript test`.
 
 The Go suite also generates `spec/paging.tsp`, `spec/pet-feed.tsp` (server-sent events) and its own

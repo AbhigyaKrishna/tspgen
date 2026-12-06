@@ -1,4 +1,33 @@
-# Kotlin
+[← Documentation](README.md) · [Options](options.md#abhigyakrishnatspgen-kotlin) · [Compatibility](compatibility.md) · [Decorators](decorators.md)
+
+# Kotlin & Ktor
+
+The Kotlin emitter generates [`kotlinx.serialization`](https://github.com/Kotlin/kotlinx.serialization) data classes, sealed unions, value classes, constraint checks, and typed errors, paired with **Ktor Server** and **Ktor `HttpClient`** targets.
+
+```mermaid
+flowchart LR
+  SPEC["main.tsp"] --> EM["tspgen-kotlin (kotlinx.serialization + api/)"]
+  EM --> SRV["kotlin-ktor-server (Service · Routes · Module · Errors)"]
+  EM --> CLI["kotlin-ktor-client (Group Clients · Flow · Auth · Retry)"]
+```
+
+**Jump to:**
+[Configuration](#configuration) ·
+[Publishing as a library](#publishing-as-a-library) ·
+[Every version at once](#every-version-at-once) ·
+[XML bodies](#xml-bodies) ·
+[Optional libraries](#optional-libraries) ·
+[Model fidelity](#model-fidelity) ·
+[Server](#server) ·
+[Client](#client)
+
+```bash
+npm install -D @abhigyakrishna/tspgen-kotlin \
+  @abhigyakrishna/tspgen-kotlin-ktor-server \
+  @abhigyakrishna/tspgen-kotlin-ktor-client
+```
+
+## Configuration
 
 Configure the Kotlin emitter in `tspconfig.yaml`:
 
@@ -196,12 +225,9 @@ features:
   raw-streams: true         # off by default: custom HTTP stream wire chunks; application owns record framing
 ```
 
-The five lossless gates default true; `optional-presence`, `lifecycle-models` and `raw-streams` default false.
-See [upgrading](upgrading.md) to restore the pre-0.3.2 output. With `lifecycle-models`, a read-only `id` is
-absent from create payloads and a create-only `password` is absent from read payloads. Projections follow
-HTTP request visibility and `@returnTypeVisibility`, including nested references and collection items.
-Templates requiring distinct shapes specialize per use. In TypeSpec 1.16, PATCH properties retain their
-declared optionality by default; declare a partial update model with `?` fields.
+The five lossless gates default to `true`; `optional-presence`, `lifecycle-models`, and `raw-streams` default to `false` (see [Options reference](options.md#abhigyakrishnatspgen-kotlin) to toggle any gate individually).
+
+- **`lifecycle-models`:** Projects separate create/update/read shapes from HTTP request visibility and `@returnTypeVisibility` (e.g. a read-only `id` is omitted from create payloads; a create-only `password` is omitted from read payloads), specializing templates when needed. In TypeSpec 1.16, PATCH properties retain their declared optionality—declare partial update models with `?`.
 
 See [type mapping](type-mapping.md) for encodings and number mappings, [uploads](uploads.md) for typed
 file/multipart responses and tuple uploads, and [streaming](server-sent-events.md#json-lines-kotlin) for
@@ -217,36 +243,20 @@ fun Application.module() = petStoreModule(MyPetsService())   // installs JSON, S
 Or compose it yourself: `routing { petStoreApiRoutes(pets) }` and `install(StatusPages) { petStoreErrors() }`.
 Throw a generated `…Exception` (e.g. `NotFoundException(NotFound("…"))`) to send a typed error response.
 
-**JSON.** Requests, responses, multipart JSON parts and event payloads share `serverJson` (`ServerSupport.kt`,
-public, `internal` with `visibility: internal`): Ktor's `DefaultJson` with `encodeDefaults = false` — unset optional properties (and optional properties
-equal to their default) are omitted instead of written as `null`, matching the TypeScript models and zod schemas —
-plus the models' serializers. Required properties with a default are always written
-(`@EncodeDefault(EncodeDefault.Mode.ALWAYS)` on the model), since the other languages' models require them. `features.encode-defaults: true` writes them again; `features.ignore-unknown-keys: true`
-accepts request fields the models don't declare (default: 400). `serverJson` is generated with or without the
-module; with `features.module: false`, install `json(serverJson)` in your own `ContentNegotiation` to keep the same
-wire format. A body whose JSON form its Kotlin type does not carry — an `@encode(string)` `int64`/`uint64` scalar
-(inline or typealias) as the whole body, or inside a `List`/`Map` (`List<Long>`), which `call.receive<T>()` and
-`call.respond` would write as numbers — is read and written through `serverJson` with an explicit serializer
-(`receiveJson`/`respondJson` in `ServerSupport.kt`, e.g. `ListSerializer(LongAsStringSerializer)`), whatever Json
-your content negotiation installs; typed error bodies, JSON event payloads and multipart JSON parts get the same
-serializer. Such a request body with a non-JSON content type answers 415.
+### JSON (`serverJson`)
 
-**Errors.** `<Service>Errors.kt` declares `StatusPagesConfig.<svc>Errors(responder)`: typed `…Exception`s answer their
-status and error body; every other error the generated routes raise — any other `ApiException`,
-`BadRequestException` (missing or unparsable parameters, request bodies that fail to decode or fail a model check),
-`PayloadTooLargeException` and `ContentTransformationException` (an unsupported content type) — goes to `responder`
-as a `ServerError` (`status`, `detail`, `kind`, `cause`). The default responder answers an RFC 9457
-`application/problem+json` body — `{"type":"about:blank","title":"Bad Request","status":400,"detail":"name must not be blank"}`;
-with `error-body: none` it answers the status without a body.
+- **Shared config:** Requests, responses, multipart JSON parts, and SSE/JSONL payloads all share `serverJson` (`ServerSupport.kt`, `internal` with `visibility: internal`): Ktor's `DefaultJson` + `encodeDefaults = false` + `modelSerializersModule`.
+- **Defaults & unknown keys:** Unset optional properties (and optionals equal to their default) are omitted; required properties with defaults use `@EncodeDefault(ALWAYS)`. Toggle with `features.encode-defaults: true` or `features.ignore-unknown-keys: true` (default rejects unknown keys with `400`).
+- **Custom `ContentNegotiation`:** With `features.module: false`, install `json(serverJson)` to keep identical wire behavior.
+- **Explicit wire serializers:** Top-level bodies and `List`/`Map` bodies carrying `@encode(string)` `int64`/`uint64` bypass generic `call.receive<T>()` via `receiveJson`/`respondJson` (non-JSON content types answer `415`).
 
-`detail` is safe to send: the message of a missing or unparsable parameter, a multipart check or a failed model check
-(`ModelCheckException`); `Malformed request body` plus the fields missing and the JSON path when known for a body that
-does not decode (`Malformed request body: missing 'name'`), a value its serializer rejects (`"abc"` for a `decimal`)
-included; `Content type … is not supported` for a 415. kotlinx's own messages
-name model classes and echo the request body, so don't build messages from `cause.message`. `kind` is one of
-`MissingParameter`, `InvalidParameter`, `MalformedBody`, `FailedCheck`, `PayloadTooLarge`, `UnsupportedMediaType`,
-`ApiException`. Kinds and `ServerError` fields may be added in later releases: keep an `else` branch in a `when` over
-`kind`.
+### Errors (`<Service>Errors.kt`)
+
+`StatusPagesConfig.<svc>Errors(responder)` routes typed `…Exception`s to their declared status/body and forwards every framework error (`ApiException`, `BadRequestException`, `PayloadTooLargeException`, `ContentTransformationException`) to `responder` as `ServerError(status, detail, kind, cause)`:
+
+- **Default responder:** Returns RFC 9457 `application/problem+json` (or status-only with `error-body: none`).
+- **Safe `detail` messages:** Exposes only safe validation/parameter/missing-field details (never kotlinx internals or raw request payloads).
+- **Error `kind` values:** `MissingParameter`, `InvalidParameter`, `MalformedBody`, `FailedCheck`, `PayloadTooLarge`, `UnsupportedMediaType`, `ApiException` *(keep an `else` branch for future kinds)*.
 
 To answer in your own error model:
 

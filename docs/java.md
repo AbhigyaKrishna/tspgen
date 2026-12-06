@@ -1,12 +1,29 @@
-# Java
+[← Documentation](README.md) · [Options](options.md#abhigyakrishnatspgen-java) · [Compatibility](compatibility.md) · [Decorators](decorators.md)
 
-The Java emitter generates typed models, enums, unions, tuples, XML codecs and the shared HTTP runtime (`<package>.runtime`)
-that every Java target shares. Targets add a JDK `java.net.http.HttpClient` client, an [OkHttp](https://square.github.io/okhttp/)
-client, a [Spring Web MVC](https://spring.io/projects/spring-framework) server and a
-[Jakarta REST (JAX-RS 3.1)](https://jakarta.ee/specifications/restful-ws/) server.
+# Java (JDK `HttpClient`, OkHttp, Spring & JAX-RS)
 
-Both the **target Java language level** (`java-version: "11" | "17" | "21"`, default `"17"`) and the **JSON serializer**
-(`serializer: "jackson" | "gson"`, default `"jackson"`) are configurable emitter options.
+The Java emitter generates typed models, enums, unions, tuples, zero-dependency XML codecs, and the shared HTTP runtime (`<package>.runtime`). Targets add a JDK `java.net.http.HttpClient` client, an [OkHttp](https://square.github.io/okhttp/) client, a [Spring Web MVC](https://spring.io/projects/spring-framework) server, and a [Jakarta REST (JAX-RS 3.1)](https://jakarta.ee/specifications/restful-ws/) server.
+
+Both the **target Java language level** (`java-version: "11" | "17" | "21"`, default `"17"`) and the **JSON serializer** (`serializer: "jackson" | "gson"`, default `"jackson"`) are configurable emitter options.
+
+```mermaid
+flowchart LR
+  SPEC["main.tsp"] --> EM["tspgen-java (Java 11 / 17 / 21 · Jackson 2 / Gson)"]
+  EM --> MOD["Models + runtime (JVal · ModelCodec · XmlCodec)"]
+  MOD --> C1["java-httpclient (JDK HttpClient)"]
+  MOD --> C2["java-okhttp-client (OkHttp)"]
+  MOD --> S1["java-spring-server (Spring Web MVC + WS)"]
+  MOD --> S2["java-jaxrs-server (Jakarta REST 3.1)"]
+```
+
+**Jump to:**
+[Java versions](#java-versions-java-version) ·
+[Serializers](#serializers-serializer) ·
+[Models](#models) ·
+[HTTP clients](#http-clients-java-httpclient-and-java-okhttp-client) ·
+[Servers](#servers-java-spring-server-and-java-jaxrs-server) ·
+[XML, versioning & package files](#xml-versioning-and-package-files) ·
+[Diagnostics](#diagnostics)
 
 ```yaml
 emit:
@@ -148,11 +165,13 @@ RFC 6570 routes, `@sharedRoute` Content-Type/Accept negotiation (415/406), `@use
 
 ## Diagnostics
 
-- `unsupported-operation` (warning): operation skipped (file/`unknown` parameters, streamed error responses, unsupported XML shapes).
-- `unsupported-server-route` (warning): route skipped by a server (fragment routes, unresolvable `@sharedRoute` clash, WebSockets on JAX-RS).
-- `unsupported-paging` (warning): `@list` operation keeps its plain method without paging helpers.
-- `unsupported-mock` (warning): mock operation answers 501 when no schema-valid sample exists.
-- `unsupported-encoding` (warning): unrecognized wire encoding falls back to the default wire representation.
-- `duplicate-name`, `duplicate-version`, `invalid-package`, `unsupported-type` (errors).
+| Diagnostic | Level | Trigger |
+|---|---|---|
+| `unsupported-operation` | Warning | Operation skipped (file/`unknown` parameters, streamed error responses, unsupported XML shapes) |
+| `unsupported-server-route` | Warning | Route skipped by a server (fragment routes, unresolvable `@sharedRoute` clash, WebSockets on JAX-RS) |
+| `unsupported-paging` | Warning | `@list` operation keeps its plain method without paging helpers |
+| `unsupported-mock` | Warning | Mock operation answers `501` when no schema-valid sample exists |
+| `unsupported-encoding` | Warning | Unrecognized wire encoding falls back to the default wire representation |
+| `duplicate-name`, `duplicate-version`, `invalid-package`, `unsupported-type` | Error | Invalid identifier/package/type configuration; generation fails |
 
 See the [compatibility matrix](compatibility.md) for the full feature comparison.

@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 284" width="880" height="284" role="img" aria-label="tspgen key highlights bento grid">
+  <defs>
+    <linearGradient id="h-card-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#161b22"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Row 1, Col 1: Direct TypeSpec AST -->
+  <g transform="translate(0, 0)">
+    <rect x="1" y="1" width="282" height="132" rx="12" fill="url(#h-card-dark)" stroke="#30363d" stroke-width="1.2"/>
+    <rect x="16" y="16" width="32" height="32" rx="8" fill="#0c2a4d" stroke="#38bdf8" stroke-width="1"/>
+    <path d="M25 27 L32 23 L39 27 L39 37 L32 41 L25 37 Z" fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-linejoin="round"/>
+    <text x="58" y="30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#f8fafc">Direct TypeSpec AST</text>
+    <text x="58" y="46" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#38bdf8">ZERO OPENAPI HOP</text>
+    <text x="16" y="74" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#cbd5e1">Generics, unions, tuples, @encode,</text>
+    <text x="16" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#cbd5e1">@versioned, @list, and @meta</text>
+    <text x="16" y="110" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#94a3b8">survive compilation untouched.</text>
+  </g>
+
+  <!-- Row 1, Col 2: Full-Stack 5 x 14 -->
+  <g transform="translate(298, 0)">
+    <rect x="1" y="1" width="282" height="132" rx="12" fill="url(#h-card-dark)" stroke="#30363d" stroke-width="1.2"/>
+    <rect x="16" y="16" width="32" height="32" rx="8" fill="#1e1b4b" stroke="#a78bfa" stroke-width="1"/>
+    <rect x="22" y="23" width="20" height="5" rx="1.5" fill="#a78bfa"/>
+    <rect x="22" y="30" width="20" height="5" rx="1.5" fill="#818cf8"/>
+    <rect x="22" y="37" width="14" height="5" rx="1.5" fill="#c084fc"/>
+    <text x="58" y="30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#f8fafc">Full-Stack 5 × 14</text>
+    <text x="58" y="46" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#a78bfa">CLIENTS + SERVERS</text>
+    <text x="16" y="74" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#cbd5e1">Models, typed SDKs, and server stubs</text>
+    <text x="16" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#cbd5e1">for Kotlin, TypeScript, Go, Python,</text>
+    <text x="16" y="110" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#94a3b8">and Java — all in lockstep.</text>
+  </g>
+
+  <!-- Row 1, Col 3: Wire-Exact Fidelity -->
+  <g transform="translate(596, 0)">
+    <rect x="1" y="1" width="282" height="132" rx="12" fill="url(#h-card-dark)" stroke="#30363d" stroke-width="1.2"/>
+    <rect x="16" y="16" width="32" height="32" rx="8" fill="#083344" stroke="#22d3ee" stroke-width="1"/>
+    <path d="M24 32 L30 38 L41 26" fill="none" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="58" y="30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#f8fafc">Wire-Exact Fidelity</text>
+    <text x="58" y="46" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#22d3ee">JSON · XML · RFC 6570</text>
+    <text x="16" y="74" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#cbd5e1">Exact decimal / int64 / uint64 codecs,</text>
+    <text x="16" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#cbd5e1">absent-vs-null presence, Zod 4, Effect,</text>
+    <text x="16" y="110" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#94a3b8">Pydantic v2, and @sharedRoute.</text>
+  </g>
+
+  <!-- Row 2, Col 1: Real-Time & Binary -->
+  <g transform="translate(0, 150)">
+    <rect x="1" y="1" width="282" height="132" rx="12" fill="url(#h-card-dark)" stroke="#30363d" stroke-width="1.2"/>
+    <rect x="16" y="16" width="32" height="32" rx="8" fill="#292513" stroke="#facc15" stroke-width="1"/>
+    <path d="M23 36 Q28 24 32 32 T41 28" fill="none" stroke="#facc15" stroke-width="2" stroke-linecap="round"/>
+    <text x="58" y="30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#f8fafc">Real-Time &amp; Binary</text>
+    <text x="58" y="46" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#facc15">SSE · JSONL · WS · FILES</text>
+    <text x="16" y="74" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#cbd5e1">Typed SSE with Last-Event-ID resume,</text>
+    <text x="16" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#cbd5e1">JSON Lines, raw HttpStream, WebSockets,</text>
+    <text x="16" y="110" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#94a3b8">and streaming multipart uploads.</text>
+  </g>
+
+  <!-- Row 2, Col 2: Production Batteries -->
+  <g transform="translate(298, 150)">
+    <rect x="1" y="1" width="282" height="132" rx="12" fill="url(#h-card-dark)" stroke="#30363d" stroke-width="1.2"/>
+    <rect x="16" y="16" width="32" height="32" rx="8" fill="#3b1d12" stroke="#fb923c" stroke-width="1"/>
+    <path d="M32 22 L39 26 L39 34 C39 38 35.5 40.5 32 42 C28.5 40.5 25 38 25 34 L25 26 Z" fill="none" stroke="#fb923c" stroke-width="1.7" stroke-linejoin="round"/>
+    <text x="58" y="30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#f8fafc">Production Batteries</text>
+    <text x="58" y="46" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#fb923c">AUTH · PAGING · OTEL</text>
+    <text x="16" y="74" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#cbd5e1">Compound @useAuth + 401 refresh,</text>
+    <text x="16" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#cbd5e1">side-by-side version: all, retries, mocks,</text>
+    <text x="16" y="110" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#94a3b8">Swagger UI (SRI), and publishable manifests.</text>
+  </g>
+
+  <!-- Row 2, Col 3: Verified & Extensible -->
+  <g transform="translate(596, 150)">
+    <rect x="1" y="1" width="282" height="132" rx="12" fill="url(#h-card-dark)" stroke="#30363d" stroke-width="1.2"/>
+    <rect x="16" y="16" width="32" height="32" rx="8" fill="#052e16" stroke="#4ade80" stroke-width="1"/>
+    <circle cx="32" cy="32" r="7" fill="none" stroke="#4ade80" stroke-width="1.7"/>
+    <circle cx="32" cy="32" r="2.2" fill="#4ade80"/>
+    <text x="58" y="30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#f8fafc">Verified &amp; Extensible</text>
+    <text x="58" y="46" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#4ade80">66 SPECS · 22 E2E · 208 TESTS</text>
+    <text x="16" y="74" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#cbd5e1">Real HTTP round-trip E2E suites,</text>
+    <text x="16" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#cbd5e1">manifest-safe cleanup, Eta overrides,</text>
+    <text x="16" y="110" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#94a3b8">and zero-build TypeScript plugins.</text>
+  </g>
+</svg>

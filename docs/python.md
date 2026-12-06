@@ -1,10 +1,30 @@
-# Python
+[← Documentation](README.md) · [Options](options.md#abhigyakrishnatspgen-python) · [Compatibility](compatibility.md)
 
-The Python emitter generates a [Pydantic v2](https://docs.pydantic.dev/) models package plus the HTTP operation tables
-every Python target shares. Targets add an [httpx](https://www.python-httpx.org/) client (sync and async), a
-[FastAPI](https://fastapi.tiangolo.com/) server and a [Django](https://www.djangoproject.com/) server. Generated code
-needs Python 3.10+ and `pydantic>=2.11`; each target adds its library (`httpx`, `fastapi`, `django`, and `websockets`
-for client WebSockets).
+# Python (`httpx`, FastAPI & Django)
+
+The Python emitter generates a [Pydantic v2](https://docs.pydantic.dev/) models package plus shared HTTP operation tables. Targets add a sync & async [`httpx`](https://www.python-httpx.org/) client, a [FastAPI](https://fastapi.tiangolo.com/) server, and a [Django](https://www.djangoproject.com/) server. Generated code targets Python 3.10+ and `pydantic>=2.11` (plus `httpx`, `fastapi`, `django`, and `websockets` for client WebSockets).
+
+```mermaid
+flowchart LR
+  SPEC["main.tsp"] --> EM["tspgen-python (Pydantic v2 + operations.py)"]
+  EM --> C["python-httpx-client (Sync & Async)"]
+  EM --> S1["python-fastapi-server (FastAPI + WS)"]
+  EM --> S2["python-django-server (Django URLs)"]
+```
+
+**Jump to:**
+[Models](#models) ·
+[HTTP operations](#http-operations) ·
+[httpx client](#httpx-client) ·
+[FastAPI server](#fastapi-server) ·
+[Django server](#django-server) ·
+[Mocks](#mocks) ·
+[Swagger UI](#swagger-ui) ·
+[Every version at once](#every-version-at-once) ·
+[Package files](#package-files) ·
+[Optional libraries](#optional-libraries) ·
+[Authentication](#authentication) ·
+[Diagnostics](#diagnostics)
 
 ```yaml
 emit:
@@ -250,14 +270,10 @@ app = create_app(pets=Pets(), authenticator=MyAuthenticator())
 # or: app.include_router(create_router(pets=Pets()))
 ```
 
-`service.py` declares one abstract class per operation group (`<Group>Service`); every method takes the
-`RequestContext` and keyword arguments. Return the success value for the operation's first success status, a `Reply`,
-or an iterable (async on FastAPI) for streamed responses; raise `ApiError` for error responses. Methods may be sync or
-async. `create_router` registers only the groups it is given, most specific path first. Generated code reads
-parameters and bodies; failures answer 400 with `{"detail": [...]}`. FastAPI's OpenAPI document lists parameters and
-JSON responses with a fixed status, but no request bodies. GET routes also answer HEAD, unless the API declares that
-HEAD operation. Bodies over `max-body-size` (1 MiB) answer 413. WebSocket methods receive the `fastapi.WebSocket` after
-parameters and auth were checked (failures close it with 1008). Streamed request bodies arrive as async iterators.
+- **Abstract services (`service.py`):** One `<Group>Service` per operation group; methods take `RequestContext` + keyword arguments and may be sync or async.
+- **Return & error contract:** Return the success value (or `Reply`, or an async/sync iterable for streams); raise `ApiError` for error responses.
+- **Routing & validation:** `create_router` mounts only supplied groups (most specific path first). Decoding/validation failures return `400` (`{"detail": [...]}`); bodies exceeding `max-body-size` (default 1 MiB) return `413`. `GET` routes answer `HEAD` unless an explicit `HEAD` operation exists.
+- **Streaming & WebSockets:** Streamed request bodies arrive as async iterators. WebSocket methods receive `fastapi.WebSocket` after parameters and auth pass (failures close with `1008`). *(FastAPI's auto-OpenAPI lists parameters and fixed-status JSON responses, not request bodies.)*
 
 ## Django server
 
@@ -399,14 +415,13 @@ containing the separator (`,` in `{ids}`) is split.
 
 ## Diagnostics
 
-- `unsupported-operation` (warning): an operation no Python target can represent (file or `unknown` parameters, streamed
-  error responses, [XML](#xml) limits); it is skipped.
-- `unsupported-server-route` (warning): a route one server cannot serve; the other targets keep it.
-- `unsupported-paging` (warning): an `@list` operation with several success responses, items outside the response body, or
-  paging parameters in the request body; it keeps its plain method.
-- `unsupported-mock` (warning): a mock without a sample value; it answers 501.
-- `duplicate-version` (error): two versions with one Python name under `version: all`. The second version is
-  not written; earlier ones may already be.
-- `duplicate-name`, `invalid-package`, `unsupported-type` (errors).
+| Diagnostic | Level | Trigger |
+|---|---|---|
+| `unsupported-operation` | Warning | Operation skipped (file/`unknown` params, streamed errors, XML limits) |
+| `unsupported-server-route` | Warning | Route skipped by one server (e.g. WebSockets on Django); other targets keep it |
+| `unsupported-paging` | Warning | `@list` operation with multiple successes, non-body items, or body paging params keeps plain method |
+| `unsupported-mock` | Warning | Mock without a sample value answers `501` |
+| `duplicate-version` | Error | Two versions normalize to the same Python package name under `version: all` |
+| `duplicate-name`, `invalid-package`, `unsupported-type` | Error | Invalid identifier/package/type configuration |
 
 See the [compatibility matrix](compatibility.md) for the full feature list.

@@ -1,10 +1,19 @@
-# Implementation compatibility matrix
+[← Documentation](README.md) · [Options](options.md) · [Changelog](../CHANGELOG.md)
+
+# Implementation Compatibility Matrix
 
 This matrix describes **tspgen 0.6.1**, audited against implementation and tests on 2026-12-06.
-It covers the shipped Kotlin, TypeScript, Go, Python and Java emitters, rather than the capabilities of the
-TypeSpec compiler or other emitters. The repository pins
+It covers the shipped **Kotlin, TypeScript, Go, Python, and Java** emitters rather than the capabilities of the
+TypeSpec compiler or third-party emitters. The repository pins
 `@typespec/compiler` and `@typespec/http` **1.16.0**, and versioning/events/streams/SSE
-libraries **0.86.0**; see the [core package](../packages/core/package.json).
+libraries **0.86.0**; see [`packages/core/package.json`](../packages/core/package.json).
+
+**Jump to:**
+[Languages & targets](#languages-and-generated-targets) ·
+[Models & language features](#models-and-typespec-language-features) ·
+[Scalars, serialization & validation](#scalars-serialization-and-validation) ·
+[HTTP operations & transports](#http-operations-and-transports) ·
+[Metadata, versioning & extensions](#shared-metadata-versioning-and-extension-points)
 
 TypeSpec terminology follows the official [language reference](https://typespec.io/docs/language-basics/overview/),
 [models](https://typespec.io/docs/language-basics/models/) and

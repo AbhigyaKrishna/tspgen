@@ -1,4 +1,37 @@
-# TypeScript / Next.js
+[← Documentation](README.md) · [Options](options.md#abhigyakrishnatspgen-typescript) · [Compatibility](compatibility.md) · [Decorators](decorators.md)
+
+# TypeScript, Next.js & Express
+
+The TypeScript emitter generates clean interfaces and literal-union enums with optional **Zod 4** and **Effect 4** validation codecs. Targets add a **Next.js `fetch` SDK** (grouped or flat, with TanStack Query hooks, Server Actions, and Effect companion clients) and an **Express 5 server** (routers, auth verifiers, uploads, streams, SSE, and `ws` WebSockets).
+
+```mermaid
+flowchart LR
+  SPEC["main.tsp"] --> EM["tspgen-typescript (Types · Zod 4 · Effect 4)"]
+  EM --> NX["ts-nextjs-client (Grouped or Flat · TanStack Query · Server Actions · Effect)"]
+  EM --> EX["ts-express-server (Express 5 Routers · Auth · SSE · ws WebSockets)"]
+```
+
+**Jump to:**
+[Configuration](#configuration) ·
+[Dates](#dates) ·
+[XML bodies](#xml-bodies) ·
+[Optional client features](#optional-client-features) ·
+[Server URLs](#server-urls) ·
+[Package files](#package-files) ·
+[Every version](#every-version-version-all) ·
+[Exact large numbers](#exact-large-numbers-big-numbers) ·
+[Optional libraries](#optional-libraries) ·
+[Express server](#express-server)
+
+```bash
+npm install -D @abhigyakrishna/tspgen-typescript \
+  @abhigyakrishna/tspgen-ts-nextjs-client \
+  @abhigyakrishna/tspgen-ts-express-server
+npm install zod @tanstack/react-query react   # for Zod schemas + React Query hooks
+npm install express ws                        # for Express 5 server (ws only for WebSockets)
+```
+
+## Configuration
 
 ```yaml
 emit:
@@ -175,31 +208,34 @@ first element of every generated key (`["api", "PetStore", "pets", "get", params
 `invalidateQueries({ queryKey: ["api"] })` covers every generated query and two generated clients sharing a
 `QueryClient` don't collide.
 
-The fetch client throws `HttpError` subclasses (`NotFoundError` has a typed `.error`). An
-`application/problem+json` response (the Ktor server's own 4xx/5xx) is never decoded as a declared error model: it
-throws a plain `HttpError` whose `body` is the problem and whose message is its `detail` (else `title`). With zod on,
-responses are validated (`validate: false` in `ClientConfig` turns it off) and Server Action input is
-checked first (`{ ok: false, status: 400, error: { issues } }`; not affected by `validate: false`). Direct
-`<Group>Client` calls don't check their params. Property names match the JSON wire names; dates are ISO
-strings unless encoded otherwise (`Date`s decoded by zod codecs with `date-type: date`; see [Dates](#dates)).
+### Grouped vs. Flat Client Styles
 
-**Constraints in zod.** With `features.zod`, TypeSpec constraint decorators on model properties and operation
-parameters become refinements on the generated schemas: `@minLength`/`@maxLength` → `.min(n)`/`.max(n)` on
-strings, `@pattern` → `.regex(new RegExp("…", "u"))`, `@minItems`/`@maxItems` → `.min`/`.max` on arrays,
-`@minValue`/`@maxValue` → `.gte`/`.lte` on numbers, and `notBlank: true` in meta scope `*` or `typescript` →
-`.regex(/\S/, "must not be blank")`. Constraints that don't fit the property's type are ignored, and a
-property with a `@TS.type` override gets none. Optional properties use zod's `.exactOptional()` instead of
-`.optional()`, so schemas type-check under `exactOptionalPropertyTypes`; when parsing responses or models,
-an optional key present with value `undefined` (e.g. `{ note: undefined }`) fails — omit the key instead.
-Request checks (Server Action input, flat `features.validate` bodies) drop `undefined`-valued keys first, as JSON
-does when sending. Not applied: numeric bounds (`@minValue`/`@maxValue`) on `decimal`/`decimal128` (zod
-strings, so string constraints such as `@pattern` do apply), `@minValueExclusive`/`@maxValueExclusive`, and
-scalar-level constraints on array items (`Slug[]`); `notBlank` applies to model properties only. `@pattern`
-is compiled with the `u` flag when valid there (else without flags), and a pattern JavaScript can't parse is
-skipped with an `invalid-pattern` warning.
+| Aspect | `client-style: grouped` *(default)* | `client-style: flat` |
+|---|---|---|
+| **Entrypoint** | `create<Service>Client(config)` (`api.pets.get({ id })`) | `new <Service>Client(options)` (`api.getPet(id)`) |
+| **Layout** | `client/core.ts`, `client/<group>.ts`, `react-query/`, `actions/` | Single `client.ts` + optional `queries.ts` / `hooks.ts` |
+| **Errors** | Typed `HttpError` subclasses (`NotFoundError.error`) | Single `<error-class>` (`status`, `body`, `problem`, `isNotFound`, …) |
+| **Zod validation** | Validates responses (`validate: false` disables) + Server Action inputs | Validates outgoing body, query & constrained path params (`features.validate`) |
+| **Server Actions** | Supported (`features.server-actions`) | Not supported (warns `unsupported-feature`) |
+| **TanStack Query & Effect** | Supported (`features.react-query`, `features.effect`) | Supported (`features.react-query`, `features.effect`) |
 
-**Flat client** (`client-style: flat`) — one class per service, for projects that want a thin typed `fetch`
-wrapper instead of the grouped client/hooks/actions tree:
+### Constraints in Zod (`features.zod`)
+
+| TypeSpec Decorator / Rule | Generated Zod 4 Check |
+|---|---|
+| `@minLength` / `@maxLength` | `.min(n)` / `.max(n)` on strings |
+| `@pattern` | `.regex(new RegExp("…", "u"))` *(warns `invalid-pattern` if invalid JS regex)* |
+| `@minItems` / `@maxItems` | `.min(n)` / `.max(n)` on arrays |
+| `@minValue` / `@maxValue` | `.gte(n)` / `.lte(n)` on numbers |
+| `@meta("*" \| "typescript", #{ notBlank: true })` | `.regex(/\S/, "must not be blank")` *(model properties only)* |
+| Optional properties (`?`) | `.exactOptional()` *(strictly compatible with `exactOptionalPropertyTypes`; request checks strip `undefined` keys first)* |
+
+> [!NOTE]
+> `application/problem+json` responses never decode into a declared error model—grouped clients throw plain `HttpError` (message = `detail` or `title`), and flat clients populate `err.problem` while leaving `err.body` `undefined`.
+
+### Flat Client (`client-style: flat`)
+
+A single class per service for projects wanting a thin typed `fetch` wrapper instead of the grouped tree:
 
 ```
 types.ts / models/…   models (per layout)
@@ -212,37 +248,15 @@ hooks.ts              features.react-query only — "use client": <Service>Clien
 ```
 
 ```ts
-const api = new ShopClient({ baseUrl: "/api", headers: async () => ({ authorization: await token() }) });   // or a plain object
-const page = await api.listNodes({ kind: "DATABASE", limit: 10 });   // path params, then body, then a query object
+const api = new ShopClient({ baseUrl: "/api", headers: async () => ({ authorization: await token() }) });
+const page = await api.listNodes({ kind: "DATABASE", limit: 10 });           // path params, body, query object
 try { await api.readNode(id); } catch (e) { if (e instanceof ShopError && e.isNotFound) … }
-await api.readNode(id, { signal: controller.signal, cache: "no-store" });   // optional trailing RequestOptions
+await api.readNode(id, { signal: controller.signal, cache: "no-store" });    // optional trailing RequestOptions
 ```
 
-Methods are named after operations (names must be unique across the service) and take path parameters
-positionally, then the body, then a query object (named `query`, or `queryParams`/`params` if that name is
-already taken), then an optional `init?: RequestOptions` passed to `fetch` (see Request options; `@meta` `next`
-defaults apply as in the grouped client), named `init`, or `requestInit`/`options`/`init2`… if a parameter
-already uses the name; array query values are comma-joined into one value unless the param has `explode: true`, in
-which case the key repeats. A path parameter or body named like a reserved word (`class`, `default`, …) is
-renamed inside the method (`classValue`); parameters are positional, so callers are unaffected. Void operations don't read the response body; others decode an empty body as
-`undefined`. `<error-class>` exposes `status`, `body` (the `error-model`, decoded only when the JSON error body
-has all of that model's required fields, else `undefined`; without `error-model` it's the raw decoded body),
-the model's other identifier-named fields (nullable types kept as-is), `problem` (an `application/problem+json`
-body, which is never the `error-model`: `body` stays `undefined` and the message is the problem's `detail`, else
-`title`), and
-`isUnauthorized`/`isForbidden`/`isNotFound`/`isConflict` (`features.error-getters: false` leaves the getters out; the grouped style has typed error classes instead).
-
-The flat client does not validate responses. With `features.validate` (on by default; effective only with `features.zod` on the
-`@abhigyakrishna/tspgen-typescript` options), each method checks its body (skipped when an optional body is
-`undefined`; `undefined`-valued keys are ignored), its query object, and any path parameters that carry
-constraints against the generated zod schemas before calling `fetch`; on failure the returned promise
-rejects with zod's `ZodError` — not `<error-class>` — and the original value is still sent, not zod's
-parsed copy. A path parameter or body named `z` is renamed inside the method so it does not shadow the zod
-import (parameters are positional, so callers are unaffected), and a generated type named `z` is reported as
-a name clash. The grouped client style validates responses and Server Action input (not direct
-`<Group>Client` calls) on its own; setting `features.validate: true` there has no effect and warns (`unsupported-feature`).
-The flat client also ignores `errors: typed` for its own error handling: `<error-class>` is always the flat client's single thrown error type, so the
-`api/` `<Body>Error` classes are still generated but go unused; set `errors: thrown` to skip generating them.
+- **Method signatures:** Named after operations (must be unique across the service, or set `features.qualified-names: true`). Arguments order: positional path params → body → query object (`query` / `queryParams` / `params`) → optional trailing `init?: RequestOptions`. Reserved names (`class`, `default`, `z`) are safely renamed internally without affecting positional callers.
+- **Error class (`<error-class>`):** Exposes `status`, `body` (decoded `error-model` when all required fields match, or raw body), model fields, `problem` (RFC 9457), and convenience getters (`isUnauthorized`, `isForbidden`, `isNotFound`, `isConflict`; toggle with `features.error-getters`). Set `errors: thrown` on the TS emitter if you don't need the unused `api/` error classes.
+- **Request validation (`features.validate`, default `true` with `features.zod`):** Checks body, query object, and constrained path params before `fetch`, rejecting with `ZodError` on failure (sending the original input value when valid).
 
 **Flat client + TanStack Query** (`features.react-query`, on by default):
 

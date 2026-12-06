@@ -1,42 +1,77 @@
-# Customizing output
+[← Documentation](README.md) · [Architecture](architecture.md) · [Extending](extending.md)
 
-**Template overrides.** Every file is rendered from [Eta](https://eta.js.org) templates addressed by
-logical name. A file in `template-dir` with the same relative path wins over plugin, target and
-language templates, so you can override one partial without forking:
+# Customizing Output
+
+Tailor generated code at any level—without forking any package:
+
+```mermaid
+flowchart LR
+  subgraph TPL["Eta Template Precedence (highest wins)"]
+    T1["1. template-dir"] --> T2["2. plugins"] --> T3["3. target"] --> T4["4. language"]
+  end
+
+  subgraph PLG["Plugin Pipeline Hooks"]
+    P1["setup(ctx)"] --> P2["transformIR(ir)"] --> P3["files(files)"]
+  end
+```
+
+---
+
+## Template Overrides (`template-dir`)
+
+Every generated file is rendered from [Eta](https://eta.js.org) templates addressed by logical name. Place a `.eta` file at the matching relative path inside your `template-dir`, and it takes precedence over plugin, target, and language templates:
+
+### Kotlin & Ktor Templates
 
 | Template | Renders |
 |---|---|
-| `kotlin/file` | file skeleton (header, package, imports, body) |
-| `kotlin/common/header` | the "generated" header comment |
-| `kotlin/model/{data-class,sealed-interface,enum,typealias,value-class}` | model declarations (`value-class`: `scalar-style: value-class` scalars) |
-| `kotlin/model/{events,sse-message,http-file,api-version}` | event unions, `SseMessage`, `HttpFile`, the `API_VERSION` constant |
-| `kotlin/model/model-serializers` | `ModelSerializers.kt`: generated serializers (java.time, `BigDecimal`, …) and `modelSerializersModule` (0.1.x: `kotlin/model/java-time-serializers`) |
-| `kotlin/api/{result,exception,api-exception}` | shared result/error types |
-| `ktor-server/{service,module,support,part-class}` | server interface, module, runtime helpers (`serverJson`, parameters, uploads, events), streaming multipart part classes |
-| `ktor-server/errors` | `<Service>Errors.kt`: `StatusPagesConfig.<svc>Errors()` (0.1.x rendered it in `ktor-server/module`) |
-| `ktor-server/routes/{dsl,dsl-nodes,dsl-route,resources,resources-route,respond}` | routing styles and the response partial |
-| `ktor-client/{client,response,api-client,support}` | client classes |
-| `ts/file`, `ts/common/header`, `ts/barrel`, `ts/types` | TypeScript file skeleton, header, barrels, single-file layout |
-| `ts/model/{interface,alias,enum}`, `ts/api/{errors,results}`, `ts/api-version` | TypeScript models and shared api types |
-| `ts/codecs` | `dateTimeCodec` and friends (`date-type: date`) |
-| `ts-nextjs/{core,group,index}` | fetch runtime and clients (grouped style) |
-| `ts-nextjs/{auth,sse-runtime,without-undefined}` | partials shared by both styles: `@useAuth` credentials, event-stream decoding, `undefined`-key stripping |
-| `ts-nextjs/{queries,hooks}` | TanStack Query (grouped style) |
-| `ts-nextjs/{actions,action-result,server-client}` | Server Actions |
-| `ts-nextjs/flat-client`, `ts-nextjs/{flat-queries,flat-hooks}` | flat style: `client.ts`, and its TanStack Query `queries.ts` / `hooks.ts` |
-| `ts-express/{runtime,service,docs,mocks,main,websocket,index}` | Express server runtime, routers, Swagger docs, mocks, WebSocket helper, barrel |
-| `ts-express/runtime/{parameters,bodies,shared-routes,auth,responses,errors}` | Express runtime partials included by `ts-express/runtime` |
-| `python/{api,models,operations,runtime,xml}` | Python shared HTTP runtime, models, operations, codecs, XML helpers |
-| `python/api/{values,codecs,multipart,streams,operations,server}` | Python HTTP runtime partials included by `python/api` |
+| `kotlin/file`, `kotlin/common/header` | File skeleton (header, package, imports, body) and header banner |
+| `kotlin/model/{data-class,sealed-interface,enum,typealias,value-class}` | Model declarations (`value-class` for `scalar-style: value-class`) |
+| `kotlin/model/{events,sse-message,http-file,api-version}` | Event unions, `SseMessage`, `HttpFile`, `API_VERSION` constant |
+| `kotlin/model/model-serializers` | `ModelSerializers.kt` (`java.time`, `BigDecimal`, `modelSerializersModule`) |
+| `kotlin/api/{result,exception,api-exception}` | Shared result and exception types |
+| `ktor-server/{service,module,support,part-class,errors}` | Server interface, module, runtime helpers, streaming multipart parts, `StatusPages` errors |
+| `ktor-server/routes/{dsl,dsl-nodes,dsl-route,resources,resources-route,respond}` | Routing styles and response partials |
+| `ktor-client/{client,response,api-client,support}` | Ktor client classes and runtime helpers |
 
-Templates receive the file data as `it`, emitter options as `it.ctx.options`, resolved feature values as
-`it.features` (`{ [key]: boolean }` — the producing target's features layered over the language's, from
-`FileSpec.features`), the banner text as `it.ctx.headerText` (already resolved from `features.header` and
-`header-text`, `undefined` when the header is off — `common/header.eta` renders it with
-`<% if (it.ctx?.headerText) { %><%~ it.h.lineComment(it.ctx.headerText) %><% } %>`), and helpers as `it.h`
-(`it.h.kdoc`, `it.h.str`, `it.h.ktorServer.*`, `it.h.ktorClient.*`, plus plugin helpers).
+### TypeScript, Next.js & Express Templates
 
-**Plugins.** A plugin is a module whose default export is a `TspGenPlugin`:
+| Template | Renders |
+|---|---|
+| `ts/file`, `ts/common/header`, `ts/barrel`, `ts/types` | File skeleton, header, barrels, and single-file layout |
+| `ts/model/{interface,alias,enum}`, `ts/api/{errors,results}`, `ts/api-version`, `ts/codecs` | Models, shared API types, `API_VERSION`, date/number codecs |
+| `ts-nextjs/{core,group,index,auth,sse-runtime,without-undefined}` | Grouped fetch client and shared runtime partials |
+| `ts-nextjs/{queries,hooks,actions,action-result,server-client}` | TanStack Query helpers and Next.js Server Actions |
+| `ts-nextjs/{flat-client,flat-queries,flat-hooks}` | Flat client (`client.ts`) and its TanStack Query helpers |
+| `ts-express/{runtime,service,docs,mocks,main,websocket,index}` | Express 5 server runtime, routers, Swagger UI, mocks, WebSockets |
+| `ts-express/runtime/{parameters,bodies,shared-routes,auth,responses,errors}` | Split Express runtime partials included by `ts-express/runtime` |
+
+### Go, Python & Java Templates
+
+| Template | Renders |
+|---|---|
+| `go/{file,mod,dependent-mod,readme,runtime,runtime-body,source-body}`, `go/model/*`, `go/http/*`, `go/server/*` | Go models, module files, shared HTTP & server kits |
+| `nethttp-client/{operations,method,server-url,retry,runtime}` | Go `net/http` client |
+| `nethttp-server/{handler,runtime}`, `gin/{handler,runtime,mod}` | Go `net/http` and Gin servers |
+| `python/{api,models,operations,runtime,xml}` and `python/api/{values,codecs,multipart,streams,operations,server}` | Python Pydantic models, operation tables, and split HTTP runtime partials |
+| `java/{file,class,enum,open-enum,interface,union,tuple,form,api-version,build-gradle,settings-gradle,readme}` | Java models, Gradle build files, and README |
+| `java/runtime/*`, `java/client/*`, `java/server/*` | Shared Java codecs (`ModelJson`, `XmlCodec`), client base, and server dispatcher/mocks |
+| `java-httpclient/transport`, `java-okhttp-client/transport`, `java-spring/{controller,websocket}`, `java-jaxrs/{resource,application}` | Java transport and framework adapters |
+
+### Template Context Variables
+
+Inside any `.eta` template:
+- `it` — the file's data payload.
+- `it.ctx.options` — resolved emitter options.
+- `it.features` — `{ [key]: boolean }` (target features layered over language features).
+- `it.ctx.headerText` — resolved header banner text (or `undefined` when `features.header` is `false`).
+- `it.h` — language, target, and plugin helpers (e.g. `it.h.kdoc`, `it.h.str`, `it.h.meta(item)`).
+
+---
+
+## Writing Plugins (`plugins`)
+
+A plugin is an ES module whose default export satisfies `TspGenPlugin`:
 
 ```js
 // tspgen/audit.js
@@ -45,42 +80,48 @@ import { fileURLToPath } from "node:url";
 export default {
   name: "audit",
   languages: ["kotlin"],
-  // 1. mutate the language IR
+
+  // 1. Mutate the language IR
   transformIR(ir) {
-    for (const d of ir.declarations) if (d.kind === "data-class") d.annotations.push("@Audited");
+    for (const d of ir.declarations) {
+      if (d.kind === "data-class") d.annotations.push("@Audited");
+    }
   },
-  // 2. add/remove/modify planned files
+
+  // 2. Add, remove, or modify planned files
   files(files) {
     files.push({ path: "server/README.md", template: "audit/readme", data: {} });
   },
-  // 3. extra template layer and helpers (it.h.shout)
+
+  // 3. Register an extra template layer and helpers (available as it.h.shout)
   templates: fileURLToPath(new URL("./templates", import.meta.url)),
   helpers: { shout: (s) => s.toUpperCase() },
-  // 4. register extensions, e.g. a custom Ktor routing style
+
+  // 4. Register framework extensions (e.g. a custom Ktor routing style)
   setup(ctx) {
     ctx.registry.register("ktor-server.routing-style", "company", {
-      template: "company/routes",                 // your template, receives { unit, options }
+      template: "company/routes", // receives { unit, options, extras }
       imports: () => ["io.ktor.server.routing.Route"],
     });
   },
-  // 5. declare a feature of your own: set with features: { audited: true } in the language's features: block,
-  //    read in transformIR/files/templates as it.features.audited (a duplicate-feature error if the language or
-  //    another plugin already declares the key)
-  features: { audited: { default: false, description: "Add @Audited to every model." } },
+
+  // 5. Declare custom feature flags (toggled in the language's features: block)
+  features: {
+    audited: { default: false, description: "Add @Audited to every model." },
+  },
 };
 ```
 
-Use it with `routing-style: company`.
-The routes template also receives `extras` (`ServerOpExtras` per operation id); render `extras[op.id].auth[0]`, when
-present, as the route's `authenticate(...)` wrapper. A style that renders only the provider names in
-`extras[op.id].authenticate` gets a warning `auth-wrapper-not-rendered` for routes whose wrapper needs more (a
-`strategy`, `optional = true` or an `auth-providers` expression), as does overriding a built-in routes template
-that renders wrappers.
+Activate custom routing styles with `routing-style: company`.
 
-**TypeScript plugins.** Plugins (and custom targets) may be `.ts`, `.mts` or `.cts` files, loaded through Node's
-built-in type stripping (Node >= 22.18 or 23.6), so there is no build step. That limits them to erasable syntax: no
-`enum`, `namespace` or parameter properties, and relative imports spell out `.ts`; set `"erasableSyntaxOnly": true`
-in the plugin's tsconfig to have `tsc` enforce it. Import tspgen's types with `import type`, which is erased:
+> [!NOTE]
+> Custom Ktor routes templates receive `extras` (`ServerOpExtras` per operation id). Render `extras[op.id].auth[0]` when present as the route's `authenticate(...)` wrapper. Rendering only provider names from `extras[op.id].authenticate` triggers `auth-wrapper-not-rendered` when an operation uses a `strategy`, `optional = true`, or `auth-providers` expression.
+
+---
+
+## Zero-Build TypeScript Plugins
+
+Plugins and custom targets can be written directly in `.ts`, `.mts`, or `.cts` using Node's native type stripping (Node ≥ 22.18 / 23.6+)—no compilation step required. Keep syntax erasable (no `enum`, `namespace`, or parameter properties; include `.ts` on relative imports; set `"erasableSyntaxOnly": true` in `tsconfig.json`) and use `import type` for tspgen types:
 
 ```ts
 // tspgen/audit.ts
@@ -94,14 +135,16 @@ export default {
   transformIR(ir) {
     for (const op of ir.services.flatMap((s) => s.groups).flatMap((g) => g.operations)) {
       const server: KtorServerMeta = op.meta["kotlin:ktor-server"] ?? {};
-      op.meta = { ...op.meta, "kotlin:ktor-server": { ...server, wrap: [...(server.wrap ?? []), "audited()"] } };
+      op.meta = {
+        ...op.meta,
+        "kotlin:ktor-server": { ...server, wrap: [...(server.wrap ?? []), "audited()"] },
+      };
     }
   },
 } satisfies TspGenPlugin<KotlinIR>;
 ```
 
-`KtorServerMeta` types the `kotlin:ktor-server` metadata keys (`wrap`, `imports`, `context`, `authenticate`,
-`routeSet`, `annotations`).
+`KtorServerMeta` types the `kotlin:ktor-server` metadata keys (`wrap`, `imports`, `context`, `authenticate`, `routeSet`, `annotations`).
 
-Plugins that edit operation metadata in `transformIR` must replace scope objects
-rather than mutate them, because operations of one group can share them.
+> [!IMPORTANT]
+> When modifying `op.meta` inside `transformIR`, always **replace** scope objects immutably (as shown above) rather than mutating them in place, because operations in the same group may share inherited scope objects.

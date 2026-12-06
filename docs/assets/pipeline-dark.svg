@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="880" height="340" role="img" aria-label="tspgen compilation pipeline: TypeSpec to tspgen-core to Kotlin, TypeScript, Go, Python, and Java targets">
+  <defs>
+    <linearGradient id="p-bg-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0d1117"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="p-core-dark" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0284c7" stop-opacity="0.22"/>
+      <stop offset="50%" stop-color="#6366f1" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#a855f7" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="p-stroke-dark" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#c084fc"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="1" y="1" width="878" height="338" rx="14" fill="url(#p-bg-dark)" stroke="#30363d" stroke-width="1.5"/>
+
+  <!-- Top input node: main.tsp -->
+  <g transform="translate(270, 20)">
+    <rect x="0" y="0" width="340" height="44" rx="10" fill="#161b22" stroke="#38bdf8" stroke-width="1.5"/>
+    <text x="170" y="20" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700" fill="#f8fafc">main.tsp</text>
+    <text x="170" y="36" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#94a3b8">Direct TypeSpec 1.16 Compiler AST — No OpenAPI Hop</text>
+  </g>
+
+  <!-- Arrow down -->
+  <line x1="440" y1="64" x2="440" y2="86" stroke="#38bdf8" stroke-width="1.8"/>
+  <polygon points="435,84 445,84 440,92" fill="#38bdf8"/>
+
+  <!-- Middle core layer -->
+  <g transform="translate(70, 94)">
+    <rect x="0" y="0" width="740" height="54" rx="10" fill="url(#p-core-dark)" stroke="url(#p-stroke-dark)" stroke-width="1.5"/>
+    <text x="370" y="23" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700" fill="#f8fafc">@abhigyakrishna/tspgen-core</text>
+    <text x="370" y="42" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#cbd5e1">Language-Neutral ApiIR  ·  Layered Eta Templates  ·  TS Plugins  ·  .generated-manifest.json</text>
+  </g>
+
+  <!-- Fan-out connectors to 5 language columns (centers: 100, 270, 440, 610, 780) -->
+  <g fill="none" stroke="#475569" stroke-width="1.5">
+    <path d="M440 148 L440 166"/>
+    <path d="M100 166 L780 166"/>
+    <path d="M100 166 L100 184" stroke="#8b5cf6"/>
+    <path d="M270 166 L270 184" stroke="#3b82f6"/>
+    <path d="M440 166 L440 184" stroke="#06b6d4"/>
+    <path d="M610 166 L610 184" stroke="#eab308"/>
+    <path d="M780 166 L780 184" stroke="#f97316"/>
+  </g>
+  <polygon points="96,182 104,182 100,189" fill="#8b5cf6"/>
+  <polygon points="266,182 274,182 270,189" fill="#3b82f6"/>
+  <polygon points="436,182 444,182 440,189" fill="#06b6d4"/>
+  <polygon points="606,182 614,182 610,189" fill="#eab308"/>
+  <polygon points="776,182 784,182 780,189" fill="#f97316"/>
+
+  <!-- Column 1: Kotlin -->
+  <g transform="translate(22, 191)">
+    <rect x="0" y="0" width="156" height="128" rx="10" fill="#161b22" stroke="#7c3aed" stroke-width="1.2"/>
+    <rect x="0" y="0" width="156" height="30" rx="10" fill="#1e1b4b"/>
+    <rect x="0" y="20" width="156" height="10" fill="#1e1b4b"/>
+    <circle cx="16" cy="15" r="4" fill="#a78bfa"/>
+    <text x="27" y="19" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#ede9fe">Kotlin</text>
+    <text x="12" y="50" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#94a3b8">MODELS</text>
+    <text x="12" y="65" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#e2e8f0">kotlinx.serialization</text>
+    <text x="12" y="86" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#94a3b8">TARGETS</text>
+    <text x="12" y="101" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#c4b5fd">· Ktor HttpClient</text>
+    <text x="12" y="116" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#c4b5fd">· Ktor Server</text>
+  </g>
+
+  <!-- Column 2: TypeScript -->
+  <g transform="translate(192, 191)">
+    <rect x="0" y="0" width="156" height="128" rx="10" fill="#161b22" stroke="#3b82f6" stroke-width="1.2"/>
+    <rect x="0" y="0" width="156" height="30" rx="10" fill="#0c2a4d"/>
+    <rect x="0" y="20" width="156" height="10" fill="#0c2a4d"/>
+    <circle cx="16" cy="15" r="4" fill="#60a5fa"/>
+    <text x="27" y="19" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#dbeafe">TypeScript</text>
+    <text x="12" y="50" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#94a3b8">MODELS</text>
+    <text x="12" y="65" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#e2e8f0">Types · Zod · Effect</text>
+    <text x="12" y="86" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#94a3b8">TARGETS</text>
+    <text x="12" y="101" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#93c5fd">· Next.js / RQ / SA</text>
+    <text x="12" y="116" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#93c5fd">· Express 5 Server</text>
+  </g>
+
+  <!-- Column 3: Go -->
+  <g transform="translate(362, 191)">
+    <rect x="0" y="0" width="156" height="128" rx="10" fill="#161b22" stroke="#06b6d4" stroke-width="1.2"/>
+    <rect x="0" y="0" width="156" height="30" rx="10" fill="#083344"/>
+    <rect x="0" y="20" width="156" height="10" fill="#083344"/>
+    <circle cx="16" cy="15" r="4" fill="#22d3ee"/>
+    <text x="27" y="19" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#cffafe">Go</text>
+    <text x="12" y="50" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#94a3b8">MODELS</text>
+    <text x="12" y="65" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#e2e8f0">Go Modules · Codecs</text>
+    <text x="12" y="86" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#94a3b8">TARGETS</text>
+    <text x="12" y="101" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#67e8f9">· net/http C &amp; S</text>
+    <text x="12" y="116" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#67e8f9">· Gin Server</text>
+  </g>
+
+  <!-- Column 4: Python -->
+  <g transform="translate(532, 191)">
+    <rect x="0" y="0" width="156" height="128" rx="10" fill="#161b22" stroke="#eab308" stroke-width="1.2"/>
+    <rect x="0" y="0" width="156" height="30" rx="10" fill="#292513"/>
+    <rect x="0" y="20" width="156" height="10" fill="#292513"/>
+    <circle cx="16" cy="15" r="4" fill="#facc15"/>
+    <text x="27" y="19" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#fef9c3">Python</text>
+    <text x="12" y="50" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#94a3b8">MODELS</text>
+    <text x="12" y="65" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#e2e8f0">Pydantic v2</text>
+    <text x="12" y="86" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#94a3b8">TARGETS</text>
+    <text x="12" y="101" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#fde047">· httpx (sync/async)</text>
+    <text x="12" y="116" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#fde047">· FastAPI · Django</text>
+  </g>
+
+  <!-- Column 5: Java -->
+  <g transform="translate(702, 191)">
+    <rect x="0" y="0" width="156" height="128" rx="10" fill="#161b22" stroke="#f97316" stroke-width="1.2"/>
+    <rect x="0" y="0" width="156" height="30" rx="10" fill="#3b1d12"/>
+    <rect x="0" y="20" width="156" height="10" fill="#3b1d12"/>
+    <circle cx="16" cy="15" r="4" fill="#fb923c"/>
+    <text x="27" y="19" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#ffedd5">Java 11/17/21</text>
+    <text x="12" y="50" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#94a3b8">MODELS</text>
+    <text x="12" y="65" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#e2e8f0">Jackson 2 · Gson</text>
+    <text x="12" y="86" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#94a3b8">TARGETS</text>
+    <text x="12" y="101" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#fdba74">· HttpClient · OkHttp</text>
+    <text x="12" y="116" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#fdba74">· Spring · JAX-RS</text>
+  </g>
+</svg>

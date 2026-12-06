@@ -1,155 +1,102 @@
-# Type mapping
+[← Documentation](README.md) · [Options](options.md) · [Compatibility](compatibility.md)
 
-The wire format belongs to the TypeSpec definition, the in-language type to the emitter options: options change
-which type a language uses, never what it sends. A different wire form (an `int64` as a JSON string) is declared once
-with `@encode(string)`, which every language honours. Python's mapping is in the [Python guide](python.md#models) and Java's in the [Java guide](java.md#models).
+# Type Mapping
 
-| TypeSpec | TypeScript | zod | Kotlin |
-|---|---|---|---|
-| `int8` / `int16` / `int32` | `number` | `z.number().int()` | `Byte` / `Short` / `Int` |
-| `int64`, `integer`, `safeint` | `number` (`int64`/`integer`: `bigint` or exact `string` with `big-numbers`) | `z.number().int()` / `bigIntNumber` / `integerText` | `Long` |
-| `uint8` / `uint16` / `uint32` | `number` | `z.number().int()` | `Short` / `Int` / `Long` (widened to hold the unsigned range) |
-| `uint64` | `number` (`bigint` or exact `string` with `big-numbers`) | `z.number().int()` / `bigIntNumber` / `integerText` | `ULong` |
-| `float32`, `float64`, `float`, `numeric` | `number` | `z.number()` | `Float`/`Double` |
-| `decimal`, `decimal128` | `string` | `z.string().regex(/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/)` | `BigDecimal` (`decimal: big-decimal`, default) or `String` (`decimal: string`); exact JSON numbers by default (`features.precise-numbers`, on since 0.3.2), legacy JSON strings with `precise-numbers: false` |
-| `@encode(string)` on `int64`, `integer`, `safeint` | `string` | `z.string().regex(/^-?\d+$/)` | `Long` with `@Serializable(with = LongAsStringSerializer::class)` |
-| `@encode(string)` on `uint64` | `string` | `z.string().regex(/^\d+$/)` (no leading `-`) | `ULong` with generated `@Serializable(with = ULongAsStringSerializer::class)` |
-| `utcDateTime` | `string`, or `Date` with `date-type: date` | `z.iso.datetime({ offset: true })` / `dateTimeCodec` | `Instant` |
-| `offsetDateTime`, `plainDate`, `plainTime`, `duration` | `string` | `z.iso.*` | java.time / kotlin.time (`date-time`) |
-| `scalar PetId extends string` | `string` | base schema | `String` (`scalar-style: inline`, default), `typealias PetId = String`, or `value class PetId(val value: String)` |
-| `enum` / closed string-literal union | per `enum-style` | `z.enum(…)` | `enum class` (+ `UNKNOWN` with `features.enum-unknown`) |
+**Wire format belongs to TypeSpec (`@encode`); native type belongs to emitter options.** Options change the in-language type, never what goes over the wire.
 
-**`@encode(string)`** on `int64`, `uint64`, `integer`, `safeint`, `decimal`, `decimal128` (property or scalar) sends
-the number as a JSON string — the only exact `int64`/`uint64` for JavaScript clients. Kotlin honours it everywhere
-JSON goes: model properties, and top-level request/response bodies, typed error bodies, event payloads and
-multipart JSON parts (`BigId[]` → `["1"]`), with an explicit serializer where the type alone would lose it (see
-the Ktor server's **JSON** paragraph). A scalar body with no JSON content type (`text/plain`, TypeSpec's default
-for a scalar `@body`) is not JSON and is left as it is. Kotlin also supports RFC 7231 date strings, Unix timestamp seconds, numeric duration seconds/milliseconds,
-base64url byte strings, string-encoded numeric/boolean values and `ArrayEncoding` delimited arrays. Explicit
-wire serializers work in generic model properties as well as top-level bodies and collection elements.
-Integer duration encodings reject fractional units and out-of-range values. Delimited arrays reject empty
-or separator-containing elements when encoding, since these cannot round-trip without a protocol-specific
-escaping convention; an empty string represents an empty list. Bytes remain wire-format strings.
-Header dates without `@encode` are RFC 7231 HTTP dates. Unknown custom encoding names warn `unsupported-encoding`. Go maps `decimal`, `@format("uuid")` strings and plain dates to library types with its `decimal: shopspring`, `uuid: google` and `plain-date: civil` options (see [Go optional libraries](go.md#optional-libraries)). Python maps `@format("uuid")` and `@format("email")` strings to `uuid.UUID` and `pydantic.EmailStr` with its `uuid: uuid` and `email: email-validator` options (see [Python optional libraries](python.md#optional-libraries)). Kotlin maps them to `java.util.UUID` or `kotlin.uuid.Uuid` with `uuid: java | kotlin` (see [Kotlin optional libraries](kotlin.md#optional-libraries)); TypeScript keeps `string` and, with `features.format-checks`, validates uuid/email/url formats in its zod and Effect schemas (see [TypeScript optional libraries](typescript.md#optional-libraries)). Go keeps RFC 7231/Unix-timestamp dates, numeric durations, base64url and delimited arrays through runtime types (see [Go encodings](go.md#encodings-nested-hierarchies-and-docs)); custom encoding names warn
-described in the [compatibility matrix](compatibility.md).
+```mermaid
+flowchart LR
+  TSP["TypeSpec Contract (@encode)"] --> WIRE["Wire Format (JSON / XML / Headers)"]
+  OPT["Emitter Options (date-time, big-numbers, decimal, uuid)"] --> NATIVE["In-Language Native Type"]
+  WIRE --- CODEC["Generated Codecs & Validators"] --- NATIVE
+```
 
-**TypeScript wire encodings** type each property as its wire form, with matching zod/Effect schemas:
-`@encode(rfc7231)` dates are strings, `@encode(unixTimestamp, …)` dates and `@encode(seconds|milliseconds, …)`
-durations are numbers (integers for integer wire types), `@encode(base64url)` bytes are base64url-checked strings,
-`@encode(string)` on other numbers and booleans is a checked numeric string or `"true"`/`"false"`, and
-`ArrayEncoding` delimited arrays in models are the joined `string`. With `date-type: date`, `utcDateTime` is a
-`Date` for every encoding: `httpDateCodec` and `unixTimestampCodec` (in `models/codecs.ts`) decode/encode RFC 7231 and
-Unix-seconds wire values, and the clients send such parameters as `toUTCString()` / epoch seconds and read such
-headers back. Delimited array **parameters** stay typed arrays and are joined with their delimiter when sent.
+## Core Type Mapping Across All 5 Languages
 
-**TypeScript `big-numbers`** (`number` default, `bigint`, `string`): `int64`/`uint64`/`integer` become `bigint`
-(or exact integer strings) and `numeric`/`decimal`/`decimal128` exact decimal strings, while the wire stays a JSON
-number — decoded and encoded losslessly by codecs (`parseJson` reads number source text, `stringifyJson` writes
-`JSON.rawJSON`), only at the declared positions. `@encode(string)` still selects a JSON string. Bounds are compared
-exactly (no `unsupported-bounds` warning for decimals in this mode). See [TypeScript](typescript.md#exact-large-numbers-big-numbers).
+| TypeSpec | Kotlin | TypeScript (Zod) | Go | Python | Java |
+|---|---|---|---|---|---|
+| `int8` / `int16` / `int32` | `Byte` / `Short` / `Int` | `number` (`z.number().int()`) | `int8` / `int16` / `int32` | `int` (range-checked) | `Byte` / `Short` / `Integer` |
+| `uint8` / `uint16` / `uint32` | `Short` / `Int` / `Long` *(widened)* | `number` (`z.number().int()`) | `uint8` / `uint16` / `uint32` | `int` (range-checked) | `Integer` / `Integer` / `Long` |
+| `int64`, `safeint` | `Long` | `number` *(or `bigint` / `string` via `big-numbers`)* | `int64` | `int` (range-checked) | `Long` |
+| `uint64` | `ULong` | `number` *(or `bigint` / `string` via `big-numbers`)* | `uint64` | `int` (range-checked) | `BigInteger` |
+| `integer` | `BigInteger` *(exact JSON)* | `number` *(or `bigint` / `string` via `big-numbers`)* | `json.Number` *(or `int64`)* | `int` (exact) | `BigInteger` |
+| `float32`, `float64`, `float` | `Float` / `Double` | `number` (`z.number()`) | `float32` / `float64` | `float` | `Float` / `Double` |
+| `decimal`, `decimal128`, `numeric` | `BigDecimal` *(or `String`)* | `string` *(regex-checked)* | `json.Number` *(`string` / `float64` / `shopspring`)* | `Decimal` *(exact JSON)* | `BigDecimal` *(exact JSON)* |
+| `@encode(string)` on `int64`/`uint64` | `Long` / `ULong` + string serializer | `string` *(digit regex)* | `StringInt64` / `StringUint64` | `_rt.IntString` | `Long` / `BigInteger` + string codec |
+| `utcDateTime` | `Instant` (`java.time` / `kotlin.time`) | `string` *(or `Date` with `date-type: date`)* | `string` *(or `time.Time`)* | `datetime` | `Instant` |
+| `offsetDateTime`, `plainDate`, `plainTime`, `duration` | `java.time` / `kotlin.time` | `string` (`z.iso.*`) | `string` *(`time.Time` / `civil` / `time.Duration`)* | `datetime`, `date`, `time`, `timedelta` | `OffsetDateTime`, `LocalDate`, `LocalTime`, `Duration` |
+| `bytes` | `String` *(base64)* / `ByteArray` | `string` *(base64)* / `Uint8Array` | `[]byte` | `bytes` | `byte[]` |
+| `enum` / closed literal union | `enum class` | per `enum-style` (`z.enum(…)`) | named type + constants | `Enum` | `public enum` |
+| `unknown` | `JsonElement` | `unknown` | `any` | `typing.Any` | `Object` |
 
-**TypeScript `features.defaults`** (default false): zod (`.default(…)`) and Effect (`withDecodingDefaultKey`) schemas
-fill a missing property with its declared default. Defaults stay JSDoc-only for `@TS.type` overrides, schemas that
-decode dates, exact numbers beyond a JavaScript number, and unions/discriminated hierarchies (their wire shape
-differs from the collected value).
+For language-specific model details (unions, tuples, optionality, inheritance, and optional library mappings), see [Kotlin](kotlin.md), [TypeScript](typescript.md), [Go](go.md), [Python](python.md#models), and [Java](java.md#models).
 
-**TypeScript tuples and additional properties**: `[string, int32]` becomes a named tuple alias (`z.tuple`,
-`Schema.Tuple`); `...Record<T>` adds an index signature (widened by the declared property types, as TypeScript
-requires) and `.catchall(T)` / a rest record that checks only the undeclared keys.
+---
 
-TypeScript exclusive bounds (`@minValueExclusive`/`@maxValueExclusive`) become `.gt`/`.lt` (`isGreaterThan`/`isLessThan`),
-and a constrained scalar's own constraints apply to array items and additional-property values (`Slug[]`).
-TypeScript `@minValue`/`@maxValue` on `decimal`/`decimal128` (always a string) are not checked and warn
-`unsupported-bounds`; the same bounds on an `@encode(string)`-encoded `int64`/`uint64`/`integer`/`safeint` **are**
-checked, with a `BigInt`-comparing `.refine()` since the value can exceed `Number`'s safe range.
+## Wire Encodings (`@encode`)
 
-**TypeScript `enum-style`** (per declaration: `@meta("typescript", #{ enumStyle: "…" })`):
+- **`@encode(string)`** on `int64`, `uint64`, `integer`, `safeint`, `decimal`, or `decimal128` (property or scalar) sends the number as a JSON string—the cleanest exact representation for JavaScript consumers. Every language honors it across properties, top-level bodies, error bodies, events, and multipart JSON parts. *(A scalar `@body` with `text/plain` is not JSON and is left unchanged.)*
+- **Dates, durations, bytes & arrays:** All emitters support RFC 7231 HTTP dates (`@encode(rfc7231)`), Unix timestamps (`@encode(unixTimestamp, …)`), numeric durations (`seconds`/`milliseconds`), `base64url` bytes, string-encoded booleans/numbers, and `ArrayEncoding` delimited arrays. Header dates without `@encode` default to RFC 7231 HTTP dates.
+- **Validation & edge cases:** Integer duration encodings reject fractional units and out-of-range values. Delimited arrays reject empty or delimiter-containing elements when encoding (an empty string decodes as an empty list). Unknown custom encoding names warn `unsupported-encoding`; see the [compatibility matrix](compatibility.md) for per-target details.
 
-| Value | `enum PetKind { dog, cat }` | zod |
+### Optional Format Libraries
+
+| Format | Kotlin | TypeScript | Go | Python | Java |
+|---|---|---|---|---|---|
+| `@format("uuid")` | `uuid: java \| kotlin` | `features.format-checks` | `uuid: google` | `uuid: uuid` | `@Java.type("java.util.UUID")` |
+| `@format("email")` | — | `features.format-checks` | `features.validator` (`email`) | `email: email-validator` | — |
+| `decimal` | `decimal: big-decimal \| string` | `big-numbers` | `decimal: shopspring` | built-in `Decimal` | built-in `BigDecimal` |
+| `plainDate` / `plainTime` | `java.time` / `kotlinx.datetime` | `string` | `plain-date: civil` | `date` / `time` | `LocalDate` / `LocalTime` |
+
+---
+
+## TypeScript Details
+
+### Wire Encodings & `big-numbers`
+- Wire encodings type each property as its wire form with matching Zod/Effect schemas (`@encode(rfc7231)` → string, `@encode(unixTimestamp)` / numeric durations → numbers, `base64url` → checked strings, `ArrayEncoding` in models → joined string; delimited array **parameters** stay typed arrays and join when sent).
+- With `date-type: date`, `utcDateTime` stays `Date` for every encoding (`httpDateCodec` and `unixTimestampCodec` in `models/codecs.ts`).
+- **`big-numbers`** (`number` default, `bigint`, `string`): maps `int64`/`uint64`/`integer` to `bigint` (or exact integer strings) and `numeric`/`decimal`/`decimal128` to exact decimal strings while keeping JSON numbers on the wire via lossless codecs (`parseJson` / `JSON.rawJSON`). See [TypeScript exact large numbers](typescript.md#exact-large-numbers-big-numbers).
+
+### Defaults, Tuples, Additional Properties & Bounds
+- **`features.defaults`** (default `false`): Zod (`.default(…)`) and Effect (`withDecodingDefaultKey`) schemas fill missing properties with declared defaults (kept JSDoc-only for `@TS.type`, date codecs, exact big numbers, and unions/discriminated hierarchies).
+- **Tuples & `...Record<T>`:** `[string, int32]` becomes a named tuple alias (`z.tuple` / `Schema.Tuple`); `...Record<T>` adds an index signature and Zod `.catchall(T)` / Effect rest record validating undeclared keys.
+- **Bounds:** Exclusive bounds (`@minValueExclusive`/`@maxValueExclusive`) become `.gt`/`.lt` (`isGreaterThan`/`isLessThan`). Bounds on `decimal` strings warn `unsupported-bounds` unless `big-numbers` is enabled; bounds on `@encode(string)` integers are validated via a `BigInt` `.refine()`.
+
+### `enum-style` (per declaration: `@meta("typescript", #{ enumStyle: "…" })`)
+
+| Value | `enum PetKind { dog, cat }` | Zod Schema |
 |---|---|---|
-| `union-const` (default) | `type PetKind = "dog" \| "cat"` + `const PetKind = { Dog: "dog", Cat: "cat" } as const` | `z.enum(["dog", "cat"])` |
-| `union` | the type only | same |
-| `enum` | `enum PetKind { Dog = "dog", Cat = "cat" }` — not erasable syntax (`erasableSyntaxOnly`, Node type stripping), and literals are not assignable to it | `z.enum(PetKind)` |
+| `union-const` *(default)* | `type PetKind = "dog" \| "cat"` + `const PetKind = { Dog: "dog", Cat: "cat" } as const` | `z.enum(["dog", "cat"])` |
+| `union` | `type PetKind = "dog" \| "cat"` only | `z.enum(["dog", "cat"])` |
+| `enum` | `enum PetKind { Dog = "dog", Cat = "cat" }` *(non-erasable syntax)* | `z.enum(PetKind)` |
 | `const-array` | `const PetKindValues = ["dog", "cat"] as const` + `type PetKind = (typeof PetKindValues)[number]` | `z.enum(PetKindValues)` |
 
-The `values` meta renames the tuple (`const-array`) or adds one (other styles); a tuple named like another generated
-type is a `duplicate-type-name` error. Extensible unions (`"a" | "b" | string`) stay `"a" | "b" | (string & {})`.
+The `values` meta renames or adds the `as const` tuple. Extensible unions (`"a" | "b" | string`) emit `"a" | "b" | (string & {})`.
 
-**TypeScript `declaration: type`** emits `export type Pet = { … };` (generic `Page<T>`, supertypes as `Base & { … }`);
-schemas are unchanged. **`features.readonly`** makes every model property `readonly` (arrays stay `T[]`); override it
-per model or namespace with `@meta("typescript", #{ features: #{ readonly: true } })`; a property's own
-`@meta("typescript", #{ readonly: false })` still wins.
+### `declaration`, `features.readonly`, and `date-type: date`
+- `declaration: type` emits `export type Pet = { … };` (supertypes as `Base & { … }`).
+- `features.readonly` marks model properties `readonly` (overridable via `@meta`).
+- `date-type: date` maps `utcDateTime` to `globalThis.Date` through Zod 4's `dateTimeCodec` (requires `features.zod`; `offsetDateTime`, `plainDate`, `plainTime`, and `duration` stay strings).
 
-**TypeScript `date-type: date`** maps `utcDateTime` (and scalars extending it) to `Date` through the zod 4 codec
-`dateTimeCodec` (`models/codecs.ts`, or `types.ts` in the single-file layout), so it needs `features.zod`
-(without it: `unsupported-feature` warning, dates stay strings). `offsetDateTime` (a `Date` drops the offset),
-`plainDate`, `plainTime` and `duration` stay strings. `dateUse`'s TypeScript type text is `globalThis.Date`, so a
-generated type named `Date` cannot shadow it — no rename needed. `JSON.parse` never produces a `Date`, so the
-clients decode and encode wherever JSON meets values:
+> [!IMPORTANT]
+> Because a `date-type: date` codec schema always runs to convert ISO strings into `Date` instances (even with `validate: false` in the grouped client), decoding a response containing a `Date` also validates the rest of that model (enums, decimals, constraints). For forward-compatible enums in TypeScript, prefer `union { "a", "b", string }` (rendered as `"a" | "b" | (string & {})`) or `features.enum-unknown: true`.
 
-- grouped client: responses, typed errors and events whose schema contains a date are parsed **even with
-  `validate: false`** (the schema is a codec, so it always runs); `Date` query, path, header and cookie parameters
-  and multipart text parts are sent as `toISOString()`; `Date` response headers become `Date`s (an unparsable
-  header value becomes an `Invalid Date`, not an error); request bodies use `JSON.stringify` (`Date.toJSON()`) with
-  no schema check, so grouped request bodies containing an invalid `Date` are not validated and an invalid `Date`
-  serializes as `null`; Server Actions check `Date` input with `safeEncode` and forward the checked, key-stripped
-  data decoded back to `Date`s (Next.js serializes `Date` across the action boundary); a per-status error factory
-  whose body fails to decode against its schema falls back to the typed error class carrying the raw (undecoded)
-  body instead of throwing or discarding it;
-- flat client: results, events and the error model are decoded with their schema, with the same raw-body fallback
-  on a decode failure; `features.validate` checks date bodies and query objects with `z.encode`; query, path and
-  multipart values are sent as `toISOString()`.
+---
 
-Because a codec schema always runs (grouped: even with `validate: false`; flat: any result whose schema contains a
-`Date`), decoding a `date-type: date` response also fully validates it — not just the `Date` fields. An enum member
-the client doesn't know about, or a malformed `decimal` string, throws `ZodError` there even though it would
-otherwise pass through unvalidated. TypeScript has no `enum-unknown` equivalent (see Kotlin's
-`features.enum-unknown` below); for forward-compatible enums write `union { "a", "b", string }` instead (rendered
-`"a" | "b" | (string & {})`, always accepted).
+## Kotlin Details
 
-A `Base` model reached only through `@meta("typescript", #{ supertypes: #[...] })` (`interface X extends Base`) is
-cast onto the schema rather than validated, so a `Date` field inherited that way is typed `Date` but not decoded by
-the schema.
+### Exact Numbers (`features.precise-numbers`, default `true`)
+- `integer` maps to `java.math.BigInteger` and `numeric` to `java.math.BigDecimal`, both with exact JSON-number serializers.
+- `decimal` / `decimal128` also serialize as exact JSON numbers while keeping the `decimal` option's Kotlin type (`BigDecimal` or `String`). Explicit `@encode(string)` selects string codecs for all four scalar types.
+- With legacy `features.precise-numbers: false`, `decimal: big-decimal` writes `toPlainString()` as a JSON string (note that `BigDecimal` may normalize trailing zeros or exponent form; `decimal: string` preserves raw text).
 
-**Kotlin legacy `decimal: big-decimal`** (only with `features.precise-numbers: false`; exact numbers are the default since 0.3.2) generates `BigDecimalSerializer` in `ModelSerializers.kt`: it writes
-`toPlainString()` as a JSON string and reads a JSON string or number. Round-tripping a decimal through `BigDecimal`
-can change its scale or textual representation (e.g. trailing zeros, exponent form), so a value forwarded
-unmodified is not guaranteed to serialize back byte-for-byte; `decimal: string` keeps the original string as-is.
-Parameters use `toBigDecimal()` / `toPlainString()`; `@minValue`/`@maxValue` compare with `BigDecimal("n")`;
-defaults are `BigDecimal("n")`.
+### Closed & Open Enums (`features.numeric-enums`, `features.open-enums`, `features.enum-unknown`)
+- `features.numeric-enums` (default `true`): emits enum classes for numeric and mixed enums with codecs distinguishing `1` from `"1"`.
+- `features.open-enums` (default `true`): emits extensible string unions as value classes with known constants that accept future strings.
+- `features.enum-unknown` (default `false`): appends an `UNKNOWN` member to string enums so clients decode unseen wire values without throwing (encoding `UNKNOWN` throws `SerializationException`). Keep off on servers so invalid input returns `400`, or enable per enum with ``@meta("kotlin", #{ features: #{ `enum-unknown`: true } })``.
 
-**Kotlin `features.enum-unknown`** gives each string enum a last member `UNKNOWN` (`Unknown` with PascalCase members;
-`UNKNOWN_` if a member already has the name) and a nested serializer: unknown wire values (bodies, events,
-parameters) decode to it, and encoding it throws `SerializationException`. Default off — a server should answer an
-unknown input value with 400; turn it on for client-only projects, or per enum/namespace with
-``@meta("kotlin", #{ features: #{ `enum-unknown`: true } })``. Numeric enums are unaffected. TypeScript has no
-`enum-unknown` equivalent — use `union { "a", "b", string }` for a forward-compatible enum there (see
-`date-type: date` above for how that interacts with zod validation).
-
-**Kotlin `scalar-style`** (per scalar: `@meta("kotlin", #{ scalarStyle: "…" })`, `@Kotlin.type` still wins):
-`inline` (default) uses the base type; `typealias` declares `typealias PetId = String`; `value-class` declares
-`@Serializable @JvmInline value class PetId(val value: String)` whose `init { }` checks the scalar's own
-constraints (with `features.validation`) — constraints inherited along an `extends` chain are retained, with the nearest declaration winning
-for each bound or pattern. Scalar constraints also apply to inline array and record elements. Value classes serialize as their value (the
-wire is unchanged); Ktor parameters convert through the base type (`PetId(it)`, `id.value`); defaults render
-`PetId("…")`. A property-level `@encode(string)` on a use of a value-class scalar whose own declaration is not
-already string-encoded generates `<Name>AsStringSerializer` in `ModelSerializers.kt` — wrapping
-`LongAsStringSerializer` (`Long`-based scalars) or the generated `ULongAsStringSerializer` (`ULong`-based) — once
-per scalar, and annotates that use `@Serializable(with = <Name>AsStringSerializer::class)`, so the wire matches
-the use's own `@encode(string)` while the class keeps its one declaration. `String`/`BigDecimal`-based value
-classes (`decimal`/`decimal128`) already write a JSON string in legacy mode. In precise mode, an explicit
-`@encode(string)` selects a string codec, including on a value-class use.
-
-
-**Kotlin exact numbers.** `features.precise-numbers` (default true since 0.3.2) maps `integer` to `java.math.BigInteger`
-and `numeric` to `java.math.BigDecimal`, with exact JSON-number serializers. `decimal`/`decimal128`
-also write JSON numbers in this mode, retaining the `decimal` option's Kotlin type. `decimal: string`
-preserves the numeric token text; `BigDecimal` preserves its value but may normalize exponent notation.
-Explicit `@encode(string)` selects the corresponding JSON-string codec for all four scalar types.
-Decoders reject the wrong primitive kind. Fixed-width types retain their normal mapping. Numeric literals
-beyond the JVM integer range use exact numeric types automatically. Nested defaults and numeric bounds
-retain exact values as well, and temporal bounds compare parsed logical values.
-
-**Kotlin closed and open enums.** `features.numeric-enums` (default true since 0.3.2) emits numeric and mixed enums with JSON
-codecs that distinguish `1` from `"1"`. `features.open-enums` (default true since 0.3.2) emits extensible string unions as value
-classes with known constants and accepts future strings. Set either gate to `false` to restore the legacy numeric aliases / string typealiases.
+### User Scalars (`scalar-style`)
+Configure globally with `scalar-style` or per scalar via `@meta("kotlin", #{ scalarStyle: "…" })` (`@Kotlin.type` always wins):
+- `inline` *(default)* — uses the underlying base type.
+- `typealias` — `typealias PetId = String`.
+- `value-class` — `@Serializable @JvmInline value class PetId(val value: String)` with `init { }` validation checks (inheriting constraints along `extends` chains). Property-level `@encode(string)` on `Long`/`ULong` value classes automatically generates `<Name>AsStringSerializer` in `ModelSerializers.kt`.

@@ -1,8 +1,35 @@
-# Go
+[← Documentation](README.md) · [Options](options.md#abhigyakrishnatspgen-go) · [Compatibility](compatibility.md)
 
-The Go emitter generates three independent Go modules using explicit import paths. It defaults to Go 1.22
-for `http.ServeMux` method and path patterns. The client and server modules have local `replace` directives
-pointing to the generated models module; change those directives when publishing the modules separately.
+# Go (`net/http` & Gin)
+
+The Go emitter generates **three independent Go modules** (models, client, and server) with explicit import paths, exact JSON/XML codecs, and zero-magic Go idioms. It defaults to Go 1.22 for `http.ServeMux` method and path patterns; client and server modules include local `replace` directives pointing to the generated models module (adjust them when publishing modules separately).
+
+```mermaid
+flowchart LR
+  SPEC["main.tsp"] --> MOD["models/ (go.mod · structs · enums · unions · XML/JSON codecs)"]
+  MOD --> CLI["client/ (go.mod · net/http Client · range iterators)"]
+  MOD --> S1["server/ (go.mod · net/http Handler & Service)"]
+  MOD --> S2["server/ (go.mod · Gin Router & Service)"]
+```
+
+**Jump to:**
+[Configuration](#configuration) ·
+[HTTP features](#http-features) ·
+[Opt-in features](#opt-in-features) ·
+[Server URLs](#server-urls) ·
+[Every version at once](#every-version-at-once) ·
+[Encodings & docs](#encodings-nested-hierarchies-and-docs) ·
+[Optional libraries](#optional-libraries) ·
+[Generic client methods](#generic-client-methods-go-127) ·
+[Gin server](#gin-server) ·
+[Diagnostics & limits](#diagnostics-and-limits)
+
+```bash
+npm install -D @abhigyakrishna/tspgen-go \
+  @abhigyakrishna/tspgen-go-nethttp-client \
+  @abhigyakrishna/tspgen-go-nethttp-server \
+  @abhigyakrishna/tspgen-go-gin-server
+```
 
 ```yaml
 emit:
@@ -24,16 +51,9 @@ server-sent events, JSON Lines and raw streams, authentication, pagination, API 
 [HTTP features](#http-features). Operations the generator cannot represent are skipped with a warning; see
 [Diagnostics and limits](#diagnostics-and-limits).
 
-Models with additional properties (`...Record<T>`, `extends Record<T>`, `is Record<T>`) get an
-`AdditionalProperties map[string]T` field. Unknown JSON keys land there, it is written after the declared properties,
-and defaults, validation and strict-key checks apply to its values. Unions of scalars, literals and enums implement
-`encoding.TextMarshaler`, so they can be path, query or header parameters. Text resolves to the most specific variant:
-exact literal or enum value, then boolean, integer, float, other scalars, and finally string. Ranks follow the TypeSpec
-scalar (an `integer` variant only takes integral text), and integer, float and boolean variants need their exact text
-(no surrounding whitespace). Discriminated unions and unions with `bytes`, `unknown`, nullable, model, collection or
-(non-enum) union variants get no text codec; as parameters they travel as JSON text, like models and records. Closed enum parameters accept only a member's
-exact value text (`1`, not `01` or `+1`): unknown values get 400, or map to `UNKNOWN` with `features.enum-unknown`;
-`UNKNOWN` cannot be sent. Open enums (literals widened by `string`) accept any text.
+- **Additional properties (`...Record<T>`):** Emits `AdditionalProperties map[string]T`, preserving unknown keys and applying defaults, validation, and strict-key checks to its values.
+- **Text unions & parameters:** Unions of scalars, literals, and enums implement `encoding.TextMarshaler` (for path/query/header params), resolving in specificity order: exact literal/enum → boolean → integer → float → other scalar → string. Discriminated/composite unions travel as JSON text in parameters.
+- **Closed vs. open enum params:** Closed enums require exact member text (`1`, not `01` or `+1`); unknown values answer `400` (or map to `UNKNOWN` with `features.enum-unknown`, which cannot be encoded). Open enums accept arbitrary text.
 
 ## Configuration
 
