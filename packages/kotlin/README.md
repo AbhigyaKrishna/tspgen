@@ -2,7 +2,7 @@
 
 TypeSpec emitter generating idiomatic **Kotlin** models (`kotlinx.serialization`, sealed unions, value classes, constraint validation, XML/JSON codecs, and `@Kotlin.*` decorators) with pluggable Ktor client and server targets.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 

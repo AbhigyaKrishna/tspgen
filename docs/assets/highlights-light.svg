@@ -18,18 +18,18 @@
     <text x="16" y="110" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#64748b">survive compilation untouched.</text>
   </g>
 
-  <!-- Row 1, Col 2: Full-Stack 5 x 14 -->
+  <!-- Row 1, Col 2: Full-Stack 6 x 18 -->
   <g transform="translate(298, 0)">
     <rect x="1" y="1" width="282" height="132" rx="12" fill="url(#h-card-light)" stroke="#cbd5e1" stroke-width="1.2"/>
     <rect x="16" y="16" width="32" height="32" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1"/>
     <rect x="22" y="23" width="20" height="5" rx="1.5" fill="#7c3aed"/>
     <rect x="22" y="30" width="20" height="5" rx="1.5" fill="#6366f1"/>
     <rect x="22" y="37" width="14" height="5" rx="1.5" fill="#9333ea"/>
-    <text x="58" y="30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#0f172a">Full-Stack 5 × 14</text>
+    <text x="58" y="30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#0f172a">Full-Stack 6 × 18</text>
     <text x="58" y="46" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#7c3aed">CLIENTS + SERVERS</text>
     <text x="16" y="74" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#334155">Models, typed SDKs, and server stubs</text>
     <text x="16" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#334155">for Kotlin, TypeScript, Go, Python,</text>
-    <text x="16" y="110" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#64748b">and Java — all in lockstep.</text>
+    <text x="16" y="110" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#64748b">Java, and Rust — all in lockstep.</text>
   </g>
 
   <!-- Row 1, Col 3: Wire-Exact Fidelity -->
@@ -75,7 +75,7 @@
     <circle cx="32" cy="32" r="7" fill="none" stroke="#16a34a" stroke-width="1.7"/>
     <circle cx="32" cy="32" r="2.2" fill="#16a34a"/>
     <text x="58" y="30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#0f172a">Verified &amp; Extensible</text>
-    <text x="58" y="46" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#16a34a">67 SPECS · 22 E2E · 208 TESTS</text>
+    <text x="58" y="46" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#16a34a">67 SPECS · 22 E2E · 213 TESTS</text>
     <text x="16" y="74" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#334155">Real HTTP round-trip E2E suites,</text>
     <text x="16" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#334155">manifest-safe cleanup, Eta overrides,</text>
     <text x="16" y="110" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#64748b">and zero-build TypeScript plugins.</text>

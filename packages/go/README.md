@@ -2,7 +2,7 @@
 
 TypeSpec emitter generating standalone **Go** models modules (structs, enums, unions, tuples, optional `validator/v10` tags, and JSON/XML codecs) with pluggable `net/http` and Gin client/server targets.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 

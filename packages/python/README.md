@@ -2,7 +2,7 @@
 
 TypeSpec emitter generating **Python** Pydantic v2 models, tagged unions, exact `Decimal` scalars, validation constraints, and shared HTTP codecs with pluggable `httpx`, FastAPI, and Django targets.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 

@@ -54,6 +54,7 @@ flowchart LR
 | **Go (`net/http` & Gin)** | Per-operation form struct (`<Op>Form` / `<Op>ResponseForm`) with `*File`, text, JSON, and slice fields | `*File` (`Filename`, `ContentType`, `Contents`) |
 | **Python (`httpx`, FastAPI, Django)** | Generated multipart fields/form mapping with `File(content, filename, content_type)` parts | `File` (`bytes`, optional filename & content type) |
 | **Java (`HttpClient`, OkHttp, Spring, JAX-RS)** | Generated form class (`<Op>Form`) with `ApiFile` parts, decoded text/JSON fields, and lists | `ApiFile(byte[] content, String filename, String contentType)` |
+| **Rust (`reqwest`, `ureq`, Axum, Actix Web)** | Generated form struct (`<Op>Form`) with `runtime::ApiFile` parts, decoded text/JSON fields, and `Vec`s | `runtime::ApiFile { content: Vec<u8>, filename, content_type }` |
 
 ---
 
@@ -95,11 +96,12 @@ Defaults to **50 MiB** (Ktor's `formFieldLimit`). Exceeding a limit responds wit
 
 ---
 
-## Go, Python & Java
+## Go, Python, Java & Rust
 
 - **Go:** Uses `*File` (`Filename`, `ContentType`, `Contents`) and per-operation `<Op>Form` / `<Op>ResponseForm` structs (tuple bodies use `Item1`, `Item2`, … with wire names `part1`, `part2`, …). Servers buffer bodies up to `max-body-size`.
 - **Python:** Both `httpx` clients and FastAPI/Django servers support file bodies, downloads, and multipart forms (model and tuple shapes), respecting `max-body-size` on servers (`413` when exceeded).
 - **Java:** Both `java-httpclient` and `java-okhttp-client`, plus Spring Web MVC and JAX-RS servers, use `ApiFile` and generated form classes (`<Op>Form`), enforcing `max-body-size` (`413`) on servers.
+- **Rust:** Both `rust-reqwest-client` and `rust-ureq-client`, plus Axum and Actix Web servers, use `runtime::ApiFile` and generated form structs (`<Op>Form`), enforcing `max-body-size` (`413`) on servers.
 
 ---
 

@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/java-httpclient",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "tspgen target generating a typed JDK java.net.http.HttpClient SDK (auth, uploads, SSE, pagination) from TypeSpec.",
   "keywords": [
     "typespec",

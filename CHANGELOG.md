@@ -3,8 +3,24 @@
 All packages (`@tspgen/core`, `@tspgen/kotlin`, `@tspgen/kotlin-ktor-server`, `@tspgen/kotlin-ktor-client`,
 `@tspgen/typescript`, `@tspgen/ts-nextjs-client`, `@tspgen/ts-express-server`, `@tspgen/go`, `@tspgen/go-nethttp-client`, `@tspgen/go-nethttp-server`, `@tspgen/go-gin-server`,
 `@tspgen/python`, `@tspgen/python-httpx-client`, `@tspgen/python-fastapi-server`, `@tspgen/python-django-server`,
-`@tspgen/java`, `@tspgen/java-httpclient`, `@tspgen/java-okhttp-client`, `@tspgen/java-spring-server`, `@tspgen/java-jaxrs-server`)
+`@tspgen/java`, `@tspgen/java-httpclient`, `@tspgen/java-okhttp-client`, `@tspgen/java-spring-server`, `@tspgen/java-jaxrs-server`,
+`@tspgen/rust`, `@tspgen/rust-reqwest-client`, `@tspgen/rust-ureq-client`, `@tspgen/rust-axum-server`, `@tspgen/rust-actix-server`)
 are released together with the same version.
+
+## 0.8.0 — 2026-12-07
+
+### Added
+
+- **Rust emitter and targets** (`@tspgen/rust`, `@tspgen/rust-reqwest-client`, `@tspgen/rust-ureq-client`, `@tspgen/rust-axum-server`, `@tspgen/rust-actix-server`):
+  - Configurable Rust edition (`edition: "2021" | "2024"`, default `"2021"`), unknown-field handling (`extra: "ignore" | "allow" | "forbid"`), and optional crate integration (`uuid: "string" | "uuid"`, `date-time: "string" | "chrono"`).
+  - Full `serde` / `serde_json` model emitter: structs with `extends` flattening, automatic Tarjan SCC `Box<T>` cycle breaking for recursive and mutually recursive models, enums (string, integer, bigint, float, mixed, `features.enum-unknown`), open enums, `@discriminator` hierarchies (including nested discriminators), `@discriminated` and untagged unions, tuples, generic templates (`Page<T>`), `...Record<T>` additional properties, `OptionalValue<T>`, `@encode`, exact unquoted `runtime::BigInt` and `runtime::Decimal` via `RawValue`, constraint `validate()`, `@Rust.*` decorators (`@Rust.name`, `@Rust.derive`, `@Rust.attr`, `@Rust.type`, `@Rust.moduleName`), and zero-dependency `runtime::xml` codecs (rejecting `<!DOCTYPE`/`<!ENTITY`).
+  - Clients for async `reqwest` (Tokio/Hyper + `tokio-tungstenite` WebSockets) and blocking `ureq` 3 (zero async runtime) with `@useAuth` + `on_unauthorized` refresh-and-retry, `@list` pagination (`_pages`/`_items`/`_from_link`/page-links), SSE, JSON Lines, raw streams, multipart/file uploads and downloads, RFC 6570 path expansion, `RetryPolicy`, Repeatability/merge-patch helpers, `head-as-boolean`, `@server` URL builders, `api-version`, and OpenTelemetry spans.
+  - Servers for Axum 0.8 (`axum::Router` + native WebSockets) and Actix Web 4 (`web::ServiceConfig`) sharing async `<Group>Service` traits and `ApiDispatcher`, with `@sharedRoute` Content-Type/Accept negotiation, `ApiAuthenticator`, `max-body-size`, `version: all`, `features.mocks`, `features.swagger-ui` (with SRI integrity hashes), `features.package-files` (`Cargo.toml` and `README.md`), and OpenTelemetry spans.
+  - Full Rust unit test suites, Cargo `e2e/rust` round-trip and matrix parity suites, `@typespec/http-specs` conformance integration, and documentation ([docs/rust.md](docs/rust.md)).
+
+### Changed
+
+- **Compatibility matrix & docs:** Redesigned [docs/compatibility.md](docs/compatibility.md) with compact status badges, legend, and full 6-language / 18-target coverage; added npm badges, per-package npm links in `README.md`, and automatic npm package links in GitHub Release notes.
 
 ## 0.7.0 — 2026-12-06
 

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  # Never publish a version whose checks, unit tests, or generated Kotlin, Java, TypeScript, Go or Python e2e suites fail.
+  # Never publish a version whose checks, unit tests, or generated Kotlin, Java, TypeScript, Go, Python or Rust e2e suites fail.
   verify:
     uses: ./.github/workflows/ci.yml
 

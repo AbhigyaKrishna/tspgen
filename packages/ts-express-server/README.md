@@ -2,7 +2,7 @@
 
 Target plugin for `@tspgen/typescript` that generates typed **Express 5** service interfaces, routers, request validation, authentication middleware, multipart uploads, SSE/streams, and `ws` WebSockets.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 

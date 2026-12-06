@@ -45,6 +45,7 @@ interface Feed {
 | **Go (`net/http` & Gin)** | `*Stream[<Op>Event]` *(client)* / channel or iterator *(server)* | `*Stream[SSEMessage]` |
 | **Python (`httpx`, FastAPI, Django)** | `Stream[SseEvent]` / `AsyncStream[SseEvent]` *(context manager)* | `Stream[SseEvent]` |
 | **Java (`HttpClient`, OkHttp, Spring, JAX-RS)** | `ApiStream<SseEvent<…>>` *(`AutoCloseable` + `Iterable`)* | `ApiStream<SseEvent<Object>>` |
+| **Rust (`reqwest`, `ureq`, Axum, Actix Web)** | `ApiStream<SseEvent<…>>` *(async `Stream`)* / `Box<dyn Iterator<…>>` *(`ureq`)* | `ApiStream<SseEvent<String>>` / `Iterator` |
 
 ---
 
@@ -97,6 +98,13 @@ PetStoreClient client = PetStoreClient.builder("https://api.example.com")
     .build();
 ```
 
+```rust
+// Rust (reqwest or ureq)
+let client = PetStoreClient::builder("https://api.example.com")
+    .sse_reconnect(SseReconnect { max_retries: 5, initial_delay: Duration::from_secs(1), ..Default::default() })
+    .build();
+```
+
 ### Reconnection Rules
 - On network errors, 5xx responses, or premature stream termination before a `@terminalEvent`, the client retries with `Last-Event-ID` set to the last received event ID (including events without data; empty IDs send none).
 - Delay uses the server's last `retry:` hint, or exponential backoff from `initialDelay` (default `1000ms`) up to `maxDelay` (default `30_000ms`). Every received event resets the consecutive attempt counter (`maxAttempts`, default `5`).
@@ -108,7 +116,7 @@ PetStoreClient client = PetStoreClient.builder("https://api.example.com")
 - **Ktor server:** `SseMessage` writes `id:` and `retry:`. Enable `features.sse-resume: true` to add a trailing `lastEventId: String?` parameter and wrap typed streams in `Flow<SseEnvelope<PetEvents>>`.
 - **Express:** Reads `Last-Event-ID` into `ctx.lastEventId`; handlers may yield events with `id` and `retry` (`SseFields`).
 - **Go:** Read `server.LastEventID(ctx)`; set `ID` and `Retry` on `<Op>Event` or `server.SSEMessage`.
-- **Python & Java:** Read the `Last-Event-ID` header from `RequestContext` and emit `SseEvent` values carrying `id` and `retry`.
+- **Python, Java & Rust:** Read the `Last-Event-ID` header from `RequestContext` and emit `SseEvent` values carrying `id` and `retry`.
 
 ---
 
@@ -189,6 +197,6 @@ interface Transfer {
 ```
 
 - **Kotlin:** `Flow<ByteArray>` for `bytes`, `Flow<String>` for `string`. Incremental UTF-8/charset decoding preserves split multi-byte characters and surrogate pairs with bounded buffers and channel backpressure.
-- **TypeScript / Go / Python / Java:** Exposed as `AsyncIterable<Uint8Array | string>` (TS), `io.Reader` / `io.ReadCloser` (Go), `Stream` iterators (Python), and `ApiStream<byte[]>` / `ApiStream<String>` (Java).
+- **TypeScript / Go / Python / Java / Rust:** Exposed as `AsyncIterable<Uint8Array | string>` (TS), `io.Reader` / `io.ReadCloser` (Go), `Stream` iterators (Python), `ApiStream<byte[]>` / `ApiStream<String>` (Java), and `ApiStream<Vec<u8>>` / `ApiStream<String>` (async Rust) or `Iterator` (`ureq`).
 - Raw request bodies must be required (`optional-raw-stream` otherwise) and are never replayed/retried. Custom `HttpStream` exposes transport chunks directly without inferring record framing.
 - SSE request streams remain unsupported (`unsupported-request-stream`); a `POST` with a JSON request body and an SSE response works normally.

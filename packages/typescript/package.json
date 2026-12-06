@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/typescript",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "TypeSpec emitter for TypeScript interfaces, enums, optional Zod 4 & Effect 4 schemas, and @TS.* decorators.",
   "keywords": [
     "typespec",

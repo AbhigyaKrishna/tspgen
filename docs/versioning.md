@@ -35,7 +35,7 @@ flowchart LR
 
 - Set `version` by enum member name (`v1`) or value (`"2024-01-01"`; member name wins). Omitted defaults to the **latest** version.
 - Set `version: all` to emit every version in parallel; see [Every version at once](#every-version-at-once).
-- Types, properties, operations, parameters, enum members, and union variants follow `@added`, `@removed`, `@renamedFrom`, `@madeOptional` / `@madeRequired`, `@typeChangedFrom`, and `@returnTypeChangedFrom` at that version; docs, routes, `@encodedName`, `@meta`, and `@Kotlin.*` / `@TS.*` / `@Java.*` decorators are preserved. Plugins and targets receive the projected IR.
+- Types, properties, operations, parameters, enum members, and union variants follow `@added`, `@removed`, `@renamedFrom`, `@madeOptional` / `@madeRequired`, `@typeChangedFrom`, and `@returnTypeChangedFrom` at that version; docs, routes, `@encodedName`, `@meta`, and `@Kotlin.*` / `@TS.*` / `@Java.*` / `@Rust.*` decorators are preserved. Plugins and targets receive the projected IR.
 - An unknown `version` fails with `unknown-version` (listing valid versions) and **writes nothing**, leaving previous output and manifests untouched. The same holds if `@typespec/versioning` cannot be loaded (`module-load-failed`).
 
 ### Generated Version Constants
@@ -44,7 +44,7 @@ When `features.api-version` is enabled (default `true`), versioned services expo
 
 - **Kotlin:** `const val API_VERSION = "2024-06-01"` in `models/<pkg>/models/ApiVersionConstants.kt` (avoiding clashes with a version enum named `ApiVersion`).
 - **TypeScript:** `export const API_VERSION = "2024-06-01"` in `models/index.ts` (or `types.ts` with `layout: single-file`). A generated type named `API_VERSION` fails with `api-version-name-clash`.
-- **Go / Python / Java:** Exposed in the generated models package (`APIVersion`, `API_VERSION`, `ApiVersion.API_VERSION`).
+- **Go / Python / Java / Rust:** Exposed in the generated models package/module (`APIVersion`, `API_VERSION`, `ApiVersion.API_VERSION`, `pub const API_VERSION: &str`).
 
 With multiple versioned services, each receives `<SERVICE>_API_VERSION` (e.g. `PET_STORE_API_VERSION`). The version enum itself is generated only if referenced by a model or parameter.
 
@@ -74,6 +74,7 @@ Each version is written into its own subdirectory named after the enum member (`
 | **Go** | Module and package names end with the version: `modelsv2` (leading digits get an underscore: `models_2024_01_01`) |
 | **Python** | Package names end with the version: `app.models_v2` (leading digits get `v`: `models_v2024_01`); place each version directory on `sys.path` |
 | **Java** | Package names append `.v<version>` (e.g. `com.acme.pets.models.v2`) so multiple versions coexist on one JVM classpath |
+| **Rust** | Emitted into versioned directories and module segments (`v1/`, `v2/`) so multiple versions coexist in one Cargo crate |
 
 > [!WARNING]
 > - Mount each version under its own path prefix. Only Express can dispatch multiple versions on the same path using `api-version` (mismatched versions fall through to the next router, ending in 404 if none match; missing versions return 400).
@@ -96,6 +97,7 @@ targets:
   - "@tspgen/go-gin-server":          { api-version: { in: header, name: X-Api-Version } }
   - "@tspgen/python-httpx-client":    { api-version: { in: header, name: X-Api-Version } }
   - "@tspgen/java-httpclient":        { api-version: { in: header, name: X-Api-Version } }
+  - "@tspgen/rust-reqwest-client":    { api-version: { in: header, name: X-Api-Version } }
 ```
 
 ### Client Behavior
@@ -107,6 +109,7 @@ targets:
 | **Go (`net/http`)** | `Client.APIVersion` (`*string`): `nil` sends generated version, pointer to `""` sends none |
 | **Python (`httpx`)** | `api_version=` argument on `Client` / `AsyncClient`; `None` sends none |
 | **Java (`HttpClient` / OkHttp)** | `.apiVersion("...")` on `<Service>Client.Builder`; `null` omits it |
+| **Rust (`reqwest` / `ureq`)** | `.api_version("...")` on `<Service>ClientBuilder` (defaults to generated `API_VERSION`) |
 
 Operations that declare a parameter of the same name (case-insensitive for headers) do not get a duplicate—the operation's parameter is used instead. WebSocket operations send the version on their upgrade handshake.
 
@@ -119,6 +122,7 @@ Operations that declare a parameter of the same name (case-insensitive for heade
 | **Go (`net/http` & Gin)** | Answers 400 on missing/mismatch; pass `server.WithoutAPIVersionValidation()` to `NewHandler` / `RegisterRoutes` |
 | **Python (FastAPI & Django)** | Answers 400 on missing/mismatch; pass `validate_api_version=False` |
 | **Java (Spring & JAX-RS)** | Answers 400 on missing/mismatch; pass `validateApiVersion = false` to `ApiDispatcher` |
+| **Rust (Axum & Actix Web)** | Answers 400 on missing/mismatch; call `.without_api_version_validation()` on `ApiDispatcher` |
 
 > [!NOTE]
-> Authentication runs before the version check in Kotlin, Express, Go, and Java, so unauthenticated requests return `401` first. Python checks the version first. Express with `version: all` routes mismatched versions to the next router before authentication.
+> Authentication runs before the version check in Kotlin, Express, Go, and Java, so unauthenticated requests return `401` first. Python and Rust check the version first. Express with `version: all` routes mismatched versions to the next router before authentication.

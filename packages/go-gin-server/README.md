@@ -2,7 +2,7 @@
 
 Target plugin for `@tspgen/go` that generates a standalone **Go Gin** server module with service interfaces, Gin route registration, validation, auth verifiers, SSE/streams, and WebSockets.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 

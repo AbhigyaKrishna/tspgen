@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-<h3 align="center">One TypeSpec contract → idiomatic models, typed clients, and production servers across 6 languages.</h3>
+<h3 align="center">One TypeSpec contract -> idiomatic models, typed clients, and production servers</h3>
 
 <p align="center">
   <a href="https://github.com/AbhigyaKrishna/tspgen/actions/workflows/ci.yml"><img src="https://github.com/AbhigyaKrishna/tspgen/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
@@ -196,7 +196,7 @@ let items = client.pets().list_items(None, Some(50)).await?;
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/highlights-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/highlights-light.svg" />
-    <img alt="tspgen highlights: Direct TypeSpec AST, Full-Stack 5x14, Wire-Exact Fidelity, Real-Time &amp; Binary, Production Batteries, Verified &amp; Extensible" src="docs/assets/highlights-dark.svg" width="880" />
+    <img alt="tspgen highlights: Direct TypeSpec AST, Full-Stack 6x18, Wire-Exact Fidelity, Real-Time &amp; Binary, Production Batteries, Verified &amp; Extensible" src="docs/assets/highlights-dark.svg" width="880" />
   </picture>
 </p>
 
@@ -394,14 +394,14 @@ Yes. Override any individual [Eta](https://eta.js.org) partial with `template-di
 <details>
 <summary><strong>Does tspgen honor TCGC decorators (<code>@azure-tools/typespec-client-generator-core</code>, e.g. <code>@clientName</code>)?</strong></summary>
 
-No—by design. TCGC is client-only and oriented around Azure SDK conventions, whereas `tspgen` generates both clients and servers from one contract without coupling to Azure packages. Use [`@Kotlin.*` / `@TS.*` / `@Java.*`](docs/decorators.md) and [`@meta`](docs/language-metadata.md) (which can be applied in separate `@@` augment files just like a TCGC `client.tsp`). Unknown decorators—including TCGC ones—are still preserved on `ApiIR`, so a lightweight [plugin](docs/customizing-output.md) can read `@clientName` if you are migrating an existing TCGC spec.
+No—by design. TCGC is client-only and oriented around Azure SDK conventions, whereas `tspgen` generates both clients and servers from one contract without coupling to Azure packages. Use [`@Kotlin.*` / `@TS.*` / `@Java.*` / `@Rust.*`](docs/decorators.md) and [`@meta`](docs/language-metadata.md) (which can be applied in separate `@@` augment files just like a TCGC `client.tsp`). Unknown decorators—including TCGC ones—are still preserved on `ApiIR`, so a lightweight [plugin](docs/customizing-output.md) can read `@clientName` if you are migrating an existing TCGC spec.
 
 </details>
 
 <details>
 <summary><strong>Why Eta templates instead of Alloy / <code>@typespec/emitter-framework</code>?</strong></summary>
 
-`@typespec/emitter-framework` and Alloy are well-suited to JSX/TSX-based generation in Alloy-supported languages, but `tspgen` targets five full stacks (Kotlin, TypeScript, Go, Python, and Java) and makes end-user template overrides a first-class feature. Compiling to a shared `ApiIR` and rendering through layered [Eta](https://eta.js.org) templates lets teams override any single partial via `template-dir`—or hook the IR with a zero-build plugin—without learning TSX or maintaining a JSX build step, while still keeping uniform multi-language coverage across clients and servers.
+`@typespec/emitter-framework` and Alloy are well-suited to JSX/TSX-based generation in Alloy-supported languages, but `tspgen` targets six full stacks (Kotlin, TypeScript, Go, Python, Java, and Rust) and makes end-user template overrides a first-class feature. Compiling to a shared `ApiIR` and rendering through layered [Eta](https://eta.js.org) templates lets teams override any single partial via `template-dir`—or hook the IR with a zero-build plugin—without learning TSX or maintaining a JSX build step, while still keeping uniform multi-language coverage across clients and servers.
 
 </details>
 
@@ -412,8 +412,8 @@ No—by design. TCGC is client-only and oriented around Azure SDK conventions, w
 ```bash
 pnpm install
 pnpm check       # build, typecheck, oxlint, oxfmt
-pnpm test        # 208 unit & emitter test suites (vitest)
-pnpm e2e         # 5-language HTTP round-trip E2E + 67 Microsoft http-specs conformance specs
+pnpm test        # 213 unit & emitter test suites (vitest)
+pnpm e2e         # 6-language HTTP round-trip E2E + 67 Microsoft http-specs conformance specs
 ```
 
 | Requirement | Needed For |

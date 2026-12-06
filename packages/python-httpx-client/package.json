@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/python-httpx-client",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "tspgen target generating sync and async Python httpx client SDKs (auth, uploads, SSE, pagination, retries) from TypeSpec.",
   "keywords": [
     "typespec",

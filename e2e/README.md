@@ -2,7 +2,7 @@
 
 # End-to-End & Conformance Tests
 
-`spec/` owns the shared TypeSpec contracts for **all five languages** (Go, Python, Java, Kotlin, and TypeScript). Add models, operations, and feature fixtures there. Language-specific emitter metadata and options live in `config/`. Generation reads the shared sources directly without copies or forwarding entrypoints.
+`spec/` owns the shared TypeSpec contracts for **all six languages** (Go, Python, Java, Rust, Kotlin, and TypeScript). Add models, operations, and feature fixtures there. Language-specific emitter metadata and options live in `config/`. Generation reads the shared sources directly without copies or forwarding entrypoints.
 
 Each language has separate suites for the targets it supports:
 
@@ -23,7 +23,7 @@ projects with independent test tasks and reports.
 
 ## Shared features
 
-[`spec/features.tsp`](spec/features.tsp) is generated and exercised across all five languages (Go, Python, Java, Kotlin, and TypeScript), round-tripping generated clients against generated servers (and a local HTTP test server for the TypeScript client suite).
+[`spec/features.tsp`](spec/features.tsp) is generated and exercised across all six languages (Go, Python, Java, Rust, Kotlin, and TypeScript), round-tripping generated clients against generated servers (and a local HTTP test server for the TypeScript client suite).
 
 The contract covers constrained models, enums, encoded JSON names, timestamps,
 decimals, defaults, nullability, generic pages, typed errors, escaped paths,
@@ -45,8 +45,8 @@ the central sources. Each language suite depends on that workspace package.
 
 ## Microsoft's conformance specs
 
-`conformance/` generates every spec of the pinned `@typespec/http-specs` with all five emitters and their targets, then
-compiles the Go, Java, Kotlin, and TypeScript output and imports the Python output. An error, or a warning not listed in
+`conformance/` generates every spec of the pinned `@typespec/http-specs` with all six emitters and their targets, then
+compiles the Go, Java, Rust, Kotlin, and TypeScript output and imports the Python output. An error, or a warning not listed in
 `conformance/allowed.json`, fails the run; so does a listed warning that no longer appears. It does not call Microsoft's
 mock server.
 

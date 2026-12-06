@@ -46,7 +46,7 @@ Every generated file is rendered from [Eta](https://eta.js.org) templates addres
 | `ts-express/{runtime,service,docs,mocks,main,websocket,index}` | Express 5 server runtime, routers, Swagger UI, mocks, WebSockets |
 | `ts-express/runtime/{parameters,bodies,shared-routes,auth,responses,errors}` | Split Express runtime partials included by `ts-express/runtime` |
 
-### Go, Python & Java Templates
+### Go, Python, Java & Rust Templates
 
 | Template | Renders |
 |---|---|
@@ -57,6 +57,9 @@ Every generated file is rendered from [Eta](https://eta.js.org) templates addres
 | `java/{file,class,enum,open-enum,interface,union,tuple,form,api-version,build-gradle,settings-gradle,readme}` | Java models, Gradle build files, and README |
 | `java/runtime/*`, `java/client/*`, `java/server/*` | Shared Java codecs (`ModelJson`, `XmlCodec`), client base, and server dispatcher/mocks |
 | `java-httpclient/transport`, `java-okhttp-client/transport`, `java-spring/{controller,websocket}`, `java-jaxrs/{resource,application}` | Java transport and framework adapters |
+| `rust/{models-mod,types,submodule,api-version,cargo-toml,readme}`, `rust/partials/*` | Rust `serde` models, submodules, Cargo manifest, and declaration partials |
+| `rust/runtime/*`, `rust/client/*`, `rust/server/*` | Shared Rust codecs (`BigInt`, `Decimal`, `OptionalValue`, `xml`), client builders, and server dispatcher/mocks |
+| `rust-reqwest/*`, `rust-ureq/*`, `rust-axum/*`, `rust-actix/*` | Rust `reqwest`, `ureq`, Axum, and Actix Web transport/router adapters |
 
 ### Template Context Variables
 

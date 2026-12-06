@@ -2,7 +2,7 @@
 
 TypeSpec emitter generating **TypeScript** interfaces, enums, unions, optional **Zod 4** and **Effect 4** validation schemas, and `@TS.*` decorators, with pluggable Next.js client and Express 5 server targets.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 

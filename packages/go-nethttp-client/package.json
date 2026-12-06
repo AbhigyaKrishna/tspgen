@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/go-nethttp-client",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "tspgen target generating a standalone Go net/http client module (auth, uploads, SSE, pagination, retries) from TypeSpec.",
   "keywords": [
     "typespec",

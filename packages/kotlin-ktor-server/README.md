@@ -2,7 +2,7 @@
 
 Target plugin for `@tspgen/kotlin` that generates **Ktor Server** service interfaces, DSL or `@Resource` routing, authentication wiring, uploads/SSE/WebSockets, and `StatusPages` modules.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 

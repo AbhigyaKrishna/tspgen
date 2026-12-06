@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/python-fastapi-server",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "tspgen target generating typed Python FastAPI service classes, routers, auth dependencies, and SSE/WebSockets from TypeSpec.",
   "keywords": [
     "typespec",

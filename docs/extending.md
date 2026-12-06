@@ -46,7 +46,7 @@ See the [Go internals guide](go-internals.md#adding-a-go-target) for the full tr
 Create a package with:
 
 1. A `LanguageModule` defining:
-   - `name` — the language identifier (e.g. `"rust"`, `"csharp"`).
+   - `name` — the language identifier (e.g. `"csharp"`, `"swift"`).
    - `transform(apiIR) → YourIR` — lowers the shared `ApiIR` into your language's IR.
    - `templates` and `helpers` — base Eta templates and rendering utilities.
    - `format` *(optional)* — source formatter hook.

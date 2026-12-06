@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/go-nethttp-server",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "tspgen target generating a standalone Go net/http server module with service interfaces, routing, validation, and auth.",
   "keywords": [
     "typespec",

@@ -17,7 +17,7 @@
 | Layer | Owns | Exposes | Must Not |
 |---|---|---|---|
 | **Core** | TypeSpec → `ApiIR`, pipeline, Eta template engine, plugins, feature gates, option validation, output manifest | `ApiIR` types, `LanguageModule` / `Target` / `TspGenPlugin` contracts, and shared helpers (`pascal`, `camel`, `typeName`, `constantCase`, `authKind`, `pagingStrategy`, `pathTemplateSegments`, route helpers `routeVariants`/`compareRoutes`/`groupRouteSets`, Swagger UI constants & validation `SWAGGER_UI`/`validateSwaggerRoutes`, status helpers, `@meta` readers) | Reference any specific language or framework |
-| **Language** | `ApiIR` → language IR, built-in models target, base templates, language options, features, and diagnostics | Language IR types, type mapping, naming, import rendering, and shared framework kits (Go: `httpOperationPlan` & server kit; Python: shared server/mocks/swagger kit; Java: shared server, client, mocks & swagger kits) | Import a framework package or declare framework-only options/diagnostics |
+| **Language** | `ApiIR` → language IR, built-in models target, base templates, language options, features, and diagnostics | Language IR types, type mapping, naming, import rendering, and shared framework kits (Go: `httpOperationPlan` & server kit; Python: shared server/mocks/swagger kit; Java: shared server, client, mocks & swagger kits; Rust: shared runtime, client, server, mocks & swagger kits) | Import a framework package or declare framework-only options/diagnostics |
 | **Framework** | One client or server library: its options, features, diagnostics, file planning, and templates | A default-exported `Target<LanguageIR>` (plus its `$lib` diagnostics) | Import another framework package |
 
 > [!NOTE]
@@ -28,7 +28,7 @@
 Place every helper in the **lowest layer whose concepts it uses**, and no lower:
 
 1. **Core (`packages/core/src`, exported from `index.ts`)** — Reads only `ApiIR` or TypeSpec, and two or more languages need it.
-2. **Language (`packages/<lang>/src`)** — Reads the language's IR or produces language source text, and two or more of its frameworks need it (Go keeps framework kits under `src/http` and `src/server`; Python and Java keep shared server/client kits in their language packages; single-framework languages like Kotlin and TypeScript keep framework-only code in their framework packages).
+2. **Language (`packages/<lang>/src`)** — Reads the language's IR or produces language source text, and two or more of its frameworks need it (Go keeps framework kits under `src/http` and `src/server`; Python, Java, and Rust keep shared server/client kits in their language packages; single-framework languages like Kotlin and TypeScript keep framework-only code in their framework packages).
 3. **Framework (`packages/<framework>/src`)** — Everything specific to a single client or server library.
 
 When a second package needs an existing helper, move it down a layer and keep a re-export at the old location (for example, `camel` and `typeName` in Kotlin and TypeScript re-export core's) so downstream imports keep working.
@@ -53,7 +53,7 @@ Framework packages declare their diagnostics in `src/lib.ts` with `createTypeSpe
 
 Microsoft's `@typespec/emitter-framework` and Alloy (`@alloy-js/*`) are a strong choice for JSX/TSX-driven emitters in Alloy-supported languages. `tspgen` deliberately uses a shared `ApiIR` plus layered [Eta](https://eta.js.org) templates instead for two reasons:
 
-1. **Uniform five-language coverage:** `tspgen` generates models, clients, and servers across Kotlin, TypeScript, Go, Python, and Java from one pipeline—without waiting on or maintaining JSX component libraries for every target language.
+1. **Uniform six-language coverage:** `tspgen` generates models, clients, and servers across Kotlin, TypeScript, Go, Python, Java, and Rust from one pipeline—without waiting on or maintaining JSX component libraries for every target language.
 2. **Zero-friction user customization:** Teams can override any individual template partial via `template-dir` (or transform the IR with a zero-build TypeScript plugin via `plugins:`) without writing TSX or setting up a JSX compilation step.
 
 ---

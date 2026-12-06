@@ -39,7 +39,7 @@ flowchart LR
   end
 ```
 
-Valid scopes: `"*"`, a language (`"kotlin"`, `"typescript"`, `"go"`, `"python"`, `"java"`), or a target (`"kotlin:ktor-server"`, `"typescript:ts-nextjs-client"`, etc.).
+Valid scopes: `"*"`, a language (`"kotlin"`, `"typescript"`, `"go"`, `"python"`, `"java"`, `"rust"`), or a target (`"kotlin:ktor-server"`, `"typescript:ts-nextjs-client"`, `"rust:rust-axum-server"`, etc.).
 
 - **Resolution order:** `"*"` → `<language>` → `<language>:<target>`, merged key by key (later wins; arrays concatenate; `features` objects merge key by key).
 - **Operations & interfaces** inherit every `@meta` key from enclosing namespaces (outermost first), then interface, then operation.
@@ -59,7 +59,7 @@ Valid scopes: `"*"`, a language (`"kotlin"`, `"typescript"`, `"go"`, `"python"`,
 |---|---|---|---|
 | `*` / any language | `features: #{ <key>: boolean }` | namespaces, interfaces, operations, models, enums, unions, scalars | Overrides any feature with an `@meta` override (`docs`, `generics`, `enum-unknown`, Go `validation`/`defaults`/`validator`, TypeScript `readonly`; see [Options reference](options.md)). |
 | `*` / `kotlin` / `typescript` | `notBlank: boolean` | string properties | Emits `x.isNotBlank()` in Kotlin (with or without `features.validation`) and `.regex(/\S/)` in TypeScript Zod schemas. (`@minLength(1)` alone checks `isNotEmpty()`, matching the wire contract.) |
-| `kotlin:ktor-client` / `typescript` / `go` / `python` / `java` | `webSocket: boolean` | GET operations, groups, namespaces | Emits a WebSocket client/server operation instead of a buffered HTTP method. |
+| `kotlin:ktor-client` / `typescript` / `go` / `python` / `java` / `rust` | `webSocket: boolean` | GET operations, groups, namespaces | Emits a WebSocket client/server operation instead of a buffered HTTP method. |
 
 ### Kotlin & Ktor Keys
 

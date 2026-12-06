@@ -2,7 +2,7 @@
 
 Target plugin for `@tspgen/python` that generates sync and async **Python `httpx`** client SDKs with authentication, multipart uploads, SSE/streams, pagination iterators, and typed errors.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 

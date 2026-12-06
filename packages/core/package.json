@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/core",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Core IR extraction, layered Eta template engine, plugin pipeline, and manifest utilities for tspgen TypeSpec emitters.",
   "keywords": [
     "typespec",

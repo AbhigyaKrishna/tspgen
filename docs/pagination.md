@@ -2,7 +2,7 @@
 
 # Pagination (`@list`)
 
-TypeSpec 1.x paging operations (`@list`) automatically generate page and item iterators in **every generated client** (Kotlin Ktor, TypeScript Next.js, Go `net/http`, Python `httpx`, and Java `HttpClient` / OkHttp). Servers need nothing special—a `@list` operation is served like any other endpoint.
+TypeSpec 1.x paging operations (`@list`) automatically generate page and item iterators in **every generated client** (Kotlin Ktor, TypeScript Next.js, Go `net/http`, Python `httpx`, Java `HttpClient` / OkHttp, and Rust `reqwest` / `ureq`). Servers need nothing special—a `@list` operation is served like any other endpoint.
 
 ```tsp
 model Pet { id: int32; name: string; }
@@ -113,12 +113,21 @@ for (Pet pet : client.pets().listPetsItems(50)) {
 - `<op>Pages`, `<op>Items`, and `<op>FromLink` (for `@nextLink` operations) return standard `Iterable`s that lazily fetch pages on demand.
 - Works identically on both `java-httpclient` and `java-okhttp-client`.
 
+## Rust (`reqwest` & `ureq` Clients)
+
+```rust
+let pages = client.pets().list_pets_pages(Some(50)).await?;  // Vec<PetPage> (async reqwest)
+let all = client.pets().list_pets_items(Some(50)).await?;    // Vec<Pet>
+```
+
+- `<op>_pages`, `<op>_items`, and `<op>_from_link` (for `@nextLink` operations) work on both async `rust-reqwest-client` and blocking `rust-ureq-client` (without `.await`).
+
 ## Previous, First, and Last Page Links
 
 Enable `features.page-links: true` (default `false`) on a client target to generate navigation helpers for declared `@prevLink`, `@firstLink`, and `@lastLink` fields:
 
 - **Kotlin / TypeScript / Go / Java:** `<op>PrevPage`, `<op>FirstPage`, `<op>LastPage` (Go: `<Op>PrevPage`, …).
-- **Python:** `<op>_prev_page`, `<op>_first_page`, `<op>_last_page`.
+- **Python / Rust:** `<op>_prev_page`, `<op>_first_page`, `<op>_last_page`.
 
 *(In TypeScript, the operation must also declare `@nextLink`.)*
 

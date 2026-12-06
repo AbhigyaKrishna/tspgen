@@ -2,7 +2,7 @@
 
 Target plugin for `@tspgen/kotlin` that generates a typed **Ktor `HttpClient`** SDK with authentication, multipart/file uploads, SSE/streams, pagination iterators, and typed error results.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 

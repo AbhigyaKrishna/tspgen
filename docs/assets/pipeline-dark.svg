@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="880" height="340" role="img" aria-label="tspgen compilation pipeline: TypeSpec to tspgen-core to Kotlin, TypeScript, Go, Python, and Java targets">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 340" width="1024" height="340" role="img" aria-label="tspgen compilation pipeline: TypeSpec to tspgen-core to Kotlin, TypeScript, Go, Python, Java, and Rust targets">
   <defs>
     <linearGradient id="p-bg-dark" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#0d1117"/>
@@ -16,44 +16,46 @@
     </linearGradient>
   </defs>
 
-  <rect x="1" y="1" width="878" height="338" rx="14" fill="url(#p-bg-dark)" stroke="#30363d" stroke-width="1.5"/>
+  <rect x="1" y="1" width="1022" height="338" rx="14" fill="url(#p-bg-dark)" stroke="#30363d" stroke-width="1.5"/>
 
   <!-- Top input node: main.tsp -->
-  <g transform="translate(270, 20)">
+  <g transform="translate(342, 20)">
     <rect x="0" y="0" width="340" height="44" rx="10" fill="#161b22" stroke="#38bdf8" stroke-width="1.5"/>
     <text x="170" y="20" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700" fill="#f8fafc">main.tsp</text>
     <text x="170" y="36" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#94a3b8">Direct TypeSpec Compiler AST (1.16+) — No OpenAPI Hop</text>
   </g>
 
   <!-- Arrow down -->
-  <line x1="440" y1="64" x2="440" y2="86" stroke="#38bdf8" stroke-width="1.8"/>
-  <polygon points="435,84 445,84 440,92" fill="#38bdf8"/>
+  <line x1="512" y1="64" x2="512" y2="86" stroke="#38bdf8" stroke-width="1.8"/>
+  <polygon points="507,84 517,84 512,92" fill="#38bdf8"/>
 
   <!-- Middle core layer -->
-  <g transform="translate(70, 94)">
-    <rect x="0" y="0" width="740" height="54" rx="10" fill="url(#p-core-dark)" stroke="url(#p-stroke-dark)" stroke-width="1.5"/>
-    <text x="370" y="23" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700" fill="#f8fafc">@tspgen/core</text>
-    <text x="370" y="42" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#cbd5e1">Language-Neutral ApiIR  ·  Layered Eta Templates  ·  TS Plugins  ·  .generated-manifest.json</text>
+  <g transform="translate(102, 94)">
+    <rect x="0" y="0" width="820" height="54" rx="10" fill="url(#p-core-dark)" stroke="url(#p-stroke-dark)" stroke-width="1.5"/>
+    <text x="410" y="23" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700" fill="#f8fafc">@tspgen/core</text>
+    <text x="410" y="42" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#cbd5e1">Language-Neutral ApiIR  ·  Layered Eta Templates  ·  TS Plugins  ·  .generated-manifest.json</text>
   </g>
 
-  <!-- Fan-out connectors to 5 language columns (centers: 100, 270, 440, 610, 780) -->
+  <!-- Fan-out connectors to 6 language columns (centers: 97, 263, 429, 595, 761, 927) -->
   <g fill="none" stroke="#475569" stroke-width="1.5">
-    <path d="M440 148 L440 166"/>
-    <path d="M100 166 L780 166"/>
-    <path d="M100 166 L100 184" stroke="#8b5cf6"/>
-    <path d="M270 166 L270 184" stroke="#3b82f6"/>
-    <path d="M440 166 L440 184" stroke="#06b6d4"/>
-    <path d="M610 166 L610 184" stroke="#eab308"/>
-    <path d="M780 166 L780 184" stroke="#f97316"/>
+    <path d="M512 148 L512 166"/>
+    <path d="M97 166 L927 166"/>
+    <path d="M97 166 L97 184" stroke="#8b5cf6"/>
+    <path d="M263 166 L263 184" stroke="#3b82f6"/>
+    <path d="M429 166 L429 184" stroke="#06b6d4"/>
+    <path d="M595 166 L595 184" stroke="#eab308"/>
+    <path d="M761 166 L761 184" stroke="#f97316"/>
+    <path d="M927 166 L927 184" stroke="#f43f5e"/>
   </g>
-  <polygon points="96,182 104,182 100,189" fill="#8b5cf6"/>
-  <polygon points="266,182 274,182 270,189" fill="#3b82f6"/>
-  <polygon points="436,182 444,182 440,189" fill="#06b6d4"/>
-  <polygon points="606,182 614,182 610,189" fill="#eab308"/>
-  <polygon points="776,182 784,182 780,189" fill="#f97316"/>
+  <polygon points="93,182 101,182 97,189" fill="#8b5cf6"/>
+  <polygon points="259,182 267,182 263,189" fill="#3b82f6"/>
+  <polygon points="425,182 433,182 429,189" fill="#06b6d4"/>
+  <polygon points="591,182 599,182 595,189" fill="#eab308"/>
+  <polygon points="757,182 765,182 761,189" fill="#f97316"/>
+  <polygon points="923,182 931,182 927,189" fill="#f43f5e"/>
 
   <!-- Column 1: Kotlin -->
-  <g transform="translate(22, 191)">
+  <g transform="translate(19, 191)">
     <rect x="0" y="0" width="156" height="128" rx="10" fill="#161b22" stroke="#7c3aed" stroke-width="1.2"/>
     <rect x="0" y="0" width="156" height="30" rx="10" fill="#1e1b4b"/>
     <rect x="0" y="20" width="156" height="10" fill="#1e1b4b"/>
@@ -67,7 +69,7 @@
   </g>
 
   <!-- Column 2: TypeScript -->
-  <g transform="translate(192, 191)">
+  <g transform="translate(185, 191)">
     <rect x="0" y="0" width="156" height="128" rx="10" fill="#161b22" stroke="#3b82f6" stroke-width="1.2"/>
     <rect x="0" y="0" width="156" height="30" rx="10" fill="#0c2a4d"/>
     <rect x="0" y="20" width="156" height="10" fill="#0c2a4d"/>
@@ -81,7 +83,7 @@
   </g>
 
   <!-- Column 3: Go -->
-  <g transform="translate(362, 191)">
+  <g transform="translate(351, 191)">
     <rect x="0" y="0" width="156" height="128" rx="10" fill="#161b22" stroke="#06b6d4" stroke-width="1.2"/>
     <rect x="0" y="0" width="156" height="30" rx="10" fill="#083344"/>
     <rect x="0" y="20" width="156" height="10" fill="#083344"/>
@@ -95,7 +97,7 @@
   </g>
 
   <!-- Column 4: Python -->
-  <g transform="translate(532, 191)">
+  <g transform="translate(517, 191)">
     <rect x="0" y="0" width="156" height="128" rx="10" fill="#161b22" stroke="#eab308" stroke-width="1.2"/>
     <rect x="0" y="0" width="156" height="30" rx="10" fill="#292513"/>
     <rect x="0" y="20" width="156" height="10" fill="#292513"/>
@@ -109,7 +111,7 @@
   </g>
 
   <!-- Column 5: Java -->
-  <g transform="translate(702, 191)">
+  <g transform="translate(683, 191)">
     <rect x="0" y="0" width="156" height="128" rx="10" fill="#161b22" stroke="#f97316" stroke-width="1.2"/>
     <rect x="0" y="0" width="156" height="30" rx="10" fill="#3b1d12"/>
     <rect x="0" y="20" width="156" height="10" fill="#3b1d12"/>
@@ -120,5 +122,19 @@
     <text x="12" y="86" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#94a3b8">TARGETS</text>
     <text x="12" y="101" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#fdba74">· HttpClient · OkHttp</text>
     <text x="12" y="116" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#fdba74">· Spring · JAX-RS</text>
+  </g>
+
+  <!-- Column 6: Rust -->
+  <g transform="translate(849, 191)">
+    <rect x="0" y="0" width="156" height="128" rx="10" fill="#161b22" stroke="#f43f5e" stroke-width="1.2"/>
+    <rect x="0" y="0" width="156" height="30" rx="10" fill="#3b0f1b"/>
+    <rect x="0" y="20" width="156" height="10" fill="#3b0f1b"/>
+    <circle cx="16" cy="15" r="4" fill="#fb7185"/>
+    <text x="27" y="19" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#ffe4e6">Rust 2021/24</text>
+    <text x="12" y="50" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#94a3b8">MODELS</text>
+    <text x="12" y="65" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#e2e8f0">serde · BigInt · XML</text>
+    <text x="12" y="86" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#94a3b8">TARGETS</text>
+    <text x="12" y="101" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#fda4af">· reqwest · ureq</text>
+    <text x="12" y="116" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#fda4af">· Axum · Actix Web</text>
   </g>
 </svg>

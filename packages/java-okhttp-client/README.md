@@ -2,7 +2,7 @@
 
 Target plugin for `@tspgen/java` that generates a typed **OkHttp** client SDK with authentication, multipart uploads, SSE/streams, pagination, retries, and typed exceptions.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 

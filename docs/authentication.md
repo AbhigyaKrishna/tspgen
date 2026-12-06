@@ -2,7 +2,7 @@
 
 # Authentication (`@useAuth`)
 
-Declare authentication requirements once in TypeSpec—at the service, namespace, interface, or operation level (nearest wins, including `NoAuth`)—and tspgen generates typed credential providers, automatic `onUnauthorized` 401 refresh-and-retry, custom scheme hooks, and server-side verifiers across all five languages:
+Declare authentication requirements once in TypeSpec—at the service, namespace, interface, or operation level (nearest wins, including `NoAuth`)—and tspgen generates typed credential providers, automatic `onUnauthorized` 401 refresh-and-retry, custom scheme hooks, and server-side verifiers across all six languages:
 
 ```tsp
 @service @useAuth(BearerAuth) namespace PetStore;
@@ -214,3 +214,29 @@ Authenticator auth = (scheme, credential, ctx) -> {
 ```
 
 See [Java guide](java.md).
+
+---
+
+## Rust (`reqwest`, `ureq`, Axum & Actix Web)
+
+- **Clients (`rust-reqwest-client` & `rust-ureq-client`):** Fluent builder methods per scheme plus `.on_unauthorized(...)` and `.custom_auth(...)`:
+
+```rust
+let client = PetStoreClient::builder("https://api.example.com")
+    .bearer_auth("secret-token")
+    .on_unauthorized(|| refresh_token())
+    .build();
+```
+
+- **Servers (Axum & Actix Web):** Implement the async `Authenticator` trait (returning `Ok(true)` to accept or `Ok(false)` to reject with `401` + `WWW-Authenticate`):
+
+```rust
+#[async_trait::async_trait]
+impl Authenticator for MyAuthenticator {
+    async fn authenticate(&self, scheme: &AuthScheme, ctx: &mut RequestContext) -> Result<bool, ApiError> {
+        Ok(scheme.kind == "bearer" && ctx.header("authorization") == Some("Bearer secret-token"))
+    }
+}
+```
+
+See [Rust guide](rust.md).

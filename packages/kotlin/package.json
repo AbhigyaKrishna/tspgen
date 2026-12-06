@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/kotlin",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "TypeSpec emitter for Kotlin models with kotlinx.serialization, sealed unions, value classes, and @Kotlin.* decorators.",
   "keywords": [
     "typespec",

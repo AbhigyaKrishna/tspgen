@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/java",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "TypeSpec emitter for Java 11/17/21 models (Jackson 2 or Gson), XML codecs, validation, and @Java.* decorators.",
   "keywords": [
     "typespec",

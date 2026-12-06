@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/ts-express-server",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "tspgen target generating typed Express 5 routers, handlers, validation, auth, SSE, and ws WebSockets from TypeSpec.",
   "keywords": [
     "typespec",

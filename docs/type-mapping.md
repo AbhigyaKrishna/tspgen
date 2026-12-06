@@ -11,25 +11,25 @@ flowchart LR
   WIRE --- CODEC["Generated Codecs & Validators"] --- NATIVE
 ```
 
-## Core Type Mapping Across All 5 Languages
+## Core Type Mapping Across All 6 Languages
 
-| TypeSpec | Kotlin | TypeScript (Zod) | Go | Python | Java |
-|---|---|---|---|---|---|
-| `int8` / `int16` / `int32` | `Byte` / `Short` / `Int` | `number` (`z.number().int()`) | `int8` / `int16` / `int32` | `int` (range-checked) | `Byte` / `Short` / `Integer` |
-| `uint8` / `uint16` / `uint32` | `Short` / `Int` / `Long` *(widened)* | `number` (`z.number().int()`) | `uint8` / `uint16` / `uint32` | `int` (range-checked) | `Integer` / `Integer` / `Long` |
-| `int64`, `safeint` | `Long` | `number` *(or `bigint` / `string` via `big-numbers`)* | `int64` | `int` (range-checked) | `Long` |
-| `uint64` | `ULong` | `number` *(or `bigint` / `string` via `big-numbers`)* | `uint64` | `int` (range-checked) | `BigInteger` |
-| `integer` | `BigInteger` *(exact JSON)* | `number` *(or `bigint` / `string` via `big-numbers`)* | `json.Number` *(or `int64`)* | `int` (exact) | `BigInteger` |
-| `float32`, `float64`, `float` | `Float` / `Double` | `number` (`z.number()`) | `float32` / `float64` | `float` | `Float` / `Double` |
-| `decimal`, `decimal128`, `numeric` | `BigDecimal` *(or `String`)* | `string` *(regex-checked)* | `json.Number` *(`string` / `float64` / `shopspring`)* | `Decimal` *(exact JSON)* | `BigDecimal` *(exact JSON)* |
-| `@encode(string)` on `int64`/`uint64` | `Long` / `ULong` + string serializer | `string` *(digit regex)* | `StringInt64` / `StringUint64` | `_rt.IntString` | `Long` / `BigInteger` + string codec |
-| `utcDateTime` | `Instant` (`java.time` / `kotlin.time`) | `string` *(or `Date` with `date-type: date`)* | `string` *(or `time.Time`)* | `datetime` | `Instant` |
-| `offsetDateTime`, `plainDate`, `plainTime`, `duration` | `java.time` / `kotlin.time` | `string` (`z.iso.*`) | `string` *(`time.Time` / `civil` / `time.Duration`)* | `datetime`, `date`, `time`, `timedelta` | `OffsetDateTime`, `LocalDate`, `LocalTime`, `Duration` |
-| `bytes` | `String` *(base64)* / `ByteArray` | `string` *(base64)* / `Uint8Array` | `[]byte` | `bytes` | `byte[]` |
-| `enum` / closed literal union | `enum class` | per `enum-style` (`z.enum(…)`) | named type + constants | `Enum` | `public enum` |
-| `unknown` | `JsonElement` | `unknown` | `any` | `typing.Any` | `Object` |
+| TypeSpec | Kotlin | TypeScript (Zod) | Go | Python | Java | Rust |
+|---|---|---|---|---|---|---|
+| `int8` / `int16` / `int32` | `Byte` / `Short` / `Int` | `number` (`z.number().int()`) | `int8` / `int16` / `int32` | `int` (range-checked) | `Byte` / `Short` / `Integer` | `i8` / `i16` / `i32` |
+| `uint8` / `uint16` / `uint32` | `Short` / `Int` / `Long` *(widened)* | `number` (`z.number().int()`) | `uint8` / `uint16` / `uint32` | `int` (range-checked) | `Integer` / `Integer` / `Long` | `u8` / `u16` / `u32` |
+| `int64`, `safeint` | `Long` | `number` *(or `bigint` / `string` via `big-numbers`)* | `int64` | `int` (range-checked) | `Long` | `i64` |
+| `uint64` | `ULong` | `number` *(or `bigint` / `string` via `big-numbers`)* | `uint64` | `int` (range-checked) | `BigInteger` | `u64` |
+| `integer` | `BigInteger` *(exact JSON)* | `number` *(or `bigint` / `string` via `big-numbers`)* | `json.Number` *(or `int64`)* | `int` (exact) | `BigInteger` | `runtime::BigInt` *(exact JSON)* |
+| `float32`, `float64`, `float` | `Float` / `Double` | `number` (`z.number()`) | `float32` / `float64` | `float` | `Float` / `Double` | `f32` / `f64` |
+| `decimal`, `decimal128`, `numeric` | `BigDecimal` *(or `String`)* | `string` *(regex-checked)* | `json.Number` *(`string` / `float64` / `shopspring`)* | `Decimal` *(exact JSON)* | `BigDecimal` *(exact JSON)* | `runtime::Decimal` *(exact JSON)* |
+| `@encode(string)` on `int64`/`uint64` | `Long` / `ULong` + string serializer | `string` *(digit regex)* | `StringInt64` / `StringUint64` | `_rt.IntString` | `Long` / `BigInteger` + string codec | `i64` / `u64` + string codec |
+| `utcDateTime` | `Instant` (`java.time` / `kotlin.time`) | `string` *(or `Date` with `date-type: date`)* | `string` *(or `time.Time`)* | `datetime` | `Instant` | `String` *(or `chrono::DateTime<Utc>`)* |
+| `offsetDateTime`, `plainDate`, `plainTime`, `duration` | `java.time` / `kotlin.time` | `string` (`z.iso.*`) | `string` *(`time.Time` / `civil` / `time.Duration`)* | `datetime`, `date`, `time`, `timedelta` | `OffsetDateTime`, `LocalDate`, `LocalTime`, `Duration` | `String` *(or `chrono` types)* |
+| `bytes` | `String` *(base64)* / `ByteArray` | `string` *(base64)* / `Uint8Array` | `[]byte` | `bytes` | `byte[]` | `Vec<u8>` |
+| `enum` / closed literal union | `enum class` | per `enum-style` (`z.enum(…)`) | named type + constants | `Enum` | `public enum` | `pub enum` |
+| `unknown` | `JsonElement` | `unknown` | `any` | `typing.Any` | `Object` | `serde_json::Value` |
 
-For language-specific model details (unions, tuples, optionality, inheritance, and optional library mappings), see [Kotlin](kotlin.md), [TypeScript](typescript.md), [Go](go.md), [Python](python.md#models), and [Java](java.md#models).
+For language-specific model details (unions, tuples, optionality, inheritance, and optional library mappings), see [Kotlin](kotlin.md), [TypeScript](typescript.md), [Go](go.md), [Python](python.md#models), [Java](java.md#models), and [Rust](rust.md#models).
 
 ---
 
@@ -41,12 +41,12 @@ For language-specific model details (unions, tuples, optionality, inheritance, a
 
 ### Optional Format Libraries
 
-| Format | Kotlin | TypeScript | Go | Python | Java |
-|---|---|---|---|---|---|
-| `@format("uuid")` | `uuid: java \| kotlin` | `features.format-checks` | `uuid: google` | `uuid: uuid` | `@Java.type("java.util.UUID")` |
-| `@format("email")` | — | `features.format-checks` | `features.validator` (`email`) | `email: email-validator` | — |
-| `decimal` | `decimal: big-decimal \| string` | `big-numbers` | `decimal: shopspring` | built-in `Decimal` | built-in `BigDecimal` |
-| `plainDate` / `plainTime` | `java.time` / `kotlinx.datetime` | `string` | `plain-date: civil` | `date` / `time` | `LocalDate` / `LocalTime` |
+| Format | Kotlin | TypeScript | Go | Python | Java | Rust |
+|---|---|---|---|---|---|---|
+| `@format("uuid")` | `uuid: java \| kotlin` | `features.format-checks` | `uuid: google` | `uuid: uuid` | `@Java.type("java.util.UUID")` | `uuid: uuid` |
+| `@format("email")` | — | `features.format-checks` | `features.validator` (`email`) | `email: email-validator` | — | — |
+| `decimal` | `decimal: big-decimal \| string` | `big-numbers` | `decimal: shopspring` | built-in `Decimal` | built-in `BigDecimal` | built-in `runtime::Decimal` |
+| `plainDate` / `plainTime` | `java.time` / `kotlinx.datetime` | `string` | `plain-date: civil` | `date` / `time` | `LocalDate` / `LocalTime` | `date-time: chrono` |
 
 ---
 

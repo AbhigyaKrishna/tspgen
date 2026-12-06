@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/rust",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "TypeSpec emitter for Rust models (serde/serde_json), XML codecs, validation, shared HTTP runtime, and @Rust.* decorators.",
   "keywords": [
     "typespec",

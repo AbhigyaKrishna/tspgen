@@ -2,7 +2,7 @@
 
 TypeSpec emitter generating **Java 11/17/21** models with **Jackson 2** or **Gson** serialization, XML codecs, constraint validation, and `@Java.*` decorators, with pluggable JDK `HttpClient`, OkHttp, Spring Web MVC, and Jakarta REST targets.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 

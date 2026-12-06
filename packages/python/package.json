@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/python",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "TypeSpec emitter for Python Pydantic v2 models, tagged unions, exact Decimal scalars, and shared HTTP runtime.",
   "keywords": [
     "typespec",

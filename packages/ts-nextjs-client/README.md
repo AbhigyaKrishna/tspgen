@@ -2,7 +2,7 @@
 
 Target plugin for `@tspgen/typescript` that generates typed **Next.js** `fetch` clients (grouped or flat), optional **Effect 4** clients, **TanStack Query** keys/options/hooks, and Next.js Server Actions.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 

@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/rust-ureq-client",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "TypeSpec synchronous/blocking HTTP client target for ureq 3 on top of @tspgen/rust.",
   "keywords": [
     "typespec",
@@ -27,6 +27,12 @@
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
   "files": [
     "dist",
     "templates"

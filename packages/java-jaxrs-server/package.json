@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/java-jaxrs-server",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "tspgen target generating Jakarta REST (JAX-RS 3.1) resource classes, service interfaces, and Application wiring from TypeSpec.",
   "keywords": [
     "typespec",

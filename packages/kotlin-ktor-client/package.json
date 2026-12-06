@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/kotlin-ktor-client",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "tspgen target generating a typed Ktor HttpClient SDK (auth, uploads, SSE, pagination, retries) from TypeSpec.",
   "keywords": [
     "typespec",

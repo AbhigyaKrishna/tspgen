@@ -1,6 +1,6 @@
 {
   "name": "@tspgen/go",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "TypeSpec emitter for standalone Go modules with structs, enums, unions, tuples, validation, and JSON/XML codecs.",
   "keywords": [
     "typespec",

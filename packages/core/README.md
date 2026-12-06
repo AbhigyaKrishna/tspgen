@@ -2,7 +2,7 @@
 
 Shared core library powering the **tspgen** TypeSpec emitter suite: compiles TypeSpec ASTs into a language-neutral `ApiIR`, manages layered [Eta](https://eta.js.org) template overrides, runs user plugins, validates emitter/target options, and tracks `.generated-manifest.json` cleanup.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 

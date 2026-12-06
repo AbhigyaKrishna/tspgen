@@ -33,7 +33,7 @@ Each guide covers `tspconfig.yaml` setup, runtime dependencies, generated output
 
 | Guide | What you'll learn |
 |---|---|
-| **[Type Mapping](type-mapping.md)** | How TypeSpec scalars, exact numbers, dates, enums, tuples, unions, and `@encode` wire formats map across all 5 languages |
+| **[Type Mapping](type-mapping.md)** | How TypeSpec scalars, exact numbers, dates, enums, tuples, unions, and `@encode` wire formats map across all 6 languages |
 | **[Authentication (`@useAuth`)](authentication.md)** | Bearer, Basic, API key, OAuth2/OIDC, compound AND/OR/optional rules, `onUnauthorized` 401 refresh-and-retry, and custom schemes |
 | **[Uploads (Multipart & Files)](uploads.md)** | `@multipartBody` (buffered, streaming, raw) and binary `Http.File` uploads & downloads with size limits |
 | **[Server-Sent Events & Streams](server-sent-events.md)** | Typed `@events` SSE streams, `Last-Event-ID` reconnection, JSON Lines (`JsonlStream`), and raw `HttpStream` bodies |
@@ -56,5 +56,5 @@ Each guide covers `tspconfig.yaml` setup, runtime dependencies, generated output
 
 ## Maintenance & Verification
 
-- **[Changelog](../CHANGELOG.md)** — Complete release history across all 20 packages.
+- **[Changelog](../CHANGELOG.md)** — Complete release history across all 25 packages.
 - **[E2E & Conformance Testing](../e2e/README.md)** — Shared TypeSpec contracts, per-language client↔server round-trip suites, and Microsoft's `@typespec/http-specs` conformance runner.

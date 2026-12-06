@@ -3,7 +3,7 @@
 # Implementation Compatibility Matrix
 
 <p>
-  <img src="https://img.shields.io/badge/tspgen-0.7.0-4f46e5?style=flat-square" alt="tspgen 0.7.0" />
+  <img src="https://img.shields.io/badge/tspgen-0.8.0-4f46e5?style=flat-square" alt="tspgen 0.8.0" />
   <img src="https://img.shields.io/badge/Audited-2026--12--06-0891b2?style=flat-square" alt="Audited 2026-12-06" />
   <img src="https://img.shields.io/badge/TypeSpec-%5E1.16.0%20(CI%201.18.0)-0284c7?style=flat-square" alt="TypeSpec ^1.16.0 (tested on 1.18.0)" />
   <img src="https://img.shields.io/badge/6%20Languages-18%20Targets-7c3aed?style=flat-square" alt="6 Languages, 18 Targets" />

@@ -2,7 +2,7 @@
 
 Target plugin for `@tspgen/python` that generates typed **FastAPI** service interfaces, `APIRouter` wiring, Pydantic validation, auth dependencies, uploads, SSE/streams, and WebSockets.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 

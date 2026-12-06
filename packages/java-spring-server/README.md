@@ -2,7 +2,7 @@
 
 Target plugin for `@tspgen/java` that generates **Spring Web MVC** `@RestController` bindings, service interfaces, request validation, authentication, uploads, SSE/streams, and WebSockets.
 
-Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, Java, and Rust.
 
 ## Install
 
