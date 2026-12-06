@@ -1,84 +1,58 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 220" width="880" height="220" role="img" aria-label="tspgen — Multi-language SDK &amp; Server Emitters for TypeSpec">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 152" width="880" height="152" role="img" aria-label="tspgen — TypeSpec SDK &amp; Server Emitter">
   <defs>
-    <linearGradient id="bg-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="bg-dark" x1="0" y1="0" x2="0" y2="152" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#0d1117"/>
-      <stop offset="55%" stop-color="#111827"/>
-      <stop offset="100%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#0a0e14"/>
     </linearGradient>
-    <linearGradient id="accent-dark" x1="0%" y1="0%" x2="100%" y2="0%">
+    <linearGradient id="mark-dark" x1="6" y1="0" x2="36" y2="0" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#38bdf8"/>
-      <stop offset="50%" stop-color="#818cf8"/>
-      <stop offset="100%" stop-color="#c084fc"/>
+      <stop offset="100%" stop-color="#818cf8"/>
     </linearGradient>
-    <linearGradient id="line-grad-dark" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.9"/>
-      <stop offset="100%" stop-color="#818cf8" stop-opacity="0.35"/>
+    <linearGradient id="top-edge-dark" x1="200" y1="0" x2="680" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#818cf8" stop-opacity="0"/>
     </linearGradient>
-    <radialGradient id="glow-dark" cx="22%" cy="50%" r="42%">
-      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    <radialGradient id="mask-grad-dark" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
     </radialGradient>
+    <mask id="dots-mask-dark">
+      <rect width="880" height="152" fill="url(#mask-grad-dark)"/>
+    </mask>
+    <pattern id="dots-dark" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="11" cy="11" r="0.85" fill="#64748b"/>
+    </pattern>
   </defs>
 
-  <rect x="1" y="1" width="878" height="218" rx="16" fill="url(#bg-dark)" stroke="#30363d" stroke-width="1.5"/>
-  <rect x="1" y="1" width="878" height="218" rx="16" fill="url(#glow-dark)"/>
+  <!-- Canvas -->
+  <rect x="0.5" y="0.5" width="879" height="151" rx="12" fill="url(#bg-dark)" stroke="#21262d" stroke-width="1"/>
+  <rect x="1" y="1" width="878" height="150" rx="11.5" fill="url(#dots-dark)" opacity="0.22" mask="url(#dots-mask-dark)"/>
+  <line x1="200" y1="0.75" x2="680" y2="0.75" stroke="url(#top-edge-dark)" stroke-width="1"/>
 
-  <!-- Subtle dot grid -->
-  <g fill="#475569" opacity="0.22">
-    <circle cx="48" cy="36" r="1.3"/><circle cx="78" cy="36" r="1.3"/><circle cx="108" cy="36" r="1.3"/>
-    <circle cx="48" cy="66" r="1.3"/><circle cx="78" cy="66" r="1.3"/><circle cx="108" cy="66" r="1.3"/>
-    <circle cx="772" cy="160" r="1.3"/><circle cx="802" cy="160" r="1.3"/><circle cx="832" cy="160" r="1.3"/>
-    <circle cx="772" cy="190" r="1.3"/><circle cx="802" cy="190" r="1.3"/><circle cx="832" cy="190" r="1.3"/>
+  <!-- Subtle corner registration marks -->
+  <g stroke="#30363d" stroke-width="1" stroke-linecap="round">
+    <path d="M18 14 v8 M14 18 h8"/>
+    <path d="M862 14 v8 M858 18 h8"/>
+    <path d="M18 130 v8 M14 134 h8"/>
+    <path d="M862 130 v8 M858 134 h8"/>
   </g>
 
-  <!-- Left geometric mark: .tsp prism -->
-  <g transform="translate(52, 64)">
-    <rect x="0" y="0" width="92" height="92" rx="20" fill="#161b22" stroke="url(#accent-dark)" stroke-width="2"/>
-    <path d="M26 30 L46 20 L66 30 L66 56 L46 66 L26 56 Z" fill="none" stroke="url(#accent-dark)" stroke-width="2.5" stroke-linejoin="round"/>
-    <path d="M26 30 L46 40 L66 30 M46 40 L46 66" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round" opacity="0.85"/>
-    <text x="46" y="82" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="600" fill="#94a3b8">.tsp</text>
+  <!-- Centered lockup: minimal emitter mark + wordmark -->
+  <g transform="translate(340, 45)">
+    <path d="M8 17 C 16 17, 17 6, 26 6 L 33 6" fill="none" stroke="url(#mark-dark)" stroke-width="2.1" stroke-linecap="round"/>
+    <path d="M8 17 L 35 17" fill="none" stroke="url(#mark-dark)" stroke-width="2.1" stroke-linecap="round"/>
+    <path d="M8 17 C 16 17, 17 28, 26 28 L 33 28" fill="none" stroke="url(#mark-dark)" stroke-width="2.1" stroke-linecap="round"/>
+    <circle cx="7" cy="17" r="3.4" fill="#f0f6fc"/>
+    <circle cx="34" cy="6" r="2.1" fill="#818cf8"/>
+    <circle cx="36" cy="17" r="2.1" fill="#818cf8"/>
+    <circle cx="34" cy="28" r="2.1" fill="#818cf8"/>
   </g>
 
-  <!-- Center wordmark & tagline -->
-  <g transform="translate(174, 0)">
-    <text x="0" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="52" font-weight="800" letter-spacing="-1.5" fill="#f8fafc">tsp<tspan fill="url(#accent-dark)">gen</tspan></text>
-    <text x="2" y="130" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="500" fill="#cbd5e1">One TypeSpec contract. Idiomatic clients &amp; servers across five languages.</text>
-    <text x="2" y="158" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#64748b">Models · Typed Clients · Server Stubs · Auth · SSE · WebSockets · XML · OpenTelemetry</text>
-  </g>
+  <text x="393" y="77" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="46" letter-spacing="-1.2">
+    <tspan font-weight="700" fill="#f0f6fc">tsp</tspan><tspan font-weight="400" fill="#8b949e">gen</tspan>
+  </text>
 
-  <!-- Right fan-out graph into 5 language pills -->
-  <g transform="translate(690, 24)">
-    <!-- Connector curves -->
-    <path d="M-22 86 C 4 86, 4 16, 28 16" fill="none" stroke="url(#line-grad-dark)" stroke-width="1.6"/>
-    <path d="M-22 86 C 6 86, 6 51, 28 51" fill="none" stroke="url(#line-grad-dark)" stroke-width="1.6"/>
-    <path d="M-22 86 C 8 86, 8 86, 28 86" fill="none" stroke="url(#line-grad-dark)" stroke-width="1.6"/>
-    <path d="M-22 86 C 6 86, 6 121, 28 121" fill="none" stroke="url(#line-grad-dark)" stroke-width="1.6"/>
-    <path d="M-22 86 C 4 86, 4 156, 28 156" fill="none" stroke="url(#line-grad-dark)" stroke-width="1.6"/>
-    <circle cx="-22" cy="86" r="4" fill="#38bdf8"/>
-
-    <!-- Kotlin -->
-    <rect x="28" y="2" width="128" height="28" rx="8" fill="#1e1b4b" stroke="#7c3aed" stroke-width="1"/>
-    <circle cx="44" cy="16" r="4" fill="#a78bfa"/>
-    <text x="56" y="20" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#ede9fe">Kotlin · Ktor</text>
-
-    <!-- TypeScript -->
-    <rect x="28" y="37" width="128" height="28" rx="8" fill="#0c2a4d" stroke="#3b82f6" stroke-width="1"/>
-    <circle cx="44" cy="51" r="4" fill="#60a5fa"/>
-    <text x="56" y="55" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#dbeafe">TypeScript</text>
-
-    <!-- Go -->
-    <rect x="28" y="72" width="128" height="28" rx="8" fill="#083344" stroke="#06b6d4" stroke-width="1"/>
-    <circle cx="44" cy="86" r="4" fill="#22d3ee"/>
-    <text x="56" y="90" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#cffafe">Go · Gin</text>
-
-    <!-- Python -->
-    <rect x="28" y="107" width="128" height="28" rx="8" fill="#1e293b" stroke="#eab308" stroke-width="1"/>
-    <circle cx="44" cy="121" r="4" fill="#facc15"/>
-    <text x="56" y="125" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#fef9c3">Python · FastAPI</text>
-
-    <!-- Java -->
-    <rect x="28" y="142" width="128" height="28" rx="8" fill="#3b1d12" stroke="#f97316" stroke-width="1"/>
-    <circle cx="44" cy="156" r="4" fill="#fb923c"/>
-    <text x="56" y="160" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#ffedd5">Java · Spring</text>
-  </g>
+  <!-- Concise uppercase subtitle -->
+  <text x="440" y="110" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" letter-spacing="2.4" fill="#8b949e">TYPESPEC SDK &amp; SERVER EMITTER</text>
 </svg>
