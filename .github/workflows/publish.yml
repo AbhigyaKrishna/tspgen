@@ -46,8 +46,19 @@ jobs:
             found && /^## / { exit }
             found { print }
           ' CHANGELOG.md > release-notes.md
-          if [ -s release-notes.md ]; then
-            gh release create "$TAG" --title "$TAG" --notes-file release-notes.md
-          else
-            gh release create "$TAG" --title "$TAG" --generate-notes
-          fi
+          {
+            echo ""
+            echo "### npm Packages"
+            echo ""
+            echo "Published to npm under [**@tspgen**](https://www.npmjs.com/org/tspgen):"
+            echo ""
+            node -e '
+              const fs = require("node:fs");
+              const path = require("node:path");
+              for (const dir of fs.readdirSync("packages").sort()) {
+                const pkg = JSON.parse(fs.readFileSync(path.join("packages", dir, "package.json"), "utf8"));
+                console.log(`- [\`${pkg.name}@${pkg.version}\`](https://www.npmjs.com/package/${pkg.name}/v/${pkg.version})`);
+              }
+            '
+          } >> release-notes.md
+          gh release create "$TAG" --title "$TAG" --notes-file release-notes.md

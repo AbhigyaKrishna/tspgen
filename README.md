@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/AbhigyaKrishna/tspgen/actions/workflows/ci.yml"><img src="https://github.com/AbhigyaKrishna/tspgen/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://www.npmjs.com/org/tspgen"><img src="https://img.shields.io/npm/v/%40tspgen%2Fcore?style=flat-square&amp;color=cb3837&amp;label=npm" alt="npm" /></a>
   <a href="https://github.com/AbhigyaKrishna/tspgen/releases"><img src="https://img.shields.io/github/v/release/AbhigyaKrishna/tspgen?style=flat-square&amp;color=4f46e5" alt="Release" /></a>
   <a href="https://typespec.io"><img src="https://img.shields.io/badge/TypeSpec-1.16%2B-0284c7?style=flat-square" alt="TypeSpec 1.16+ (tested on 1.18.0)" /></a>
   <a href="docs/compatibility.md"><img src="https://img.shields.io/badge/5%20Languages-14%20Targets-7c3aed?style=flat-square" alt="5 Languages, 14 Targets" /></a>
@@ -219,30 +220,30 @@ try (PetStoreClient client = PetStoreClient.builder("https://api.example.com")
 | **Java** | Java 11/17/21, **Jackson 2** or **Gson** | JDK `HttpClient` · OkHttp | Spring Web MVC · Jakarta REST | [Java →](docs/java.md) |
 
 <details>
-<summary><strong>All 20 published packages</strong> (versioned in lockstep under <code>@tspgen</code>)</summary>
+<summary><strong>All 20 published npm packages</strong> (versioned in lockstep under <a href="https://www.npmjs.com/org/tspgen"><code>@tspgen</code></a>)</summary>
 
 | Package | Layer | Role |
 |---|---|---|
-| `@tspgen/core` | Core | TypeSpec → `ApiIR`, layered Eta templates, plugins, pipeline, manifest |
-| `@tspgen/kotlin` | Language | `kotlinx.serialization` models, result/error types, `@Kotlin.*` |
-| `@tspgen/kotlin-ktor-server` | Target | Ktor server — service interfaces, routing, module + StatusPages |
-| `@tspgen/kotlin-ktor-client` | Target | Ktor `HttpClient` SDK |
-| `@tspgen/typescript` | Language | Interfaces, enums, optional Zod & Effect schemas, `@TS.*` |
-| `@tspgen/ts-nextjs-client` | Target | Next.js `fetch`, Effect client, TanStack Query, Server Actions |
-| `@tspgen/ts-express-server` | Target | Express 5 handlers, routers, auth, uploads, streams, SSE, `ws` |
-| `@tspgen/go` | Language | Go models module (structs, enums, unions, tuples, XML/JSON codecs) |
-| `@tspgen/go-nethttp-client` | Target | Go `net/http` client module |
-| `@tspgen/go-nethttp-server` | Target | Go `net/http` server module |
-| `@tspgen/go-gin-server` | Target | Go Gin server module |
-| `@tspgen/python` | Language | Pydantic v2 models, tagged unions, shared HTTP runtime |
-| `@tspgen/python-httpx-client` | Target | Sync & async `httpx` client |
-| `@tspgen/python-fastapi-server` | Target | FastAPI service classes & routers |
-| `@tspgen/python-django-server` | Target | Django service classes & URL patterns |
-| `@tspgen/java` | Language | Java 11/17/21 models (Jackson/Gson), XML codecs, `@Java.*` |
-| `@tspgen/java-httpclient` | Target | JDK `java.net.http.HttpClient` SDK |
-| `@tspgen/java-okhttp-client` | Target | OkHttp client SDK |
-| `@tspgen/java-spring-server` | Target | Spring Web MVC `@RestController` + WebSockets |
-| `@tspgen/java-jaxrs-server` | Target | Jakarta REST (JAX-RS 3.1) resource & `Application` |
+| [`@tspgen/core`](https://www.npmjs.com/package/@tspgen/core) | Core | TypeSpec → `ApiIR`, layered Eta templates, plugins, pipeline, manifest |
+| [`@tspgen/kotlin`](https://www.npmjs.com/package/@tspgen/kotlin) | Language | `kotlinx.serialization` models, result/error types, `@Kotlin.*` |
+| [`@tspgen/kotlin-ktor-server`](https://www.npmjs.com/package/@tspgen/kotlin-ktor-server) | Target | Ktor server — service interfaces, routing, module + StatusPages |
+| [`@tspgen/kotlin-ktor-client`](https://www.npmjs.com/package/@tspgen/kotlin-ktor-client) | Target | Ktor `HttpClient` SDK |
+| [`@tspgen/typescript`](https://www.npmjs.com/package/@tspgen/typescript) | Language | Interfaces, enums, optional Zod & Effect schemas, `@TS.*` |
+| [`@tspgen/ts-nextjs-client`](https://www.npmjs.com/package/@tspgen/ts-nextjs-client) | Target | Next.js `fetch`, Effect client, TanStack Query, Server Actions |
+| [`@tspgen/ts-express-server`](https://www.npmjs.com/package/@tspgen/ts-express-server) | Target | Express 5 handlers, routers, auth, uploads, streams, SSE, `ws` |
+| [`@tspgen/go`](https://www.npmjs.com/package/@tspgen/go) | Language | Go models module (structs, enums, unions, tuples, XML/JSON codecs) |
+| [`@tspgen/go-nethttp-client`](https://www.npmjs.com/package/@tspgen/go-nethttp-client) | Target | Go `net/http` client module |
+| [`@tspgen/go-nethttp-server`](https://www.npmjs.com/package/@tspgen/go-nethttp-server) | Target | Go `net/http` server module |
+| [`@tspgen/go-gin-server`](https://www.npmjs.com/package/@tspgen/go-gin-server) | Target | Go Gin server module |
+| [`@tspgen/python`](https://www.npmjs.com/package/@tspgen/python) | Language | Pydantic v2 models, tagged unions, shared HTTP runtime |
+| [`@tspgen/python-httpx-client`](https://www.npmjs.com/package/@tspgen/python-httpx-client) | Target | Sync & async `httpx` client |
+| [`@tspgen/python-fastapi-server`](https://www.npmjs.com/package/@tspgen/python-fastapi-server) | Target | FastAPI service classes & routers |
+| [`@tspgen/python-django-server`](https://www.npmjs.com/package/@tspgen/python-django-server) | Target | Django service classes & URL patterns |
+| [`@tspgen/java`](https://www.npmjs.com/package/@tspgen/java) | Language | Java 11/17/21 models (Jackson/Gson), XML codecs, `@Java.*` |
+| [`@tspgen/java-httpclient`](https://www.npmjs.com/package/@tspgen/java-httpclient) | Target | JDK `java.net.http.HttpClient` SDK |
+| [`@tspgen/java-okhttp-client`](https://www.npmjs.com/package/@tspgen/java-okhttp-client) | Target | OkHttp client SDK |
+| [`@tspgen/java-spring-server`](https://www.npmjs.com/package/@tspgen/java-spring-server) | Target | Spring Web MVC `@RestController` + WebSockets |
+| [`@tspgen/java-jaxrs-server`](https://www.npmjs.com/package/@tspgen/java-jaxrs-server) | Target | Jakarta REST (JAX-RS 3.1) resource & `Application` |
 
 </details>
 
