@@ -66,11 +66,11 @@ interface Pets {
 ```console
 $ npx tsp compile main.tsp
 tsp-output/
-├── @abhigyakrishna/tspgen-typescript/   # models/, api/, client/, react-query/, actions/, server/
-├── @abhigyakrishna/tspgen-kotlin/       # models/, server/, client/ + .generated-manifest.json
-├── @abhigyakrishna/tspgen-go/           # models/, client/, server/ (independent go.mod modules)
-├── @abhigyakrishna/tspgen-python/       # petstore/{models,client,api}/ (Pydantic v2 + py.typed)
-└── @abhigyakrishna/tspgen-java/         # com/acme/pets/{models,client,spring}/ (Java 11/17/21)
+├── @tspgen/typescript/   # models/, api/, client/, react-query/, actions/, server/
+├── @tspgen/kotlin/       # models/, server/, client/ + .generated-manifest.json
+├── @tspgen/go/           # models/, client/, server/ (independent go.mod modules)
+├── @tspgen/python/       # petstore/{models,client,api}/ (Pydantic v2 + py.typed)
+└── @tspgen/java/         # com/acme/pets/{models,client,spring}/ (Java 11/17/21)
 ```
 
 <details open>
@@ -219,30 +219,30 @@ try (PetStoreClient client = PetStoreClient.builder("https://api.example.com")
 | **Java** | Java 11/17/21, **Jackson 2** or **Gson** | JDK `HttpClient` · OkHttp | Spring Web MVC · Jakarta REST | [Java →](docs/java.md) |
 
 <details>
-<summary><strong>All 20 published packages</strong> (versioned in lockstep under <code>@abhigyakrishna</code>)</summary>
+<summary><strong>All 20 published packages</strong> (versioned in lockstep under <code>@tspgen</code>)</summary>
 
 | Package | Layer | Role |
 |---|---|---|
-| `@abhigyakrishna/tspgen-core` | Core | TypeSpec → `ApiIR`, layered Eta templates, plugins, pipeline, manifest |
-| `@abhigyakrishna/tspgen-kotlin` | Language | `kotlinx.serialization` models, result/error types, `@Kotlin.*` |
-| `@abhigyakrishna/tspgen-kotlin-ktor-server` | Target | Ktor server — service interfaces, routing, module + StatusPages |
-| `@abhigyakrishna/tspgen-kotlin-ktor-client` | Target | Ktor `HttpClient` SDK |
-| `@abhigyakrishna/tspgen-typescript` | Language | Interfaces, enums, optional Zod & Effect schemas, `@TS.*` |
-| `@abhigyakrishna/tspgen-ts-nextjs-client` | Target | Next.js `fetch`, Effect client, TanStack Query, Server Actions |
-| `@abhigyakrishna/tspgen-ts-express-server` | Target | Express 5 handlers, routers, auth, uploads, streams, SSE, `ws` |
-| `@abhigyakrishna/tspgen-go` | Language | Go models module (structs, enums, unions, tuples, XML/JSON codecs) |
-| `@abhigyakrishna/tspgen-go-nethttp-client` | Target | Go `net/http` client module |
-| `@abhigyakrishna/tspgen-go-nethttp-server` | Target | Go `net/http` server module |
-| `@abhigyakrishna/tspgen-go-gin-server` | Target | Go Gin server module |
-| `@abhigyakrishna/tspgen-python` | Language | Pydantic v2 models, tagged unions, shared HTTP runtime |
-| `@abhigyakrishna/tspgen-python-httpx-client` | Target | Sync & async `httpx` client |
-| `@abhigyakrishna/tspgen-python-fastapi-server` | Target | FastAPI service classes & routers |
-| `@abhigyakrishna/tspgen-python-django-server` | Target | Django service classes & URL patterns |
-| `@abhigyakrishna/tspgen-java` | Language | Java 11/17/21 models (Jackson/Gson), XML codecs, `@Java.*` |
-| `@abhigyakrishna/tspgen-java-httpclient` | Target | JDK `java.net.http.HttpClient` SDK |
-| `@abhigyakrishna/tspgen-java-okhttp-client` | Target | OkHttp client SDK |
-| `@abhigyakrishna/tspgen-java-spring-server` | Target | Spring Web MVC `@RestController` + WebSockets |
-| `@abhigyakrishna/tspgen-java-jaxrs-server` | Target | Jakarta REST (JAX-RS 3.1) resource & `Application` |
+| `@tspgen/core` | Core | TypeSpec → `ApiIR`, layered Eta templates, plugins, pipeline, manifest |
+| `@tspgen/kotlin` | Language | `kotlinx.serialization` models, result/error types, `@Kotlin.*` |
+| `@tspgen/kotlin-ktor-server` | Target | Ktor server — service interfaces, routing, module + StatusPages |
+| `@tspgen/kotlin-ktor-client` | Target | Ktor `HttpClient` SDK |
+| `@tspgen/typescript` | Language | Interfaces, enums, optional Zod & Effect schemas, `@TS.*` |
+| `@tspgen/ts-nextjs-client` | Target | Next.js `fetch`, Effect client, TanStack Query, Server Actions |
+| `@tspgen/ts-express-server` | Target | Express 5 handlers, routers, auth, uploads, streams, SSE, `ws` |
+| `@tspgen/go` | Language | Go models module (structs, enums, unions, tuples, XML/JSON codecs) |
+| `@tspgen/go-nethttp-client` | Target | Go `net/http` client module |
+| `@tspgen/go-nethttp-server` | Target | Go `net/http` server module |
+| `@tspgen/go-gin-server` | Target | Go Gin server module |
+| `@tspgen/python` | Language | Pydantic v2 models, tagged unions, shared HTTP runtime |
+| `@tspgen/python-httpx-client` | Target | Sync & async `httpx` client |
+| `@tspgen/python-fastapi-server` | Target | FastAPI service classes & routers |
+| `@tspgen/python-django-server` | Target | Django service classes & URL patterns |
+| `@tspgen/java` | Language | Java 11/17/21 models (Jackson/Gson), XML codecs, `@Java.*` |
+| `@tspgen/java-httpclient` | Target | JDK `java.net.http.HttpClient` SDK |
+| `@tspgen/java-okhttp-client` | Target | OkHttp client SDK |
+| `@tspgen/java-spring-server` | Target | Spring Web MVC `@RestController` + WebSockets |
+| `@tspgen/java-jaxrs-server` | Target | Jakarta REST (JAX-RS 3.1) resource & `Application` |
 
 </details>
 
@@ -250,14 +250,7 @@ try (PetStoreClient client = PetStoreClient.builder("https://api.example.com")
 
 ## Quick Start
 
-**1. Configure GitHub Packages** (`.npmrc` — requires a token with `read:packages`):
-
-```ini
-@abhigyakrishna:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
-```
-
-**2. Install TypeSpec + your language targets:**
+**1. Install TypeSpec + your language targets:**
 
 ```bash
 npm install -D @typespec/compiler @typespec/http
@@ -267,7 +260,7 @@ npm install -D @typespec/compiler @typespec/http
 <summary><strong>TypeScript</strong> (Next.js &amp; Express 5)</summary>
 
 ```bash
-npm install -D @abhigyakrishna/tspgen-typescript @abhigyakrishna/tspgen-ts-nextjs-client @abhigyakrishna/tspgen-ts-express-server
+npm install -D @tspgen/typescript @tspgen/ts-nextjs-client @tspgen/ts-express-server
 npm install zod @tanstack/react-query react express ws
 ```
 
@@ -277,7 +270,7 @@ npm install zod @tanstack/react-query react express ws
 <summary><strong>Kotlin</strong> (Ktor Client &amp; Server)</summary>
 
 ```bash
-npm install -D @abhigyakrishna/tspgen-kotlin @abhigyakrishna/tspgen-kotlin-ktor-server @abhigyakrishna/tspgen-kotlin-ktor-client
+npm install -D @tspgen/kotlin @tspgen/kotlin-ktor-server @tspgen/kotlin-ktor-client
 ```
 
 </details>
@@ -286,7 +279,7 @@ npm install -D @abhigyakrishna/tspgen-kotlin @abhigyakrishna/tspgen-kotlin-ktor-
 <summary><strong>Go</strong> (net/http &amp; Gin)</summary>
 
 ```bash
-npm install -D @abhigyakrishna/tspgen-go @abhigyakrishna/tspgen-go-nethttp-client @abhigyakrishna/tspgen-go-nethttp-server @abhigyakrishna/tspgen-go-gin-server
+npm install -D @tspgen/go @tspgen/go-nethttp-client @tspgen/go-nethttp-server @tspgen/go-gin-server
 ```
 
 </details>
@@ -295,7 +288,7 @@ npm install -D @abhigyakrishna/tspgen-go @abhigyakrishna/tspgen-go-nethttp-clien
 <summary><strong>Python</strong> (httpx, FastAPI &amp; Django)</summary>
 
 ```bash
-npm install -D @abhigyakrishna/tspgen-python @abhigyakrishna/tspgen-python-httpx-client @abhigyakrishna/tspgen-python-fastapi-server @abhigyakrishna/tspgen-python-django-server
+npm install -D @tspgen/python @tspgen/python-httpx-client @tspgen/python-fastapi-server @tspgen/python-django-server
 pip install "pydantic>=2.11" httpx fastapi django
 ```
 
@@ -305,74 +298,34 @@ pip install "pydantic>=2.11" httpx fastapi django
 <summary><strong>Java</strong> (HttpClient, OkHttp, Spring &amp; JAX-RS)</summary>
 
 ```bash
-npm install -D @abhigyakrishna/tspgen-java @abhigyakrishna/tspgen-java-httpclient @abhigyakrishna/tspgen-java-okhttp-client @abhigyakrishna/tspgen-java-spring-server @abhigyakrishna/tspgen-java-jaxrs-server
+npm install -D @tspgen/java @tspgen/java-httpclient @tspgen/java-okhttp-client @tspgen/java-spring-server @tspgen/java-jaxrs-server
 ```
 
 </details>
 
-**3. Configure `tspconfig.yaml` and emit:**
+**2. Configure `tspconfig.yaml` and emit:**
 
 ```yaml
 emit:
-  - "@abhigyakrishna/tspgen-typescript"
-  - "@abhigyakrishna/tspgen-kotlin"
+  - "@tspgen/typescript"
+  - "@tspgen/kotlin"
 
 options:
-  "@abhigyakrishna/tspgen-typescript":
+  "@tspgen/typescript":
     features: { zod: true }
     targets:
-      - "@abhigyakrishna/tspgen-ts-nextjs-client": { client-style: grouped }
+      - "@tspgen/ts-nextjs-client": { client-style: grouped }
 
-  "@abhigyakrishna/tspgen-kotlin":
+  "@tspgen/kotlin":
     package: com.acme.pets
     targets:
-      - "@abhigyakrishna/tspgen-kotlin-ktor-server": {}
-      - "@abhigyakrishna/tspgen-kotlin-ktor-client": {}
+      - "@tspgen/kotlin-ktor-server": {}
+      - "@tspgen/kotlin-ktor-client": {}
 ```
 
 ```bash
 npx tsp compile main.tsp
 ```
-
----
-
-## Documentation
-
-Browse the [**Documentation Hub →**](docs/README.md):
-
-<table>
-  <tr>
-    <th align="left">Language Guides</th>
-    <th align="left">Protocol &amp; Feature Guides</th>
-    <th align="left">Reference &amp; Internals</th>
-  </tr>
-  <tr>
-    <td valign="top">
-      <a href="docs/kotlin.md">Kotlin &amp; Ktor</a><br/>
-      <a href="docs/typescript.md">TypeScript, Next.js &amp; Express</a><br/>
-      <a href="docs/go.md">Go, net/http &amp; Gin</a><br/>
-      <a href="docs/python.md">Python, httpx, FastAPI &amp; Django</a><br/>
-      <a href="docs/java.md">Java, HttpClient, OkHttp, Spring &amp; JAX-RS</a>
-    </td>
-    <td valign="top">
-      <a href="docs/authentication.md">Authentication (<code>@useAuth</code>)</a><br/>
-      <a href="docs/uploads.md">Uploads (Multipart &amp; Files)</a><br/>
-      <a href="docs/server-sent-events.md">Server-Sent Events &amp; Streams</a><br/>
-      <a href="docs/pagination.md">Pagination (<code>@list</code>)</a><br/>
-      <a href="docs/versioning.md">Versioning (<code>@versioned</code>)</a><br/>
-      <a href="docs/type-mapping.md">Type Mapping</a>
-    </td>
-    <td valign="top">
-      <a href="docs/options.md">Options Reference</a><br/>
-      <a href="docs/compatibility.md">Implementation Compatibility Matrix</a><br/>
-      <a href="docs/decorators.md">Decorators (<code>@Kotlin.*</code>, <code>@TS.*</code>, <code>@Java.*</code>)</a><br/>
-      <a href="docs/language-metadata.md">Language Metadata (<code>@meta</code>)</a><br/>
-      <a href="docs/customizing-output.md">Customizing Output &amp; Plugins</a><br/>
-      <a href="docs/architecture.md">Architecture</a> · <a href="docs/extending.md">Extending</a><br/>
-      <a href="CHANGELOG.md">Changelog</a> · <a href="e2e/README.md">E2E &amp; Conformance</a>
-    </td>
-  </tr>
-</table>
 
 ---
 

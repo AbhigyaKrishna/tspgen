@@ -1,9 +1,4 @@
-import {
-  apiVersionOptionSchema,
-  defineFeatures,
-  type ApiVersionOption,
-  type TargetContext,
-} from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption, type TargetContext } from "@tspgen/core";
 import type { GoIR } from "../transform/model.js";
 import { atLeastGo, goVersionSchema, supportedGoVersion } from "../version.js";
 

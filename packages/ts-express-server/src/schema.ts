@@ -1,4 +1,4 @@
-import type { TsImport, TsIR, TsParam, TsTypeUse } from "@abhigyakrishna/tspgen-typescript";
+import type { TsImport, TsIR, TsParam, TsTypeUse } from "@tspgen/typescript";
 
 const Z: TsImport = { name: "z", from: "zod", typeOnly: false, external: true };
 const SCHEMA: TsImport = { name: "Schema", from: "effect", typeOnly: false, external: true };

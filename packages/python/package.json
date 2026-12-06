@@ -1,6 +1,19 @@
 {
-  "name": "@abhigyakrishna/tspgen-python",
-  "version": "0.6.1",
+  "name": "@tspgen/python",
+  "version": "0.7.0",
+  "description": "TypeSpec emitter for Python Pydantic v2 models, tagged unions, exact Decimal scalars, and shared HTTP runtime.",
+  "keywords": [
+    "typespec",
+    "typespec-emitter",
+    "tspgen",
+    "codegen",
+    "python",
+    "pydantic"
+  ],
+  "homepage": "https://github.com/AbhigyaKrishna/tspgen#readme",
+  "bugs": {
+    "url": "https://github.com/AbhigyaKrishna/tspgen/issues"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -8,7 +21,7 @@
     "directory": "packages/python"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public"
   },
   "type": "module",
   "main": "dist/index.js",
@@ -32,7 +45,7 @@
     "prepack": "cp ../../LICENSE ."
   },
   "dependencies": {
-    "@abhigyakrishna/tspgen-core": "workspace:*"
+    "@tspgen/core": "workspace:*"
   },
   "peerDependencies": {
     "@typespec/compiler": "^1.16.0",

@@ -34,7 +34,7 @@ const apiSpec = `
   }
 `;
 
-describe("@abhigyakrishna/tspgen-typescript", () => {
+describe("@tspgen/typescript", () => {
   it("emits template models once as generic interfaces with schema functions", async () => {
     const { outputs } = await emitter({ features: { zod: true } }).compile(`
       @service namespace Shop;
@@ -265,15 +265,15 @@ export * from "./results";
     expect(outputs["types.ts"]).toContain(`  b: z.string().regex(new RegExp("^\\\\p{L}+$", "u")),\n`);
     // TypeSpec's own invalid-pattern-regex warning fires too; only ours is checked here.
     expectDiagnostics(
-      diagnostics.filter((d) => d.code.startsWith("@abhigyakrishna/")),
+      diagnostics.filter((d) => d.code.startsWith("@tspgen/")),
       [
         {
-          code: "@abhigyakrishna/tspgen-typescript/invalid-pattern",
+          code: "@tspgen/typescript/invalid-pattern",
           severity: "warning",
           message: "@pattern '(?i)abc' on 'S.Req.a' is not a valid JavaScript regular expression; it is not validated.",
         },
         {
-          code: "@abhigyakrishna/tspgen-typescript/invalid-pattern",
+          code: "@tspgen/typescript/invalid-pattern",
           message:
             "@pattern '(?i)x' on 'S.create.q' is not a valid JavaScript regular expression; it is not validated.",
         },
@@ -287,7 +287,7 @@ export * from "./results";
       model Req { @pattern("(?i)abc") a: string }
       @route("/r") op create(@body req: Req, @query @pattern("(?i)x") q: string): void;
     `);
-    expect(diagnostics.filter((d) => d.code.startsWith("@abhigyakrishna/"))).toEqual([]);
+    expect(diagnostics.filter((d) => d.code.startsWith("@tspgen/"))).toEqual([]);
   });
 });
 

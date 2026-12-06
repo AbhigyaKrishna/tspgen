@@ -1,5 +1,5 @@
-import type { ServerIR } from "@abhigyakrishna/tspgen-core";
-import { goName, type GoIR } from "@abhigyakrishna/tspgen-go";
+import type { ServerIR } from "@tspgen/core";
+import { goName, type GoIR } from "@tspgen/go";
 
 export interface GoServerURL {
   /** "" for the first server, then 2, 3, … */

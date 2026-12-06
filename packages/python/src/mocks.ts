@@ -1,5 +1,5 @@
 import { NoTarget, type Program } from "@typespec/compiler";
-import type { FileSpec, OperationIR, PartIR, ResponseIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { FileSpec, OperationIR, PartIR, ResponseIR, TypeRef } from "@tspgen/core";
 import { reportDiagnostic } from "./lib.js";
 import { pyString } from "./naming.js";
 import { NoSample, Samples } from "./samples.js";

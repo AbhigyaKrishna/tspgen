@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -17,7 +17,7 @@ const gin = resolve(import.meta.dirname, "../../go-gin-server/dist/index.js");
 
 describe("Go union parameters", () => {
   it("resolves union text by specificity", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(fixture("union-params.tsp"));
+    const { outputs } = await Tester.emit("@tspgen/go", { module }).compile(fixture("union-params.tsp"));
     expect(outputs["models/models.go"]).toContain("func (value *Mode) UnmarshalText(data []byte) error");
     runGo(outputs, { "models/union_text_test.go": fixture("union-text_test.go") });
   }, 180000);
@@ -25,7 +25,7 @@ describe("Go union parameters", () => {
   it.each([server, gin])(
     "sends enum and union query, header and path parameters to %s",
     async (target) => {
-      const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      const { outputs } = await Tester.emit("@tspgen/go", {
         module,
         targets: [
           { [client]: { module: "example.com/params/client" } },
@@ -46,7 +46,7 @@ describe("Go union parameters", () => {
   );
 
   it("compiles numeric enum parameters and fields with layout per-type", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       layout: "per-type",
       targets: [
@@ -60,7 +60,7 @@ describe("Go union parameters", () => {
   }, 180000);
 
   it("maps unknown enum parameters with enum-unknown", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       decimal: "string",
       features: { "enum-unknown": true },
@@ -69,7 +69,7 @@ describe("Go union parameters", () => {
   }, 180000);
 
   it("sends model and non-text union parameters as JSON text", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
       module,
       targets: [{ [client]: { module: "example.com/params/client" } }],
     }).compileAndDiagnose(`
@@ -85,7 +85,7 @@ describe("Go union parameters", () => {
       @get @route("/d") op four(@query nullable: Nullable): void;
       @get @route("/e") op five(@header binary: Binary): void;
     `);
-    expect(diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-operation")).toHaveLength(0);
+    expect(diagnostics.filter((d) => d.code === "@tspgen/go/unsupported-operation")).toHaveLength(0);
     expect(outputs["client/client.go"]).toContain("encodeParameter(request.QueryBad, true");
     runGo(outputs, {});
   }, 180000);

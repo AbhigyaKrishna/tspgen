@@ -74,7 +74,7 @@ describe("Ktor client WebSockets", () => {
   ])("rejects invalid WebSocket metadata without writing output: %s", async (operation, message) => {
     const [{ outputs }, diagnostics] = await client().compileAndDiagnose(`@service namespace S; ${operation}`);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/target-failed",
+      code: "@tspgen/core/target-failed",
       severity: "error",
       message: new RegExp(message),
     });

@@ -2,7 +2,7 @@ import "@typespec/http";
 import "@typespec/http/streams";
 import "@typespec/events";
 import "@typespec/sse";
-import "@abhigyakrishna/tspgen-kotlin";
+import "@tspgen/kotlin";
 using Http;
 
 @service

@@ -31,7 +31,7 @@ describe("Ktor server URI-template routes", () => {
       @get @route("/f/{+path}/tail") op inner(@path path: string): void;
     `);
     const messages = diagnostics
-      .filter((d) => d.code === "@abhigyakrishna/tspgen-core/unsupported-path-expression")
+      .filter((d) => d.code === "@tspgen/core/unsupported-path-expression")
       .map((d) => d.message);
     expect(messages.some((m) => m.includes("'{#color}'"))).toBe(true);
     expect(messages.some((m) => m.includes("'{+path}'") && m.includes("last path segment"))).toBe(true);

@@ -1,5 +1,5 @@
-import { pagingStrategy, type PagingStrategy } from "@abhigyakrishna/tspgen-core";
-import type { KtPagingField, KtPagingParam, KtResultVariant } from "@abhigyakrishna/tspgen-kotlin";
+import { pagingStrategy, type PagingStrategy } from "@tspgen/core";
+import type { KtPagingField, KtPagingParam, KtResultVariant } from "@tspgen/kotlin";
 import type { HelpedOperation } from "./request-helpers.js";
 
 /** What the paging template renders for one `@list` operation (see `pagingPlan`). */

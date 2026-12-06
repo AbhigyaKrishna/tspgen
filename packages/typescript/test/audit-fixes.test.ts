@@ -15,7 +15,7 @@ describe("TypeScript emitter audit regression tests", () => {
       @service namespace S;
       @TS.name("../../pwn") model Safe { x: string }
     `);
-    expect(diagnostics.some((d) => d.code === "@abhigyakrishna/tspgen-typescript/invalid-name")).toBe(true);
+    expect(diagnostics.some((d) => d.code === "@tspgen/typescript/invalid-name")).toBe(true);
     expect(Object.keys(outputs).some((p) => p.includes(".."))).toBe(false);
     expect(outputs["models/Safe.ts"]).toBeDefined();
 

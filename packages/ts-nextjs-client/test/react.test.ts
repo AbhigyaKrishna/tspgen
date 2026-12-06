@@ -99,7 +99,7 @@ describe("next.js react-query and server actions", () => {
       @route("/notes") @post op addNote(@header contentType: "text/plain", @body note: string): void;
     `);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-ts-nextjs-client/non-json-body",
+      code: "@tspgen/ts-nextjs-client/non-json-body",
       severity: "warning",
     });
     expect(outputs["client/s.ts"]).toContain("async addNote(");

@@ -1,4 +1,4 @@
-import "@abhigyakrishna/tspgen-kotlin";
+import "@tspgen/kotlin";
 import "../../spec/upload-edges.tsp";
 import "../../spec/secure.tsp";
 

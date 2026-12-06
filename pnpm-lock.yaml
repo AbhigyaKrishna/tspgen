@@ -194,69 +194,69 @@ importers:
 
   e2e/conformance:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@abhigyakrishna/tspgen-go':
-        specifier: workspace:*
-        version: link:../../packages/go
-      '@abhigyakrishna/tspgen-go-gin-server':
-        specifier: workspace:*
-        version: link:../../packages/go-gin-server
-      '@abhigyakrishna/tspgen-go-nethttp-client':
-        specifier: workspace:*
-        version: link:../../packages/go-nethttp-client
-      '@abhigyakrishna/tspgen-go-nethttp-server':
-        specifier: workspace:*
-        version: link:../../packages/go-nethttp-server
-      '@abhigyakrishna/tspgen-java':
-        specifier: workspace:*
-        version: link:../../packages/java
-      '@abhigyakrishna/tspgen-java-httpclient':
-        specifier: workspace:*
-        version: link:../../packages/java-httpclient
-      '@abhigyakrishna/tspgen-java-jaxrs-server':
-        specifier: workspace:*
-        version: link:../../packages/java-jaxrs-server
-      '@abhigyakrishna/tspgen-java-okhttp-client':
-        specifier: workspace:*
-        version: link:../../packages/java-okhttp-client
-      '@abhigyakrishna/tspgen-java-spring-server':
-        specifier: workspace:*
-        version: link:../../packages/java-spring-server
-      '@abhigyakrishna/tspgen-kotlin':
-        specifier: workspace:*
-        version: link:../../packages/kotlin
-      '@abhigyakrishna/tspgen-kotlin-ktor-client':
-        specifier: workspace:*
-        version: link:../../packages/kotlin-ktor-client
-      '@abhigyakrishna/tspgen-kotlin-ktor-server':
-        specifier: workspace:*
-        version: link:../../packages/kotlin-ktor-server
-      '@abhigyakrishna/tspgen-python':
-        specifier: workspace:*
-        version: link:../../packages/python
-      '@abhigyakrishna/tspgen-python-django-server':
-        specifier: workspace:*
-        version: link:../../packages/python-django-server
-      '@abhigyakrishna/tspgen-python-fastapi-server':
-        specifier: workspace:*
-        version: link:../../packages/python-fastapi-server
-      '@abhigyakrishna/tspgen-python-httpx-client':
-        specifier: workspace:*
-        version: link:../../packages/python-httpx-client
-      '@abhigyakrishna/tspgen-ts-express-server':
-        specifier: workspace:*
-        version: link:../../packages/ts-express-server
-      '@abhigyakrishna/tspgen-ts-nextjs-client':
-        specifier: workspace:*
-        version: link:../../packages/ts-nextjs-client
-      '@abhigyakrishna/tspgen-typescript':
-        specifier: workspace:*
-        version: link:../../packages/typescript
       '@tanstack/react-query':
         specifier: ^5.100.0
         version: 5.103.2(react@19.3.0)
+      '@tspgen/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@tspgen/go':
+        specifier: workspace:*
+        version: link:../../packages/go
+      '@tspgen/go-gin-server':
+        specifier: workspace:*
+        version: link:../../packages/go-gin-server
+      '@tspgen/go-nethttp-client':
+        specifier: workspace:*
+        version: link:../../packages/go-nethttp-client
+      '@tspgen/go-nethttp-server':
+        specifier: workspace:*
+        version: link:../../packages/go-nethttp-server
+      '@tspgen/java':
+        specifier: workspace:*
+        version: link:../../packages/java
+      '@tspgen/java-httpclient':
+        specifier: workspace:*
+        version: link:../../packages/java-httpclient
+      '@tspgen/java-jaxrs-server':
+        specifier: workspace:*
+        version: link:../../packages/java-jaxrs-server
+      '@tspgen/java-okhttp-client':
+        specifier: workspace:*
+        version: link:../../packages/java-okhttp-client
+      '@tspgen/java-spring-server':
+        specifier: workspace:*
+        version: link:../../packages/java-spring-server
+      '@tspgen/kotlin':
+        specifier: workspace:*
+        version: link:../../packages/kotlin
+      '@tspgen/kotlin-ktor-client':
+        specifier: workspace:*
+        version: link:../../packages/kotlin-ktor-client
+      '@tspgen/kotlin-ktor-server':
+        specifier: workspace:*
+        version: link:../../packages/kotlin-ktor-server
+      '@tspgen/python':
+        specifier: workspace:*
+        version: link:../../packages/python
+      '@tspgen/python-django-server':
+        specifier: workspace:*
+        version: link:../../packages/python-django-server
+      '@tspgen/python-fastapi-server':
+        specifier: workspace:*
+        version: link:../../packages/python-fastapi-server
+      '@tspgen/python-httpx-client':
+        specifier: workspace:*
+        version: link:../../packages/python-httpx-client
+      '@tspgen/ts-express-server':
+        specifier: workspace:*
+        version: link:../../packages/ts-express-server
+      '@tspgen/ts-nextjs-client':
+        specifier: workspace:*
+        version: link:../../packages/ts-nextjs-client
+      '@tspgen/typescript':
+        specifier: workspace:*
+        version: link:../../packages/typescript
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
@@ -317,19 +317,19 @@ importers:
 
   e2e/go:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@abhigyakrishna/tspgen-go':
+      '@tspgen/go':
         specifier: workspace:*
         version: link:../../packages/go
-      '@abhigyakrishna/tspgen-go-gin-server':
+      '@tspgen/go-gin-server':
         specifier: workspace:*
         version: link:../../packages/go-gin-server
-      '@abhigyakrishna/tspgen-go-nethttp-client':
+      '@tspgen/go-nethttp-client':
         specifier: workspace:*
         version: link:../../packages/go-nethttp-client
-      '@abhigyakrishna/tspgen-go-nethttp-server':
+      '@tspgen/go-nethttp-server':
         specifier: workspace:*
         version: link:../../packages/go-nethttp-server
       '@typespec/compiler':
@@ -353,22 +353,22 @@ importers:
 
   e2e/java:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@abhigyakrishna/tspgen-java':
+      '@tspgen/java':
         specifier: workspace:*
         version: link:../../packages/java
-      '@abhigyakrishna/tspgen-java-httpclient':
+      '@tspgen/java-httpclient':
         specifier: workspace:*
         version: link:../../packages/java-httpclient
-      '@abhigyakrishna/tspgen-java-jaxrs-server':
+      '@tspgen/java-jaxrs-server':
         specifier: workspace:*
         version: link:../../packages/java-jaxrs-server
-      '@abhigyakrishna/tspgen-java-okhttp-client':
+      '@tspgen/java-okhttp-client':
         specifier: workspace:*
         version: link:../../packages/java-okhttp-client
-      '@abhigyakrishna/tspgen-java-spring-server':
+      '@tspgen/java-spring-server':
         specifier: workspace:*
         version: link:../../packages/java-spring-server
       '@typespec/compiler':
@@ -395,13 +395,13 @@ importers:
 
   e2e/kotlin:
     dependencies:
-      '@abhigyakrishna/tspgen-kotlin':
+      '@tspgen/kotlin':
         specifier: workspace:*
         version: link:../../packages/kotlin
-      '@abhigyakrishna/tspgen-kotlin-ktor-client':
+      '@tspgen/kotlin-ktor-client':
         specifier: workspace:*
         version: link:../../packages/kotlin-ktor-client
-      '@abhigyakrishna/tspgen-kotlin-ktor-server':
+      '@tspgen/kotlin-ktor-server':
         specifier: workspace:*
         version: link:../../packages/kotlin-ktor-server
       '@typespec/compiler':
@@ -428,19 +428,19 @@ importers:
 
   e2e/python:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@abhigyakrishna/tspgen-python':
+      '@tspgen/python':
         specifier: workspace:*
         version: link:../../packages/python
-      '@abhigyakrishna/tspgen-python-django-server':
+      '@tspgen/python-django-server':
         specifier: workspace:*
         version: link:../../packages/python-django-server
-      '@abhigyakrishna/tspgen-python-fastapi-server':
+      '@tspgen/python-fastapi-server':
         specifier: workspace:*
         version: link:../../packages/python-fastapi-server
-      '@abhigyakrishna/tspgen-python-httpx-client':
+      '@tspgen/python-httpx-client':
         specifier: workspace:*
         version: link:../../packages/python-httpx-client
       '@typespec/compiler':
@@ -467,58 +467,58 @@ importers:
 
   e2e/spec:
     dependencies:
-      '@abhigyakrishna/tspgen-go':
+      '@tspgen/go':
         specifier: workspace:*
         version: link:../../packages/go
-      '@abhigyakrishna/tspgen-go-gin-server':
+      '@tspgen/go-gin-server':
         specifier: workspace:*
         version: link:../../packages/go-gin-server
-      '@abhigyakrishna/tspgen-go-nethttp-client':
+      '@tspgen/go-nethttp-client':
         specifier: workspace:*
         version: link:../../packages/go-nethttp-client
-      '@abhigyakrishna/tspgen-go-nethttp-server':
+      '@tspgen/go-nethttp-server':
         specifier: workspace:*
         version: link:../../packages/go-nethttp-server
-      '@abhigyakrishna/tspgen-java':
+      '@tspgen/java':
         specifier: workspace:*
         version: link:../../packages/java
-      '@abhigyakrishna/tspgen-java-httpclient':
+      '@tspgen/java-httpclient':
         specifier: workspace:*
         version: link:../../packages/java-httpclient
-      '@abhigyakrishna/tspgen-java-jaxrs-server':
+      '@tspgen/java-jaxrs-server':
         specifier: workspace:*
         version: link:../../packages/java-jaxrs-server
-      '@abhigyakrishna/tspgen-java-okhttp-client':
+      '@tspgen/java-okhttp-client':
         specifier: workspace:*
         version: link:../../packages/java-okhttp-client
-      '@abhigyakrishna/tspgen-java-spring-server':
+      '@tspgen/java-spring-server':
         specifier: workspace:*
         version: link:../../packages/java-spring-server
-      '@abhigyakrishna/tspgen-kotlin':
+      '@tspgen/kotlin':
         specifier: workspace:*
         version: link:../../packages/kotlin
-      '@abhigyakrishna/tspgen-kotlin-ktor-client':
+      '@tspgen/kotlin-ktor-client':
         specifier: workspace:*
         version: link:../../packages/kotlin-ktor-client
-      '@abhigyakrishna/tspgen-kotlin-ktor-server':
+      '@tspgen/kotlin-ktor-server':
         specifier: workspace:*
         version: link:../../packages/kotlin-ktor-server
-      '@abhigyakrishna/tspgen-python':
+      '@tspgen/python':
         specifier: workspace:*
         version: link:../../packages/python
-      '@abhigyakrishna/tspgen-python-django-server':
+      '@tspgen/python-django-server':
         specifier: workspace:*
         version: link:../../packages/python-django-server
-      '@abhigyakrishna/tspgen-python-fastapi-server':
+      '@tspgen/python-fastapi-server':
         specifier: workspace:*
         version: link:../../packages/python-fastapi-server
-      '@abhigyakrishna/tspgen-python-httpx-client':
+      '@tspgen/python-httpx-client':
         specifier: workspace:*
         version: link:../../packages/python-httpx-client
-      '@abhigyakrishna/tspgen-ts-nextjs-client':
+      '@tspgen/ts-nextjs-client':
         specifier: workspace:*
         version: link:../../packages/ts-nextjs-client
-      '@abhigyakrishna/tspgen-typescript':
+      '@tspgen/typescript':
         specifier: workspace:*
         version: link:../../packages/typescript
       '@typespec/compiler':
@@ -542,15 +542,6 @@ importers:
 
   e2e/typescript:
     dependencies:
-      '@abhigyakrishna/tspgen-ts-express-server':
-        specifier: workspace:*
-        version: link:../../packages/ts-express-server
-      '@abhigyakrishna/tspgen-ts-nextjs-client':
-        specifier: workspace:*
-        version: link:../../packages/ts-nextjs-client
-      '@abhigyakrishna/tspgen-typescript':
-        specifier: workspace:*
-        version: link:../../packages/typescript
       '@opentelemetry/api':
         specifier: ^1.10.0
         version: 1.10.0
@@ -566,6 +557,15 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.100.0
         version: 5.103.2(react@19.3.0)
+      '@tspgen/ts-express-server':
+        specifier: workspace:*
+        version: link:../../packages/ts-express-server
+      '@tspgen/ts-nextjs-client':
+        specifier: workspace:*
+        version: link:../../packages/ts-nextjs-client
+      '@tspgen/typescript':
+        specifier: workspace:*
+        version: link:../../packages/typescript
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
@@ -654,7 +654,7 @@ importers:
 
   packages/go:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
@@ -679,10 +679,10 @@ importers:
 
   packages/go-gin-server:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
-      '@abhigyakrishna/tspgen-go':
+      '@tspgen/go':
         specifier: workspace:*
         version: link:../go
     devDependencies:
@@ -695,10 +695,10 @@ importers:
 
   packages/go-nethttp-client:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
-      '@abhigyakrishna/tspgen-go':
+      '@tspgen/go':
         specifier: workspace:*
         version: link:../go
     devDependencies:
@@ -711,10 +711,10 @@ importers:
 
   packages/go-nethttp-server:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
-      '@abhigyakrishna/tspgen-go':
+      '@tspgen/go':
         specifier: workspace:*
         version: link:../go
     devDependencies:
@@ -727,7 +727,7 @@ importers:
 
   packages/java:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
@@ -752,10 +752,10 @@ importers:
 
   packages/java-httpclient:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
-      '@abhigyakrishna/tspgen-java':
+      '@tspgen/java':
         specifier: workspace:*
         version: link:../java
     devDependencies:
@@ -768,10 +768,10 @@ importers:
 
   packages/java-jaxrs-server:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
-      '@abhigyakrishna/tspgen-java':
+      '@tspgen/java':
         specifier: workspace:*
         version: link:../java
     devDependencies:
@@ -784,10 +784,10 @@ importers:
 
   packages/java-okhttp-client:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
-      '@abhigyakrishna/tspgen-java':
+      '@tspgen/java':
         specifier: workspace:*
         version: link:../java
     devDependencies:
@@ -800,10 +800,10 @@ importers:
 
   packages/java-spring-server:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
-      '@abhigyakrishna/tspgen-java':
+      '@tspgen/java':
         specifier: workspace:*
         version: link:../java
     devDependencies:
@@ -816,7 +816,7 @@ importers:
 
   packages/kotlin:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
@@ -841,10 +841,10 @@ importers:
 
   packages/kotlin-ktor-client:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
-      '@abhigyakrishna/tspgen-kotlin':
+      '@tspgen/kotlin':
         specifier: workspace:*
         version: link:../kotlin
     devDependencies:
@@ -869,10 +869,10 @@ importers:
 
   packages/kotlin-ktor-server:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
-      '@abhigyakrishna/tspgen-kotlin':
+      '@tspgen/kotlin':
         specifier: workspace:*
         version: link:../kotlin
     devDependencies:
@@ -897,7 +897,7 @@ importers:
 
   packages/python:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
@@ -922,10 +922,10 @@ importers:
 
   packages/python-django-server:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
-      '@abhigyakrishna/tspgen-python':
+      '@tspgen/python':
         specifier: workspace:*
         version: link:../python
     devDependencies:
@@ -938,10 +938,10 @@ importers:
 
   packages/python-fastapi-server:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
-      '@abhigyakrishna/tspgen-python':
+      '@tspgen/python':
         specifier: workspace:*
         version: link:../python
     devDependencies:
@@ -954,10 +954,10 @@ importers:
 
   packages/python-httpx-client:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
-      '@abhigyakrishna/tspgen-python':
+      '@tspgen/python':
         specifier: workspace:*
         version: link:../python
     devDependencies:
@@ -970,10 +970,10 @@ importers:
 
   packages/ts-express-server:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
-      '@abhigyakrishna/tspgen-typescript':
+      '@tspgen/typescript':
         specifier: workspace:*
         version: link:../typescript
     devDependencies:
@@ -1019,10 +1019,10 @@ importers:
 
   packages/ts-nextjs-client:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
-      '@abhigyakrishna/tspgen-typescript':
+      '@tspgen/typescript':
         specifier: workspace:*
         version: link:../typescript
     devDependencies:
@@ -1065,7 +1065,7 @@ importers:
 
   packages/typescript:
     dependencies:
-      '@abhigyakrishna/tspgen-core':
+      '@tspgen/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:

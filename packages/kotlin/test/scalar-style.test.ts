@@ -161,7 +161,7 @@ object HitsAsStringSerializer : KSerializer<Hits> {
       model Pet { id: PetId }
     `);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/invalid-meta",
+      code: "@tspgen/core/invalid-meta",
       message: `Metadata key 'scalarStyle' on 'S.PetId' must be one of "inline", "typealias", "value-class"; it is ignored.`,
     });
   });

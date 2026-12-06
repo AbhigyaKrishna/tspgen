@@ -39,7 +39,7 @@ describe("XML bodies", () => {
       model Box { value: A | B }
       @put op save(@header contentType: "application/xml", @body box: Box): void;
     `);
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-kotlin/unsupported-xml");
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/kotlin/unsupported-xml");
   });
 });
 

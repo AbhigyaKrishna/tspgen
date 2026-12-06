@@ -1,10 +1,5 @@
-import { defineFeatures } from "@abhigyakrishna/tspgen-core";
-import {
-  goHTTPOptionsSchemaProperties,
-  packageFiles,
-  wireFeatures,
-  type GoHTTPOptions,
-} from "@abhigyakrishna/tspgen-go";
+import { defineFeatures } from "@tspgen/core";
+import { goHTTPOptionsSchemaProperties, packageFiles, wireFeatures, type GoHTTPOptions } from "@tspgen/go";
 
 export interface GoClientOptions extends GoHTTPOptions {
   "client-name"?: string;

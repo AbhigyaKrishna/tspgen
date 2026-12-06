@@ -2,12 +2,12 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
-import type { ApiIR } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR } from "@tspgen/core";
 import { goType } from "../src/transform/type-map.js";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -18,7 +18,7 @@ const server = resolve(import.meta.dirname, "../../go-nethttp-server/dist/index.
 
 describe("Go unions", () => {
   it("generates open enums for string literals widened by string", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       features: { validator: true, "enum-unknown": true },
     }).compile(`
@@ -47,7 +47,7 @@ func TestOpenEnum(t *testing.T) {
   }, 180000);
 
   it("declares union structs and variant codecs", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(fixture("unions.tsp"));
+    const { outputs } = await Tester.emit("@tspgen/go", { module }).compile(fixture("unions.tsp"));
     const models = outputs["models/models.go"];
     expect(models).toMatch(/type Pet struct \{\n\tCat \*Cat\n\tDog \*Dog\n\}/);
     expect(models).toMatch(/type Item struct \{\n\tLarge \*Large\n\tSmall \*Small\n\}/);
@@ -59,12 +59,12 @@ func TestOpenEnum(t *testing.T) {
   });
 
   it("round-trips unions through the generated runtime", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(fixture("unions.tsp"));
+    const { outputs } = await Tester.emit("@tspgen/go", { module }).compile(fixture("unions.tsp"));
     runGo(outputs, { "models/unions_test.go": fixture("unions_test.go") });
   }, 180000);
 
   it("diagnoses conflicting discriminator values", async () => {
-    const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compileAndDiagnose(`
+    const [, diagnostics] = await Tester.emit("@tspgen/go", { module }).compileAndDiagnose(`
       @service namespace S;
       model Cat { name: string; }
       model Dog { name: string; }
@@ -73,11 +73,11 @@ func TestOpenEnum(t *testing.T) {
       model Box { a: A; b: B; }
       @get op read(): Box;
     `);
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-go/unsupported-type");
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/go/unsupported-type");
   });
 
   it("round-trips an encoded discriminator name", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(`
+    const { outputs } = await Tester.emit("@tspgen/go", { module }).compile(`
       @service namespace S;
       @discriminator("kind")
       model Pet { @encodedName("application/json", "type") kind: string; name: string; }
@@ -106,7 +106,7 @@ func TestEncodedDiscriminator(t *testing.T) {
   }, 180000);
 
   it("declares each generic union instance", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(`
+    const { outputs } = await Tester.emit("@tspgen/go", { module }).compile(`
       @service namespace S;
       union Maybe<T> { T, string }
       model Box { a: Maybe<int32>; b: Maybe<boolean>; }
@@ -120,7 +120,7 @@ func TestEncodedDiscriminator(t *testing.T) {
   }, 180000);
 
   it("compiles tagged codecs for generic variant models", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(`
+    const { outputs } = await Tester.emit("@tspgen/go", { module }).compile(`
       @service namespace S;
       model Payload<T> { value: T; }
       @discriminated(#{ envelope: "none" }) union Event { created: Payload<int32>, deleted: Payload<string> }
@@ -139,7 +139,7 @@ func TestEncodedDiscriminator(t *testing.T) {
   }, 180000);
 
   it("generates discriminated models nested in envelope-none unions", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compileAndDiagnose(`
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", { module }).compileAndDiagnose(`
       @service namespace S;
       @discriminator("kind") model Pet { kind: string; name: string; }
       model Cat extends Pet { kind: "cat"; }
@@ -154,7 +154,7 @@ func TestEncodedDiscriminator(t *testing.T) {
   }, 180000);
 
   it("diagnoses names colliding with union and tagged codec members", async () => {
-    const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compileAndDiagnose(`
+    const [, diagnostics] = await Tester.emit("@tspgen/go", { module }).compileAndDiagnose(`
       @service namespace S;
       @discriminator("kind")
       model Pet { kind: string; }
@@ -163,9 +163,7 @@ func TestEncodedDiscriminator(t *testing.T) {
       model Box { pet: Pet; u: U; }
       @get op read(): Box;
     `);
-    const duplicates = diagnostics
-      .filter((d) => d.code === "@abhigyakrishna/tspgen-go/duplicate-name")
-      .map((d) => d.message);
+    const duplicates = diagnostics.filter((d) => d.code === "@tspgen/go/duplicate-name").map((d) => d.message);
     expect(duplicates).toHaveLength(2);
     expect(duplicates.some((message) => message.includes("MarshalJSON") && message.includes("S.Cat"))).toBe(true);
     expect(duplicates.some((message) => message.includes("S.U.a") && message.includes("S.U.A"))).toBe(true);
@@ -179,7 +177,7 @@ func TestEncodedDiscriminator(t *testing.T) {
   });
 
   it("captures unknown variants with enum-unknown", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       features: { "enum-unknown": true },
     }).compile(fixture("unions.tsp"));
@@ -188,7 +186,7 @@ func TestEncodedDiscriminator(t *testing.T) {
   }, 180000);
 
   it("sends and receives union bodies over net/http", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       targets: [
         { [client]: { module: "example.com/unions/client" } },
@@ -204,7 +202,7 @@ func TestEncodedDiscriminator(t *testing.T) {
   }, 180000);
 
   it("keeps union variant constructors when an anonymous variant model shares their name", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
       module: "example.com/anon/models",
     }).compileAndDiagnose(`
       @service namespace S;

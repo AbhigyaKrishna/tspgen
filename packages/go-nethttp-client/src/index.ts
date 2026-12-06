@@ -1,11 +1,11 @@
 import { resolve } from "node:path";
-import type { Target } from "@abhigyakrishna/tspgen-core";
-import type { GoIR } from "@abhigyakrishna/tspgen-go";
+import type { Target } from "@tspgen/core";
+import type { GoIR } from "@tspgen/go";
 import { goClientFeatures, goClientOptionsSchema } from "./options.js";
 import { planClientFiles } from "./plan.js";
 
 export const goNethttpClientTarget: Target<GoIR> = {
-  name: "@abhigyakrishna/tspgen-go-nethttp-client",
+  name: "@tspgen/go-nethttp-client",
   kind: "client",
   language: "go",
   templates: resolve(import.meta.dirname, "../templates"),

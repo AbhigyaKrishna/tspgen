@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -72,7 +72,7 @@ func TestPaths(t *testing.T) {
 
 describe("Go URI-template paths", () => {
   it("expands optional, segment, reserved and matrix path parameters in the client", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module: "example.com/paths/models",
       targets: [{ [client]: { module: "example.com/paths/client" } }],
     }).compile(spec);
@@ -83,13 +83,11 @@ describe("Go URI-template paths", () => {
     ["net/http", server],
     ["gin", gin],
   ])("rejects routes the %s server cannot match", async (_name, target) => {
-    const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [, diagnostics] = await Tester.emit("@tspgen/go", {
       module: "example.com/paths/models",
       targets: [{ [target]: { module: "example.com/paths/server" } }],
     }).compileAndDiagnose(spec);
-    const messages = diagnostics
-      .filter((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-operation")
-      .map((d) => d.message);
+    const messages = diagnostics.filter((d) => d.code === "@tspgen/go/unsupported-operation").map((d) => d.message);
     expect(messages.some((m) => m.includes("Items.adjacent") && m.includes("adjacent"))).toBe(true);
     for (const op of ["simple", "segment", "reserved", "matrix", "both", "plain"]) {
       expect(messages.some((m) => m.includes(`Items.${op}`))).toBe(false);
@@ -102,7 +100,7 @@ describe("Go URI-template paths", () => {
   ])(
     "routes optional and reserved path parameters on the %s server",
     async (name, target) => {
-      const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      const { outputs } = await Tester.emit("@tspgen/go", {
         module: "example.com/paths/models",
         "go-version": "1.25",
         targets: [

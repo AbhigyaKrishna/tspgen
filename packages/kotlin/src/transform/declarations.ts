@@ -18,7 +18,7 @@ import {
   resolveMeta,
   type MetaScopes,
   type ResolvedFeatures,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { kotlinString } from "../kotlin-string.js";
 import { reportDiagnostic, type EnumMemberNaming } from "../lib.js";
 import { camel, identifier, typeName } from "../naming.js";

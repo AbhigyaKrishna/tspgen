@@ -11,8 +11,8 @@ const SseTester = createTester(resolvePath(resolve(import.meta.dirname, "../../.
     "@typespec/streams",
     "@typespec/events",
     "@typespec/sse",
-    "@abhigyakrishna/tspgen-core",
-    "@abhigyakrishna/tspgen-python",
+    "@tspgen/core",
+    "@tspgen/python",
   ],
 })
   .importLibraries()
@@ -149,7 +149,7 @@ describe("httpx client transport", () => {
     "guards paging, SSE reconnects, cookies and response sizes",
     async () => {
       for (const size of [0, 64]) {
-        const { outputs } = await SseTester.emit("@abhigyakrishna/tspgen-python", {
+        const { outputs } = await SseTester.emit("@tspgen/python", {
           package: "app.models",
           targets: [{ [TARGETS.client]: { package: "app.client", ...(size ? { "max-response-size": size } : {}) } }],
         }).compile(SPEC);

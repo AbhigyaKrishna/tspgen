@@ -1,4 +1,4 @@
-import { isWebSocketOperation, type KtOperation } from "@abhigyakrishna/tspgen-kotlin";
+import { isWebSocketOperation, type KtOperation } from "@tspgen/kotlin";
 
 /** A WebSocket handshake has no HTTP body; frame serialization belongs to the scoped session. */
 export function webSocketOperation(op: KtOperation): boolean {

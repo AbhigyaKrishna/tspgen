@@ -1,4 +1,4 @@
-import { camel, constantCase, pascal } from "@abhigyakrishna/tspgen-core";
+import { camel, constantCase, pascal } from "@tspgen/core";
 
 export { camel, constantCase, pascal };
 

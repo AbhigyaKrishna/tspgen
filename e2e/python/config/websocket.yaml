@@ -1,10 +1,10 @@
 emit:
-  - "@abhigyakrishna/tspgen-python"
+  - "@tspgen/python"
 options:
-  "@abhigyakrishna/tspgen-python":
+  "@tspgen/python":
     emitter-output-dir: "{project-root}/../generated/websocket"
     package: websocket.models
     targets:
-      - "@abhigyakrishna/tspgen-python-httpx-client": { package: websocket.client }
-      - "@abhigyakrishna/tspgen-python-fastapi-server": { package: websocket.fastapi_server }
-      - "@abhigyakrishna/tspgen-python-django-server": { package: websocket.django_server }
+      - "@tspgen/python-httpx-client": { package: websocket.client }
+      - "@tspgen/python-fastapi-server": { package: websocket.fastapi_server }
+      - "@tspgen/python-django-server": { package: websocket.django_server }

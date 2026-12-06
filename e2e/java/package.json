@@ -7,12 +7,12 @@
     "test": "pnpm generate && ./gradlew test --console=plain"
   },
   "dependencies": {
-    "@abhigyakrishna/tspgen-core": "workspace:*",
-    "@abhigyakrishna/tspgen-java": "workspace:*",
-    "@abhigyakrishna/tspgen-java-httpclient": "workspace:*",
-    "@abhigyakrishna/tspgen-java-jaxrs-server": "workspace:*",
-    "@abhigyakrishna/tspgen-java-okhttp-client": "workspace:*",
-    "@abhigyakrishna/tspgen-java-spring-server": "workspace:*",
+    "@tspgen/core": "workspace:*",
+    "@tspgen/java": "workspace:*",
+    "@tspgen/java-httpclient": "workspace:*",
+    "@tspgen/java-jaxrs-server": "workspace:*",
+    "@tspgen/java-okhttp-client": "workspace:*",
+    "@tspgen/java-spring-server": "workspace:*",
     "@typespec/compiler": "1.18.0",
     "@typespec/events": "0.88.0",
     "@typespec/http": "1.18.0",

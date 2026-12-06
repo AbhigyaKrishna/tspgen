@@ -1,4 +1,4 @@
-import type { FileSpec, Target } from "@abhigyakrishna/tspgen-core";
+import type { FileSpec, Target } from "@tspgen/core";
 import { packageMetadata } from "./package-files.js";
 import type { PyIR } from "./transform/index.js";
 

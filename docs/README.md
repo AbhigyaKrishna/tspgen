@@ -8,7 +8,7 @@ Welcome to the **tspgen** documentation. Use this index to find setup guides for
 
 ## Start Here
 
-- **[Quick Start](../README.md#quick-start)** — Configure GitHub Packages, install emitters, and run your first `tsp compile`.
+- **[Quick Start](../README.md#quick-start)** — Install emitters from npm and run your first `tsp compile`.
 - **[Implementation Compatibility Matrix](compatibility.md)** — Audited feature-by-feature breakdown across Kotlin, TypeScript, Go, Python, and Java.
 - **[Options Reference](options.md)** — Every emitter option, target option, feature gate, default value, and `@meta` override (auto-generated from package schemas).
 
@@ -49,7 +49,7 @@ Each guide covers `tspconfig.yaml` setup, runtime dependencies, generated output
 | **[Language-Specific Metadata (`@meta`)](language-metadata.md)** | Attaching scoped per-language/per-target hints (`wrap`, `context`, `routeSet`, `webSocket`, `next`, `staleTime`, feature overrides) without polluting your core API contract |
 | **[Customizing Output](customizing-output.md)** | Overriding individual [Eta](https://eta.js.org) templates, writing zero-build TypeScript plugins, and adding custom features or routing styles |
 | **[Architecture](architecture.md)** | The three-layer design (`core → language → framework`), `ApiIR` capabilities, helper placement, and diagnostics |
-| **[Adding a Language or Library](extending.md)** | Step-by-step instructions to build a new framework target or language emitter on top of `@abhigyakrishna/tspgen-core` |
+| **[Adding a Language or Library](extending.md)** | Step-by-step instructions to build a new framework target or language emitter on top of `@tspgen/core` |
 
 ---
 

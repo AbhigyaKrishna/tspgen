@@ -5,7 +5,7 @@ import { goName, sourceFileName, validJSONTagName } from "../src/naming.js";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -17,7 +17,7 @@ const serverModule = { module: "example.com/review/server" };
 
 describe("Go generation robustness", () => {
   it("compiles client operations that use no models", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       targets: [
         { [client]: { ...clientModule, grouping: "per-interface" } },
@@ -30,7 +30,7 @@ describe("Go generation robustness", () => {
   }, 180000);
 
   it("keeps model files out of test and platform-constrained builds", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module, layout: "per-type" }).compile(`
+    const { outputs } = await Tester.emit("@tspgen/go", { module, layout: "per-type" }).compile(`
       @service namespace S;
       model PetTest { id: int32 }
       model CatWindows { id: int32 }
@@ -44,16 +44,16 @@ describe("Go generation robustness", () => {
   });
 
   it("rejects JSON names encoding/json cannot use as struct tag names", async () => {
-    const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compileAndDiagnose(`
+    const [, diagnostics] = await Tester.emit("@tspgen/go", { module }).compileAndDiagnose(`
       @service namespace S;
       model Pet { @encodedName("application/json", "say \\"hi\\"") greeting: string }
       @get op read(): Pet;
     `);
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-go/unsupported-type");
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/go/unsupported-type");
   });
 
   it("defaults typed range errors to a status inside their range", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       targets: [{ [server]: { ...serverModule, errors: "typed" } }],
     }).compile(`@service namespace S;
@@ -66,7 +66,7 @@ describe("Go generation robustness", () => {
   });
 
   it("answers bodiless service errors with the fallback error body instead of null", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       targets: [{ [server]: { ...serverModule, errors: "typed" } }],
     }).compile(`@service namespace S;

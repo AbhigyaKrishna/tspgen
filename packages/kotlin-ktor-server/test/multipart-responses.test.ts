@@ -4,7 +4,7 @@ import { Tester, TARGET } from "./tester.js";
 
 describe("Kotlin multipart responses", () => {
   it("emits typed model and tuple response readers and MIME writers", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-kotlin", {
+    const { outputs } = await Tester.emit("@tspgen/kotlin", {
       package: "com.acme",
       targets: [TARGET, resolve(import.meta.dirname, "../../kotlin-ktor-client/dist/index.js")],
     }).compile(`

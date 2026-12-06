@@ -56,7 +56,7 @@ export const PetSchema: z.ZodType<Pet> = z.object({
       @meta("typescript", #{ readonly: true }) model Pet { id: int64 }
     `);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/invalid-meta",
+      code: "@tspgen/core/invalid-meta",
       message: "Metadata key 'readonly' on 'S.Pet' must be moved to features: #{ readonly } in 0.2.0; it is ignored.",
     });
     expect(result.outputs["models/Pet.ts"]).toContain("  id: number;");
@@ -70,7 +70,7 @@ export const PetSchema: z.ZodType<Pet> = z.object({
       model Dog extends Pet { kind: "dog" }
     `);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/invalid-meta",
+      code: "@tspgen/core/invalid-meta",
       message: "Metadata key 'readonly' on 'S.Pet' must be moved to features: #{ readonly } in 0.2.0; it is ignored.",
     });
   });

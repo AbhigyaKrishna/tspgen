@@ -1,6 +1,6 @@
 import { NoTarget, type Program } from "@typespec/compiler";
-import { resolveMeta } from "@abhigyakrishna/tspgen-core";
-import { reportDiagnostic, type TsOperation } from "@abhigyakrishna/tspgen-typescript";
+import { resolveMeta } from "@tspgen/core";
+import { reportDiagnostic, type TsOperation } from "@tspgen/typescript";
 
 /**
  * Marks operations with `@meta("typescript:ts-nextjs-client", #{ webSocket: true })` (operation, interface or

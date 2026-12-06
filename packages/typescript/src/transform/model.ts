@@ -7,7 +7,7 @@ import type {
   MetaScopes,
   ServerIR,
   StatusCodes,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import type { TsImport } from "../imports.js";
 
 /** A TypeScript type at a use site, with optional runtime schema expressions and the imports each needs. */

@@ -1,1 +1,1 @@
-export { decoratorArg, decoratorArgs } from "@abhigyakrishna/tspgen-core";
+export { decoratorArg, decoratorArgs } from "@tspgen/core";

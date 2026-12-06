@@ -1,4 +1,4 @@
-import type { GoServerRoute, GoServerTransport } from "@abhigyakrishna/tspgen-go";
+import type { GoServerRoute, GoServerTransport } from "@tspgen/go";
 
 export const GIN_MODULE = "github.com/gin-gonic/gin";
 

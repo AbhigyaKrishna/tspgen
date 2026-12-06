@@ -1,5 +1,5 @@
 import "@typespec/http";
-import "@abhigyakrishna/tspgen-core";
+import "@tspgen/core";
 
 using Http;
 using TspGen;

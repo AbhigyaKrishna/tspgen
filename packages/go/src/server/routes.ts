@@ -1,5 +1,5 @@
 import { NoTarget } from "@typespec/compiler";
-import { pathTemplateSegments, type PathPiece, type TargetContext } from "@abhigyakrishna/tspgen-core";
+import { pathTemplateSegments, type PathPiece, type TargetContext } from "@tspgen/core";
 import { defaultContentType } from "../http/operations.js";
 import { reportDiagnostic } from "../lib.js";
 import type { GoOperation } from "../transform/model.js";

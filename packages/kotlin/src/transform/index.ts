@@ -1,5 +1,5 @@
 import { NoTarget, type Program } from "@typespec/compiler";
-import { apiVersionConstants, type ApiIR, type ResolvedFeatures, type TypeIR } from "@abhigyakrishna/tspgen-core";
+import { apiVersionConstants, type ApiIR, type ResolvedFeatures, type TypeIR } from "@tspgen/core";
 import { reportDiagnostic, type EnumMemberNaming } from "../lib.js";
 import { DeclarationBuilder } from "./declarations.js";
 import type { KotlinIR, KtDecl, KtService, KtTypeUse, ScalarStyle } from "./model.js";

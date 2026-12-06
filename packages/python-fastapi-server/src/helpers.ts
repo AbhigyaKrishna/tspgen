@@ -1,4 +1,4 @@
-import type { PyOperation, RoutePiece } from "@abhigyakrishna/tspgen-python";
+import type { PyOperation, RoutePiece } from "@tspgen/python";
 
 export function routeParameters(op: PyOperation): string[] {
   return [op.webSocket ? "websocket: fastapi.WebSocket" : "request: fastapi.Request"];

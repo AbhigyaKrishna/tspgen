@@ -38,7 +38,7 @@ describe("emitLanguage", () => {
     } as unknown as EmitContext<LanguageEmitterOptions>;
     await emitLanguage(context, language, [] as Target[]);
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/option-moved",
+      code: "@tspgen/core/option-moved",
       message: "`zod` moved to `features.zod` in 0.2.0.",
     });
     await expect(program.host.readFile(resolvePath(out, MANIFEST_FILE))).rejects.toThrow();
@@ -74,9 +74,9 @@ describe("emitLanguage", () => {
     Object.defineProperty(program, "projectRoot", { value: dir, configurable: true });
     await emitLanguage(context, language, [] as Target[]);
     expectDiagnostics(program.diagnostics, [
-      { code: "@abhigyakrishna/tspgen-core/option-moved", message: "`zod` moved to `features.zod` in 0.2.0." },
+      { code: "@tspgen/core/option-moved", message: "`zod` moved to `features.zod` in 0.2.0." },
       {
-        code: "@abhigyakrishna/tspgen-core/option-moved",
+        code: "@tspgen/core/option-moved",
         message: "`call-access` moved to `features.call-access` in 0.2.0.",
       },
     ]);

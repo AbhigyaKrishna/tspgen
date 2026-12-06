@@ -1,7 +1,7 @@
-import { pascal } from "@abhigyakrishna/tspgen-core";
+import { pascal } from "@tspgen/core";
 
-/** Shared with every language: see `typeName` and `camel` in `@abhigyakrishna/tspgen-core`. */
-export { camel, typeName } from "@abhigyakrishna/tspgen-core";
+/** Shared with every language: see `typeName` and `camel` in `@tspgen/core`. */
+export { camel, typeName } from "@tspgen/core";
 
 /** Name for a key of an enum's const object. */
 export function memberName(value: string): string {

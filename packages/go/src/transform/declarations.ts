@@ -10,7 +10,7 @@ import {
   type PropertyIR,
   type TypeIR,
   type TypeRef,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { goDocs } from "../docs.js";
 import { reportDiagnostic } from "../lib.js";
 import { goName, validJSONTagName, validModule, validPackage } from "../naming.js";

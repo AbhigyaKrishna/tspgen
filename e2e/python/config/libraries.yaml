@@ -1,15 +1,12 @@
 emit:
-  - "@abhigyakrishna/tspgen-python"
+  - "@tspgen/python"
 options:
-  "@abhigyakrishna/tspgen-python":
+  "@tspgen/python":
     emitter-output-dir: "{project-root}/../generated/libraries"
     package: libraries.models
     uuid: uuid
     email: email-validator
     targets:
-      - "@abhigyakrishna/tspgen-python-httpx-client":
-          { package: libraries.client, features: { opentelemetry: true, http2: true } }
-      - "@abhigyakrishna/tspgen-python-fastapi-server":
-          { package: libraries.fastapi_server, features: { opentelemetry: true } }
-      - "@abhigyakrishna/tspgen-python-django-server":
-          { package: libraries.django_server, features: { opentelemetry: true } }
+      - "@tspgen/python-httpx-client": { package: libraries.client, features: { opentelemetry: true, http2: true } }
+      - "@tspgen/python-fastapi-server": { package: libraries.fastapi_server, features: { opentelemetry: true } }
+      - "@tspgen/python-django-server": { package: libraries.django_server, features: { opentelemetry: true } }

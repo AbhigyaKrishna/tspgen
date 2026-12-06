@@ -2,7 +2,7 @@ import { runInNewContext } from "node:vm";
 import { expectDiagnostics } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { buildApiIR, loadSseLibraries } from "@abhigyakrishna/tspgen-core";
+import { buildApiIR, loadSseLibraries } from "@tspgen/core";
 import { transformToTs } from "../src/transform/index.js";
 import { emitter, HEADER, SseTester } from "./tester.js";
 
@@ -29,9 +29,7 @@ function tsIR(program: Parameters<typeof buildApiIR>[0]) {
 
 describe("typescript server-sent events", () => {
   it("emits an @events union as { event, data } variants with a discriminated zod union", async () => {
-    const { outputs } = await SseTester.emit("@abhigyakrishna/tspgen-typescript", { features: { zod: true } }).compile(
-      spec,
-    );
+    const { outputs } = await SseTester.emit("@tspgen/typescript", { features: { zod: true } }).compile(spec);
     expect(outputs["models/ChannelEvents.ts"]).toBe(`${HEADER}
 import { z } from "zod";
 import { UserConnectSchema } from "./UserConnect";
@@ -73,7 +71,7 @@ export const ChannelEventsSchema: z.ZodType<ChannelEvents> = z.discriminatedUnio
   });
 
   it("uses a plain zod union when event names repeat", async () => {
-    const { outputs } = await SseTester.emit("@abhigyakrishna/tspgen-typescript", {
+    const { outputs } = await SseTester.emit("@tspgen/typescript", {
       features: { zod: true },
       layout: "single-file",
     }).compile(`
@@ -140,7 +138,7 @@ export const SseMessageSchema: z.ZodType<SseMessage> = z.object({
       @route("/a") op a(): { @header contentType: "text/event-stream"; @body body: string };
     `);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-typescript/sse-message-conflict",
+      code: "@tspgen/typescript/sse-message-conflict",
       message: /Type 'S.SseMessage' is generated as SseMessage/,
     });
   });

@@ -85,7 +85,7 @@ check("duplex stream keeps every request item", asyncio.run(duplex()).count(b"\\
 print("PASS")
 `;
 
-const edges = Tester.import("@typespec/http/streams").emit("@abhigyakrishna/tspgen-python", {
+const edges = Tester.import("@typespec/http/streams").emit("@tspgen/python", {
   package: "app.models",
   targets: [{ [TARGETS.fastapi]: { package: "app.server", "max-body-size": 64 } }],
 });
@@ -118,7 +118,7 @@ describe("FastAPI server", () => {
     expect(routes).toContain('"/opt/{id}"');
     expect(routes).toContain('"/opt/"');
     expect(routes).toContain('"/files/{path:path}"');
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-python/unsupported-server-route");
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/python/unsupported-server-route");
     expect(routes).not.toContain("label");
   });
 

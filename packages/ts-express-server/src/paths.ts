@@ -1,6 +1,6 @@
 import { NoTarget, type Program } from "@typespec/compiler";
-import { pathTemplateSegments, reportDiagnostic, type PathPiece } from "@abhigyakrishna/tspgen-core";
-import type { TsOperation } from "@abhigyakrishna/tspgen-typescript";
+import { pathTemplateSegments, reportDiagnostic, type PathPiece } from "@tspgen/core";
+import type { TsOperation } from "@tspgen/typescript";
 
 /**
  * How an operation is routed: an Express path string (`/pets/:id`, `{/:id}`, `*path`) when its URI template has

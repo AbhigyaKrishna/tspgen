@@ -1,5 +1,5 @@
 import "@typespec/http";
-import "@abhigyakrishna/tspgen-kotlin";
+import "@tspgen/kotlin";
 
 using Http;
 using TspGen;

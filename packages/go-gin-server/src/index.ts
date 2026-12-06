@@ -1,10 +1,10 @@
 import { resolve } from "node:path";
-import type { Target } from "@abhigyakrishna/tspgen-core";
-import { goServerFeatures, goServerOptionsSchema, planServerFiles, type GoIR } from "@abhigyakrishna/tspgen-go";
+import type { Target } from "@tspgen/core";
+import { goServerFeatures, goServerOptionsSchema, planServerFiles, type GoIR } from "@tspgen/go";
 import { ginTransport } from "./transport.js";
 
 export const goGinServerTarget: Target<GoIR> = {
-  name: "@abhigyakrishna/tspgen-go-gin-server",
+  name: "@tspgen/go-gin-server",
   kind: "server",
   language: "go",
   templates: resolve(import.meta.dirname, "../templates"),

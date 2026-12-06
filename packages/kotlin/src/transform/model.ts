@@ -7,7 +7,7 @@ import type {
   MetaScopes,
   ServerIR,
   StatusCodes,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import type { EncodingSerializer } from "./encodings.js";
 import type { XmlBodyUse, XmlShapeDecl } from "./xml.js";
 

@@ -1,4 +1,4 @@
-import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption } from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption } from "@tspgen/core";
 
 export const ktorClientFeatures = defineFeatures({
   streaming: {

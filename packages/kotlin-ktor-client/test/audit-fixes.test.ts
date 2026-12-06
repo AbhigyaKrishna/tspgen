@@ -6,7 +6,7 @@ import { SseTester, client, sseClient, TARGET } from "./tester.js";
 const DIR = "client/com/acme/client";
 
 const VersionedTester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@typespec/versioning", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-kotlin"],
+  libraries: ["@typespec/http", "@typespec/versioning", "@tspgen/core", "@tspgen/kotlin"],
 })
   .importLibraries()
   .using("Http", "Versioning");
@@ -45,7 +45,7 @@ describe("Ktor client audit regression tests", () => {
   });
 
   it("bounds readJsonLines with maxLineLength (Sec 3.4)", async () => {
-    const { outputs } = await SseTester.import("@typespec/http/streams").emit("@abhigyakrishna/tspgen-kotlin", {
+    const { outputs } = await SseTester.import("@typespec/http/streams").emit("@tspgen/kotlin", {
       package: "com.acme",
       targets: [{ [TARGET]: { "max-response-size": 65536 } }],
     }).compile(`
@@ -76,7 +76,7 @@ describe("Ktor client audit regression tests", () => {
   });
 
   it("escapes */ and /* in client apiVersion doc comments (Sec 3.6)", async () => {
-    const { outputs } = await VersionedTester.emit("@abhigyakrishna/tspgen-kotlin", {
+    const { outputs } = await VersionedTester.emit("@tspgen/kotlin", {
       package: "com.acme",
       targets: [{ [TARGET]: { "api-version": { in: "header", name: "x-ver/*a*/" } } }],
     }).compile(`
@@ -149,7 +149,7 @@ describe("Ktor client audit regression tests", () => {
   });
 
   it("places isProblem() after success branches in scoped-stream responses (Bug 3.4)", async () => {
-    const { outputs } = await SseTester.import("@typespec/http/streams").emit("@abhigyakrishna/tspgen-kotlin", {
+    const { outputs } = await SseTester.import("@typespec/http/streams").emit("@tspgen/kotlin", {
       package: "com.acme",
       targets: [{ [TARGET]: {} }],
     }).compile(`

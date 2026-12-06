@@ -81,7 +81,7 @@ describe("@encode(string) and decimals", () => {
       model M { @minValue(0) amount: decimal }
     `);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-typescript/unsupported-bounds",
+      code: "@tspgen/typescript/unsupported-bounds",
       message:
         "@minValue/@maxValue on 'S.M.amount' has no effect: it is a decimal, represented as a string, and the bound is not checked.",
     });

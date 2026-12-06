@@ -14,7 +14,7 @@ import {
   type TypeIR,
   type TypeRef,
   type UnionIR,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { reportDiagnostic, type ExtraPolicy, type JavaUuidMode } from "../lib.js";
 import {
   getterName,

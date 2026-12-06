@@ -110,7 +110,7 @@ export type PetKind = (typeof KINDS)[number];`);
       @meta("typescript", #{ enumStyle: "tuple" }) enum PetKind { dog, cat }
     `);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/invalid-meta",
+      code: "@tspgen/core/invalid-meta",
       message: `Metadata key 'enumStyle' on 'S.PetKind' must be one of "union-const", "union", "enum", "const-array"; it is ignored.`,
     });
     expect(result.outputs["models/PetKind.ts"]).toContain(`export const PetKind = {`);
@@ -123,7 +123,7 @@ export type PetKind = (typeof KINDS)[number];`);
       model PetKindValues { n: int32 }
     `);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-typescript/duplicate-type-name",
+      code: "@tspgen/typescript/duplicate-type-name",
       message: /TypeScript type 'PetKindValues' is generated from both/,
     });
   });

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -161,7 +161,7 @@ func TestLibrariesAndTracing(t *testing.T) {
 
 describe("Go optional libraries", () => {
   it("maps uuid, decimal and plain dates to library types with their wire forms", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
       module: "example.com/lib/models",
       ...libraries,
     }).compileAndDiagnose(spec);
@@ -173,9 +173,7 @@ describe("Go optional libraries", () => {
   }, 180000);
 
   it("leaves go.mod without requirements when the options are off", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module: "example.com/lib/models" }).compile(
-      spec,
-    );
+    const { outputs } = await Tester.emit("@tspgen/go", { module: "example.com/lib/models" }).compile(spec);
     expect(outputs["models/go.mod"]).not.toContain("require");
     expect(outputs["models/models.go"]).toMatch(/Total\s+json\.Number/);
   });
@@ -186,7 +184,7 @@ describe("Go optional libraries", () => {
   ])(
     "traces client and %s server with OpenTelemetry",
     async (_name, server) => {
-      const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
         module: "example.com/lib/models",
         ...libraries,
         "models-output-dir": "{emitter-output-dir}/shared",

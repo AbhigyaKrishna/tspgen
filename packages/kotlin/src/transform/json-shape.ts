@@ -1,4 +1,4 @@
-import type { TypeIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { TypeIR, TypeRef } from "@tspgen/core";
 
 /** Reject incompatible JSON kinds before invoking serializers (notably enum decoders). */
 export function jsonShape(

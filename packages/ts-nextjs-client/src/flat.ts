@@ -4,7 +4,7 @@ import {
   type FileSpec,
   type TargetContext,
   reportDiagnostic as reportCoreDiagnostic,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import {
   API_VERSION_FILE,
   propertyKey,
@@ -20,7 +20,7 @@ import {
   type TsParam,
   type TsStream,
   type TsTypeUse,
-} from "@abhigyakrishna/tspgen-typescript";
+} from "@tspgen/typescript";
 import { apiVersionOf } from "./api-version.js";
 import { clientAuth, memberType, type AuthMember, type ClientAuth } from "./auth.js";
 import { conversions, convertedImports } from "./conversions.js";
@@ -767,12 +767,7 @@ export function planFlatFiles(
   reportUnsupportedFeature(ctx.program, ctx.features, "server-actions", 'client-style "flat"');
   reportUnsupportedFeature(ctx.program, ctx.features, "server-only", 'client-style "flat"');
   if (!ir.zod) {
-    reportUnsupportedFeature(
-      ctx.program,
-      ctx.features,
-      "validate",
-      "`features.zod` off on @abhigyakrishna/tspgen-typescript",
-    );
+    reportUnsupportedFeature(ctx.program, ctx.features, "validate", "`features.zod` off on @tspgen/typescript");
   }
   const reactQuery = options.features["react-query"];
   if (!reactQuery) reportUnsupportedFeature(ctx.program, ctx.features, "hooks", "`features.react-query` off");

@@ -14,7 +14,7 @@ import {
   type PagingParamIR,
   type TypeRef,
   type StatusCodes,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { reportDiagnostic } from "../lib.js";
 import { camel, identifier, typeName } from "../naming.js";
 import type { DeclarationBuilder } from "./declarations.js";

@@ -1,5 +1,5 @@
 import { NoTarget } from "@typespec/compiler";
-import type { PartIR, TargetContext } from "@abhigyakrishna/tspgen-core";
+import type { PartIR, TargetContext } from "@tspgen/core";
 import { reportDiagnostic } from "../lib.js";
 import type { GoIR, GoOperation } from "../transform/model.js";
 import type { GoServerOperation } from "./operations.js";

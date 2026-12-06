@@ -20,7 +20,7 @@ import {
   type TypeIR,
   type TypeRef,
   type UnionIR,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { reportDiagnostic } from "../lib.js";
 import { memberName, propertyKey, RESERVED_WORDS, typeName } from "../naming.js";
 import { constrain } from "./constraints.js";

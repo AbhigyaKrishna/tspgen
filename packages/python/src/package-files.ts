@@ -1,4 +1,4 @@
-import type { FileSpec, TargetContext } from "@abhigyakrishna/tspgen-core";
+import type { FileSpec, TargetContext } from "@tspgen/core";
 import { snake, versionedPackage } from "./naming.js";
 import type { PyIR } from "./transform/index.js";
 

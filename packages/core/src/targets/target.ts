@@ -86,7 +86,7 @@ export interface TargetContext {
    * Absolute directory of the built-in models target's files. A target whose files import the models by
    * relative path must rebase those imports when it differs from `outputDir` (TypeScript targets:
    * `renderImports(file, imports, ext, modelsPrefix(ctx.outputDir, ctx.modelsOutputDir))` from
-   * `@abhigyakrishna/tspgen-typescript`, which rebases imports marked `root: "models"`).
+   * `@tspgen/typescript`, which rebases imports marked `root: "models"`).
    */
   modelsOutputDir: string;
   /**

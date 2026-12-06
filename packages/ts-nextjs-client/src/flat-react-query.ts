@@ -1,11 +1,5 @@
-import type { FileSpec } from "@abhigyakrishna/tspgen-core";
-import {
-  renderImports,
-  type TsImport,
-  type TsIR,
-  type TsOperation,
-  type TsService,
-} from "@abhigyakrishna/tspgen-typescript";
+import type { FileSpec } from "@tspgen/core";
+import { renderImports, type TsImport, type TsIR, type TsOperation, type TsService } from "@tspgen/typescript";
 import type { NextOpExtras } from "./extras.js";
 import { nextjsHelpers as h, queryObjectType } from "./helpers.js";
 import { names } from "./names.js";

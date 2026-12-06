@@ -9,9 +9,9 @@
     "test:server": "pnpm generate && ./gradlew :server:test --console=plain"
   },
   "dependencies": {
-    "@abhigyakrishna/tspgen-kotlin": "workspace:*",
-    "@abhigyakrishna/tspgen-kotlin-ktor-client": "workspace:*",
-    "@abhigyakrishna/tspgen-kotlin-ktor-server": "workspace:*",
+    "@tspgen/kotlin": "workspace:*",
+    "@tspgen/kotlin-ktor-client": "workspace:*",
+    "@tspgen/kotlin-ktor-server": "workspace:*",
     "@typespec/compiler": "1.18.0",
     "@typespec/events": "0.88.0",
     "@typespec/http": "1.18.0",

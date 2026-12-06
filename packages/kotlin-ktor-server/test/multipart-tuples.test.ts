@@ -5,7 +5,7 @@ import { Tester, TARGET, server } from "./tester.js";
 
 describe("Kotlin tuple multipart contracts", () => {
   it("emits typed request models and preserves names and multipart media types", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-kotlin", {
+    const { outputs } = await Tester.emit("@tspgen/kotlin", {
       package: "com.acme",
       targets: [TARGET, resolve(import.meta.dirname, "../../kotlin-ktor-client/dist/index.js")],
     }).compile(`
@@ -35,7 +35,7 @@ describe("Kotlin tuple multipart contracts", () => {
       @post op upload(@header contentType: "multipart/mixed", @multipartBody body: [HttpPart<string>[], HttpPart<string>]): void;
     `);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/ambiguous-multipart-parts",
+      code: "@tspgen/core/ambiguous-multipart-parts",
       severity: "error",
     });
   });

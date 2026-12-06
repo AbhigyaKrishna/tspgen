@@ -1,4 +1,4 @@
-import type { RoutePiece } from "@abhigyakrishna/tspgen-python";
+import type { RoutePiece } from "@tspgen/python";
 
 /** Django `path()` route: no leading slash, parameters as `<str:pN>`, catch-alls as `<path:pN>` (N: their position). */
 export function djangoRoute(route: RoutePiece[]): string {

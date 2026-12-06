@@ -53,7 +53,7 @@ describe("typescript: moved options", () => {
   it("rejects the moved generics option", async () => {
     const diagnostics = await emitter({ generics: false }).diagnose(`@service namespace S; model Pet { id: int64 }`);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/option-moved",
+      code: "@tspgen/core/option-moved",
       message: "`generics` moved to `features.generics` in 0.2.0.",
     });
   });
@@ -71,7 +71,7 @@ describe("typescript: zod", () => {
   it("rejects the moved zod option", async () => {
     const diagnostics = await emitter({ zod: true }).diagnose(`@service namespace S; model Pet { id: int64 }`);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/option-moved",
+      code: "@tspgen/core/option-moved",
       message: "`zod` moved to `features.zod` in 0.2.0.",
     });
   });
@@ -90,7 +90,7 @@ describe("typescript: barrel", () => {
   it("warns that barrel has no effect with the single-file layout only when set explicitly", async () => {
     const [, explicit] = await emitter({ layout: "single-file", features: { barrel: true } }).compileAndDiagnose(spec);
     expectDiagnostics(explicit, {
-      code: "@abhigyakrishna/tspgen-core/unsupported-feature",
+      code: "@tspgen/core/unsupported-feature",
       severity: "warning",
       message: '`features.barrel` has no effect with layout "single-file".',
     });

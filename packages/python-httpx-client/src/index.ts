@@ -1,10 +1,5 @@
 import { resolve } from "node:path";
-import {
-  apiVersionOptionSchema,
-  defineFeatures,
-  type ApiVersionOption,
-  type Target,
-} from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption, type Target } from "@tspgen/core";
 import {
   apiVersionOf,
   packageFiles,
@@ -12,7 +7,7 @@ import {
   targetImports,
   targetPackage,
   type PyIR,
-} from "@abhigyakrishna/tspgen-python";
+} from "@tspgen/python";
 import { clientHelpers, clientNames, constructorArguments, repeatable, withHelpers } from "./helpers.js";
 
 export interface HttpxClientOptions {
@@ -71,7 +66,7 @@ export const httpxClientFeatures = defineFeatures({
 });
 
 export const httpxClientTarget: Target<PyIR> = {
-  name: "@abhigyakrishna/tspgen-python-httpx-client",
+  name: "@tspgen/python-httpx-client",
   kind: "client",
   language: "python",
   templates: resolve(import.meta.dirname, "../templates"),

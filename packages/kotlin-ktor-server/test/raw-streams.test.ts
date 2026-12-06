@@ -17,7 +17,7 @@ const spec = `
 `;
 
 function emitter(enabled = true) {
-  return SseTester.import("@typespec/http/streams").emit("@abhigyakrishna/tspgen-kotlin", {
+  return SseTester.import("@typespec/http/streams").emit("@tspgen/kotlin", {
     package: "com.acme",
     features: { "raw-streams": enabled },
     targets: [TARGET, client],
@@ -66,7 +66,7 @@ describe("Kotlin raw HTTP streams", () => {
     expect(diagnostics).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          code: "@abhigyakrishna/tspgen-core/unsupported-request-stream",
+          code: "@tspgen/core/unsupported-request-stream",
           severity: "error",
         }),
       ]),
@@ -83,7 +83,7 @@ describe("Kotlin raw HTTP streams", () => {
     expect(diagnostics).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          code: "@abhigyakrishna/tspgen-core/optional-raw-stream",
+          code: "@tspgen/core/optional-raw-stream",
           severity: "error",
         }),
       ]),

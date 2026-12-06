@@ -1,12 +1,6 @@
 import { resolve } from "node:path";
-import type { ApiVersionOption, FileSpec, Target } from "@abhigyakrishna/tspgen-core";
-import {
-  apiVersionOf,
-  clientOptionsSchema,
-  javaClientFeatures,
-  targetPackage,
-  type JavaIR,
-} from "@abhigyakrishna/tspgen-java";
+import type { ApiVersionOption, FileSpec, Target } from "@tspgen/core";
+import { apiVersionOf, clientOptionsSchema, javaClientFeatures, targetPackage, type JavaIR } from "@tspgen/java";
 
 export default {
   name: "java-okhttp-client",

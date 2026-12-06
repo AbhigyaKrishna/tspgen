@@ -24,9 +24,9 @@ flowchart LR
 [Express server](#express-server)
 
 ```bash
-npm install -D @abhigyakrishna/tspgen-typescript \
-  @abhigyakrishna/tspgen-ts-nextjs-client \
-  @abhigyakrishna/tspgen-ts-express-server
+npm install -D @tspgen/typescript \
+  @tspgen/ts-nextjs-client \
+  @tspgen/ts-express-server
 npm install zod @tanstack/react-query react   # for Zod schemas + React Query hooks
 npm install express ws                        # for Express 5 server (ws only for WebSockets)
 ```
@@ -35,9 +35,9 @@ npm install express ws                        # for Express 5 server (ws only fo
 
 ```yaml
 emit:
-  - "@abhigyakrishna/tspgen-typescript"
+  - "@tspgen/typescript"
 options:
-  "@abhigyakrishna/tspgen-typescript":
+  "@tspgen/typescript":
     import-extension: none            # none (Next.js/bundlers) | .js (Node ESM)
     layout: per-type                  # per-type (models/<Name>.ts + barrel) | single-file (types.ts, namespace banners)
     package-name: "@acme/pets"        # features.package-files: npm name (default: the first service's name in kebab-case)
@@ -52,7 +52,7 @@ options:
       raw-streams: true               # HttpStream bodies as AsyncIterable<Uint8Array | string> chunks (default false)
       zod: true                       # PetSchema: z.ZodType<Pet> next to each type, constraint decorators as refinements (default false; zod ≥ 4.3)
     targets:
-      - "@abhigyakrishna/tspgen-ts-nextjs-client":
+      - "@tspgen/ts-nextjs-client":
           client-style: grouped       # grouped (client/…, hooks, actions) | flat (client.ts: one <Service>Client class)
           base-url-env: API_BASE_URL  # env var read by the actions' server-side client
           error-class: PetStoreError  # flat: error class name (default <Service>Error)
@@ -570,27 +570,27 @@ tracing free.
 
 ```yaml
 options:
-  "@abhigyakrishna/tspgen-typescript":
+  "@tspgen/typescript":
     features: { zod: true, format-checks: true }
     targets:
-      - "@abhigyakrishna/tspgen-ts-nextjs-client": { features: { opentelemetry: true } }
-      - "@abhigyakrishna/tspgen-ts-express-server": { features: { opentelemetry: true } }
+      - "@tspgen/ts-nextjs-client": { features: { opentelemetry: true } }
+      - "@tspgen/ts-express-server": { features: { opentelemetry: true } }
 ```
 
 ## Express server
 
-`@abhigyakrishna/tspgen-ts-express-server` generates an [Express 5](https://expressjs.com) server from the same
+`@tspgen/ts-express-server` generates an [Express 5](https://expressjs.com) server from the same
 models (`express` ≥ 5 at runtime; `zod` or `effect` for the schema library it validates with; `ws` ≥ 8 for WebSocket
 operations):
 
 ```yaml
 options:
-  "@abhigyakrishna/tspgen-typescript":
+  "@tspgen/typescript":
     features:
       zod: true                       # zod schemas: request validation and date codecs
       effect: true                    # Effect schemas: an alternative to validate with
     targets:
-      - "@abhigyakrishna/tspgen-ts-express-server":
+      - "@tspgen/ts-express-server":
           schema-library: zod         # zod | effect (default: zod when features.zod, else effect when features.effect)
           features:
             validate: true            # zod checks of parameters, JSON bodies, JSON parts and JSON Lines items, 400 on failure (default true)

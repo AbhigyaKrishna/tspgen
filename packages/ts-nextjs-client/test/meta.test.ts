@@ -55,7 +55,7 @@ describe("ts-nextjs @meta keys (flat client)", () => {
       { "client-style": "flat" },
       { layout: "single-file" },
     ).compileAndDiagnose(flatMeta);
-    expect(diagnostics.filter((d) => d.code.startsWith("@abhigyakrishna/"))).toEqual([]);
+    expect(diagnostics.filter((d) => d.code.startsWith("@tspgen/"))).toEqual([]);
     const client = outputs["client.ts"];
     expect(client).toContain(
       '    return this.send("GET", `/items/${encodeURIComponent(String(id))}`, undefined, { next: {"revalidate":5,"tags":["item"]}, ...init });',
@@ -73,6 +73,6 @@ describe("ts-nextjs @meta keys (flat client)", () => {
       @route("/items") interface Items { @get list(): string[]; }
       @@meta(Shop.Items.list, "typescript:ts-nextjs-client", #{ next: 5 });
     `);
-    expect(diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-core/invalid-meta")).toHaveLength(1);
+    expect(diagnostics.filter((d) => d.code === "@tspgen/core/invalid-meta")).toHaveLength(1);
   });
 });

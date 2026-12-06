@@ -1,4 +1,4 @@
-import type { KotlinIR } from "@abhigyakrishna/tspgen-kotlin";
+import type { KotlinIR } from "@tspgen/kotlin";
 import type { KtorClientOptions } from "./options.js";
 
 /** Settings of the generated client runtime code: features and flat options, resolved once. */

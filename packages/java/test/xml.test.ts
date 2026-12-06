@@ -5,14 +5,14 @@ import { describe, expect, it } from "vitest";
 import { TARGETS } from "./tester.js";
 
 const XmlTester = createTester(resolvePath(resolve(import.meta.dirname, "../../../e2e/conformance")), {
-  libraries: ["@typespec/http", "@typespec/xml", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-java"],
+  libraries: ["@typespec/http", "@typespec/xml", "@tspgen/core", "@tspgen/java"],
 })
   .importLibraries()
   .using("Http");
 
 describe("Java XML support", () => {
   it("emits XmlCodec with @Xml.name, @Xml.attribute, @Xml.unwrapped, @Xml.ns and root array XML bodies", async () => {
-    const [{ outputs }, diagnostics] = await XmlTester.emit("@abhigyakrishna/tspgen-java", {
+    const [{ outputs }, diagnostics] = await XmlTester.emit("@tspgen/java", {
       package: "com.acme.xml.models",
       targets: [
         { [TARGETS.httpclient]: { package: "com.acme.xml.client" } },
@@ -58,7 +58,7 @@ describe("Java XML support", () => {
   });
 
   it("warns unsupported-operation on unsupported XML shapes (unions of models, tuples)", async () => {
-    const [, diagnostics] = await XmlTester.emit("@abhigyakrishna/tspgen-java", {
+    const [, diagnostics] = await XmlTester.emit("@tspgen/java", {
       package: "com.acme.badxml.models",
     }).compileAndDiagnose(`
       @service
@@ -72,6 +72,6 @@ describe("Java XML support", () => {
       }
     `);
 
-    expect(diagnostics.some((d) => d.code === "@abhigyakrishna/tspgen-java/unsupported-operation")).toBe(true);
+    expect(diagnostics.some((d) => d.code === "@tspgen/java/unsupported-operation")).toBe(true);
   });
 });

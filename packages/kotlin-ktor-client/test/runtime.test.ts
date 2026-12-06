@@ -49,7 +49,7 @@ val PetStoreJson: Json = Json {
   });
 
   it("follows visibility: internal", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-kotlin", {
+    const { outputs } = await Tester.emit("@tspgen/kotlin", {
       package: "com.acme",
       visibility: "internal",
       targets: [{ [TARGET]: {} }],

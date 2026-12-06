@@ -1,7 +1,7 @@
 emit:
-  - "@abhigyakrishna/tspgen-go"
+  - "@tspgen/go"
 options:
-  "@abhigyakrishna/tspgen-go":
+  "@tspgen/go":
     emitter-output-dir: "{project-root}/generated"
     module: example.com/petstore/models/v2
     go-version: "1.27"
@@ -13,7 +13,7 @@ options:
     naming:
       initialisms: [ID]
     targets:
-      - "@abhigyakrishna/tspgen-go-nethttp-client":
+      - "@tspgen/go-nethttp-client":
           output-dir: "{project-root}/client/generated"
           module: example.com/petstore/client
           grouping: per-interface
@@ -23,7 +23,7 @@ options:
             generic-methods: true
             validate: true
             ignore-unknown-keys: false
-      - "@abhigyakrishna/tspgen-go-nethttp-server":
+      - "@tspgen/go-nethttp-server":
           output-dir: "{project-root}/server/generated/nethttp"
           module: example.com/petstore/nethttp
           grouping: per-interface
@@ -31,7 +31,7 @@ options:
           errors: typed
           max-body-size: 512
           error-body: problem
-      - "@abhigyakrishna/tspgen-go-gin-server":
+      - "@tspgen/go-gin-server":
           output-dir: "{project-root}/server/generated/gin"
           module: example.com/petstore/gin
           grouping: per-namespace

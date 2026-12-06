@@ -1,4 +1,4 @@
-import { pascal, typeName } from "@abhigyakrishna/tspgen-core";
+import { pascal, typeName } from "@tspgen/core";
 
 export { pascal, typeName };
 

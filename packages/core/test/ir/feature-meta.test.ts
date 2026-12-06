@@ -22,25 +22,19 @@ import {
 import { stripDocs } from "../../src/ir/feature-meta.js";
 
 const MetaTester = createTester(resolvePath(import.meta.dirname, "../.."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core"],
+  libraries: ["@typespec/http", "@tspgen/core"],
 })
   .importLibraries()
   .using("Http", "TspGen");
 
 const VersionedMetaTester = createTester(resolvePath(import.meta.dirname, "../.."), {
-  libraries: ["@typespec/http", "@typespec/versioning", "@abhigyakrishna/tspgen-core"],
+  libraries: ["@typespec/http", "@typespec/versioning", "@tspgen/core"],
 })
   .importLibraries()
   .using("Http", "Versioning", "TspGen");
 
 const SseMetaTester = createTester(resolvePath(import.meta.dirname, "../.."), {
-  libraries: [
-    "@typespec/http",
-    "@typespec/streams",
-    "@typespec/events",
-    "@typespec/sse",
-    "@abhigyakrishna/tspgen-core",
-  ],
+  libraries: ["@typespec/http", "@typespec/streams", "@typespec/events", "@typespec/sse", "@tspgen/core"],
 })
   .importLibraries()
   .using("Http", "SSE", "Events", "TspGen");

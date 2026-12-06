@@ -1,7 +1,7 @@
 emit:
-  - "@abhigyakrishna/tspgen-kotlin"
+  - "@tspgen/kotlin"
 options:
-  "@abhigyakrishna/tspgen-kotlin":
+  "@tspgen/kotlin":
     emitter-output-dir: "{project-root}/../generated/mapping-resources"
     package: "com.example.ledgersearch"
     features:
@@ -10,6 +10,6 @@ options:
       # The wire-format assertions are for legacy decimals (JSON strings); precise-numbers sends JSON numbers.
       precise-numbers: false
     targets:
-      - "@abhigyakrishna/tspgen-kotlin-ktor-server":
+      - "@tspgen/kotlin-ktor-server":
           output-dir: "{project-root}/../server/generated/mapping-resources"
           routing-style: resources

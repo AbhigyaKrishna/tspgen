@@ -78,7 +78,7 @@ check("ASGI streams chunk by chunk", len(times) == 3 and times[-1] - times[0] > 
 print("PASS")
 `;
 
-const shapes = Tester.import("@typespec/http/streams").emit("@abhigyakrishna/tspgen-python", {
+const shapes = Tester.import("@typespec/http/streams").emit("@tspgen/python", {
   package: "app.models",
   targets: [{ [TARGETS.django]: { package: "app.server" } }],
 });

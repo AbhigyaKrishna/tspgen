@@ -1,0 +1,43 @@
+# @tspgen/kotlin-ktor-client
+
+Target plugin for `@tspgen/kotlin` that generates a typed **Ktor `HttpClient`** SDK with authentication, multipart/file uploads, SSE/streams, pagination iterators, and typed error results.
+
+Part of [**tspgen**](https://github.com/AbhigyaKrishna/tspgen) — a TypeSpec-native code generator targeting Kotlin, TypeScript, Go, Python, and Java.
+
+## Install
+
+```bash
+npm install -D @typespec/compiler @typespec/http @tspgen/kotlin @tspgen/kotlin-ktor-client
+```
+
+## Usage
+
+Add to `tspconfig.yaml`:
+
+```yaml
+emit:
+  - "@tspgen/kotlin"
+
+options:
+  "@tspgen/kotlin":
+    package: "com.acme.pets"
+    targets:
+      - "@tspgen/kotlin-ktor-client": {}
+```
+
+Then run:
+
+```bash
+npx tsp compile main.tsp
+```
+
+## Documentation
+
+- [Kotlin Guide](https://github.com/AbhigyaKrishna/tspgen/blob/main/docs/kotlin.md)
+- [Options Reference](https://github.com/AbhigyaKrishna/tspgen/blob/main/docs/options.md)
+- [Implementation Compatibility Matrix](https://github.com/AbhigyaKrishna/tspgen/blob/main/docs/compatibility.md)
+- [Full Documentation Hub](https://github.com/AbhigyaKrishna/tspgen/blob/main/docs/README.md)
+
+## License
+
+[MIT](https://github.com/AbhigyaKrishna/tspgen/blob/main/LICENSE)

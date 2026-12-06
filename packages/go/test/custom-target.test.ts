@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -14,7 +14,7 @@ const client = resolve(import.meta.dirname, "../../go-nethttp-client/dist/index.
 
 describe("Go server kit", () => {
   it("renders a third-party server target from a transport and two templates", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
       module: "example.com/kit/models",
       "models-output-dir": "{emitter-output-dir}/shared",
       targets: [

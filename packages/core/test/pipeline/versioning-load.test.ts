@@ -32,7 +32,7 @@ it("writes nothing when @typespec/versioning cannot be loaded (no unversioned fa
   await program.host.mkdirp(out);
   await program.host.writeFile(resolvePath(out, "types.txt"), "earlier");
   await runPipeline({ program, outputDir: out, language, targets: [{ target, options: {} }] });
-  expectDiagnostics(program.diagnostics, { code: "@abhigyakrishna/tspgen-core/module-load-failed" });
+  expectDiagnostics(program.diagnostics, { code: "@tspgen/core/module-load-failed" });
   expect((await program.host.readFile(resolvePath(out, "types.txt"))).text).toBe("earlier");
   await expect(program.host.readFile(resolvePath(out, ".generated-manifest.json"))).rejects.toThrow();
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildApiIR } from "@abhigyakrishna/tspgen-core";
+import { buildApiIR } from "@tspgen/core";
 import { transformToKotlin } from "../src/transform/index.js";
 import { emitter, Tester } from "./tester.js";
 

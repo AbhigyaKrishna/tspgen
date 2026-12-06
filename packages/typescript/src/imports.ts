@@ -1,5 +1,5 @@
 import { isAbsolute, posix } from "node:path";
-import { ensureRelativePrefix, relativeOutputPath } from "@abhigyakrishna/tspgen-core";
+import { ensureRelativePrefix, relativeOutputPath } from "@tspgen/core";
 
 /** An imported name; `from` is an output-relative path without extension, or a module when `external`. */
 export interface TsImport {

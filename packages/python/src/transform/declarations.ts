@@ -11,7 +11,7 @@ import {
   type ResolvedFeatures,
   type TypeRef,
   type UnionIR,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { reportDiagnostic, type ExtraPolicy, type PyLibraries } from "../lib.js";
 import { className, identifier, memberName, NameScope, pascal, pyLiteral, pyString, snake } from "../naming.js";
 import type { PyAlias, PyClass, PyEnum, PyField, PyTypeVar } from "./model.js";

@@ -1,4 +1,4 @@
-import type { TargetContext } from "@abhigyakrishna/tspgen-core";
+import type { TargetContext } from "@tspgen/core";
 import {
   type TsIR,
   type TsOperation,
@@ -7,7 +7,7 @@ import {
   simple,
   type TsParam,
   type TsTypeUse,
-} from "@abhigyakrishna/tspgen-typescript";
+} from "@tspgen/typescript";
 import type { NextClientOptions } from "./options.js";
 
 /** A server-sent event stream (not JSON Lines nor a raw stream): the method reads it through sseStream / reconnectEvents. */

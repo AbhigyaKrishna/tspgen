@@ -10,8 +10,8 @@ const Tester = createTester(resolve(import.meta.dirname, ".."), {
     "@typespec/events",
     "@typespec/sse",
     "@typespec/versioning",
-    "@abhigyakrishna/tspgen-core",
-    "@abhigyakrishna/tspgen-go",
+    "@tspgen/core",
+    "@tspgen/go",
   ],
 })
   .importLibraries()
@@ -23,7 +23,7 @@ const gin = resolve(import.meta.dirname, "../../go-gin-server/dist/index.js");
 
 describe("Go ecosystem audit regressions", () => {
   it("supports custom-only auth schemes in HTTP and WebSocket clients and custom+NoAuth on server", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
       module: "example.com/customauth/models",
       "models-output-dir": "{emitter-output-dir}/shared",
       targets: [
@@ -33,7 +33,7 @@ describe("Go ecosystem audit regressions", () => {
       ],
     }).compileAndDiagnose(`
       @service namespace S;
-      #suppress "@abhigyakrishna/tspgen-core/unsupported-auth-scheme" "custom"
+      #suppress "@tspgen/core/unsupported-auth-scheme" "custom"
       model SigAuth { type: Http.AuthType.http; scheme: "Signature"; }
 
       @route("/api") interface Api {
@@ -143,7 +143,7 @@ func TestCustomOnlyAuthAndOptionalNoAuth(t *testing.T) {
   }, 180000);
 
   it("protects FromLink against cross-origin credential leaks, maps errors, and handles paging edge cases", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
       module: "example.com/paging/models",
       targets: [{ [client]: { module: "example.com/paging/client", errors: "typed" } }],
     }).compileAndDiagnose(`
@@ -289,7 +289,7 @@ func TestFromLinkOriginErrorsAndNarrowOffset(t *testing.T) {
   }, 180000);
 
   it("handles huge decimal exponents, case-variant JSON keys, wire durations, delimited defaults, and union jsonKinds", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
       module: "example.com/runtime/models",
       "date-time": "time.Time",
       duration: "time.Duration",
@@ -418,7 +418,7 @@ func TestRuntimeAuditFixes(t *testing.T) {
 
   it("compiles grouped net/http server with opentelemetry, fixes Gin OTel status/bytes, ServeMux catch-all conflicts, and shared-status nil branch", async () => {
     // Bug 2.1: grouped net/http server with opentelemetry compiles cleanly.
-    const [{ outputs: otelOutputs }, otelDiag] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs: otelOutputs }, otelDiag] = await Tester.emit("@tspgen/go", {
       module: "example.com/otel/models",
       "go-version": "1.25",
       "models-output-dir": "{emitter-output-dir}/shared",
@@ -491,7 +491,7 @@ func TestGinOTelWriter(t *testing.T) {
     });
 
     // Bug 2.3: ServeMux conflict check catches cross-length catch-all conflict and allows {x} + {+rest}.
-    const [, conflictDiag] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [, conflictDiag] = await Tester.emit("@tspgen/go", {
       module: "example.com/conflict/models",
       targets: [{ [server]: { module: "example.com/conflict/server" } }],
     }).compileAndDiagnose(`
@@ -499,9 +499,9 @@ func TestGinOTelWriter(t *testing.T) {
       @get @route("/a/{+rest}") op one(@path rest: string): void;
       @get @route("/{y}/b/c") op two(@path y: string): void;
     `);
-    expect(conflictDiag.some((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-operation")).toBe(true);
+    expect(conflictDiag.some((d) => d.code === "@tspgen/go/unsupported-operation")).toBe(true);
 
-    const [{ outputs: nonConflictOutputs }, nonConflictDiag] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs: nonConflictOutputs }, nonConflictDiag] = await Tester.emit("@tspgen/go", {
       module: "example.com/nonconflict/models",
       targets: [{ [server]: { module: "example.com/nonconflict/server" } }],
     }).compileAndDiagnose(`
@@ -540,7 +540,7 @@ func TestServeMuxNoPanic(t *testing.T) {
   }, 180000);
 
   it("covers SSE bare CR, streaming bounds, path traversal, model response headers, shared-status nil guard, and multi-var RFC 6570", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
       module: "example.com/edge/models",
       "go-version": "1.25",
       "models-output-dir": "{emitter-output-dir}/shared",
@@ -721,7 +721,7 @@ func TestEdgeSecurityAndBugs(t *testing.T) {
     });
 
     // Bug 2.10: RFC 6570 multi-var /e/multi/{a,b} with a=nil, b="val" -> /e/multi/val.
-    const [{ outputs: multiOutputs }, multiDiag] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs: multiOutputs }, multiDiag] = await Tester.emit("@tspgen/go", {
       module: "example.com/multi/models",
       targets: [{ [client]: { module: "example.com/multi/client" } }],
     }).compileAndDiagnose(`
@@ -768,7 +768,7 @@ func TestMultiVarRFC6570(t *testing.T) {
 
   it("reserves parameter runtime helpers and API version constants and quotes modelsDir with spaces", async () => {
     // Bug 2.9: missing identifier reservations.
-    const [, diag] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [, diag] = await Tester.emit("@tspgen/go", {
       module: "example.com/reserve/models",
       "type-names": { "S.Ver": "API_VERSION" },
     }).compileAndDiagnose(`
@@ -779,12 +779,12 @@ func TestMultiVarRFC6570(t *testing.T) {
       model Ver { x: string; }
       @get op read(): { a: EncodeParameterValues; b: Ver };
     `);
-    const dupes = diag.filter((d) => d.code === "@abhigyakrishna/tspgen-go/duplicate-name").map((d) => d.message);
+    const dupes = diag.filter((d) => d.code === "@tspgen/go/duplicate-name").map((d) => d.message);
     expect(dupes.some((m) => m.includes("EncodeParameterValues"))).toBe(true);
     expect(dupes.some((m) => m.includes("API_VERSION"))).toBe(true);
 
     // Bug 2.10: quote modelsDir with spaces in go.mod replace.
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module: "example.com/space/models",
       "models-output-dir": "{emitter-output-dir}/my models",
       targets: [{ [client]: { module: "example.com/space/client" } }, { [gin]: { module: "example.com/space/gin" } }],

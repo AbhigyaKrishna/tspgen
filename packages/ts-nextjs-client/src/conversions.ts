@@ -1,4 +1,4 @@
-import type { TsImport, TsOperation } from "@abhigyakrishna/tspgen-typescript";
+import type { TsImport, TsOperation } from "@tspgen/typescript";
 import { partConverts } from "./helpers.js";
 
 const responseParts = (op: TsOperation) =>

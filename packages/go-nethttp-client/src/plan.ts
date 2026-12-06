@@ -1,4 +1,4 @@
-import { pagingStrategy, statusRank, type FileSpec, type TargetContext } from "@abhigyakrishna/tspgen-core";
+import { pagingStrategy, statusRank, type FileSpec, type TargetContext } from "@tspgen/core";
 import {
   atLeastGo,
   authSchemes,
@@ -23,7 +23,7 @@ import {
   type GoIR,
   type GoOperation,
   type GoSourceSection,
-} from "@abhigyakrishna/tspgen-go";
+} from "@tspgen/go";
 import { booleanHead, clientMethod, requestBuilder, type ClientMethodContext } from "./method.js";
 import type { GoClientOptions } from "./options.js";
 import { pagingMethods } from "./paging.js";

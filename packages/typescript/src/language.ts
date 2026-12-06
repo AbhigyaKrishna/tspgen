@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { LanguageModule } from "@abhigyakrishna/tspgen-core";
+import type { LanguageModule } from "@tspgen/core";
 import { tsHelpers } from "./helpers.js";
 import { TYPESCRIPT_EMITTER, typescriptFeatures, typescriptMovedOptions } from "./lib.js";
 import { resolveTsOptions, transformToTs } from "./transform/index.js";

@@ -1,11 +1,4 @@
-import {
-  identifier,
-  NameScope,
-  pyString,
-  snake,
-  type PyOperation,
-  type PyService,
-} from "@abhigyakrishna/tspgen-python";
+import { identifier, NameScope, pyString, snake, type PyOperation, type PyService } from "@tspgen/python";
 
 /** Client class names: `Client`/`AsyncClient`, prefixed by the service name when there are several services. */
 export function clientNames(service: PyService, count: number): { sync: string; async: string } {

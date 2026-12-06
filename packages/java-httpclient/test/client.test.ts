@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emitter, TARGETS } from "../../java/test/tester.js";
 
-describe("@abhigyakrishna/tspgen-java-httpclient", () => {
+describe("@tspgen/java-httpclient", () => {
   it("generates JDK HttpClient SDK with server URLs, paging, retry, request-helpers, head-as-boolean, WebSockets and OpenTelemetry", async () => {
     const [{ outputs }, diagnostics] = await emitter({
       package: "com.acme.pets.models",

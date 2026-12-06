@@ -6,7 +6,7 @@ import {
   type TypeIR,
   type TypeRef,
   type WireEncodingIR,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { reportDiagnostic, type JavaUuidMode } from "../lib.js";
 import { javaString } from "../naming.js";
 

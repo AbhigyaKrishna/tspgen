@@ -77,15 +77,15 @@ describe("@encode", () => {
       program.diagnostics.filter((d) => d.code.endsWith("unsupported-encoding")),
       [
         {
-          code: "@abhigyakrishna/tspgen-core/unsupported-encoding",
+          code: "@tspgen/core/unsupported-encoding",
           message: `@encode("rfc7231") on 'S.M.at' is not supported; the default JSON encoding is used.`,
         },
         {
-          code: "@abhigyakrishna/tspgen-core/unsupported-encoding",
+          code: "@tspgen/core/unsupported-encoding",
           message: `@encode("string") on 'S.M.flag' is not supported; the default JSON encoding is used.`,
         },
         {
-          code: "@abhigyakrishna/tspgen-core/unsupported-encoding",
+          code: "@tspgen/core/unsupported-encoding",
           message: `@encode("unixTimestamp") on 'S.Stamp' is not supported; the default JSON encoding is used.`,
         },
       ],
@@ -111,11 +111,11 @@ describe("@encode", () => {
       program.diagnostics.filter((d) => d.code.endsWith("unsupported-encoding")),
       [
         {
-          code: "@abhigyakrishna/tspgen-core/unsupported-encoding",
+          code: "@tspgen/core/unsupported-encoding",
           message: `@encode("string") on 'S.M.mixed' is not supported; the default JSON encoding is used.`,
         },
         {
-          code: "@abhigyakrishna/tspgen-core/unsupported-encoding",
+          code: "@tspgen/core/unsupported-encoding",
           message: `@encode("string") on 'S.M.namedUnion' is not supported; the default JSON encoding is used.`,
         },
       ],
@@ -170,7 +170,7 @@ describe("@encode", () => {
       program.diagnostics.filter((d) => d.code.endsWith("unsupported-encoding")),
       [
         {
-          code: "@abhigyakrishna/tspgen-core/unsupported-encoding",
+          code: "@tspgen/core/unsupported-encoding",
           message: `@encode("custom") on 'S.UploadRequest.count' is not supported; the default JSON encoding is used.`,
         },
       ],

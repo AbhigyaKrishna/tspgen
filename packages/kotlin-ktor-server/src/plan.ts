@@ -1,6 +1,6 @@
 import type { Program } from "@typespec/compiler";
-import { SWAGGER_UI, type ExtensionRegistry, type FileSpec } from "@abhigyakrishna/tspgen-core";
-import { camel, organizeImports, typeName, type KotlinIR } from "@abhigyakrishna/tspgen-kotlin";
+import { SWAGGER_UI, type ExtensionRegistry, type FileSpec } from "@tspgen/core";
+import { camel, organizeImports, typeName, type KotlinIR } from "@tspgen/kotlin";
 import {
   checkAuthProviders,
   checkAuthRendering,

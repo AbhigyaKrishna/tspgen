@@ -1,4 +1,4 @@
-import type { GoHTTPOperation, GoWireOptions } from "@abhigyakrishna/tspgen-go";
+import type { GoHTTPOperation, GoWireOptions } from "@tspgen/go";
 
 type Param = GoHTTPOperation["params"][number];
 type Success = GoHTTPOperation["successes"][number];

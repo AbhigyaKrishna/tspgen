@@ -1,4 +1,4 @@
-import type { ModelIR, TypeIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { ModelIR, TypeIR, TypeRef } from "@tspgen/core";
 import type { DeclarationBuilder } from "./declarations.js";
 import type { JavaXmlBody, JavaXmlModel, JavaXmlProp } from "./model.js";
 import { Unsupported } from "./unsupported.js";

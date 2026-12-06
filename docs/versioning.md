@@ -4,7 +4,7 @@
 
 Specs using [`@typespec/versioning`](https://typespec.io/docs/libraries/versioning/reference/) can generate code for **a single version** per emit (default: the latest) or **every version side by side** with `version: all`.
 
-Install `@typespec/versioning` next to the compiler (it is an optional peer dependency of `@abhigyakrishna/tspgen-core`, loaded only when a spec imports it):
+Install `@typespec/versioning` next to the compiler (it is an optional peer dependency of `@tspgen/core`, loaded only when a spec imports it):
 
 ```bash
 npm install -D @typespec/versioning
@@ -61,7 +61,7 @@ With multiple versioned services, each receives `<SERVICE>_API_VERSION` (e.g. `P
 
 ```yaml
 options:
-  "@abhigyakrishna/tspgen-kotlin":
+  "@tspgen/kotlin":
     version: all
 ```
 
@@ -88,14 +88,14 @@ By default, clients do not send the version and servers do not check it. Configu
 
 ```yaml
 targets:
-  - "@abhigyakrishna/tspgen-kotlin-ktor-client":     { api-version: { in: header, name: X-Api-Version } }
-  - "@abhigyakrishna/tspgen-kotlin-ktor-server":     { api-version: { in: header, name: X-Api-Version } }
-  - "@abhigyakrishna/tspgen-ts-nextjs-client":       { api-version: { in: query,  name: api-version } }
-  - "@abhigyakrishna/tspgen-ts-express-server":      { api-version: { in: header, name: X-Api-Version } }
-  - "@abhigyakrishna/tspgen-go-nethttp-client":      { api-version: { in: header, name: X-Api-Version } }
-  - "@abhigyakrishna/tspgen-go-gin-server":          { api-version: { in: header, name: X-Api-Version } }
-  - "@abhigyakrishna/tspgen-python-httpx-client":    { api-version: { in: header, name: X-Api-Version } }
-  - "@abhigyakrishna/tspgen-java-httpclient":        { api-version: { in: header, name: X-Api-Version } }
+  - "@tspgen/kotlin-ktor-client":     { api-version: { in: header, name: X-Api-Version } }
+  - "@tspgen/kotlin-ktor-server":     { api-version: { in: header, name: X-Api-Version } }
+  - "@tspgen/ts-nextjs-client":       { api-version: { in: query,  name: api-version } }
+  - "@tspgen/ts-express-server":      { api-version: { in: header, name: X-Api-Version } }
+  - "@tspgen/go-nethttp-client":      { api-version: { in: header, name: X-Api-Version } }
+  - "@tspgen/go-gin-server":          { api-version: { in: header, name: X-Api-Version } }
+  - "@tspgen/python-httpx-client":    { api-version: { in: header, name: X-Api-Version } }
+  - "@tspgen/java-httpclient":        { api-version: { in: header, name: X-Api-Version } }
 ```
 
 ### Client Behavior

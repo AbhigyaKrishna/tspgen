@@ -105,7 +105,7 @@ describe("ktor client paging", () => {
       } | { @statusCode _: 202; @body body: string };
     `);
     expect(outputs["client/com/acme/client/SClient.kt"]).not.toContain("listPages");
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-core/unsupported-paging");
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/core/unsupported-paging");
     expect(diagnostics.find((d) => d.code.endsWith("unsupported-paging"))?.message).toContain("(Kotlin Ktor client)");
   });
 

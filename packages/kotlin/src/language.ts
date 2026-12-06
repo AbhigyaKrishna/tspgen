@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { LanguageModule } from "@abhigyakrishna/tspgen-core";
+import type { LanguageModule } from "@tspgen/core";
 import { kotlinHelpers } from "./helpers.js";
 import { KOTLIN_EMITTER, kotlinFeatures, kotlinMovedOptions } from "./lib.js";
 import { resolveKotlinOptions, transformToKotlin } from "./transform/index.js";

@@ -1,5 +1,5 @@
-import { metaNumber, metaObject, type TargetContext } from "@abhigyakrishna/tspgen-core";
-import type { TsGroup } from "@abhigyakrishna/tspgen-typescript";
+import { metaNumber, metaObject, type TargetContext } from "@tspgen/core";
+import type { TsGroup } from "@tspgen/typescript";
 
 export interface NextOpExtras {
   next?: Record<string, unknown>;

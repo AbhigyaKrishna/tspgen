@@ -8,7 +8,7 @@ import {
   SWAGGER_UI,
   type FileSpec,
   type TargetContext,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import {
   modelsPrefix,
   propertyKey,
@@ -20,7 +20,7 @@ import {
   type TsIR,
   type TsOperation,
   type TsService,
-} from "@abhigyakrishna/tspgen-typescript";
+} from "@tspgen/typescript";
 import { reportDiagnostic as reportExpressDiagnostic } from "./lib.js";
 import { mockFiles } from "./mocks.js";
 import { names } from "./names.js";

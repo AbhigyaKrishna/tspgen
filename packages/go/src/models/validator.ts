@@ -1,4 +1,4 @@
-import type { ConstraintsIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { ConstraintsIR, TypeRef } from "@tspgen/core";
 import type { GoField, GoIR } from "../transform.js";
 import { typeUse } from "../transform/type-map.js";
 

@@ -9,8 +9,8 @@ import {
   reportDiagnostic,
   type AuthIR,
   type AuthKind,
-} from "@abhigyakrishna/tspgen-core";
-import { propertyKey, type TsOperation, type TsService } from "@abhigyakrishna/tspgen-typescript";
+} from "@tspgen/core";
+import { propertyKey, type TsOperation, type TsService } from "@tspgen/typescript";
 
 export type { AuthKind };
 

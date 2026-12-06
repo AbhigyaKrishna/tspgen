@@ -1,7 +1,7 @@
 emit:
-  - "@abhigyakrishna/tspgen-kotlin"
+  - "@tspgen/kotlin"
 options:
-  "@abhigyakrishna/tspgen-kotlin":
+  "@tspgen/kotlin":
     emitter-output-dir: "{project-root}/../generated/lifecycle"
     package: "com.example.lifecycle"
     features:
@@ -9,7 +9,7 @@ options:
       strict-optionals: false
       lifecycle-models: true
     targets:
-      - "@abhigyakrishna/tspgen-kotlin-ktor-server":
+      - "@tspgen/kotlin-ktor-server":
           output-dir: "{project-root}/../server/generated/lifecycle"
-      - "@abhigyakrishna/tspgen-kotlin-ktor-client":
+      - "@tspgen/kotlin-ktor-client":
           output-dir: "{project-root}/../client/generated/lifecycle"

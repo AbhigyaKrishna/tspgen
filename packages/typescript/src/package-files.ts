@@ -1,10 +1,10 @@
 import { NoTarget } from "@typespec/compiler";
-import type { FileSpec, TargetContext } from "@abhigyakrishna/tspgen-core";
+import type { FileSpec, TargetContext } from "@tspgen/core";
 import { reportDiagnostic } from "./lib.js";
 import type { TsIR } from "./transform/model.js";
 
-const CLIENT = "@abhigyakrishna/tspgen-ts-nextjs-client";
-const SERVER = "@abhigyakrishna/tspgen-ts-express-server";
+const CLIENT = "@tspgen/ts-nextjs-client";
+const SERVER = "@tspgen/ts-express-server";
 
 /** The versions of the libraries generated code can import. */
 const VERSIONS: Record<string, string> = {
@@ -43,9 +43,7 @@ function targetsOf(options: Record<string, unknown>): TargetUse[] {
 function is(target: TargetUse, name: string): boolean {
   const path = `${target.name.replaceAll("\\", "/")}/`;
   return (
-    target.name === name ||
-    path.includes(`/${name}/`) ||
-    path.includes(`${name.replace("@abhigyakrishna/tspgen-", "/packages/")}/`)
+    target.name === name || path.includes(`/${name}/`) || path.includes(`${name.replace("@tspgen/", "/packages/")}/`)
   );
 }
 

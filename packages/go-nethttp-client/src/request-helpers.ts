@@ -1,4 +1,4 @@
-import type { GoHTTPOperation, GoOperation } from "@abhigyakrishna/tspgen-go";
+import type { GoHTTPOperation, GoOperation } from "@tspgen/go";
 
 type Param = GoHTTPOperation["params"][number];
 

@@ -3,7 +3,7 @@ import { resolvePath } from "@typespec/compiler";
 import { createTester } from "@typespec/compiler/testing";
 
 export const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-typescript"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/typescript"],
 })
   .importLibraries()
   .using("Http");
@@ -11,7 +11,7 @@ export const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
 export const TARGET = resolve(import.meta.dirname, "../dist/index.js");
 
 export function nextjs(targetOptions: Record<string, unknown> = {}, emitterOptions: Record<string, unknown> = {}) {
-  return Tester.emit("@abhigyakrishna/tspgen-typescript", {
+  return Tester.emit("@tspgen/typescript", {
     targets: [{ [TARGET]: targetOptions }],
     ...emitterOptions,
   });
@@ -40,15 +40,15 @@ export const SseTester = createTester(resolvePath(import.meta.dirname, ".."), {
     "@typespec/streams",
     "@typespec/events",
     "@typespec/sse",
-    "@abhigyakrishna/tspgen-core",
-    "@abhigyakrishna/tspgen-typescript",
+    "@tspgen/core",
+    "@tspgen/typescript",
   ],
 })
   .importLibraries()
   .using("Http", "SSE", "Events");
 
 export function sseNextjs(targetOptions: Record<string, unknown> = {}, emitterOptions: Record<string, unknown> = {}) {
-  return SseTester.emit("@abhigyakrishna/tspgen-typescript", {
+  return SseTester.emit("@tspgen/typescript", {
     targets: [{ [TARGET]: targetOptions }],
     ...emitterOptions,
   });
@@ -56,12 +56,7 @@ export function sseNextjs(targetOptions: Record<string, unknown> = {}, emitterOp
 
 /** Tester with the optional `@typespec/versioning` library. */
 export const VersionedTester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: [
-    "@typespec/http",
-    "@typespec/versioning",
-    "@abhigyakrishna/tspgen-core",
-    "@abhigyakrishna/tspgen-typescript",
-  ],
+  libraries: ["@typespec/http", "@typespec/versioning", "@tspgen/core", "@tspgen/typescript"],
 })
   .importLibraries()
   .using("Http", "Versioning");
@@ -70,7 +65,7 @@ export function versionedNextjs(
   targetOptions: Record<string, unknown> = {},
   emitterOptions: Record<string, unknown> = {},
 ) {
-  return VersionedTester.emit("@abhigyakrishna/tspgen-typescript", {
+  return VersionedTester.emit("@tspgen/typescript", {
     targets: [{ [TARGET]: targetOptions }],
     ...emitterOptions,
   });

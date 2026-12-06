@@ -10,9 +10,9 @@
     "test:server": "tsc -p server/tsconfig.json && vitest run --config server/vitest.config.ts"
   },
   "dependencies": {
-    "@abhigyakrishna/tspgen-ts-express-server": "workspace:*",
-    "@abhigyakrishna/tspgen-ts-nextjs-client": "workspace:*",
-    "@abhigyakrishna/tspgen-typescript": "workspace:*",
+    "@tspgen/ts-express-server": "workspace:*",
+    "@tspgen/ts-nextjs-client": "workspace:*",
+    "@tspgen/typescript": "workspace:*",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/context-async-hooks": "^3.1.1",
     "@opentelemetry/core": "^3.1.1",

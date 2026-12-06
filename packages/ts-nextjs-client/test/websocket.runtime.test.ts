@@ -116,6 +116,6 @@ describe("WebSocket operations (@meta webSocket)", () => {
       @service namespace S;
       @meta("typescript:ts-nextjs-client", #{ webSocket: true }) @post op send(@body b: { a: string }): void;
     `);
-    expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-typescript/invalid-websocket" });
+    expectDiagnostics(diagnostics, { code: "@tspgen/typescript/invalid-websocket" });
   });
 });

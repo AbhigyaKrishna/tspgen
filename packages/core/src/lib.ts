@@ -1,7 +1,7 @@
 import { createTypeSpecLibrary, paramMessage } from "@typespec/compiler";
 
 export const $lib = createTypeSpecLibrary({
-  name: "@abhigyakrishna/tspgen-core",
+  name: "@tspgen/core",
   diagnostics: {
     "unsupported-request-stream": {
       severity: "error",

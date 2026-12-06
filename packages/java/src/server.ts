@@ -8,7 +8,7 @@ import {
   sortRoutes,
   type FileSpec,
   type RoutePiece,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { reportDiagnostic } from "./lib.js";
 import { javaString, packagePath, validPackage, versionedPackage } from "./naming.js";
 import { swaggerOptionSchemas } from "./swagger.js";

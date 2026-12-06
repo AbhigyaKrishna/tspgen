@@ -66,7 +66,7 @@ describe("Express server target", () => {
   });
 
   it("serves every path operator with RegExp routes, but not required fragments", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-typescript", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/typescript", {
       targets: [{ [TARGET]: {} }],
     })
       .compileAndDiagnose(`
@@ -78,7 +78,7 @@ describe("Express server target", () => {
       }
     `)
       .then(([r, d]) => [r as { outputs: Record<string, string> }, d] as const);
-    expect(diagnostics.map((d) => d.code)).toEqual(["@abhigyakrishna/tspgen-core/unsupported-path-expression"]);
+    expect(diagnostics.map((d) => d.code)).toEqual(["@tspgen/core/unsupported-path-expression"]);
     const service = outputs["server/paths.ts"];
     expect(service).toContain("router.get(/^\\/p\\/x\\.(?<p0>[^/]*?)\\/?$/");
     expect(service).toContain("router.get(/^\\/p\\/m;color=(?<p0>[^/;]*)\\/?$/");
@@ -152,7 +152,7 @@ describe("Express server target", () => {
   });
 
   it("reports auth schemes it cannot check and lets a custom verifier check them", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-typescript", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/typescript", {
       targets: [{ [TARGET]: {} }],
     }).compileAndDiagnose(`
       @service @useAuth(Digest | BearerAuth) namespace Sec {
@@ -160,7 +160,7 @@ describe("Express server target", () => {
         @route("/s") op s(): void;
       }
     `);
-    expect(diagnostics.map((d) => d.code)).toEqual(["@abhigyakrishna/tspgen-core/unsupported-auth-scheme"]);
+    expect(diagnostics.map((d) => d.code)).toEqual(["@tspgen/core/unsupported-auth-scheme"]);
     expect(diagnostics[0]?.message).toBe(
       "Auth scheme 'Digest' (http Digest) has no built-in support in the Express server; alternatives needing it are only used through a custom verifier (auth.Digest).",
     );
@@ -177,8 +177,7 @@ describe("Express server target", () => {
   });
 
   it("fails closed for custom-only operations without a verifier; auth is then optional", async () => {
-    const [{ outputs }] = await Tester.emit("@abhigyakrishna/tspgen-typescript", { targets: [{ [TARGET]: {} }] })
-      .compileAndDiagnose(`
+    const [{ outputs }] = await Tester.emit("@tspgen/typescript", { targets: [{ [TARGET]: {} }] }).compileAndDiagnose(`
       @service @useAuth(Sig) namespace Sec {
         model Sig { type: AuthType.http; scheme: "Signature" }
         @route("/s") op s(): void;

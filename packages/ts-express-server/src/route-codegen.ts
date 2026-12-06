@@ -5,7 +5,7 @@ import {
   type ApiVersionOption,
   type AuthIR,
   type StatusCodes,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import type {
   TsGroup,
   TsImport,
@@ -16,7 +16,7 @@ import type {
   TsResultVariant,
   TsStream,
   TsTypeUse,
-} from "@abhigyakrishna/tspgen-typescript";
+} from "@tspgen/typescript";
 import { names } from "./names.js";
 import type { ExpressRoute } from "./paths.js";
 import {

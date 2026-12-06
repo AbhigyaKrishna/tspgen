@@ -1,6 +1,6 @@
 import type { Program } from "@typespec/compiler";
-import { metaObjects, metaStrings, type MetaData } from "@abhigyakrishna/tspgen-core";
-import { fqnTypeUse, identifier, type KtOperation, type KtTypeUse } from "@abhigyakrishna/tspgen-kotlin";
+import { metaObjects, metaStrings, type MetaData } from "@tspgen/core";
+import { fqnTypeUse, identifier, type KtOperation, type KtTypeUse } from "@tspgen/kotlin";
 import type { SseMode } from "./sse.js";
 import type { ServerUpload } from "./uploads.js";
 

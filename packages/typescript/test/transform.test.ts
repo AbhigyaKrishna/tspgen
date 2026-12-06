@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildApiIR } from "@abhigyakrishna/tspgen-core";
+import { buildApiIR } from "@tspgen/core";
 import { transformToTs, type TsDecl, type TsIR } from "../src/transform/index.js";
 import { Tester } from "./tester.js";
 

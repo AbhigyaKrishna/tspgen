@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
  * workspace dependencies, so a new language or framework package is checked without editing this test.
  */
 const PACKAGES = resolve(import.meta.dirname, "../..");
-const SCOPE = "@abhigyakrishna/tspgen-";
+const SCOPE = "@tspgen/";
 
 interface Pkg {
   dir: string;
@@ -35,12 +35,11 @@ function sources(dir: string): string[] {
   });
 }
 
-/** `@abhigyakrishna/tspgen-*` packages a package's sources import. */
+/** `@tspgen/*` packages a package's sources import. */
 function imported(pkg: Pkg): Set<string> {
   const found = new Set<string>();
   for (const file of sources(join(PACKAGES, pkg.dir, "src"))) {
-    for (const [, spec] of readFileSync(file, "utf8").matchAll(/from "(@abhigyakrishna\/tspgen-[a-z0-9-]+)/g))
-      found.add(spec);
+    for (const [, spec] of readFileSync(file, "utf8").matchAll(/from "(@tspgen\/[a-z0-9-]+)/g)) found.add(spec);
   }
   return found;
 }

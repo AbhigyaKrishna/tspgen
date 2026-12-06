@@ -140,7 +140,7 @@ describe("server-sent events", () => {
       program.diagnostics.filter((d) => d.code.endsWith("sse-libraries-missing")),
       [
         {
-          code: "@abhigyakrishna/tspgen-core/sse-libraries-missing",
+          code: "@tspgen/core/sse-libraries-missing",
           message: /Operation 'S.subscribe' streams typed server-sent events/,
         },
       ],
@@ -184,7 +184,7 @@ describe("server-sent events", () => {
     expectDiagnostics(
       program.diagnostics.filter((d) => d.code.endsWith("unsupported-sse-response")),
       ["S.both", "S.withHeader"].map((op) => ({
-        code: "@abhigyakrishna/tspgen-core/unsupported-sse-response",
+        code: "@tspgen/core/unsupported-sse-response",
         message: new RegExp(`Operation '${op.replace(".", "\\.")}' returns a text/event-stream response`),
       })),
     );
@@ -203,7 +203,7 @@ describe("server-sent events", () => {
     expectDiagnostics(
       program.diagnostics.filter((d) => d.code.endsWith("unsupported-sse-response")),
       {
-        code: "@abhigyakrishna/tspgen-core/unsupported-sse-response",
+        code: "@tspgen/core/unsupported-sse-response",
       },
     );
   });
@@ -222,11 +222,11 @@ describe("server-sent events", () => {
       program.diagnostics.filter((d) => d.code.endsWith("events-in-json")),
       [
         {
-          code: "@abhigyakrishna/tspgen-core/events-in-json",
+          code: "@tspgen/core/events-in-json",
           message: /'S.Ticks' is used as a regular type \(in 'S.Holder'\)/,
         },
         {
-          code: "@abhigyakrishna/tspgen-core/events-in-json",
+          code: "@tspgen/core/events-in-json",
           message: /'S.Ticks' is used as a regular type \('S.body'\)/,
         },
       ],

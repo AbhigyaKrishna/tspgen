@@ -1,7 +1,7 @@
 emit:
-  - "@abhigyakrishna/tspgen-typescript"
+  - "@tspgen/typescript"
 options:
-  "@abhigyakrishna/tspgen-typescript":
+  "@tspgen/typescript":
     emitter-output-dir: "{project-root}/../server/generated/libraries-flat"
     layout: single-file
     features:
@@ -9,6 +9,6 @@ options:
       effect: true
       format-checks: true
     targets:
-      - "@abhigyakrishna/tspgen-ts-nextjs-client":
+      - "@tspgen/ts-nextjs-client":
           { client-style: flat, features: { react-query: false, validate: true, opentelemetry: true } }
-      - "@abhigyakrishna/tspgen-ts-express-server": { schema-library: effect, features: { opentelemetry: true } }
+      - "@tspgen/ts-express-server": { schema-library: effect, features: { opentelemetry: true } }

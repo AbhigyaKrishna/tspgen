@@ -1,5 +1,5 @@
 import { NoTarget, type Program } from "@typespec/compiler";
-import { reportDiagnostic } from "@abhigyakrishna/tspgen-core";
+import { reportDiagnostic } from "@tspgen/core";
 import {
   kotlinString as str,
   paramEncode,
@@ -8,7 +8,7 @@ import {
   type KotlinIR,
   type KtEvent,
   type KtEvents,
-} from "@abhigyakrishna/tspgen-kotlin";
+} from "@tspgen/kotlin";
 import type { ServerOperation } from "./context.js";
 
 /** How a server-sent event stream is written: Ktor's `respondBytesWriter`, or the `ktor-server-sse` plugin's session. */

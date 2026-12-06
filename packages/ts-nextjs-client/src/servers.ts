@@ -1,4 +1,4 @@
-import { camel, propertyKey, type TsImport, type TsService } from "@abhigyakrishna/tspgen-typescript";
+import { camel, propertyKey, type TsImport, type TsService } from "@tspgen/typescript";
 
 export interface ServerUrl {
   /** Function returning the URL, and its variables type. */

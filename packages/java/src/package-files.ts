@@ -1,4 +1,4 @@
-import type { FileSpec, TargetContext } from "@abhigyakrishna/tspgen-core";
+import type { FileSpec, TargetContext } from "@tspgen/core";
 import { versionSegment } from "./naming.js";
 import type { JavaIR } from "./transform/index.js";
 

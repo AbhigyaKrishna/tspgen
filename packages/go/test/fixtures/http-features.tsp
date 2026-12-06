@@ -52,7 +52,7 @@ model ItemsPage { @pageItems items: Pet[]; }
 
 model PartnerKey is ApiKeyAuth<ApiKeyLocation.header, "X-Partner">;
 model QueryKey is ApiKeyAuth<ApiKeyLocation.query, "key">;
-#suppress "@abhigyakrishna/tspgen-core/unsupported-auth-scheme" "custom"
+#suppress "@tspgen/core/unsupported-auth-scheme" "custom"
 model SignatureAuth { type: Http.AuthType.http; scheme: "Signature"; }
 
 @useAuth(BearerAuth)

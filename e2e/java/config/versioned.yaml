@@ -1,16 +1,12 @@
 emit:
-  - "@abhigyakrishna/tspgen-java"
+  - "@tspgen/java"
 options:
-  "@abhigyakrishna/tspgen-java":
+  "@tspgen/java":
     emitter-output-dir: "{project-root}/../generated/versioned"
     package: versioned.models
     version: "2024-01-01"
     targets:
-      - "@abhigyakrishna/tspgen-java-httpclient":
-          { package: versioned.client, api-version: { in: header, name: X-Api-Version } }
-      - "@abhigyakrishna/tspgen-java-okhttp-client":
-          { package: versioned.okhttp, api-version: { in: header, name: X-Api-Version } }
-      - "@abhigyakrishna/tspgen-java-spring-server":
-          { package: versioned.spring, api-version: { in: header, name: X-Api-Version } }
-      - "@abhigyakrishna/tspgen-java-jaxrs-server":
-          { package: versioned.jaxrs, api-version: { in: header, name: X-Api-Version } }
+      - "@tspgen/java-httpclient": { package: versioned.client, api-version: { in: header, name: X-Api-Version } }
+      - "@tspgen/java-okhttp-client": { package: versioned.okhttp, api-version: { in: header, name: X-Api-Version } }
+      - "@tspgen/java-spring-server": { package: versioned.spring, api-version: { in: header, name: X-Api-Version } }
+      - "@tspgen/java-jaxrs-server": { package: versioned.jaxrs, api-version: { in: header, name: X-Api-Version } }

@@ -1,5 +1,5 @@
 import { NoTarget, type Program } from "@typespec/compiler";
-import { reportDiagnostic } from "@abhigyakrishna/tspgen-kotlin";
+import { reportDiagnostic } from "@tspgen/kotlin";
 import type { ServerOperation } from "./context.js";
 import type { RoutedOperation } from "./paths.js";
 import type { ServerUnit } from "./units.js";

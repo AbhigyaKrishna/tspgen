@@ -14,7 +14,7 @@ const spans = new WeakMap<Response, { span: Span; context: Context }>();
 export function serverSpan(route: string): RequestHandler {
   return (req, res, next) => {
     const parent = propagation.extract(context.active(), req.headers);
-    const span = trace.getTracer("@abhigyakrishna/tspgen-ts-express-server").startSpan(
+    const span = trace.getTracer("@tspgen/ts-express-server").startSpan(
       `${req.method} ${route}`,
       { kind: SpanKind.SERVER, attributes: { "http.request.method": req.method, "http.route": route } },
       parent,

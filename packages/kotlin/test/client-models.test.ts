@@ -62,7 +62,7 @@ describe("client model fidelity", () => {
     const [, diagnostics] = await emitter({ "include-operations": ["S.missing"] }).compileAndDiagnose(
       `@service namespace S; @get op get(): string;`,
     );
-    expectDiagnostics(diagnostics, [{ code: "@abhigyakrishna/tspgen-core/invalid-selection" }]);
+    expectDiagnostics(diagnostics, [{ code: "@tspgen/core/invalid-selection" }]);
   });
 
   it("retains bases, derived variants and used scalars while pruning unused scalar classes", async () => {
@@ -87,6 +87,6 @@ describe("client model fidelity", () => {
       model OptionalValueSerializer { value: string; }
       model Patch { value?: string | null; }
     `);
-    expectDiagnostics(diagnostics, [{ code: "@abhigyakrishna/tspgen-kotlin/duplicate-type-name" }]);
+    expectDiagnostics(diagnostics, [{ code: "@tspgen/kotlin/duplicate-type-name" }]);
   });
 });

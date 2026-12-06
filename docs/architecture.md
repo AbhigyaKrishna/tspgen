@@ -43,9 +43,9 @@ When a second package needs an existing helper, move it down a layer and keep a 
 
 Each layer reports diagnostics under its own TypeSpec library name:
 
-- `@abhigyakrishna/tspgen-core/*` — IR collection and pipeline issues.
-- `@abhigyakrishna/tspgen-<language>/*` — Type mapping and language-wide constraints.
-- `@abhigyakrishna/tspgen-<framework>/*` — Framework-specific limits (e.g. `@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-unsupported`).
+- `@tspgen/core/*` — IR collection and pipeline issues.
+- `@tspgen/<language>/*` — Type mapping and language-wide constraints.
+- `@tspgen/<framework>/*` — Framework-specific limits (e.g. `@tspgen/ts-nextjs-client/flat-client-unsupported`).
 
 Framework packages declare their diagnostics in `src/lib.ts` with `createTypeSpecLibrary`.
 

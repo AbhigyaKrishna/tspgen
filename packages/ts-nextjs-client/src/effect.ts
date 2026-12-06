@@ -1,5 +1,5 @@
 import { NoTarget } from "@typespec/compiler";
-import type { FileSpec, TargetContext } from "@abhigyakrishna/tspgen-core";
+import type { FileSpec, TargetContext } from "@tspgen/core";
 import {
   propertyKey,
   renderImports,
@@ -7,7 +7,7 @@ import {
   type TsIR,
   type TsOperation,
   type TsTypeUse,
-} from "@abhigyakrishna/tspgen-typescript";
+} from "@tspgen/typescript";
 import { nextjsHelpers } from "./helpers.js";
 import { reportDiagnostic } from "./lib.js";
 import { names } from "./names.js";

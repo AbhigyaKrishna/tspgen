@@ -11,7 +11,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const specsDir = join(root, "node_modules/@typespec/http-specs/specs");
 const tsp = join(dirname(createRequire(import.meta.url).resolve("@typespec/compiler/package.json")), "cmd/tsp.js");
 const out = join(root, "generated");
-const scope = "@abhigyakrishna/tspgen-";
+const scope = "@tspgen/";
 
 const languages = {
   go: (dir) => ({
@@ -92,7 +92,7 @@ async function worker() {
     );
     const key = `${language} ${spec}`;
     const permitted = allowed[key] ?? [];
-    const found = [...output.matchAll(/(error|warning) (@abhigyakrishna\/\S+?):/g)].map((m) => ({
+    const found = [...output.matchAll(/(error|warning) (@tspgen\/\S+?):/g)].map((m) => ({
       severity: m[1],
       code: m[2],
     }));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emitter, TARGETS } from "../../java/test/tester.js";
 
-describe("@abhigyakrishna/tspgen-java-spring-server", () => {
+describe("@tspgen/java-spring-server", () => {
   it("generates Spring Web MVC controller, dispatcher, WebSocket config, mocks, Swagger UI and OpenTelemetry", async () => {
     const [{ outputs }, diagnostics] = await emitter({
       package: "com.acme.pets.models",

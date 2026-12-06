@@ -5,10 +5,10 @@ import {
   defaultHeaderText,
   defineFeatures,
   type LanguageEmitterOptions,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { goOptionsSchemaProperties, type GoNaming, type GoOptions } from "./options.js";
 
-export const GO_EMITTER = "@abhigyakrishna/tspgen-go";
+export const GO_EMITTER = "@tspgen/go";
 export const goFeatures = defineFeatures({
   ...coreFeatures,
   validation: {

@@ -71,7 +71,7 @@ data class Pet(
       @meta("kotlin", #{ annotations: 5 }) model M { x: int32 }
     `);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/invalid-meta",
+      code: "@tspgen/core/invalid-meta",
       message: /'annotations' on 'S.M'/,
     });
   });

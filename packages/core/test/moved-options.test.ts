@@ -8,7 +8,7 @@ describe("moved options", () => {
     const { program } = await Tester.compile(`model M {}`);
     expect(checkMovedOptions(program, { zod: true, layout: "per-type" }, { zod: "features.zod" })).toBe(false);
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/option-moved",
+      code: "@tspgen/core/option-moved",
       severity: "error",
       message: "`zod` moved to `features.zod` in 0.2.0.",
     });

@@ -5,15 +5,8 @@ import {
   type PagingIR,
   type PagingParamIR,
   type TypeRef,
-} from "@abhigyakrishna/tspgen-core";
-import {
-  goName,
-  typeUse,
-  type GoField,
-  type GoHTTPOperation,
-  type GoIR,
-  type GoOperation,
-} from "@abhigyakrishna/tspgen-go";
+} from "@tspgen/core";
+import { goName, typeUse, type GoField, type GoHTTPOperation, type GoIR, type GoOperation } from "@tspgen/go";
 import { authLiteral, errorMapping, successBranch, type ClientMethodContext, type ClientOperation } from "./method.js";
 
 export interface GoPaging {

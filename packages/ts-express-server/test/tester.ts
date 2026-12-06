@@ -3,7 +3,7 @@ import { resolvePath } from "@typespec/compiler";
 import { createTester } from "@typespec/compiler/testing";
 
 export const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-typescript"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/typescript"],
 })
   .importLibraries()
   .using("Http");
@@ -11,7 +11,7 @@ export const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
 export const TARGET = resolve(import.meta.dirname, "../dist/index.js");
 
 export function express(targetOptions: Record<string, unknown> = {}, emitterOptions: Record<string, unknown> = {}) {
-  return Tester.emit("@abhigyakrishna/tspgen-typescript", {
+  return Tester.emit("@tspgen/typescript", {
     targets: [{ [TARGET]: targetOptions }],
     ...emitterOptions,
   });
@@ -24,8 +24,8 @@ export const StreamTester = createTester(resolvePath(import.meta.dirname, ".."),
     "@typespec/streams",
     "@typespec/events",
     "@typespec/sse",
-    "@abhigyakrishna/tspgen-core",
-    "@abhigyakrishna/tspgen-typescript",
+    "@tspgen/core",
+    "@tspgen/typescript",
   ],
 })
   .importLibraries()
@@ -35,7 +35,7 @@ export function streamExpress(
   targetOptions: Record<string, unknown> = {},
   emitterOptions: Record<string, unknown> = {},
 ) {
-  return StreamTester.emit("@abhigyakrishna/tspgen-typescript", {
+  return StreamTester.emit("@tspgen/typescript", {
     targets: [{ [TARGET]: targetOptions }],
     ...emitterOptions,
   });
@@ -43,12 +43,7 @@ export function streamExpress(
 
 /** Tester with the optional `@typespec/versioning` library. */
 export const VersionedTester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: [
-    "@typespec/http",
-    "@typespec/versioning",
-    "@abhigyakrishna/tspgen-core",
-    "@abhigyakrishna/tspgen-typescript",
-  ],
+  libraries: ["@typespec/http", "@typespec/versioning", "@tspgen/core", "@tspgen/typescript"],
 })
   .importLibraries()
   .using("Http", "Versioning");
@@ -57,7 +52,7 @@ export function versionedExpress(
   targetOptions: Record<string, unknown> = {},
   emitterOptions: Record<string, unknown> = {},
 ) {
-  return VersionedTester.emit("@abhigyakrishna/tspgen-typescript", {
+  return VersionedTester.emit("@tspgen/typescript", {
     targets: [{ [TARGET]: targetOptions }],
     ...emitterOptions,
   });

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -27,7 +27,7 @@ const spec = `
 
 describe("Go configuration", () => {
   it("only uses explicitly configured type names, including names shared with Object.prototype", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(`
+    const { outputs } = await Tester.emit("@tspgen/go", { module }).compile(`
       @service namespace S; model constructor { id: int32 } model toString { id: int32 }
       @get op read(): constructor; @get @route("/other") op other(): toString;
     `);
@@ -36,7 +36,7 @@ describe("Go configuration", () => {
     runGo(outputs, {});
   });
   it("configures naming, layout, scalar aliases and wire type mappings", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       "go-version": "1.27",
       layout: "per-type",
@@ -56,7 +56,7 @@ describe("Go configuration", () => {
   });
 
   it("generates opt-in generic client methods only with a compatible Go version", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       "go-version": "1.27",
       targets: [{ [client]: { module: "example.com/config/client", features: { "generic-methods": true } } }],
@@ -78,7 +78,7 @@ describe("Go configuration", () => {
         join(dir, "nethttp-client/method.eta"),
         `// Custom <%= it.ctx.language %> method: <%= it.op.name %>\n${method}`,
       );
-      const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      const { outputs } = await Tester.emit("@tspgen/go", {
         module,
         "template-dir": dir,
         targets: [{ [client]: { module: "example.com/config/client" } }],
@@ -90,7 +90,7 @@ describe("Go configuration", () => {
   });
 
   it("compiles grouped Gin collection body handlers with validation disabled", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       targets: [
         {
@@ -108,7 +108,7 @@ describe("Go configuration", () => {
   }, 180000);
 
   it("rejects generic methods below Go 1.27 without writing partial output", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
       module,
       "go-version": "1.26",
       targets: [{ [client]: { module: "example.com/config/client", features: { "generic-methods": true } } }],
@@ -121,7 +121,7 @@ describe("Go configuration", () => {
     { modelsVersion: "1.27", targetVersion: undefined, generic: false, expected: "1.27" },
     { modelsVersion: "1.22", targetVersion: "1.27", generic: true, expected: "1.27" },
   ])("uses the effective target Go version %j", async ({ modelsVersion, targetVersion, generic, expected }) => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       "go-version": modelsVersion,
       targets: [
@@ -141,7 +141,7 @@ describe("Go configuration", () => {
   it.each([client, server, gin])(
     "rejects explicit target versions below the models/runtime minimum for %s",
     async (target) => {
-      const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
         module,
         "go-version": "1.27",
         targets: [{ [target]: { module: "example.com/config/http", "go-version": "1.26" } }],
@@ -156,7 +156,7 @@ describe("Go configuration", () => {
   );
 
   it("honors disabled model features, value fields, alternative numbers and specialized generic models", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       layout: "per-type",
       integer: "int64",
@@ -188,7 +188,7 @@ describe("Go configuration", () => {
   });
 
   it("supports per-model metadata overrides for defaults and validation", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(`
+    const { outputs } = await Tester.emit("@tspgen/go", { module }).compile(`
       using TspGen;
       @service namespace S;
       @meta("go", #{ features: #{ validation: false, defaults: false } }) model Plain { @minLength(2) name?: string = "ok" }
@@ -204,7 +204,7 @@ describe("Go configuration", () => {
   });
 
   it("can enable model validation and defaults through metadata when the global gates are off", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       features: { validation: false, defaults: false },
       targets: [{ [server]: { module: "example.com/config/server" } }],
@@ -219,7 +219,7 @@ describe("Go configuration", () => {
   });
 
   it.each([server, gin])("runs relaxed JSON policies and namespace grouping for %s", async (target) => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       targets: [
         {
@@ -273,7 +273,7 @@ describe("Go configuration", () => {
   it.each([client, server, gin])(
     "supports independently disabling module and constructor output for %s",
     async (target) => {
-      const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      const { outputs } = await Tester.emit("@tspgen/go", {
         module,
         targets: [
           {
@@ -299,7 +299,7 @@ describe("Go configuration", () => {
     [{ "type-names": { "Config.Pet": "PropertyConstraints" } }, {}, "PropertyConstraints"],
     [{ naming: { "operation-prefix": "none" } }, { "client-name": "ReadRequest" }, "ReadRequest"],
   ])("diagnoses generated identifier collisions %j", async (emitterOptions, targetOptions, name) => {
-    const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [, diagnostics] = await Tester.emit("@tspgen/go", {
       module,
       ...emitterOptions,
       targets: [{ [client]: { module: "example.com/config/client", ...targetOptions } }],
@@ -308,7 +308,7 @@ describe("Go configuration", () => {
   });
 
   it.each([server, gin])("configures server handler contracts and JSON policy for %s", async (target) => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       targets: [
         {
@@ -332,7 +332,7 @@ describe("Go configuration", () => {
   it.each([server, gin])(
     "runs configured models, generic client methods and grouped server contracts for %s",
     async (target) => {
-      const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      const { outputs } = await Tester.emit("@tspgen/go", {
         module,
         "go-version": "1.27",
         layout: "per-namespace",

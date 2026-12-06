@@ -1,4 +1,4 @@
-import type { ApiIR, ModelIR, PropertyIR, TypeIR, TypeRef, XmlIR } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, ModelIR, PropertyIR, TypeIR, TypeRef, XmlIR } from "@tspgen/core";
 import { kotlinString } from "../kotlin-string.js";
 import { camel, identifier } from "../naming.js";
 

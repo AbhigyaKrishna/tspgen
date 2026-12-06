@@ -143,7 +143,7 @@ class ShopAuth(
       }
     `);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/unsupported-auth-scheme",
+      code: "@tspgen/core/unsupported-auth-scheme",
       severity: "warning",
       message:
         "Auth scheme 'Digest' (http Digest) has no built-in support in the Ktor client; alternatives needing it are only used through the `customAuth` hook of SAuth.",
@@ -192,17 +192,17 @@ class ShopAuth(
     `);
     expectDiagnostics(diagnostics, [
       {
-        code: "@abhigyakrishna/tspgen-core/auth-header-conflict",
+        code: "@tspgen/core/auth-header-conflict",
         message:
           "Operation 'S.A.a' sends several credentials (BearerAuth, BasicAuth) as the 'authorization' header in one auth alternative; the Ktor client sends only the last one.",
       },
       {
-        code: "@abhigyakrishna/tspgen-core/auth-header-conflict",
+        code: "@tspgen/core/auth-header-conflict",
         message:
           "Operation 'S.A.b' has a 'x-partner' header parameter, which auth scheme 'Partner' also sends; the Ktor client sends the credential instead.",
       },
       {
-        code: "@abhigyakrishna/tspgen-core/auth-header-conflict",
+        code: "@tspgen/core/auth-header-conflict",
         message:
           "Operation 'S.A.c' has a 'key' query parameter, which auth scheme 'Key' also sends; the Ktor client sends the credential instead.",
       },
@@ -267,7 +267,7 @@ class ShopAuth(
   });
 
   it("follows visibility: internal", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-kotlin", {
+    const { outputs } = await Tester.emit("@tspgen/kotlin", {
       package: "com.acme",
       visibility: "internal",
       targets: [{ [TARGET]: {} }],

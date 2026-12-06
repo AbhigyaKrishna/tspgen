@@ -6,7 +6,7 @@ import {
   sortRoutes,
   type FileSpec,
   type RoutePiece,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { reportDiagnostic } from "./lib.js";
 import { pyString, validPackage, versionedPackage } from "./naming.js";
 import type { PyGroup, PyIR, PyOperation, PyParam } from "./transform/index.js";

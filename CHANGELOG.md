@@ -1,10 +1,22 @@
 # Changelog
 
-All packages (`@abhigyakrishna/tspgen-core`, `-kotlin`, `-kotlin-ktor-server`, `-kotlin-ktor-client`,
-`-typescript`, `-ts-nextjs-client`, `-ts-express-server`, `-go`, `-go-nethttp-client`, `-go-nethttp-server`, `-go-gin-server`,
-`-python`, `-python-httpx-client`, `-python-fastapi-server`, `-python-django-server`,
-`-java`, `-java-httpclient`, `-java-okhttp-client`, `-java-spring-server`, `-java-jaxrs-server`)
+All packages (`@tspgen/core`, `@tspgen/kotlin`, `@tspgen/kotlin-ktor-server`, `@tspgen/kotlin-ktor-client`,
+`@tspgen/typescript`, `@tspgen/ts-nextjs-client`, `@tspgen/ts-express-server`, `@tspgen/go`, `@tspgen/go-nethttp-client`, `@tspgen/go-nethttp-server`, `@tspgen/go-gin-server`,
+`@tspgen/python`, `@tspgen/python-httpx-client`, `@tspgen/python-fastapi-server`, `@tspgen/python-django-server`,
+`@tspgen/java`, `@tspgen/java-httpclient`, `@tspgen/java-okhttp-client`, `@tspgen/java-spring-server`, `@tspgen/java-jaxrs-server`)
 are released together with the same version.
+
+## 0.7.0 — 2026-12-06
+
+### Changed (breaking)
+
+- **Published to npm under `@tspgen/*`:** Migrated all 20 packages from GitHub Packages (`@abhigyakrishna/tspgen-*`) to public packages on **npmjs.org** under `@tspgen/*` (`@tspgen/core`, `@tspgen/typescript`, `@tspgen/kotlin`, `@tspgen/go`, `@tspgen/python`, `@tspgen/java`, and all framework targets). No `.npmrc` registry override or auth token is required to install. Update `package.json`, `tspconfig.yaml`, and `.tsp` imports from `@abhigyakrishna/tspgen-<pkg>` to `@tspgen/<pkg>`.
+
+### Changed
+
+- **TypeSpec 1.18.0 & wider peer ranges:** Upgraded workspace and CI testing to `@typespec/compiler` and `@typespec/http` `1.18.0` and companion `0.x` libraries to `0.88.0`, widening optional `0.x` peer ranges to `>=0.86.0 <1.0.0`.
+- **Package polish & release automation:** Added per-package `README.md`, `description`, `keywords`, `homepage`, and `bugs` across all 20 packages; enabled npm provenance attestations and automated GitHub Releases in CI.
+- **Documentation:** Updated README, architecture, and decorator docs (including TCGC and Alloy / `@typespec/emitter-framework` design rationale), and moved Go generator internals to [docs/go-internals.md](docs/go-internals.md).
 
 ## 0.6.1 — 2026-12-06
 

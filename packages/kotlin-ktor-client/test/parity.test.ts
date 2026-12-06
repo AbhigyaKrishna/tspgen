@@ -143,17 +143,12 @@ describe("path lists and maps", () => {
 describe("version: all", () => {
   it("gives every version its own packages", async () => {
     const Versioned = createTester(resolvePath(import.meta.dirname, ".."), {
-      libraries: [
-        "@typespec/http",
-        "@typespec/versioning",
-        "@abhigyakrishna/tspgen-core",
-        "@abhigyakrishna/tspgen-kotlin",
-      ],
+      libraries: ["@typespec/http", "@typespec/versioning", "@tspgen/core", "@tspgen/kotlin"],
     })
       .importLibraries()
       .using("Http", "Versioning");
     for (const pkg of [undefined, "org.other"]) {
-      const { outputs } = await Versioned.emit("@abhigyakrishna/tspgen-kotlin", {
+      const { outputs } = await Versioned.emit("@tspgen/kotlin", {
         package: "com.acme",
         version: "all",
         targets: [{ [TARGET]: pkg ? { package: pkg } : {} }],
@@ -289,7 +284,7 @@ describe("features.request-helpers on streams, sockets and pages", () => {
     expectDiagnostics(
       diagnostics,
       ["S.a", "S.b", "S.d", "S.c"].map((id) => ({
-        code: "@abhigyakrishna/tspgen-core/unsupported-feature",
+        code: "@tspgen/core/unsupported-feature",
         message: new RegExp(`'${id}'`),
       })),
     );

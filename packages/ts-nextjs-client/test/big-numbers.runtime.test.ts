@@ -59,9 +59,7 @@ describe("big-numbers Next.js client", () => {
       { features: { effect: true }, "big-numbers": "bigint" },
     ).compileAndDiagnose(spec);
     expect(
-      diagnostics.some(
-        (d) => d.code === "@abhigyakrishna/tspgen-core/unsupported-feature" && d.message.includes("Next.js client"),
-      ),
+      diagnostics.some((d) => d.code === "@tspgen/core/unsupported-feature" && d.message.includes("Next.js client")),
     ).toBe(true);
   });
 

@@ -1,6 +1,6 @@
 import { NoTarget, type Program } from "@typespec/compiler";
-import { pathTemplateSegments, reportDiagnostic, type PathPiece } from "@abhigyakrishna/tspgen-core";
-import { listElement, type KtOperation, type KtParam } from "@abhigyakrishna/tspgen-kotlin";
+import { pathTemplateSegments, reportDiagnostic, type PathPiece } from "@tspgen/core";
+import { listElement, type KtOperation, type KtParam } from "@tspgen/kotlin";
 
 /** A path parameter read from a Ktor tailcard (`{name...}`): its segments joined with "/". */
 export type TailcardParam = KtParam & { tailcard?: true; expansion?: PathExpansion };

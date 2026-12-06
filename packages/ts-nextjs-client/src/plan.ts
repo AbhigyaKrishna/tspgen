@@ -4,7 +4,7 @@ import {
   reportUnsupportedFeature,
   type FileSpec,
   type TargetContext,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import {
   modelsPrefix,
   relativeSpecifier,
@@ -15,7 +15,7 @@ import {
   type TsOperation,
   type TsService,
   type TsStream,
-} from "@abhigyakrishna/tspgen-typescript";
+} from "@tspgen/typescript";
 import { apiVersionOf } from "./api-version.js";
 import { clientAuth, type ClientAuth } from "./auth.js";
 import { conversions, convertedImports } from "./conversions.js";

@@ -14,8 +14,8 @@ A target can also:
 - Declare `movedOptions` to emit helpful `option-moved` diagnostics when renaming keys across releases (checked before validating the target's own options).
 
 ```ts
-import { defineFeatures, type Target } from "@abhigyakrishna/tspgen-core";
-import type { KotlinIR } from "@abhigyakrishna/tspgen-kotlin";
+import { defineFeatures, type Target } from "@tspgen/core";
+import type { KotlinIR } from "@tspgen/kotlin";
 
 export default {
   name: "my-server",
@@ -33,13 +33,13 @@ export default {
 
 ## Adding a Go Server or Client Target
 
-A Go server target only needs to supply a `GoServerTransport` (router type, route syntax, path parameter access, and templates for route registration and `NewHandler`) to `planServerFiles`; the shared server kit in `@abhigyakrishna/tspgen-go` generates everything else.
+A Go server target only needs to supply a `GoServerTransport` (router type, route syntax, path parameter access, and templates for route registration and `NewHandler`) to `planServerFiles`; the shared server kit in `@tspgen/go` generates everything else.
 
 - Reference transports: [`packages/go-nethttp-server`](../packages/go-nethttp-server) and [`packages/go-gin-server`](../packages/go-gin-server).
 - Minimal single-file example: [`packages/go/test/custom-target.test.ts`](../packages/go/test/custom-target.test.ts).
 - Client targets reuse `httpOperationPlan` and the shared `go/http/*` templates.
 
-See the [Go internals README](../packages/go/README.md#adding-a-go-target) for the full transport contract.
+See the [Go internals guide](go-internals.md#adding-a-go-target) for the full transport contract.
 
 ## Adding a New Language Emitter
 
@@ -52,6 +52,6 @@ Create a package with:
    - `format` *(optional)* — source formatter hook.
    - `ir` (`IrCapabilities`) — declares the optional `ApiIR` shapes your emitter handles (e.g. `{ tuples: true, wireEncodings: true, xml: true, uniqueGroups: true }`).
 2. A built-in models target.
-3. A TypeSpec `$onEmit` entrypoint that delegates to `runPipeline` from `@abhigyakrishna/tspgen-core`.
+3. A TypeSpec `$onEmit` entrypoint that delegates to `runPipeline` from `@tspgen/core`.
 
 Everything in core—IR extraction, plugins, layered template resolution, target loading, option validation, and `.generated-manifest.json` cleanup—is reused unchanged.

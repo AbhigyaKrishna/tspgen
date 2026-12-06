@@ -10,14 +10,8 @@ import {
   reportDiagnostic,
   type AuthIR,
   type AuthKind,
-} from "@abhigyakrishna/tspgen-core";
-import {
-  camel,
-  identifier,
-  kotlinString as str,
-  type KtOperation,
-  type KtService,
-} from "@abhigyakrishna/tspgen-kotlin";
+} from "@tspgen/core";
+import { camel, identifier, kotlinString as str, type KtOperation, type KtService } from "@tspgen/kotlin";
 
 const TARGET = "the Ktor client";
 

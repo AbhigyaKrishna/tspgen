@@ -17,7 +17,7 @@ model Pet { id: int64; }
 >
 > ```tsp
 > // kotlin.tsp — compile this file instead of main.tsp
-> import "@abhigyakrishna/tspgen-kotlin";
+> import "@tspgen/kotlin";
 > import "./main.tsp";
 > using TspGen;
 >
@@ -97,4 +97,4 @@ Valid scopes: `"*"`, a language (`"kotlin"`, `"typescript"`, `"go"`, `"python"`,
 ## Reading Metadata in Templates & Plugins
 
 - **Eta templates:** Call `it.h.meta(item)` (language scope) or `it.h.meta(item, "ktor-server")` (target scope).
-- **Plugins & custom targets:** Import `resolveMeta(item.meta, language, target)` from `@abhigyakrishna/tspgen-core`.
+- **Plugins & custom targets:** Import `resolveMeta(item.meta, language, target)` from `@tspgen/core`.

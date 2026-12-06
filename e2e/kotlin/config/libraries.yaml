@@ -1,14 +1,14 @@
 emit:
-  - "@abhigyakrishna/tspgen-kotlin"
+  - "@tspgen/kotlin"
 options:
-  "@abhigyakrishna/tspgen-kotlin":
+  "@tspgen/kotlin":
     emitter-output-dir: "{project-root}/../generated/libraries"
     package: "com.example.libraries"
     uuid: java
     targets:
-      - "@abhigyakrishna/tspgen-kotlin-ktor-server":
+      - "@tspgen/kotlin-ktor-server":
           output-dir: "{project-root}/../server/generated/libraries"
           features: { opentelemetry: true }
-      - "@abhigyakrishna/tspgen-kotlin-ktor-client":
+      - "@tspgen/kotlin-ktor-client":
           output-dir: "{project-root}/../client/generated/libraries"
           features: { opentelemetry: true }

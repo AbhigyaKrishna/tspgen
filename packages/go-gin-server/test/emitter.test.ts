@@ -7,7 +7,7 @@ import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 
 const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -53,7 +53,7 @@ function runGo(outputs: Record<string, string>, fixture?: string): string {
 
 describe("Go Gin server", () => {
   it("emits a separate Gin module with portable service contracts", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", options).compile(spec);
+    const { outputs } = await Tester.emit("@tspgen/go", options).compile(spec);
     expect(outputs["server/go.mod"]).toContain("github.com/gin-gonic/gin v1.12.0");
     expect(outputs["server/go.mod"]).toContain("go 1.25.0");
     expect(outputs["server/go.mod"]).toContain("example.com/pets/models/v2 v2.0.0");
@@ -70,12 +70,12 @@ describe("Go Gin server", () => {
   });
 
   it("skips routes that Gin cannot represent", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", options).compileAndDiagnose(`
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", options).compileAndDiagnose(`
       @service namespace S;
       model Result { ok: boolean; }
       @get @route("/files:list/{name}") op read(@path name: string): Result;
     `);
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-go/unsupported-operation");
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/go/unsupported-operation");
     expect(diagnostics.map((d) => d.message)).toEqual(
       expect.arrayContaining([expect.stringContaining("whole segment")]),
     );
@@ -89,11 +89,11 @@ describe("Go Gin server", () => {
     { module: "example.com/pets/server", "max-body-size": 2147483648 },
     {},
   ])("validates target options %j", async (targetOptions) => {
-    const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [, diagnostics] = await Tester.emit("@tspgen/go", {
       module: options.module,
       targets: [{ [target]: targetOptions }],
     }).compileAndDiagnose(spec);
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-core/invalid-target-options");
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/core/invalid-target-options");
   });
 
   it.each([
@@ -101,7 +101,7 @@ describe("Go Gin server", () => {
     [{ module: "example.com/pets/server", package: "func" }, "invalid-package"],
     [{ module: options.module }, "target-failed"],
   ])("rejects invalid module/package configuration %j", async (targetOptions, code) => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
       module: options.module,
       targets: [{ [target]: targetOptions }],
     }).compileAndDiagnose(spec);
@@ -110,7 +110,7 @@ describe("Go Gin server", () => {
   });
 
   it("resolves the models module when output directories differ", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module: options.module,
       "models-output-dir": "{emitter-output-dir}/shared",
       targets: [
@@ -129,12 +129,12 @@ describe("Go Gin server", () => {
   });
 
   it("compiles an empty service without unused imports", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", options).compile("@service namespace Empty;");
+    const { outputs } = await Tester.emit("@tspgen/go", options).compile("@service namespace Empty;");
     expect(runGo(outputs)).toContain("[no test files]");
   }, 180000);
 
   it("compiles and exercises generated routes with Gin and the net/http client", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       ...options,
       targets: [...options.targets, { [clientTarget]: { module: "example.com/pets/client" } }],
     }).compile(spec);

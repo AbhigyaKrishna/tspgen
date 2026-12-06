@@ -8,7 +8,7 @@ import { TARGETS } from "./tester.js";
 
 // e2e/conformance has every TypeSpec library, @typespec/xml included.
 const XmlTester = createTester(resolvePath(resolve(import.meta.dirname, "../../../e2e/conformance")), {
-  libraries: ["@typespec/http", "@typespec/xml", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-python"],
+  libraries: ["@typespec/http", "@typespec/xml", "@tspgen/core", "@tspgen/python"],
 })
   .importLibraries()
   .using("Http");
@@ -16,7 +16,7 @@ const XmlTester = createTester(resolvePath(resolve(import.meta.dirname, "../../.
 const SPEC = readFileSync(join(import.meta.dirname, "fixtures/xml.tsp"), "utf8");
 
 function emitter(server: "fastapi" | "django", options: Record<string, unknown> = {}) {
-  return XmlTester.emit("@abhigyakrishna/tspgen-python", {
+  return XmlTester.emit("@tspgen/python", {
     package: "app.models",
     features: { generics: false },
     targets: [{ [TARGETS.client]: { package: "app.client" } }, { [TARGETS[server]]: { package: "app.server" } }],
@@ -64,7 +64,7 @@ describe("XML bodies", () => {
         ? `model M ${body.replaceAll(", @", "; @")} op read(): { @header contentType: "application/xml"; @body b: M };`
         : `op read(): { @header contentType: "application/xml"; @body b: ${body} };`;
       const [{ outputs }, diagnostics] = await emitter("fastapi").compileAndDiagnose(`@service namespace S; ${source}`);
-      const found = diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-python/unsupported-operation");
+      const found = diagnostics.filter((d) => d.code === "@tspgen/python/unsupported-operation");
       expect(found.map((d) => d.message).join(), reason).toContain(reason);
       expect(outputs["app/models/operations.py"] ?? "").not.toContain("READ");
     }

@@ -1,9 +1,4 @@
-import {
-  apiVersionOptionSchema,
-  defineFeatures,
-  type ApiVersionOption,
-  type MovedOptions,
-} from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption, type MovedOptions } from "@tspgen/core";
 
 export const ktorServerFeatures = defineFeatures({
   module: { default: true, description: "<Service>Module.kt: content negotiation, StatusPages and routing." },

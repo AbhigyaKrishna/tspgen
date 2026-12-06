@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ModelIR, PropertyIR, TypeIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { ModelIR, PropertyIR, TypeIR, TypeRef } from "@tspgen/core";
 import { renderDefault, type DefaultContext } from "../src/transform/defaults.js";
 import type { KtDataClass, KtDecl, KtEnum, KtTypeUse } from "../src/transform/model.js";
 import {

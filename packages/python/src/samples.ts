@@ -1,4 +1,4 @@
-import type { ApiIR, ConstraintsIR, EnumIR, ModelIR, TypeRef, UnionIR } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, ConstraintsIR, EnumIR, ModelIR, TypeRef, UnionIR } from "@tspgen/core";
 
 /** No schema-valid sample value could be made. */
 export class NoSample extends Error {}

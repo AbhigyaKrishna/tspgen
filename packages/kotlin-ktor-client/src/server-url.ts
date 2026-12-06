@@ -1,12 +1,5 @@
-import type { ServerIR } from "@abhigyakrishna/tspgen-core";
-import {
-  camel,
-  identifier,
-  kotlinString as str,
-  typeName,
-  upperSnake,
-  type KtService,
-} from "@abhigyakrishna/tspgen-kotlin";
+import type { ServerIR } from "@tspgen/core";
+import { camel, identifier, kotlinString as str, typeName, upperSnake, type KtService } from "@tspgen/kotlin";
 
 interface Variable {
   name: string;

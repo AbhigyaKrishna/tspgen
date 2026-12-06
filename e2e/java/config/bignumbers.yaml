@@ -1,11 +1,11 @@
 emit:
-  - "@abhigyakrishna/tspgen-java"
+  - "@tspgen/java"
 options:
-  "@abhigyakrishna/tspgen-java":
+  "@tspgen/java":
     emitter-output-dir: "{project-root}/../generated/bignumbers"
     package: bignumbers.models
     targets:
-      - "@abhigyakrishna/tspgen-java-httpclient": { package: bignumbers.client }
-      - "@abhigyakrishna/tspgen-java-okhttp-client": { package: bignumbers.okhttp }
-      - "@abhigyakrishna/tspgen-java-spring-server": { package: bignumbers.spring }
-      - "@abhigyakrishna/tspgen-java-jaxrs-server": { package: bignumbers.jaxrs }
+      - "@tspgen/java-httpclient": { package: bignumbers.client }
+      - "@tspgen/java-okhttp-client": { package: bignumbers.okhttp }
+      - "@tspgen/java-spring-server": { package: bignumbers.spring }
+      - "@tspgen/java-jaxrs-server": { package: bignumbers.jaxrs }

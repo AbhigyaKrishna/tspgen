@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import type { LanguageModule } from "@abhigyakrishna/tspgen-core";
+import type { LanguageModule } from "@tspgen/core";
 import { GO_EMITTER, goFeatures } from "./lib.js";
 import { versionedModule, versionedPackage } from "./naming.js";
 import { resolveGoOptions } from "./options.js";

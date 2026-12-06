@@ -55,7 +55,7 @@ describe("operations sharing a route", () => {
       @sharedRoute @get @route("/x") op a(@query p: string): string;
       @sharedRoute @get @route("/x") op b(@query q: string): string;
     `);
-    expectDiagnostics(diagnostics, [{ code: "@abhigyakrishna/tspgen-kotlin/ambiguous-route" }]);
+    expectDiagnostics(diagnostics, [{ code: "@tspgen/kotlin/ambiguous-route" }]);
   });
 });
 
@@ -109,7 +109,7 @@ describe("features.mocks", () => {
       model Odd { @pattern("^(?=x)x$") a: string }
       @get op read(): Odd;
     `);
-    expectDiagnostics(diagnostics, [{ code: "@abhigyakrishna/tspgen-kotlin/mock-sample" }]);
+    expectDiagnostics(diagnostics, [{ code: "@tspgen/kotlin/mock-sample" }]);
     expect(outputs[`${DIR}/MockSService.kt`]).toContain("TODO(");
   });
 
@@ -122,17 +122,12 @@ describe("features.mocks", () => {
 describe("version: all", () => {
   it("gives every version its own packages", async () => {
     const Versioned = createTester(resolvePath(import.meta.dirname, ".."), {
-      libraries: [
-        "@typespec/http",
-        "@typespec/versioning",
-        "@abhigyakrishna/tspgen-core",
-        "@abhigyakrishna/tspgen-kotlin",
-      ],
+      libraries: ["@typespec/http", "@typespec/versioning", "@tspgen/core", "@tspgen/kotlin"],
     })
       .importLibraries()
       .using("Http", "Versioning");
     for (const pkg of [undefined, "org.other"]) {
-      const { outputs } = await Versioned.emit("@abhigyakrishna/tspgen-kotlin", {
+      const { outputs } = await Versioned.emit("@tspgen/kotlin", {
         package: "com.acme",
         version: "all",
         targets: [{ [TARGET]: pkg ? { package: pkg } : {} }],
@@ -174,7 +169,7 @@ describe("features.swagger-ui", () => {
 
   it("needs openapi-path", async () => {
     const diagnostics = await server({ features: { "swagger-ui": true } }).diagnose(spec);
-    expectDiagnostics(diagnostics, [{ code: "@abhigyakrishna/tspgen-core/invalid-target-options" }]);
+    expectDiagnostics(diagnostics, [{ code: "@tspgen/core/invalid-target-options" }]);
   });
 
   it("is off by default", async () => {

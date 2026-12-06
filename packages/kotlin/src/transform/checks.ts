@@ -1,11 +1,5 @@
 import type { Program } from "@typespec/compiler";
-import {
-  metaBoolean,
-  resolveMeta,
-  type ConstraintsIR,
-  type PropertyIR,
-  type TypeRef,
-} from "@abhigyakrishna/tspgen-core";
+import { metaBoolean, resolveMeta, type ConstraintsIR, type PropertyIR, type TypeRef } from "@tspgen/core";
 import { kotlinString } from "../kotlin-string.js";
 import { boundChecks } from "./bounds.js";
 import type { KtProperty, KtTypeUse } from "./model.js";

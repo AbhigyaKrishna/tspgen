@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { NoTarget } from "@typespec/compiler";
-import { ensureRelativePrefix, relativeOutputPath, type TargetContext } from "@abhigyakrishna/tspgen-core";
+import { ensureRelativePrefix, relativeOutputPath, type TargetContext } from "@tspgen/core";
 import { reportDiagnostic } from "../lib.js";
 import { fileName, goName, validModule, validPackage, versionedModule, versionedPackage } from "../naming.js";
 import type { GoIR, GoOperation } from "../transform/model.js";

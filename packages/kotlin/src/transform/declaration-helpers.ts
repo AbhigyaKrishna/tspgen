@@ -1,4 +1,4 @@
-import type { ApiIR, ResolvedFeatures, TypeIR, TypeRef, UnionIR } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, ResolvedFeatures, TypeIR, TypeRef, UnionIR } from "@tspgen/core";
 import type { EnumMemberNaming } from "../lib.js";
 import { identifier, typeName, upperSnake } from "../naming.js";
 import type { KtTypeUse } from "./model.js";

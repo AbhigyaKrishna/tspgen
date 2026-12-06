@@ -34,7 +34,7 @@ describe("Ktor server WebSocket contracts", () => {
   ])("rejects invalid handshake contracts without output", async (operation, message) => {
     const [{ outputs }, diagnostics] = await server().compileAndDiagnose(`@service namespace S; ${operation}`);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/target-failed",
+      code: "@tspgen/core/target-failed",
       severity: "error",
       message: new RegExp(message),
     });

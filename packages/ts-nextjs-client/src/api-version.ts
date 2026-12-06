@@ -1,4 +1,4 @@
-import type { TsIR, TsService } from "@abhigyakrishna/tspgen-typescript";
+import type { TsIR, TsService } from "@tspgen/typescript";
 import type { NextClientOptions } from "./options.js";
 
 /** The version a service's client sends, when `api-version` is set and the service is versioned. */

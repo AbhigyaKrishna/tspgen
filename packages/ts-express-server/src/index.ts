@@ -1,11 +1,11 @@
 import { resolve } from "node:path";
-import type { Target } from "@abhigyakrishna/tspgen-core";
-import type { TsIR } from "@abhigyakrishna/tspgen-typescript";
+import type { Target } from "@tspgen/core";
+import type { TsIR } from "@tspgen/typescript";
 import { expressServerFeatures, expressServerOptionsSchema, type ExpressServerOptions } from "./options.js";
 import { planExpressFiles } from "./plan.js";
 
 export const expressServerTarget: Target<TsIR> = {
-  name: "@abhigyakrishna/tspgen-ts-express-server",
+  name: "@tspgen/ts-express-server",
   kind: "server",
   language: "typescript",
   templates: resolve(import.meta.dirname, "../templates"),

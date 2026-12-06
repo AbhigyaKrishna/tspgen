@@ -9,11 +9,11 @@
     "test:server": "pnpm generate && GIN_MODE=release go test -mod=readonly -race -count=1 -timeout=60s -v ./server"
   },
   "dependencies": {
-    "@abhigyakrishna/tspgen-core": "workspace:*",
-    "@abhigyakrishna/tspgen-go": "workspace:*",
-    "@abhigyakrishna/tspgen-go-gin-server": "workspace:*",
-    "@abhigyakrishna/tspgen-go-nethttp-client": "workspace:*",
-    "@abhigyakrishna/tspgen-go-nethttp-server": "workspace:*",
+    "@tspgen/core": "workspace:*",
+    "@tspgen/go": "workspace:*",
+    "@tspgen/go-gin-server": "workspace:*",
+    "@tspgen/go-nethttp-client": "workspace:*",
+    "@tspgen/go-nethttp-server": "workspace:*",
     "@typespec/compiler": "1.18.0",
     "@typespec/events": "0.88.0",
     "@typespec/http": "1.18.0",

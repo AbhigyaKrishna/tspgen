@@ -1,4 +1,4 @@
-import type { ApiIR, EnumIR, ModelIR, PropertyIR, TypeRef, UnionIR, XmlIR } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, EnumIR, ModelIR, PropertyIR, TypeRef, UnionIR, XmlIR } from "@tspgen/core";
 import { pyString } from "../naming.js";
 import type { PyXml, PyXmlModel } from "./model.js";
 import { Unsupported } from "./unsupported.js";

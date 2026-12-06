@@ -1,6 +1,21 @@
 {
-  "name": "@abhigyakrishna/tspgen-python-httpx-client",
-  "version": "0.6.1",
+  "name": "@tspgen/python-httpx-client",
+  "version": "0.7.0",
+  "description": "tspgen target generating sync and async Python httpx client SDKs (auth, uploads, SSE, pagination, retries) from TypeSpec.",
+  "keywords": [
+    "typespec",
+    "typespec-emitter",
+    "tspgen",
+    "codegen",
+    "python",
+    "httpx",
+    "pydantic",
+    "http-client"
+  ],
+  "homepage": "https://github.com/AbhigyaKrishna/tspgen#readme",
+  "bugs": {
+    "url": "https://github.com/AbhigyaKrishna/tspgen/issues"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -8,7 +23,7 @@
     "directory": "packages/python-httpx-client"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public"
   },
   "type": "module",
   "main": "dist/index.js",
@@ -29,8 +44,8 @@
     "prepack": "cp ../../LICENSE ."
   },
   "dependencies": {
-    "@abhigyakrishna/tspgen-core": "workspace:*",
-    "@abhigyakrishna/tspgen-python": "workspace:*"
+    "@tspgen/core": "workspace:*",
+    "@tspgen/python": "workspace:*"
   },
   "peerDependencies": {
     "@typespec/compiler": "^1.16.0",

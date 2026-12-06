@@ -27,27 +27,27 @@ flowchart LR
 
 ```yaml
 emit:
-  - "@abhigyakrishna/tspgen-java"
+  - "@tspgen/java"
 options:
-  "@abhigyakrishna/tspgen-java":
+  "@tspgen/java":
     package: com.acme.pets.models     # files go to com/acme/pets/models/
     java-version: "17"                # "11" | "17" (default) | "21"
     serializer: jackson               # jackson (default) | gson
     targets:
-      - "@abhigyakrishna/tspgen-java-httpclient":
+      - "@tspgen/java-httpclient":
           package: com.acme.pets.client
-      - "@abhigyakrishna/tspgen-java-okhttp-client":
+      - "@tspgen/java-okhttp-client":
           package: com.acme.pets.okhttp
-      - "@abhigyakrishna/tspgen-java-spring-server":
+      - "@tspgen/java-spring-server":
           package: com.acme.pets.spring
-      - "@abhigyakrishna/tspgen-java-jaxrs-server":
+      - "@tspgen/java-jaxrs-server":
           package: com.acme.pets.jaxrs
 ```
 
 ```bash
-npm install -D @abhigyakrishna/tspgen-java \
-  @abhigyakrishna/tspgen-java-httpclient @abhigyakrishna/tspgen-java-okhttp-client \
-  @abhigyakrishna/tspgen-java-spring-server @abhigyakrishna/tspgen-java-jaxrs-server
+npm install -D @tspgen/java \
+  @tspgen/java-httpclient @tspgen/java-okhttp-client \
+  @tspgen/java-spring-server @tspgen/java-jaxrs-server
 ```
 
 Runtime dependencies depend on the chosen `serializer` and targets:

@@ -89,7 +89,7 @@ describe("big-numbers", () => {
       layout: "single-file",
     }).compileAndDiagnose(SPEC);
     expect(outputs["types.ts"]).toContain("id: number;");
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-core/unsupported-feature");
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/core/unsupported-feature");
   });
 
   describe("runtime", () => {

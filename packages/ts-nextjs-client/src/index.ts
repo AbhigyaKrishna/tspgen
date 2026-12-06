@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
-import type { Target } from "@abhigyakrishna/tspgen-core";
-import type { TsIR } from "@abhigyakrishna/tspgen-typescript";
+import type { Target } from "@tspgen/core";
+import type { TsIR } from "@tspgen/typescript";
 import { nextjsHelpers } from "./helpers.js";
 import {
   nextClientFeatures,
@@ -11,7 +11,7 @@ import {
 import { planNextFiles } from "./plan.js";
 
 export const nextClientTarget: Target<TsIR> = {
-  name: "@abhigyakrishna/tspgen-ts-nextjs-client",
+  name: "@tspgen/ts-nextjs-client",
   kind: "client",
   language: "typescript",
   templates: resolve(import.meta.dirname, "../templates"),

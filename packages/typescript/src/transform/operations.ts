@@ -15,7 +15,7 @@ import {
   mergeScopes,
   metaScopes,
   type MetaScopes,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { camel, typeName } from "../naming.js";
 import { constrain } from "./constraints.js";
 import type { DeclarationBuilder } from "./declarations.js";

@@ -1,10 +1,10 @@
 emit:
-  - "@abhigyakrishna/tspgen-typescript"
+  - "@tspgen/typescript"
 options:
-  "@abhigyakrishna/tspgen-typescript":
+  "@tspgen/typescript":
     emitter-output-dir: "{project-root}/../server/generated/upload-edges"
     features:
       zod: true
     targets:
-      - "@abhigyakrishna/tspgen-ts-nextjs-client": { features: { react-query: false, server-actions: false } }
-      - "@abhigyakrishna/tspgen-ts-express-server": {}
+      - "@tspgen/ts-nextjs-client": { features: { react-query: false, server-actions: false } }
+      - "@tspgen/ts-express-server": {}

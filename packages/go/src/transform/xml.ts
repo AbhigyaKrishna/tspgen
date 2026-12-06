@@ -6,7 +6,7 @@ import {
   type TypeRef,
   type XmlIR,
   type XmlPropertyIR,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import type { GoIR } from "./model.js";
 import { delimitedType, isEnumUnion, typeIndex } from "./type-map.js";
 

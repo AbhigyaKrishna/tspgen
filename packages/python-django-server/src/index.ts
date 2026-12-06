@@ -1,10 +1,5 @@
 import { resolve } from "node:path";
-import {
-  apiVersionOptionSchema,
-  defineFeatures,
-  type ApiVersionOption,
-  type Target,
-} from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption, type Target } from "@tspgen/core";
 import {
   apiVersionOf,
   groupsOf,
@@ -21,7 +16,7 @@ import {
   targetPackage,
   type PyIR,
   type SwaggerOptions,
-} from "@abhigyakrishna/tspgen-python";
+} from "@tspgen/python";
 import { djangoRoute, djangoRouteParams } from "./routes.js";
 
 export interface DjangoServerOptions extends SwaggerOptions {
@@ -58,7 +53,7 @@ export const djangoServerFeatures = defineFeatures({
 });
 
 export const djangoServerTarget: Target<PyIR> = {
-  name: "@abhigyakrishna/tspgen-python-django-server",
+  name: "@tspgen/python-django-server",
   kind: "server",
   language: "python",
   templates: resolve(import.meta.dirname, "../templates"),

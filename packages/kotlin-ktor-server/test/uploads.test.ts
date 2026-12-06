@@ -223,7 +223,7 @@ interface UploadsService {
       @@meta(S.Uploads.upload, "kotlin:ktor-server", #{ multipart: "chunked" });
     `);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/invalid-meta",
+      code: "@tspgen/core/invalid-meta",
       message: /'multipart' on 'S\.Uploads\.upload' must be "buffered", "streaming" or "raw"/,
     });
     expect(result.outputs[`${DIR}/UploadsService.kt`]).toContain("    suspend fun upload(body: Upload)\n");
@@ -336,7 +336,7 @@ interface UploadsService {
       @@meta(S.Uploads.file, "kotlin:ktor-server", #{ maxUploadSize: -1 });
     `);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/invalid-meta",
+      code: "@tspgen/core/invalid-meta",
       message: /'maxUploadSize' on 'S\.Uploads\.file' must be a positive integer/,
     });
     expect(result.outputs[`${DIR}/UploadsRoutes.kt`]).toContain("val file = call.receiveFile(52428800L)");

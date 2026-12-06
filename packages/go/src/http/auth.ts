@@ -4,7 +4,7 @@ import {
   declaresApiVersionParam,
   type ApiVersionOption,
   type AuthIR,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { GO_LIBRARIES } from "../libraries.js";
 import { goName } from "../naming.js";
 import type { GoIR, GoOperation } from "../transform/model.js";

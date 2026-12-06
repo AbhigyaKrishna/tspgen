@@ -4,18 +4,13 @@ import { describe, expect, it } from "vitest";
 import { emitter, HEADER } from "./tester.js";
 
 const VersionedTester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: [
-    "@typespec/http",
-    "@typespec/versioning",
-    "@abhigyakrishna/tspgen-core",
-    "@abhigyakrishna/tspgen-typescript",
-  ],
+  libraries: ["@typespec/http", "@typespec/versioning", "@tspgen/core", "@tspgen/typescript"],
 })
   .importLibraries()
   .using("Http", "Versioning");
 
 function versioned(options: Record<string, unknown> = {}) {
-  return VersionedTester.emit("@abhigyakrishna/tspgen-typescript", options);
+  return VersionedTester.emit("@tspgen/typescript", options);
 }
 
 const spec = `
@@ -114,7 +109,7 @@ export const API_VERSION = "v1";
         @TS.name("API_VERSION") model Version { a: string }
       `);
       expectDiagnostics(diagnostics, {
-        code: "@abhigyakrishna/tspgen-typescript/api-version-name-clash",
+        code: "@tspgen/typescript/api-version-name-clash",
         message:
           "Generated type 'API_VERSION' (S.Version) has the name of the version constant 'API_VERSION'; rename it with @TS.name. The constant is not generated.",
       });

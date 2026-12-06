@@ -1,5 +1,5 @@
 import { NoTarget, type Program } from "@typespec/compiler";
-import { reportDiagnostic } from "@abhigyakrishna/tspgen-core";
+import { reportDiagnostic } from "@tspgen/core";
 import {
   kotlinString as str,
   serializerExpr,
@@ -8,7 +8,7 @@ import {
   type KtBody,
   type KtPart,
   type KtTypeUse,
-} from "@abhigyakrishna/tspgen-kotlin";
+} from "@tspgen/kotlin";
 import type { ServerOperation } from "./context.js";
 import { convert, converter, type HandlerField } from "./helpers.js";
 

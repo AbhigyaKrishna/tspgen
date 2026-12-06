@@ -1,4 +1,4 @@
-import type { ApiIR, ConstraintsIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, ConstraintsIR, TypeRef } from "@tspgen/core";
 import { stringEncoded, typeIndex } from "./transform/type-map.js";
 
 /** Compact recursive nullability description consumed by the generated runtime. */

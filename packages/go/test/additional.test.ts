@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -14,7 +14,7 @@ const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtur
 
 describe("Go additional properties", () => {
   it("declares an AdditionalProperties map and object codecs", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(fixture("additional.tsp"));
+    const { outputs } = await Tester.emit("@tspgen/go", { module }).compile(fixture("additional.tsp"));
     const models = outputs["models/models.go"];
     expect(models).toContain('AdditionalProperties map[string]int32 `json:"-" tsp:"additional,m_"`');
     expect(models).toContain('AdditionalProperties map[string]*Inner `json:"-" tsp:"additional,m_"`');
@@ -28,17 +28,17 @@ describe("Go additional properties", () => {
   }, 180000);
 
   it("diagnoses fields named AdditionalProperties", async () => {
-    const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compileAndDiagnose(`
+    const [, diagnostics] = await Tester.emit("@tspgen/go", { module }).compileAndDiagnose(`
       @service namespace S;
       model Box { additionalProperties: string; ...Record<string>; }
       @get op read(): Box;
     `);
-    const found = diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-go/duplicate-name");
+    const found = diagnostics.filter((d) => d.code === "@tspgen/go/duplicate-name");
     expect(found.some((d) => d.message.includes("AdditionalProperties"))).toBe(true);
   });
 
   it("inherits std Record bases without declaring them", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(`
+    const { outputs } = await Tester.emit("@tspgen/go", { module }).compile(`
       @service namespace S;
       model Settings extends Record<string> { name: string; }
       model Bag<T> extends Record<T> {}
@@ -53,7 +53,7 @@ describe("Go additional properties", () => {
   }, 180000);
 
   it("applies JSON policies to additional properties", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(fixture("additional.tsp"));
+    const { outputs } = await Tester.emit("@tspgen/go", { module }).compile(fixture("additional.tsp"));
     runGo(outputs, { "models/additional_test.go": fixture("additional_test.go") });
   }, 180000);
 });

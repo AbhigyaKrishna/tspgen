@@ -7,11 +7,11 @@
     "test": "pnpm generate && uv run --no-project --python 3.13 --with-requirements requirements.txt python -m pytest -q -p no:cacheprovider tests"
   },
   "dependencies": {
-    "@abhigyakrishna/tspgen-core": "workspace:*",
-    "@abhigyakrishna/tspgen-python": "workspace:*",
-    "@abhigyakrishna/tspgen-python-django-server": "workspace:*",
-    "@abhigyakrishna/tspgen-python-fastapi-server": "workspace:*",
-    "@abhigyakrishna/tspgen-python-httpx-client": "workspace:*",
+    "@tspgen/core": "workspace:*",
+    "@tspgen/python": "workspace:*",
+    "@tspgen/python-django-server": "workspace:*",
+    "@tspgen/python-fastapi-server": "workspace:*",
+    "@tspgen/python-httpx-client": "workspace:*",
     "@typespec/compiler": "1.18.0",
     "@typespec/events": "0.88.0",
     "@typespec/http": "1.18.0",

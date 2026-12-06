@@ -31,7 +31,7 @@ afterAll(() => {
 });
 
 async function start(name: string, emitter: Record<string, unknown>, target: Record<string, unknown> = {}) {
-  const { outputs } = await StreamTester.emit("@abhigyakrishna/tspgen-typescript", {
+  const { outputs } = await StreamTester.emit("@tspgen/typescript", {
     targets: [{ [TARGET]: target }],
     ...emitter,
   }).compile(spec);
@@ -152,6 +152,6 @@ describe("Express server validating with Effect schemas", () => {
       { "schema-library": "effect" },
       { features: { zod: true } },
     ).compileAndDiagnose(spec);
-    expect(diagnostics.map((d) => d.code)).toEqual(["@abhigyakrishna/tspgen-core/unsupported-feature"]);
+    expect(diagnostics.map((d) => d.code)).toEqual(["@tspgen/core/unsupported-feature"]);
   });
 });

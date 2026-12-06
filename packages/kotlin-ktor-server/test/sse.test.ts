@@ -164,7 +164,7 @@ fun Route.feedRoutes(service: FeedService) {
       spec.replace('sse: "plugin"', 'sse: "socket"'),
     );
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/invalid-meta",
+      code: "@tspgen/core/invalid-meta",
       message: `Metadata key 'sse' on 'S.Feed.viaPlugin' must be "text-writer" or "plugin"; it is ignored.`,
     });
     expect(outputs[`${DIR}/FeedRoutes.kt`]).toContain("call.respondEventStream(service.viaPlugin(id))");

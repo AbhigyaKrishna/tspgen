@@ -21,7 +21,7 @@ import {
   type ResponseIR,
   type StreamIR,
   type TypeRef,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { reportDiagnostic } from "../lib.js";
 import {
   getterName,

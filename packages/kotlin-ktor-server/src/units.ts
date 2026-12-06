@@ -1,4 +1,4 @@
-import { camel, typeName, type KtGroup, type KtOperation, type KtService } from "@abhigyakrishna/tspgen-kotlin";
+import { camel, typeName, type KtGroup, type KtOperation, type KtService } from "@tspgen/kotlin";
 import type { ServerOperation } from "./context.js";
 import type { KtorServerOptions } from "./options.js";
 

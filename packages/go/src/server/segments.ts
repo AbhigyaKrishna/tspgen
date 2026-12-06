@@ -1,4 +1,4 @@
-import type { PathPiece } from "@abhigyakrishna/tspgen-core";
+import type { PathPiece } from "@tspgen/core";
 import type { GoOperation } from "../transform/model.js";
 
 /** Where a path parameter sits in a matched segment, and how its value was expanded. */

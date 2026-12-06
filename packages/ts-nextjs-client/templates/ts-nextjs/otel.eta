@@ -6,7 +6,7 @@
  */
 async function tracedFetch(send: typeof fetch, url: string | URL, init: RequestInit, headers: globalThis.Headers, route: string | undefined): Promise<Response> {
   const method = init.method ?? "GET";
-  const span = trace.getTracer("@abhigyakrishna/tspgen-ts-nextjs-client").startSpan(route === undefined ? method : `${method} ${route}`, {
+  const span = trace.getTracer("@tspgen/ts-nextjs-client").startSpan(route === undefined ? method : `${method} ${route}`, {
     kind: SpanKind.CLIENT,
     attributes: route === undefined ? { "http.request.method": method } : { "http.request.method": method, "url.template": route },
   });

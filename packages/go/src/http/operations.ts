@@ -1,5 +1,5 @@
-import type { EventIR, PartIR, ResponseIR, TargetContext, TypeRef } from "@abhigyakrishna/tspgen-core";
-import { isDefaultStatus, isFixedStatus } from "@abhigyakrishna/tspgen-core";
+import type { EventIR, PartIR, ResponseIR, TargetContext, TypeRef } from "@tspgen/core";
+import { isDefaultStatus, isFixedStatus } from "@tspgen/core";
 import { goDocs } from "../docs.js";
 import { goName } from "../naming.js";
 import type { GoHTTPOptions } from "../options.js";

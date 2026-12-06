@@ -1,4 +1,4 @@
-import type { ResolvedFeatures } from "@abhigyakrishna/tspgen-core";
+import type { ResolvedFeatures } from "@tspgen/core";
 import { goVersionSchema, MINIMUM_GO_VERSION } from "./version.js";
 
 export { atLeastGo, goVersionSchema, MINIMUM_GO_VERSION } from "./version.js";

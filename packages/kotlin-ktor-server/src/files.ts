@@ -1,9 +1,4 @@
-import {
-  constantCase,
-  declaresApiVersionParam,
-  type ApiVersionOption,
-  type FileSpec,
-} from "@abhigyakrishna/tspgen-core";
+import { constantCase, declaresApiVersionParam, type ApiVersionOption, type FileSpec } from "@tspgen/core";
 import {
   camel,
   codecImports,
@@ -12,7 +7,7 @@ import {
   serializerImports,
   type KotlinIR,
   type KtService,
-} from "@abhigyakrishna/tspgen-kotlin";
+} from "@tspgen/kotlin";
 import type { ServerOpExtras } from "./auth.js";
 import type { ServerOperation } from "./context.js";
 import { bodySerializerImports, ktorServerHelpers, needsDslRoute, resourceSerializedClasses } from "./helpers.js";

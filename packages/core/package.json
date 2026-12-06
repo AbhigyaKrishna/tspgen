@@ -1,6 +1,20 @@
 {
-  "name": "@abhigyakrishna/tspgen-core",
-  "version": "0.6.1",
+  "name": "@tspgen/core",
+  "version": "0.7.0",
+  "description": "Core IR extraction, layered Eta template engine, plugin pipeline, and manifest utilities for tspgen TypeSpec emitters.",
+  "keywords": [
+    "typespec",
+    "typespec-emitter",
+    "tspgen",
+    "codegen",
+    "api",
+    "ir",
+    "eta"
+  ],
+  "homepage": "https://github.com/AbhigyaKrishna/tspgen#readme",
+  "bugs": {
+    "url": "https://github.com/AbhigyaKrishna/tspgen/issues"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -8,7 +22,7 @@
     "directory": "packages/core"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public"
   },
   "type": "module",
   "main": "dist/index.js",

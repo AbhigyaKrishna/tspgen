@@ -1,5 +1,5 @@
 import "../../spec/pet-feed.tsp";
-import "@abhigyakrishna/tspgen-typescript";
+import "@tspgen/typescript";
 
 using TspGen;
 

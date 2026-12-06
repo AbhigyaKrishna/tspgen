@@ -6,7 +6,7 @@ import {
   statusRank,
   type PathPiece,
   type StatusCodes,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import {
   camel,
   codecImports,
@@ -25,7 +25,7 @@ import {
   type KtPart,
   type KtResultVariant,
   type KtTypeUse,
-} from "@abhigyakrishna/tspgen-kotlin";
+} from "@tspgen/kotlin";
 import { mergePatchLines, mergePatchOf, type FilledParam, type HelpedOperation } from "./request-helpers.js";
 import {
   emitLines,

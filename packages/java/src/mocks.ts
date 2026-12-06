@@ -1,5 +1,5 @@
 import { NoTarget, type Program } from "@typespec/compiler";
-import type { FileSpec, OperationIR } from "@abhigyakrishna/tspgen-core";
+import type { FileSpec, OperationIR } from "@tspgen/core";
 import { reportDiagnostic } from "./lib.js";
 import { javaString } from "./naming.js";
 import { NoSample, Samples } from "./samples.js";

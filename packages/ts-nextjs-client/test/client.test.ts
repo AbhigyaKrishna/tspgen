@@ -13,7 +13,7 @@ describe("next.js fetch client", () => {
   ])("rejects the moved option %s", async (key, to) => {
     const diagnostics = await nextjs({ [key]: true }).diagnose(petSpec);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/option-moved",
+      code: "@tspgen/core/option-moved",
       message: `\`${key}\` moved to \`${to}\` in 0.2.0.`,
     });
   });
@@ -171,9 +171,9 @@ export function createPetStoreClient(config: ClientConfig): PetStoreApiClient {
       { features: { zod: true } },
     ).compileAndDiagnose(petSpec);
     expectDiagnostics(
-      diagnostics.filter((d) => d.code.startsWith("@abhigyakrishna/")),
+      diagnostics.filter((d) => d.code.startsWith("@tspgen/")),
       {
-        code: "@abhigyakrishna/tspgen-core/unsupported-feature",
+        code: "@tspgen/core/unsupported-feature",
         severity: "warning",
         message: '`features.validate` has no effect with client-style "grouped".',
       },

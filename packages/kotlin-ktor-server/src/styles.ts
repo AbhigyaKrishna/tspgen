@@ -1,4 +1,4 @@
-import type { ExtensionRegistry } from "@abhigyakrishna/tspgen-core";
+import type { ExtensionRegistry } from "@tspgen/core";
 import { ktorServerHelpers, needsDslRoute, rawBytesType, receivesJson, receivesXml } from "./helpers.js";
 import type { KtorServerOptions } from "./options.js";
 import type { ServerUnit } from "./units.js";

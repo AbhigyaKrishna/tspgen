@@ -1,5 +1,5 @@
-import type { ModelIR, PropertyIR, TypeIR, TypeRef } from "@abhigyakrishna/tspgen-core";
-import { ExactNumericDefault } from "@abhigyakrishna/tspgen-core";
+import type { ModelIR, PropertyIR, TypeIR, TypeRef } from "@tspgen/core";
+import { ExactNumericDefault } from "@tspgen/core";
 import { qualifyText } from "../imports.js";
 import { kotlinString } from "../kotlin-string.js";
 import { identifier, upperSnake } from "../naming.js";

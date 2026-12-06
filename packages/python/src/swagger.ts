@@ -4,7 +4,7 @@ import {
   validateSwaggerRoutes,
   type FileSpec,
   type SwaggerRouteOptions,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import type { ServerRoute } from "./server.js";
 
 export type SwaggerOptions = SwaggerRouteOptions;

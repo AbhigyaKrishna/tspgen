@@ -32,7 +32,7 @@
   <!-- Middle core layer -->
   <g transform="translate(70, 94)">
     <rect x="0" y="0" width="740" height="54" rx="10" fill="url(#p-core-dark)" stroke="url(#p-stroke-dark)" stroke-width="1.5"/>
-    <text x="370" y="23" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700" fill="#f8fafc">@abhigyakrishna/tspgen-core</text>
+    <text x="370" y="23" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700" fill="#f8fafc">@tspgen/core</text>
     <text x="370" y="42" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#cbd5e1">Language-Neutral ApiIR  ·  Layered Eta Templates  ·  TS Plugins  ·  .generated-manifest.json</text>
   </g>
 

@@ -1,4 +1,4 @@
-import type { ApiIR, ConstraintsIR, EnumIR, ModelIR, TypeRef, UnionIR } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, ConstraintsIR, EnumIR, ModelIR, TypeRef, UnionIR } from "@tspgen/core";
 
 export class NoSample extends Error {}
 

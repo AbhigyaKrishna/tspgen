@@ -1,4 +1,4 @@
-import type { DocInfo } from "@abhigyakrishna/tspgen-core";
+import type { DocInfo } from "@tspgen/core";
 
 /**
  * A Go doc comment's text: the TypeSpec docs, then a "Deprecated: …" paragraph (the Go convention gopls and

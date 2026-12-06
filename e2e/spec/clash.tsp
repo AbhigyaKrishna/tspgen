@@ -1,7 +1,7 @@
 import "@typespec/http";
 import "@typespec/events";
 import "@typespec/sse";
-import "@abhigyakrishna/tspgen-kotlin";
+import "@tspgen/kotlin";
 
 using Http;
 using TspGen;

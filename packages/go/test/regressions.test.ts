@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -23,16 +23,14 @@ describe("Go correctness regressions", () => {
   ])(
     "diagnoses conflicting net/http routes: %s",
     async (_name, first, second, firstParam, secondParam, firstVerb, secondVerb) => {
-      const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
         module,
         targets: [{ [server]: { module: "example.com/regressions/server" } }],
       }).compileAndDiagnose(`@service namespace S;
       @${firstVerb} @route("${first}") op one(@path ${firstParam}: string): void;
       @${secondVerb} @route("${second}") op two(@path ${secondParam}: string): void;
     `);
-      expect(
-        diagnostics.some((diagnostic) => diagnostic.code === "@abhigyakrishna/tspgen-go/unsupported-operation"),
-      ).toBe(true);
+      expect(diagnostics.some((diagnostic) => diagnostic.code === "@tspgen/go/unsupported-operation")).toBe(true);
       // The first operation is generated; the conflicting one is skipped with a warning.
       expect(diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
       expect(outputs["server/server.go"]).toContain("service.SOne(");
@@ -41,7 +39,7 @@ describe("Go correctness regressions", () => {
   );
 
   it("retains exact root routes, more-specific routes, and separate methods", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       targets: [{ [server]: { module: "example.com/regressions/server" } }],
     }).compile(fixture("routes-regressions.tsp"));
@@ -49,7 +47,7 @@ describe("Go correctness regressions", () => {
   });
 
   it.each([false, true])("compiles enum aliases with enum-unknown=%s", async (unknown) => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       features: { "enum-unknown": unknown },
     }).compile(`@service namespace S;
@@ -62,14 +60,12 @@ describe("Go correctness regressions", () => {
   });
 
   it("preserves generic nullability and integer semantics when decoding and validating", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(
-      fixture("models-regressions.tsp"),
-    );
+    const { outputs } = await Tester.emit("@tspgen/go", { module }).compile(fixture("models-regressions.tsp"));
     runGo(outputs, { "models/models_test.go": fixture("models-regressions_test.go") });
   });
 
   it("dispatches fixed error statuses before ranges and defaults", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       targets: [{ [client]: { module: "example.com/regressions/client", errors: "typed" } }],
     }).compile(fixture("errors-regressions.tsp"));
@@ -79,7 +75,7 @@ describe("Go correctness regressions", () => {
   it.each([server, gin])(
     "validates generic bodies across client and server boundaries for %s",
     async (target) => {
-      const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      const { outputs } = await Tester.emit("@tspgen/go", {
         module,
         targets: [
           { [client]: { module: "example.com/regressions/client", features: { validate: true } } },

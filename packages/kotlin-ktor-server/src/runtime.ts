@@ -1,9 +1,9 @@
 import { NoTarget, type Program } from "@typespec/compiler";
-import { reportDiagnostic, reportUnsupportedFeature, type ResolvedFeatures } from "@abhigyakrishna/tspgen-core";
-import { kotlinString, type KotlinIR } from "@abhigyakrishna/tspgen-kotlin";
+import { reportDiagnostic, reportUnsupportedFeature, type ResolvedFeatures } from "@tspgen/core";
+import { kotlinString, type KotlinIR } from "@tspgen/kotlin";
 import type { KtorServerOptions } from "./options.js";
 
-const TARGET_NAME = "@abhigyakrishna/tspgen-kotlin-ktor-server";
+const TARGET_NAME = "@tspgen/kotlin-ktor-server";
 
 /** Response headers Ktor refuses to set by hand (UnsafeHeaderException); the event-stream writers own them. */
 const WRITER_HEADERS = new Set(["content-type", "content-length", "transfer-encoding", "upgrade"]);

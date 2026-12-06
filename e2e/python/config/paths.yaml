@@ -1,10 +1,10 @@
 emit:
-  - "@abhigyakrishna/tspgen-python"
+  - "@tspgen/python"
 options:
-  "@abhigyakrishna/tspgen-python":
+  "@tspgen/python":
     emitter-output-dir: "{project-root}/../generated/paths"
     package: paths.models
     targets:
-      - "@abhigyakrishna/tspgen-python-httpx-client": { package: paths.client }
-      - "@abhigyakrishna/tspgen-python-fastapi-server": { package: paths.fastapi_server }
-      - "@abhigyakrishna/tspgen-python-django-server": { package: paths.django_server }
+      - "@tspgen/python-httpx-client": { package: paths.client }
+      - "@tspgen/python-fastapi-server": { package: paths.fastapi_server }
+      - "@tspgen/python-django-server": { package: paths.django_server }

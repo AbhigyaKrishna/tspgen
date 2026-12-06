@@ -1,4 +1,4 @@
-import type { FileSpec, TargetContext } from "@abhigyakrishna/tspgen-core";
+import type { FileSpec, TargetContext } from "@tspgen/core";
 import { libraryRequirements, type GoModuleRequirement } from "../libraries.js";
 import type { GoHTTPOptions } from "../options.js";
 import { localModuleVersion, type GoIR } from "../transform.js";

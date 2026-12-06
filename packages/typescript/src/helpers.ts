@@ -1,4 +1,4 @@
-import { lineComments } from "@abhigyakrishna/tspgen-core";
+import { lineComments } from "@tspgen/core";
 import type { TsDecl, TsEnum, TsInterface, TsProperty, TsResultVariant } from "./transform/model.js";
 
 /** Helpers exposed to templates as `it.h`. */

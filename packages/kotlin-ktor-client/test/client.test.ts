@@ -180,7 +180,7 @@ fun HttpClientConfig<*>.petStoreDefaults(format: Json = PetStoreJson) {
   });
 
   it("marks generated declarations internal with the emitter's visibility: internal", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-kotlin", {
+    const { outputs } = await Tester.emit("@tspgen/kotlin", {
       package: "com.acme",
       visibility: "internal",
       targets: [{ [TARGET]: {} }],

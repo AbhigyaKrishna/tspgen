@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { ApiVersionOption, FileSpec, Target } from "@abhigyakrishna/tspgen-core";
+import type { ApiVersionOption, FileSpec, Target } from "@tspgen/core";
 import {
   apiVersionOf,
   groupsOf,
@@ -12,7 +12,7 @@ import {
   targetPackage,
   validateSwaggerOptions,
   type JavaIR,
-} from "@abhigyakrishna/tspgen-java";
+} from "@tspgen/java";
 
 const WS_SESSION = "org.springframework.web.socket.WebSocketSession";
 

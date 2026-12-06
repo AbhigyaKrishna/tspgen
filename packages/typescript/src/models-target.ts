@@ -1,9 +1,4 @@
-import {
-  reportUnsupportedFeature,
-  type ApiVersionConstant,
-  type FileSpec,
-  type Target,
-} from "@abhigyakrishna/tspgen-core";
+import { reportUnsupportedFeature, type ApiVersionConstant, type FileSpec, type Target } from "@tspgen/core";
 import { tsHelpers } from "./helpers.js";
 import { relativeSpecifier, renderImports, type TsImport } from "./imports.js";
 import { packageFiles } from "./package-files.js";

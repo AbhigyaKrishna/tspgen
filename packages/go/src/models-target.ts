@@ -1,4 +1,4 @@
-import { apiVersionConstants, type FileSpec, type Target } from "@abhigyakrishna/tspgen-core";
+import { apiVersionConstants, type FileSpec, type Target } from "@tspgen/core";
 import { readmeFile } from "./http/files.js";
 import { libraryRequirements } from "./libraries.js";
 import { modelDeclaration, modelImports } from "./models/declarations.js";

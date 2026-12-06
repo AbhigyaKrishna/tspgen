@@ -1,4 +1,4 @@
-import type { ConstraintsIR, NumericBound } from "@abhigyakrishna/tspgen-core";
+import type { ConstraintsIR, NumericBound } from "@tspgen/core";
 import { qualifyText } from "../imports.js";
 import { kotlinString } from "../kotlin-string.js";
 import type { KtTypeUse } from "./model.js";

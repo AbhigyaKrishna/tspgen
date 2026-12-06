@@ -6,7 +6,7 @@ import {
   type ApiIR,
   type ApiVersionConstant,
   type ResolvedFeatures,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { reportDiagnostic } from "../lib.js";
 import { DeclarationBuilder } from "./declarations.js";
 import type { EnumStyle, TsDecl, TsIR } from "./model.js";

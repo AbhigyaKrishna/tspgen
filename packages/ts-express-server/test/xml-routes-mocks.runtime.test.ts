@@ -157,9 +157,7 @@ describe("operations sharing a verb and path", () => {
       @sharedRoute @get @route("/a") op one(@query x?: string): { one: string };
       @sharedRoute @get @route("/a") op two(@query y?: string): { two: string };
     `);
-    expect(diagnostics.map((d) => d.code)).toContain(
-      "@abhigyakrishna/tspgen-ts-express-server/express-server-unsupported",
-    );
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/ts-express-server/express-server-unsupported");
     expect(outputs["server/shop.ts"].match(/router\.get\(/g)).toHaveLength(1);
   });
 });

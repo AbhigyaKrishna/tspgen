@@ -1,10 +1,5 @@
 import { resolve } from "node:path";
-import {
-  apiVersionOptionSchema,
-  defineFeatures,
-  type ApiVersionOption,
-  type Target,
-} from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, defineFeatures, type ApiVersionOption, type Target } from "@tspgen/core";
 import {
   apiVersionOf,
   groupsOf,
@@ -22,7 +17,7 @@ import {
   type PyIR,
   type SwaggerOptions,
   type ServerRoute,
-} from "@abhigyakrishna/tspgen-python";
+} from "@tspgen/python";
 import { fastapiHelpers } from "./helpers.js";
 
 export interface FastApiServerOptions extends SwaggerOptions {
@@ -66,7 +61,7 @@ export const fastapiServerFeatures = defineFeatures({
 });
 
 export const fastapiServerTarget: Target<PyIR> = {
-  name: "@abhigyakrishna/tspgen-python-fastapi-server",
+  name: "@tspgen/python-fastapi-server",
   kind: "server",
   language: "python",
   templates: resolve(import.meta.dirname, "../templates"),

@@ -1,7 +1,7 @@
 emit:
-  - "@abhigyakrishna/tspgen-kotlin"
+  - "@tspgen/kotlin"
 options:
-  "@abhigyakrishna/tspgen-kotlin":
+  "@tspgen/kotlin":
     emitter-output-dir: "{project-root}/../generated/numeric-mapping"
     package: "com.example.numericmapping"
     decimal: string

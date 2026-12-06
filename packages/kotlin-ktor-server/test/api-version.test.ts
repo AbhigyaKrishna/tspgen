@@ -4,13 +4,13 @@ import { describe, expect, it } from "vitest";
 import { TARGET } from "./tester.js";
 
 const VersionedTester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@typespec/versioning", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-kotlin"],
+  libraries: ["@typespec/http", "@typespec/versioning", "@tspgen/core", "@tspgen/kotlin"],
 })
   .importLibraries()
   .using("Http", "Versioning");
 
 function versioned(targetOptions: Record<string, unknown> = {}, emitterOptions: Record<string, unknown> = {}) {
-  return VersionedTester.emit("@abhigyakrishna/tspgen-kotlin", {
+  return VersionedTester.emit("@tspgen/kotlin", {
     package: "com.acme",
     targets: [{ [TARGET]: targetOptions }],
     ...emitterOptions,

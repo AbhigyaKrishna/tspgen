@@ -1,4 +1,4 @@
-import { constantCase, pascal } from "@abhigyakrishna/tspgen-core";
+import { constantCase, pascal } from "@tspgen/core";
 import type { GoNaming } from "./options.js";
 
 const GO_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;

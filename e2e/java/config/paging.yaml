@@ -1,11 +1,11 @@
 emit:
-  - "@abhigyakrishna/tspgen-java"
+  - "@tspgen/java"
 options:
-  "@abhigyakrishna/tspgen-java":
+  "@tspgen/java":
     emitter-output-dir: "{project-root}/../generated/paging"
     package: paging.models
     targets:
-      - "@abhigyakrishna/tspgen-java-httpclient": { package: paging.client, features: { "page-links": true } }
-      - "@abhigyakrishna/tspgen-java-okhttp-client": { package: paging.okhttp, features: { "page-links": true } }
-      - "@abhigyakrishna/tspgen-java-spring-server": { package: paging.spring }
-      - "@abhigyakrishna/tspgen-java-jaxrs-server": { package: paging.jaxrs }
+      - "@tspgen/java-httpclient": { package: paging.client, features: { "page-links": true } }
+      - "@tspgen/java-okhttp-client": { package: paging.okhttp, features: { "page-links": true } }
+      - "@tspgen/java-spring-server": { package: paging.spring }
+      - "@tspgen/java-jaxrs-server": { package: paging.jaxrs }

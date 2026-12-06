@@ -6,7 +6,7 @@ import {
   type ResponseIR,
   type TargetContext,
   type TypeRef,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { reportDiagnostic } from "../lib.js";
 import type { GoIR, GoOperation } from "../transform/model.js";
 import { goType, typeUse } from "../transform/type-map.js";

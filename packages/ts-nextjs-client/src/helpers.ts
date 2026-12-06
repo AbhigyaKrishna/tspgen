@@ -1,4 +1,4 @@
-import { isDefaultStatus, isFixedStatus, statusRank, type StatusCodes } from "@abhigyakrishna/tspgen-core";
+import { isDefaultStatus, isFixedStatus, statusRank, type StatusCodes } from "@tspgen/core";
 import {
   propertyKey,
   type TsGroup,
@@ -10,7 +10,7 @@ import {
   type TsResultVariant,
   type TsStream,
   type TsTypeUse,
-} from "@abhigyakrishna/tspgen-typescript";
+} from "@tspgen/typescript";
 import { memberType } from "./auth.js";
 import { names } from "./names.js";
 import { conditionsFor, isSse, patchOf, type ClientParam } from "./prepare.js";

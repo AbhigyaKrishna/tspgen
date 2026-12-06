@@ -230,7 +230,7 @@ describe("multipart and file bodies", () => {
     `);
     const ir = buildApiIR(program);
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/unsupported-multipart-tuple",
+      code: "@tspgen/core/unsupported-multipart-tuple",
       message: /Operation 'S\.T\.tuple' uses a tuple-form @multipartBody/,
     });
     expect(ir.services[0].groups[0].operations.map((o) => o.name)).toEqual(["ok"]);
@@ -303,7 +303,7 @@ describe("upload diagnostics", () => {
     `);
     const ir = buildApiIR(program);
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/unsupported-multipart-base",
+      code: "@tspgen/core/unsupported-multipart-base",
       message: /'S\.Up' .*extends 'S\.Base'.*\.\.\.Base/,
     });
     expect(ir.services[0].groups[0].operations.map((o) => o.name)).toEqual(["sp"]);
@@ -324,8 +324,8 @@ describe("upload diagnostics", () => {
     `);
     buildApiIR(program);
     expectDiagnostics(program.diagnostics, [
-      { code: "@abhigyakrishna/tspgen-core/file-in-json", severity: "warning", message: /Model 'S\.Doc'/ },
-      { code: "@abhigyakrishna/tspgen-core/file-in-json", severity: "warning", message: /Operation 'S\.T\.b'/ },
+      { code: "@tspgen/core/file-in-json", severity: "warning", message: /Model 'S\.Doc'/ },
+      { code: "@tspgen/core/file-in-json", severity: "warning", message: /Operation 'S\.T\.b'/ },
     ]);
   });
 
@@ -345,7 +345,7 @@ describe("upload diagnostics", () => {
     `);
     buildApiIR(program);
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/multipart-model-in-json",
+      code: "@tspgen/core/multipart-model-in-json",
       severity: "warning",
       message: /'S\.Up'.*'S\.T\.c'/,
     });

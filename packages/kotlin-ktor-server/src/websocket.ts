@@ -1,4 +1,4 @@
-import { isWebSocketOperation } from "@abhigyakrishna/tspgen-kotlin";
+import { isWebSocketOperation } from "@tspgen/kotlin";
 import type { ServerOperation } from "./context.js";
 
 /** The native Ktor session owns frame handling and stays inside the generated service call. */

@@ -1,4 +1,4 @@
-import type { ApiIR, ConstraintsIR, ModelIR, PropertyIR, TypeIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, ConstraintsIR, ModelIR, PropertyIR, TypeIR, TypeRef } from "@tspgen/core";
 
 type Env = ReadonlyMap<string, TypeRef>;
 

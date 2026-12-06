@@ -1,12 +1,12 @@
 emit:
-  - "@abhigyakrishna/tspgen-python"
+  - "@tspgen/python"
 options:
-  "@abhigyakrishna/tspgen-python":
+  "@tspgen/python":
     emitter-output-dir: "{project-root}/../generated/lifecycle"
     package: lifecycle.models
     features:
       lifecycle-models: true
     targets:
-      - "@abhigyakrishna/tspgen-python-httpx-client": { package: lifecycle.client }
-      - "@abhigyakrishna/tspgen-python-fastapi-server": { package: lifecycle.fastapi_server }
-      - "@abhigyakrishna/tspgen-python-django-server": { package: lifecycle.django_server }
+      - "@tspgen/python-httpx-client": { package: lifecycle.client }
+      - "@tspgen/python-fastapi-server": { package: lifecycle.fastapi_server }
+      - "@tspgen/python-django-server": { package: lifecycle.django_server }

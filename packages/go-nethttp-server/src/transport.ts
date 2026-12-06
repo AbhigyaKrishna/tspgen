@@ -1,4 +1,4 @@
-import { MINIMUM_GO_VERSION, type GoServerRoute, type GoServerTransport } from "@abhigyakrishna/tspgen-go";
+import { MINIMUM_GO_VERSION, type GoServerRoute, type GoServerTransport } from "@tspgen/go";
 
 function literalSegment(segment: string): string {
   const bytes = Buffer.from(segment).toString("latin1");

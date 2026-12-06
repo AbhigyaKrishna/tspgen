@@ -1,4 +1,4 @@
-import type { ConstraintsIR, ModelIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { ConstraintsIR, ModelIR, TypeRef } from "@tspgen/core";
 import type { GoIR } from "../transform/model.js";
 import { delimitedType, stringEncoded, typeIndex, typeUse, isEnumUnion } from "../transform/type-map.js";
 import { patternSample } from "./patterns.js";

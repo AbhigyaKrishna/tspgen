@@ -1,11 +1,11 @@
 emit:
-  - "@abhigyakrishna/tspgen-java"
+  - "@tspgen/java"
 options:
-  "@abhigyakrishna/tspgen-java":
+  "@tspgen/java":
     emitter-output-dir: "{project-root}/../generated/errors"
     package: errors.models
     targets:
-      - "@abhigyakrishna/tspgen-java-httpclient": { package: errors.client }
-      - "@abhigyakrishna/tspgen-java-okhttp-client": { package: errors.okhttp }
-      - "@abhigyakrishna/tspgen-java-spring-server": { package: errors.spring }
-      - "@abhigyakrishna/tspgen-java-jaxrs-server": { package: errors.jaxrs }
+      - "@tspgen/java-httpclient": { package: errors.client }
+      - "@tspgen/java-okhttp-client": { package: errors.okhttp }
+      - "@tspgen/java-spring-server": { package: errors.spring }
+      - "@tspgen/java-jaxrs-server": { package: errors.jaxrs }

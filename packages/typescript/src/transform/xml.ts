@@ -8,7 +8,7 @@ import {
   type TypeRef,
   type UnionIR,
   type XmlIR,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { reportDiagnostic } from "../lib.js";
 import type { DeclarationBuilder } from "./declarations.js";
 import type { TsXml, TsXmlField, TsXmlName, TsXmlType, TsXmlValue } from "./model.js";

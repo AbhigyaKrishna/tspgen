@@ -15,7 +15,7 @@ describe("django media type dispatch and mocks", () => {
   it("registers one route per method and path, and reports operations nothing tells apart", async () => {
     const [{ outputs }, diagnostics] = await app("django").compileAndDiagnose(SHARED);
     const messages = diagnostics
-      .filter((d) => d.code === "@abhigyakrishna/tspgen-python/unsupported-server-route")
+      .filter((d) => d.code === "@tspgen/python/unsupported-server-route")
       .map((d) => d.message);
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain("'S.Clash.two'");
@@ -54,7 +54,7 @@ describe("django media type dispatch and mocks", () => {
           { [TARGETS.django]: { package: "app.server", features: { mocks: true } } },
         ],
       }).compileAndDiagnose(MOCKS);
-      expect(diagnostics.map((d) => d.code)).toEqual(["@abhigyakrishna/tspgen-python/unsupported-mock"]);
+      expect(diagnostics.map((d) => d.code)).toEqual(["@tspgen/python/unsupported-mock"]);
       expect(outputs["app/server/mocks.py"]).toContain("class MockSService(SService):");
       expect(runPython({ ...outputs, "mocks_check.py": MOCKS_CHECK }, "mocks_check.py", ["django"])).toContain("PASS");
     },
@@ -67,7 +67,7 @@ describe("django path expressions and Swagger UI", () => {
     "routes label, matrix, exploded and mid-segment expressions",
     async () => {
       const [{ outputs }, diagnostics] = await app("django").compileAndDiagnose(PATHS);
-      expect(diagnostics.map((d) => d.code)).not.toContain("@abhigyakrishna/tspgen-python/unsupported-server-route");
+      expect(diagnostics.map((d) => d.code)).not.toContain("@tspgen/python/unsupported-server-route");
       expect(runPython({ ...outputs, "paths_check.py": PATHS_CHECK }, "paths_check.py", ["django"])).toContain("PASS");
     },
     180000,

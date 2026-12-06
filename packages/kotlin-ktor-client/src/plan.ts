@@ -1,6 +1,6 @@
 import { NoTarget } from "@typespec/compiler";
 import type { Program } from "@typespec/compiler";
-import { metaStrings, reportDiagnostic, type FileSpec } from "@abhigyakrishna/tspgen-core";
+import { metaStrings, reportDiagnostic, type FileSpec } from "@tspgen/core";
 import {
   camel,
   codecImports,
@@ -11,7 +11,7 @@ import {
   type KtGroup,
   type KtOperation,
   type KtService,
-} from "@abhigyakrishna/tspgen-kotlin";
+} from "@tspgen/kotlin";
 import { serviceAuth, type ServiceAuth } from "./auth.js";
 import {
   hasBracketQuery,

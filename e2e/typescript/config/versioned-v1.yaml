@@ -1,11 +1,11 @@
 emit:
-  - "@abhigyakrishna/tspgen-typescript"
+  - "@tspgen/typescript"
 options:
-  "@abhigyakrishna/tspgen-typescript":
+  "@tspgen/typescript":
     emitter-output-dir: "{project-root}/../client/generated/versioned/v1"
     version: "2024-01-01"
     features:
       zod: true
     targets:
-      - "@abhigyakrishna/tspgen-ts-nextjs-client":
+      - "@tspgen/ts-nextjs-client":
           api-version: { in: header, name: X-Api-Version }

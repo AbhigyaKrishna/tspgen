@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -15,7 +15,7 @@ const target = (name: string) => resolve(import.meta.dirname, `../../${name}/dis
 
 describe("Go parity with the Kotlin and TypeScript emitters", () => {
   it("decodes and writes nested @discriminator hierarchies and discriminated unions of them", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
       module: "example.com/nested/models",
     }).compileAndDiagnose(fixture("nested-discriminators.tsp"));
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
@@ -26,7 +26,7 @@ describe("Go parity with the Kotlin and TypeScript emitters", () => {
   }, 180000);
 
   it("keeps @encode wire forms with time.Time and time.Duration in models, headers and delimited queries", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
       module: "example.com/wire/models",
       "date-time": "time.Time",
       duration: "time.Duration",
@@ -54,7 +54,7 @@ describe("Go parity with the Kotlin and TypeScript emitters", () => {
   }, 180000);
 
   it("types encoded values as their wire form with the default string mappings", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module: "example.com/wire/models" }).compile(
+    const { outputs } = await Tester.emit("@tspgen/go", { module: "example.com/wire/models" }).compile(
       fixture("wire-encodings.tsp"),
     );
     const source = outputs["models/models.go"];
@@ -66,7 +66,7 @@ describe("Go parity with the Kotlin and TypeScript emitters", () => {
   }, 180000);
 
   it("writes docs and Deprecated paragraphs on declarations, members, fields and operations", async () => {
-    const [{ outputs }] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs }] = await Tester.emit("@tspgen/go", {
       module: "example.com/docs/models",
       targets: [
         { [target("go-nethttp-client")]: { module: "example.com/docs/client" } },

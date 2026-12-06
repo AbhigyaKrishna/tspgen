@@ -1,7 +1,7 @@
 import "@typespec/http";
 import "@typespec/events";
 import "@typespec/sse";
-import "@abhigyakrishna/tspgen-kotlin";
+import "@tspgen/kotlin";
 
 using Http;
 using TspGen;
@@ -22,7 +22,7 @@ namespace SecureStore {
    * A custom http scheme (an `X-Signature` header in these tests) no generator sends or checks itself: clients use
    * their customAuth hook, the Express server a custom verifier, the Ktor server an installed provider.
    */
-  #suppress "@abhigyakrishna/tspgen-core/unsupported-auth-scheme" "sent and checked through the generated hooks"
+  #suppress "@tspgen/core/unsupported-auth-scheme" "sent and checked through the generated hooks"
   model SignatureAuth {
     type: Http.AuthType.http;
     scheme: "Signature";

@@ -15,7 +15,7 @@ import {
   type KtOperation,
   type KtParam,
   type KtTypeUse,
-} from "@abhigyakrishna/tspgen-kotlin";
+} from "@tspgen/kotlin";
 import type { ServerOperation } from "./context.js";
 import type { KtorServerOptions } from "./options.js";
 import type { PathExpansion, RoutedOperation, TailcardParam } from "./paths.js";

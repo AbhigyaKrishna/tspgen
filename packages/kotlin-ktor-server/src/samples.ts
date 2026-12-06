@@ -1,5 +1,5 @@
-import type { ApiIR, ConstraintsIR, ModelIR, PropertyIR, TypeIR, TypeRef } from "@abhigyakrishna/tspgen-core";
-import { decoratorArg } from "@abhigyakrishna/tspgen-kotlin";
+import type { ApiIR, ConstraintsIR, ModelIR, PropertyIR, TypeIR, TypeRef } from "@tspgen/core";
+import { decoratorArg } from "@tspgen/kotlin";
 
 /** Why a type has no sample value. */
 export class NoSample extends Error {}

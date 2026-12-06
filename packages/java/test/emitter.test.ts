@@ -38,7 +38,7 @@ function findCachedJar(groupDir: string, jarPrefix: string): string | undefined 
   return walk(base);
 }
 
-describe("@abhigyakrishna/tspgen-java", () => {
+describe("@tspgen/java", () => {
   it("emits models, enums, open enums, unions, tuples, generics and Jackson runtime by default", async () => {
     const [{ outputs }, diagnostics] = await emitter({ package: "com.acme.pets.models" }).compileAndDiagnose(`
       @service(#{ title: "Pets" })
@@ -189,7 +189,7 @@ describe("@abhigyakrishna/tspgen-java", () => {
 
   it("reports invalid-package and unsupported-encoding diagnostics", async () => {
     const [, badPkgDiag] = await emitter({ package: "com.123.class" }).compileAndDiagnose(`model A { x: string; }`);
-    expect(badPkgDiag.some((d) => d.code === "@abhigyakrishna/tspgen-java/invalid-package")).toBe(true);
+    expect(badPkgDiag.some((d) => d.code === "@tspgen/java/invalid-package")).toBe(true);
 
     const [, badEncDiag] = await emitter({ package: "com.acme.enc" }).compileAndDiagnose(`
       model Enc { @encode("customMagic", string) v: utcDateTime; }

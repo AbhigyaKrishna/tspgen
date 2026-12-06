@@ -1,5 +1,5 @@
 import "../dist/tsp-index.js";
-import "@abhigyakrishna/tspgen-core";
+import "@tspgen/core";
 
 using TypeSpec.Reflection;
 

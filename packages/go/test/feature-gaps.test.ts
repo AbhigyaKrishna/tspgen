@@ -7,7 +7,7 @@ import { runGo } from "./helpers.js";
 
 // e2e/conformance has every TypeSpec library, @typespec/xml included.
 const Tester = createTester(resolvePath(import.meta.dirname, "../../../e2e/conformance"), {
-  libraries: ["@typespec/http", "@typespec/xml", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@typespec/xml", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -23,7 +23,7 @@ async function emit(
   serverOptions: object = {},
   models: object = {},
 ) {
-  const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+  const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
     module: "example.com/lib/models",
     "go-version": "1.25",
     ...models,
@@ -95,7 +95,7 @@ describe("Go XML bodies", () => {
       expect(
         diagnostics.map((d) => [d.code, d.severity]),
         reason,
-      ).toEqual([["@abhigyakrishna/tspgen-go/unsupported-operation", "warning"]]);
+      ).toEqual([["@tspgen/go/unsupported-operation", "warning"]]);
       expect(diagnostics[0].message).toContain(reason);
       expect(outputs["client/client.go"]).toContain("SOk(");
       expect(outputs["client/client.go"]).not.toContain("SRead(");
@@ -551,9 +551,7 @@ func TestMocks(t *testing.T) {
       {},
       { features: { mocks: true } },
     );
-    expect(diagnostics.map((d) => [d.code, d.severity])).toEqual([
-      ["@abhigyakrishna/tspgen-go/mock-sample", "warning"],
-    ]);
+    expect(diagnostics.map((d) => [d.code, d.severity])).toEqual([["@tspgen/go/mock-sample", "warning"]]);
     expect(outputs["server/mocks.go"]).toContain("http.StatusNotImplemented");
   });
 });
@@ -567,9 +565,7 @@ describe("Go unsupported operations and model shapes", () => {
     `,
       "go-nethttp-server",
     );
-    expect(diagnostics.map((d) => [d.code, d.severity])).toEqual([
-      ["@abhigyakrishna/tspgen-go/unsupported-operation", "warning"],
-    ]);
+    expect(diagnostics.map((d) => [d.code, d.severity])).toEqual([["@tspgen/go/unsupported-operation", "warning"]]);
     expect(outputs["client/client.go"]).toContain("SGood(");
     expect(outputs["server/server.go"]).not.toContain("SBad");
   });
@@ -583,9 +579,7 @@ describe("Go unsupported operations and model shapes", () => {
       undefined,
       { errors: "typed" },
     );
-    expect(diagnostics.map((d) => [d.code, d.severity])).toEqual([
-      ["@abhigyakrishna/tspgen-go/unsupported-error", "warning"],
-    ]);
+    expect(diagnostics.map((d) => [d.code, d.severity])).toEqual([["@tspgen/go/unsupported-error", "warning"]]);
     expect(outputs["client/client.go"]).toContain("SRead(");
   });
 

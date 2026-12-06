@@ -2,13 +2,13 @@ import { resolvePath } from "@typespec/compiler";
 import { createTester } from "@typespec/compiler/testing";
 
 export const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-kotlin"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/kotlin"],
 })
   .importLibraries()
   .using("Http");
 
 export function emitter(options: Record<string, unknown> = {}) {
-  return Tester.emit("@abhigyakrishna/tspgen-kotlin", { package: "com.acme", ...options });
+  return Tester.emit("@tspgen/kotlin", { package: "com.acme", ...options });
 }
 
 /** The lossless features that default to on since 0.3.2, pinned to their legacy (off) behaviour. */
@@ -32,8 +32,8 @@ export const SseTester = createTester(resolvePath(import.meta.dirname, ".."), {
     "@typespec/streams",
     "@typespec/events",
     "@typespec/sse",
-    "@abhigyakrishna/tspgen-core",
-    "@abhigyakrishna/tspgen-kotlin",
+    "@tspgen/core",
+    "@tspgen/kotlin",
   ],
 })
   .importLibraries()

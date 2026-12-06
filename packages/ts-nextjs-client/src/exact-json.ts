@@ -1,6 +1,6 @@
 import { NoTarget } from "@typespec/compiler";
-import { reportDiagnostic as reportCoreDiagnostic, type TargetContext } from "@abhigyakrishna/tspgen-core";
-import type { TsImport, TsIR } from "@abhigyakrishna/tspgen-typescript";
+import { reportDiagnostic as reportCoreDiagnostic, type TargetContext } from "@tspgen/core";
+import type { TsImport, TsIR } from "@tspgen/typescript";
 
 /** `big-numbers`: JSON goes through the codecs file's lossless parseJson/stringifyJson (needs zod or Effect client schemas). */
 export function exactJson(ir: TsIR, effectClient = false): boolean {

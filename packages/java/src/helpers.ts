@@ -1,4 +1,4 @@
-import { lineComments } from "@abhigyakrishna/tspgen-core";
+import { lineComments } from "@tspgen/core";
 import { conditionParams, isHeadBoolean, repeatabilityParams } from "./client.js";
 import { javaString, javadoc, javaTypeName, javaFieldName, javaConstName } from "./naming.js";
 import { javaNullableStringArray, paramsAt, routeRegex, serviceMethodParams, serviceMethodReturn } from "./server.js";

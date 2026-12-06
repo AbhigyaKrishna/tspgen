@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolvePath(import.meta.dirname, "../../../e2e/conformance"), {
-  libraries: ["@typespec/http", "@typespec/versioning", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@typespec/versioning", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http")
@@ -18,7 +18,7 @@ async function emit(
   spec: string,
   options: { server?: string; client?: object; serverOptions?: object; models?: object } = {},
 ) {
-  const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+  const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
     module: "example.com/lib/models",
     "go-version": "1.25",
     ...options.models,

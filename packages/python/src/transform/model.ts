@@ -1,4 +1,4 @@
-import type { ApiIR, AuthKind, ServerIR, StatusCodes } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, AuthKind, ServerIR, StatusCodes } from "@tspgen/core";
 import type { ExtraPolicy } from "../lib.js";
 
 /** Python IR: the models module plus the HTTP operations every Python target shares. */

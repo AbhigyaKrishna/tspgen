@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -17,8 +17,7 @@ const targets = [
   { [clientTarget]: { module: "example.com/parity/client" } },
   { [serverTarget]: { module: "example.com/parity/server" } },
 ];
-const emit = (options: Record<string, unknown> = {}) =>
-  Tester.emit("@abhigyakrishna/tspgen-go", { module, ...options });
+const emit = (options: Record<string, unknown> = {}) => Tester.emit("@tspgen/go", { module, ...options });
 
 describe("Go model parity: tuples, mixed enums, string encodings", () => {
   it("declares tuple structs, mixed enums and string-encoded scalar types", async () => {
@@ -60,7 +59,7 @@ describe("Go model parity: tuples, mixed enums, string encodings", () => {
       model StringInt64 { @encode(string) id: int64; }
       @get op read(): StringInt64;
     `);
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-go/duplicate-name");
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/go/duplicate-name");
   });
 
   it("diagnoses mixed enum members sharing text", async () => {
@@ -70,9 +69,7 @@ describe("Go model parity: tuples, mixed enums, string encodings", () => {
       model M { c: Clash; }
       @get op read(): M;
     `);
-    expect(
-      diagnostics.some((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-type" && d.message.includes("share")),
-    ).toBe(true);
+    expect(diagnostics.some((d) => d.code === "@tspgen/go/unsupported-type" && d.message.includes("share"))).toBe(true);
   });
 });
 
@@ -103,15 +100,13 @@ describe("Go optional presence (features.optional-presence)", () => {
 
   it("requires Go 1.24 and reserves runtime names", async () => {
     const [, old] = await emit({ features: { "optional-presence": true } }).compileAndDiagnose(fixture("presence.tsp"));
-    expect(old.some((d) => d.code === "@abhigyakrishna/tspgen-go/unsupported-type" && d.message.includes("1.24"))).toBe(
-      true,
-    );
+    expect(old.some((d) => d.code === "@tspgen/go/unsupported-type" && d.message.includes("1.24"))).toBe(true);
     const [, clash] = await emit(presence).compileAndDiagnose(`
       @service namespace S;
       model Optional { name?: string | null; }
       @get op read(): Optional;
     `);
-    expect(clash.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-go/duplicate-name");
+    expect(clash.map((d) => d.code)).toContain("@tspgen/go/duplicate-name");
   });
 });
 

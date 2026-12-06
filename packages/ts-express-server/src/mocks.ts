@@ -1,4 +1,4 @@
-import type { FileSpec, OperationIR, ResponseIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { FileSpec, OperationIR, ResponseIR, TypeRef } from "@tspgen/core";
 import {
   propertyKey,
   type TsHeader,
@@ -9,7 +9,7 @@ import {
   type TsResultVariant,
   type TsTypeUse,
   type TsService,
-} from "@abhigyakrishna/tspgen-typescript";
+} from "@tspgen/typescript";
 import { names } from "./names.js";
 import type { PlannedService, SchemaDialect } from "./plan.js";
 import { Sampler } from "./samples.js";

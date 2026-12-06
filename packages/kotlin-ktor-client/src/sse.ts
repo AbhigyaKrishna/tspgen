@@ -8,7 +8,7 @@ import {
   type KtEvents,
   type KtOperation,
   type KtStream,
-} from "@abhigyakrishna/tspgen-kotlin";
+} from "@tspgen/kotlin";
 
 /** A single server-sent event stream (not JSON Lines nor raw): its cold Flow reconnects as the client's `sseReconnect` says. */
 export function isSse(op: KtOperation): boolean {

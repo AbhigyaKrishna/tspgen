@@ -5,9 +5,9 @@ import {
   defaultHeaderText,
   defineFeatures,
   type LanguageEmitterOptions,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 
-export const JAVA_EMITTER = "@abhigyakrishna/tspgen-java";
+export const JAVA_EMITTER = "@tspgen/java";
 
 export type JavaVersion = "11" | "17" | "21";
 export type JavaSerializer = "jackson" | "gson";

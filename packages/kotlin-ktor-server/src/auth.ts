@@ -1,12 +1,12 @@
 import { NoTarget, type Program, type Type } from "@typespec/compiler";
-import { metaStrings, reportDiagnostic } from "@abhigyakrishna/tspgen-core";
-import { kotlinString, type KotlinIR } from "@abhigyakrishna/tspgen-kotlin";
+import { metaStrings, reportDiagnostic } from "@tspgen/core";
+import { kotlinString, type KotlinIR } from "@tspgen/kotlin";
 import type { ServerOperation } from "./context.js";
 import type { KtorServerOptions } from "./options.js";
 import { builtinStyles, type RoutingStyle } from "./styles.js";
 import type { ServerUnit } from "./units.js";
 
-const TARGET_NAME = "@abhigyakrishna/tspgen-kotlin-ktor-server";
+const TARGET_NAME = "@tspgen/kotlin-ktor-server";
 
 /** The `@meta("kotlin:ktor-server", …)` keys this target reads, for plugins that write or read them. */
 export interface KtorServerMeta {

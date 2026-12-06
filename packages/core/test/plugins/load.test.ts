@@ -37,7 +37,7 @@ describe("loadModuleDefault with TypeScript under Node", () => {
   writeFileSync(join(dir, "names.ts"), `export const NAME: string = "typed";\n`);
   writeFileSync(
     join(dir, "plugin.ts"),
-    `import type { TspGenPlugin } from "@abhigyakrishna/tspgen-core";\n` +
+    `import type { TspGenPlugin } from "@tspgen/core";\n` +
       `import { NAME } from "./names.ts";\n` +
       `interface Extra { note?: string }\n` +
       `const plugin: TspGenPlugin & Extra = { name: NAME };\n` +

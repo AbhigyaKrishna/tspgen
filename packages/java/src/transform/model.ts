@@ -1,4 +1,4 @@
-import type { ApiIR, AuthKind, ServerIR, StatusCodes } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, AuthKind, ServerIR, StatusCodes } from "@tspgen/core";
 import type { ExtraPolicy, JavaSerializer, JavaUuidMode, JavaVersion } from "../lib.js";
 
 /** Java IR: models, runtime/codecs, XML shapes and HTTP operations shared by all Java targets. */

@@ -1,4 +1,4 @@
-import { camel, typeName, type TsGroup, type TsOperation, type TsService } from "@abhigyakrishna/tspgen-typescript";
+import { camel, typeName, type TsGroup, type TsOperation, type TsService } from "@tspgen/typescript";
 
 export const names = {
   serviceFile: (s: TsService) => `server/${camel(s.name)}`,

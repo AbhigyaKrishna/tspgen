@@ -1,4 +1,4 @@
-import type { WireEncodingIR } from "@abhigyakrishna/tspgen-core";
+import type { WireEncodingIR } from "@tspgen/core";
 import { qualifyText } from "../imports.js";
 import { kotlinString } from "../kotlin-string.js";
 import type { KtTypeUse } from "./model.js";

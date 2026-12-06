@@ -1,9 +1,4 @@
-import {
-  SWAGGER_ROUTE_PATTERN,
-  SWAGGER_UI,
-  validateSwaggerRoutes,
-  type SwaggerRouteOptions,
-} from "@abhigyakrishna/tspgen-core";
+import { SWAGGER_ROUTE_PATTERN, SWAGGER_UI, validateSwaggerRoutes, type SwaggerRouteOptions } from "@tspgen/core";
 import type { ServerRoute } from "./server.js";
 
 export type SwaggerOptions = SwaggerRouteOptions;

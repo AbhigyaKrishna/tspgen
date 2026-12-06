@@ -1,12 +1,5 @@
 import { NoTarget, type Program } from "@typespec/compiler";
-import {
-  declarationScopes,
-  resolveMeta,
-  type ApiIR,
-  type ModelIR,
-  type TypeRef,
-  type UnionIR,
-} from "@abhigyakrishna/tspgen-core";
+import { declarationScopes, resolveMeta, type ApiIR, type ModelIR, type TypeRef, type UnionIR } from "@tspgen/core";
 import { goDocs } from "../docs.js";
 import { reportDiagnostic } from "../lib.js";
 import { goName } from "../naming.js";

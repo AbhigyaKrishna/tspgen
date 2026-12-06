@@ -1,13 +1,13 @@
 emit:
-  - "@abhigyakrishna/tspgen-java"
+  - "@tspgen/java"
 options:
-  "@abhigyakrishna/tspgen-java":
+  "@tspgen/java":
     emitter-output-dir: "{project-root}/../generated/features"
     package: features.models
     features:
       enum-unknown: true
     targets:
-      - "@abhigyakrishna/tspgen-java-httpclient": { package: features.client }
-      - "@abhigyakrishna/tspgen-java-okhttp-client": { package: features.okhttp }
-      - "@abhigyakrishna/tspgen-java-spring-server": { package: features.spring }
-      - "@abhigyakrishna/tspgen-java-jaxrs-server": { package: features.jaxrs }
+      - "@tspgen/java-httpclient": { package: features.client }
+      - "@tspgen/java-okhttp-client": { package: features.okhttp }
+      - "@tspgen/java-spring-server": { package: features.spring }
+      - "@tspgen/java-jaxrs-server": { package: features.jaxrs }

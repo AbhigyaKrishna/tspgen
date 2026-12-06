@@ -47,7 +47,7 @@ describe("XML codec", () => {
     const diagnostics = await emitter().diagnose(
       '@service namespace S; model A { a: unknown } @post op send(@header contentType: "application/xml", @body a: A): void;',
     );
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-typescript/unsupported-xml");
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/typescript/unsupported-xml");
   });
 });
 
@@ -84,7 +84,7 @@ describe("package-files", () => {
       "package-name": "Not Valid",
     }).compileAndDiagnose(service);
     expect((JSON.parse(outputs["package.json"]) as { name: string }).name).toBe("pet-shop");
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-typescript/invalid-package-name");
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/typescript/invalid-package-name");
   });
 });
 
@@ -125,6 +125,6 @@ describe("models sharing a name", () => {
     const diagnostics = await emitter().diagnose(
       '@service namespace S; @TS.name("X") model A { a: string } @TS.name("X") model B { b: string } op use(@body b: { a: A; b: B }): void;',
     );
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-typescript/duplicate-type-name");
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/typescript/duplicate-type-name");
   });
 });

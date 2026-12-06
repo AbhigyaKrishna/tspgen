@@ -1,5 +1,5 @@
 import { NoTarget, type Program } from "@typespec/compiler";
-import type { FileSpec, OperationIR, ResponseIR } from "@abhigyakrishna/tspgen-core";
+import type { FileSpec, OperationIR, ResponseIR } from "@tspgen/core";
 import {
   headerRef,
   kotlinString as str,
@@ -18,7 +18,7 @@ import {
   type KtService,
   type KtStream,
   type KtTypeUse,
-} from "@abhigyakrishna/tspgen-kotlin";
+} from "@tspgen/kotlin";
 import type { ServerOperation } from "./context.js";
 import { ktorServerHelpers } from "./helpers.js";
 import type { KtorServerOptions } from "./options.js";

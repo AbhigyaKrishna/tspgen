@@ -1,4 +1,4 @@
-import { lineComments } from "@abhigyakrishna/tspgen-core";
+import { lineComments } from "@tspgen/core";
 import { docText, pyLiteral, pyString } from "./naming.js";
 import { serviceArguments, serviceReturn } from "./server.js";
 

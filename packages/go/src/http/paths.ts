@@ -1,4 +1,4 @@
-import { pathTemplateSegments, type PathPiece } from "@abhigyakrishna/tspgen-core";
+import { pathTemplateSegments, type PathPiece } from "@tspgen/core";
 import type { GoOperation } from "../transform.js";
 
 /** One step building a client request path: literal text, or a parameter's escaped value with its prefix. */

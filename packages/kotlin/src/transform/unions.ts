@@ -10,7 +10,7 @@ import {
   type TypeIR,
   type TypeRef,
   type UnionIR,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { qualifyText } from "../imports.js";
 import { kotlinString } from "../kotlin-string.js";
 import { reportDiagnostic, type EnumMemberNaming } from "../lib.js";

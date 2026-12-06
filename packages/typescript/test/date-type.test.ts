@@ -1,6 +1,6 @@
 import { expectDiagnostics } from "@typespec/compiler/testing";
 import { afterAll, describe, expect, it } from "vitest";
-import { buildApiIR } from "@abhigyakrishna/tspgen-core";
+import { buildApiIR } from "@tspgen/core";
 import { transformToTs, type TsDecl, type TsIR } from "../src/transform/index.js";
 import { emitter, Tester } from "./tester.js";
 import { cleanup, load, tsc } from "./tsc.js";
@@ -152,7 +152,7 @@ export const dateTimeCodec = z.codec(z.iso.datetime({ offset: true }), z.date(),
   it("warns and keeps strings without features.zod", async () => {
     const [result, diagnostics] = await emitter({ "date-type": "date" }).compileAndDiagnose(spec);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/unsupported-feature",
+      code: "@tspgen/core/unsupported-feature",
       message: "`date-type: date` has no effect without features.zod; dates stay strings.",
     });
     expect(result.outputs["models/Pet.ts"]).toContain("  born: string;");

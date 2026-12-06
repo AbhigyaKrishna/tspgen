@@ -1,5 +1,5 @@
 import { NoTarget, type Program } from "@typespec/compiler";
-import { apiVersionConstants, type ApiIR, type ResolvedFeatures } from "@abhigyakrishna/tspgen-core";
+import { apiVersionConstants, type ApiIR, type ResolvedFeatures } from "@tspgen/core";
 import {
   reportDiagnostic,
   type ExtraPolicy,

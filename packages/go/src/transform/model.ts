@@ -9,7 +9,7 @@ import type {
   ResponseIR,
   TypeRef,
   XmlPropertyIR,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import type { GoOptions } from "../options.js";
 
 export interface GoType {

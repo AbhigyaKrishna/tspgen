@@ -9,7 +9,7 @@ import { streamExpress } from "./tester.js";
 
 const spec = `
   @service namespace Shop;
-  #suppress "@abhigyakrishna/tspgen-core/unsupported-auth-scheme" "checked by a custom verifier under test"
+  #suppress "@tspgen/core/unsupported-auth-scheme" "checked by a custom verifier under test"
   model Sig { type: AuthType.http; scheme: "Signature" }
   enum Kind { book, pen }
   model Item { id: int32; name: string; kind: Kind; added?: utcDateTime }

@@ -25,7 +25,7 @@ describe("ktor server options", () => {
   ])("rejects the moved option %s", async (key, to) => {
     const diagnostics = await server({ [key]: true }).diagnose(petSpec);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/option-moved",
+      code: "@tspgen/core/option-moved",
       message: `\`${key}\` moved to \`${to}\` in 0.2.0.`,
     });
   });
@@ -183,14 +183,14 @@ fun Route.petsRoutes(service: PetsService) {
   it("reports unknown routing styles", async () => {
     const [, diagnostics] = await server({ "routing-style": "nope" }).compileAndDiagnose(petSpec);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/target-failed",
+      code: "@tspgen/core/target-failed",
       message: /unknown routing style 'nope' \(available: dsl, resources\)/,
     });
   });
 
   it("validates target options", async () => {
     const [, diagnostics] = await server({ grouping: "sideways" }).compileAndDiagnose(petSpec);
-    expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-core/invalid-target-options" });
+    expectDiagnostics(diagnostics, { code: "@tspgen/core/invalid-target-options" });
   });
 
   it("adds the emitter's file-annotations to a target file", async () => {
@@ -229,7 +229,7 @@ fun Route.petsRoutes(service: PetsService) {
       { "sse-headers": { "X-A": "a\nb" } },
     ]) {
       const [, diagnostics] = await server(options).compileAndDiagnose(petSpec);
-      expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-core/invalid-target-options" });
+      expectDiagnostics(diagnostics, { code: "@tspgen/core/invalid-target-options" });
     }
   });
 
@@ -238,7 +238,7 @@ fun Route.petsRoutes(service: PetsService) {
       "sse-headers": { "content-type": "text/plain" },
     }).compileAndDiagnose(petSpec);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/invalid-target-options",
+      code: "@tspgen/core/invalid-target-options",
       message: /sse-headers\.content-type is set by the event-stream writer/,
     });
     expect(Object.keys(outputs).filter((p) => p.startsWith("server/"))).toEqual([]);
@@ -249,7 +249,7 @@ fun Route.petsRoutes(service: PetsService) {
       petSpec,
     );
     expectDiagnostics(explicit, {
-      code: "@abhigyakrishna/tspgen-core/unsupported-feature",
+      code: "@tspgen/core/unsupported-feature",
       message: /`features\.status-pages` has no effect with features\.module: false/,
     });
     const [, defaulted] = await server({ features: { module: false } }).compileAndDiagnose(petSpec);
@@ -261,7 +261,7 @@ fun Route.petsRoutes(service: PetsService) {
       petSpec,
     );
     expectDiagnostics(explicit, {
-      code: "@abhigyakrishna/tspgen-core/unsupported-feature",
+      code: "@tspgen/core/unsupported-feature",
       message: /`features\.status-pages` has no effect with features\.errors: false/,
     });
     const [, defaulted] = await server({ features: { errors: false } }).compileAndDiagnose(petSpec);

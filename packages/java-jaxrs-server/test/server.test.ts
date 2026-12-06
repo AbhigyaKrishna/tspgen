@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emitter, TARGETS } from "../../java/test/tester.js";
 
-describe("@abhigyakrishna/tspgen-java-jaxrs-server", () => {
+describe("@tspgen/java-jaxrs-server", () => {
   it("generates JAX-RS Resource, Application, ApiDispatcher, mocks, Swagger UI and warns on WebSockets", async () => {
     const [{ outputs }, diagnostics] = await emitter({
       package: "com.acme.pets.models",
@@ -28,7 +28,7 @@ describe("@abhigyakrishna/tspgen-java-jaxrs-server", () => {
     `);
 
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    expect(diagnostics.some((d) => d.code === "@abhigyakrishna/tspgen-java/unsupported-server-route")).toBe(true);
+    expect(diagnostics.some((d) => d.code === "@tspgen/java/unsupported-server-route")).toBe(true);
     expect(outputs["com/acme/pets/jaxrs/PetStoreResource.java"]).toContain('@jakarta.ws.rs.Path("/")');
     expect(outputs["com/acme/pets/jaxrs/PetStoreApplication.java"]).toContain("extends jakarta.ws.rs.core.Application");
     expect(outputs["com/acme/pets/jaxrs/ApiDispatcher.java"]).toContain("swagger-ui-dist");
@@ -51,7 +51,7 @@ describe("@abhigyakrishna/tspgen-java-jaxrs-server", () => {
       }
     `);
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    expect(diagnostics.some((d) => d.code === "@abhigyakrishna/tspgen-java/unsupported-server-route")).toBe(true);
+    expect(diagnostics.some((d) => d.code === "@tspgen/java/unsupported-server-route")).toBe(true);
     expect(outputs["com/acme/amb/jaxrs/AmbApiResource.java"]).toBeDefined();
   });
 });

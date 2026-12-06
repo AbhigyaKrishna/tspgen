@@ -158,7 +158,7 @@ describe("version: all", () => {
     });
   });
   it("rejects versions whose names clash", async () => {
-    expect(await emit("`1.0`, `1_0`")).toEqual({ seen: [], codes: ["@abhigyakrishna/tspgen-core/version-name-clash"] });
+    expect(await emit("`1.0`, `1_0`")).toEqual({ seen: [], codes: ["@tspgen/core/version-name-clash"] });
   });
 });
 

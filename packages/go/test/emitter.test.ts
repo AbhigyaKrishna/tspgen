@@ -7,7 +7,7 @@ import { createTester } from "@typespec/compiler/testing";
 import { describe, expect, it } from "vitest";
 
 const Tester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -32,7 +32,7 @@ model Pet { id: int64; name?: string; price?: decimal; }
 
 describe("Go standard-library targets", () => {
   it("reports unsupported model and operation shapes", async () => {
-    const [, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [, diagnostics] = await Tester.emit("@tspgen/go", {
       module: modules.models,
       targets: [{ [clientTarget]: { module: modules.client } }],
     }).compileAndDiagnose(`
@@ -42,12 +42,12 @@ describe("Go standard-library targets", () => {
       @route("/things") op read(@query q: string | null): Pet;
     `);
     const codes = diagnostics.map((d) => d.code);
-    expect(codes).toContain("@abhigyakrishna/tspgen-go/unsupported-type");
-    expect(codes).toContain("@abhigyakrishna/tspgen-go/unsupported-operation");
+    expect(codes).toContain("@tspgen/go/unsupported-type");
+    expect(codes).toContain("@tspgen/go/unsupported-operation");
   });
 
   it("emits separate modules whose client and server interoperate", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module: modules.models,
       targets: [{ [clientTarget]: { module: modules.client } }, { [serverTarget]: { module: modules.server } }],
     }).compile(spec);

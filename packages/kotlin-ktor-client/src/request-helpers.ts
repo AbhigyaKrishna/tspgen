@@ -5,7 +5,7 @@ import {
   type KtOperation,
   type KtParam,
   type KtTypeUse,
-} from "@abhigyakrishna/tspgen-kotlin";
+} from "@tspgen/kotlin";
 
 /** A parameter the client fills in when the caller leaves it out: the value it takes. */
 export type FilledParam = KtParam & { fill?: string };

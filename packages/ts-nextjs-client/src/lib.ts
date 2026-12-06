@@ -1,8 +1,8 @@
 import { createTypeSpecLibrary, paramMessage } from "@typespec/compiler";
 
-/** Diagnostics of the Next.js client target; diagnostics shared by every TypeScript target live in `@abhigyakrishna/tspgen-typescript`. */
+/** Diagnostics of the Next.js client target; diagnostics shared by every TypeScript target live in `@tspgen/typescript`. */
 export const $lib = createTypeSpecLibrary({
-  name: "@abhigyakrishna/tspgen-ts-nextjs-client",
+  name: "@tspgen/ts-nextjs-client",
   diagnostics: {
     "duplicate-operation-name": {
       severity: "error",

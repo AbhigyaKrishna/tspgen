@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildApiIR } from "@abhigyakrishna/tspgen-core";
+import { buildApiIR } from "@tspgen/core";
 import {
   isJsonContentType,
   listOf,

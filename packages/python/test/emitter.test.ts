@@ -94,14 +94,14 @@ describe("Python models", () => {
     const [, invalid] = await emitter({ package: "bad-name" }).compileAndDiagnose(
       "@service namespace S; model A { a: string; }",
     );
-    expect(invalid.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-python/invalid-package");
+    expect(invalid.map((d) => d.code)).toContain("@tspgen/python/invalid-package");
     const [{ outputs }, diagnostics] = await emitter().compileAndDiagnose(`
       @service namespace S;
       model A { a: string; }
       @route("/a") op read(@query data: unknown): A;
       @route("/b") op ok(): A;
     `);
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-python/unsupported-operation");
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/python/unsupported-operation");
     expect(outputs["models/operations.py"]).toContain("OK = _api.OperationSpec(");
     expect(outputs["models/operations.py"]).not.toContain("READ = ");
   });
@@ -127,7 +127,7 @@ describe("Python models", () => {
   it.skipIf(!pythonInterpreter())(
     "generated runtime rejects hostile input cleanly",
     async () => {
-      const { outputs } = await Tester.import("@typespec/http/streams").emit("@abhigyakrishna/tspgen-python", {
+      const { outputs } = await Tester.import("@typespec/http/streams").emit("@tspgen/python", {
         package: "app.models",
       }).compile(`
       @service namespace Aud;

@@ -4,7 +4,7 @@ import { SseTester, TARGET, server } from "./tester.js";
 
 describe("Kotlin streaming response metadata", () => {
   it("retains headers and alternate success responses in a scoped client callback", async () => {
-    const { outputs } = await SseTester.import("@typespec/http/streams").emit("@abhigyakrishna/tspgen-kotlin", {
+    const { outputs } = await SseTester.import("@typespec/http/streams").emit("@tspgen/kotlin", {
       package: "com.acme",
       targets: [TARGET, resolve(import.meta.dirname, "../../kotlin-ktor-client/dist/index.js")],
     }).compile(`
@@ -27,7 +27,7 @@ describe("Kotlin streaming response metadata", () => {
   });
 
   it("dispatches streams sharing a status by content type", async () => {
-    const { outputs } = await SseTester.import("@typespec/http/streams").emit("@abhigyakrishna/tspgen-kotlin", {
+    const { outputs } = await SseTester.import("@typespec/http/streams").emit("@tspgen/kotlin", {
       package: "com.acme",
       targets: [TARGET, resolve(import.meta.dirname, "../../kotlin-ktor-client/dist/index.js")],
     }).compile(`

@@ -1,5 +1,5 @@
 import type { Program } from "@typespec/compiler";
-import type { ApiIR, TypeIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { ApiIR, TypeIR, TypeRef } from "@tspgen/core";
 import { goName } from "../naming.js";
 import { resolveGoOptions, type GoOptions } from "../options.js";
 import { unsupported } from "./diagnostics.js";

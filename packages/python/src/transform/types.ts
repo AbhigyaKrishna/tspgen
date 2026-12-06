@@ -1,4 +1,4 @@
-import type { ConstraintsIR, TypeRef } from "@abhigyakrishna/tspgen-core";
+import type { ConstraintsIR, TypeRef } from "@tspgen/core";
 import type { PyLibraries } from "../lib.js";
 import { pyLiteral, pyString } from "../naming.js";
 

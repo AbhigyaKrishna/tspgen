@@ -34,8 +34,8 @@ export function identifier(name: string): string {
   return KEYWORDS.has(name) ? `\`${name}\`` : name;
 }
 
-/** Shared with every language: see `typeName` and `camel` in `@abhigyakrishna/tspgen-core`. */
-export { camel, typeName } from "@abhigyakrishna/tspgen-core";
+/** Shared with every language: see `typeName` and `camel` in `@tspgen/core`. */
+export { camel, typeName } from "@tspgen/core";
 
 export function upperSnake(value: string): string {
   const name = value

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { runGo } from "./helpers.js";
 
 const Tester = createTester(resolve(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-go"],
+  libraries: ["@typespec/http", "@tspgen/core", "@tspgen/go"],
 })
   .importLibraries()
   .using("Http");
@@ -14,7 +14,7 @@ const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, "fix
 
 describe("Go validator struct tags", () => {
   it("keeps validator tags opt-in", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(fixture("validator.tsp"));
+    const { outputs } = await Tester.emit("@tspgen/go", { module }).compile(fixture("validator.tsp"));
     expect(outputs["models/models.go"]).not.toContain('validate:"');
     expect(outputs["models/models.go"]).toContain("Validate() error");
     expect(outputs["models/go.mod"]).not.toContain("go-playground");
@@ -23,7 +23,7 @@ describe("Go validator struct tags", () => {
   it.each(["pointers", "values"])(
     "validates generated structs with optional-fields=%s",
     async (optionalFields) => {
-      const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      const { outputs } = await Tester.emit("@tspgen/go", {
         module,
         "optional-fields": optionalFields,
         "scalar-style": "alias",
@@ -64,7 +64,7 @@ describe("Go validator struct tags", () => {
         encoded: string;
       }
       @post op write(@body contact: Contact): Contact;`;
-    const on = await Tester.emit("@abhigyakrishna/tspgen-go", { module, features: { validator: true } }).compile(spec);
+    const on = await Tester.emit("@tspgen/go", { module, features: { validator: true } }).compile(spec);
     const models = on.outputs["models/models.go"];
     expect(models).toMatch(/Mail string .*validate:"email"/);
     expect(models).toMatch(/Id string .*validate:"uuid"/);
@@ -75,18 +75,18 @@ describe("Go validator struct tags", () => {
     expect(models).toMatch(/OptionalAliases .*validate:"omitnil,dive,email"/);
     expect(models).toMatch(/Nullable .*validate:"omitnil,email"/);
     expect(models).toMatch(/Encoded string `json:"encoded" tsp:"required,_"`/);
-    const google = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const google = await Tester.emit("@tspgen/go", {
       module,
       uuid: "google",
       features: { validator: true },
     }).compile(spec);
     expect(google.outputs["models/models.go"]).not.toContain('validate:"uuid"');
-    const off = await Tester.emit("@abhigyakrishna/tspgen-go", { module }).compile(spec);
+    const off = await Tester.emit("@tspgen/go", { module }).compile(spec);
     expect(off.outputs["models/models.go"]).not.toContain("validate:");
   });
 
   it("supports validator metadata independently of generated Validate methods", async () => {
-    const { outputs } = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const { outputs } = await Tester.emit("@tspgen/go", {
       module,
       features: { validator: false, validation: false },
     }).compile(`using TspGen; @service namespace S;

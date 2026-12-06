@@ -1,5 +1,5 @@
 import type { EmitContext } from "@typespec/compiler";
-import { emitLanguage } from "@abhigyakrishna/tspgen-core";
+import { emitLanguage } from "@tspgen/core";
 import { pythonLanguage } from "./language.js";
 import type { PythonEmitterOptions } from "./lib.js";
 import { pythonModelsTarget } from "./models-target.js";

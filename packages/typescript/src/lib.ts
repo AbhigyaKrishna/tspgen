@@ -7,7 +7,7 @@ import {
   movedOptionSchemas,
   type LanguageEmitterOptions,
   type MovedOptions,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 
 export interface TypeScriptEmitterOptions extends LanguageEmitterOptions {
   /** Moved to `features.zod` in 0.2.0. */
@@ -23,7 +23,7 @@ export interface TypeScriptEmitterOptions extends LanguageEmitterOptions {
   "package-version"?: string;
 }
 
-export const TYPESCRIPT_EMITTER = "@abhigyakrishna/tspgen-typescript";
+export const TYPESCRIPT_EMITTER = "@tspgen/typescript";
 
 export const typescriptFeatures = defineFeatures({
   ...coreFeatures,
@@ -168,7 +168,7 @@ const optionsSchema = {
 } as const;
 
 export const $lib = createTypeSpecLibrary({
-  name: "@abhigyakrishna/tspgen-typescript",
+  name: "@tspgen/typescript",
   diagnostics: {
     "api-version-name-clash": {
       severity: "error",

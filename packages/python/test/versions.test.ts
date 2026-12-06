@@ -151,6 +151,6 @@ describe("same-named types", () => {
     const [, diagnostics] = await emitter().compileAndDiagnose(
       '@service namespace S; model Cat { a: string; } model cat { b: string; } op a(): Cat; @route("/b") op b(): cat;',
     );
-    expect(diagnostics.map((d) => d.code)).toContain("@abhigyakrishna/tspgen-python/duplicate-name");
+    expect(diagnostics.map((d) => d.code)).toContain("@tspgen/python/duplicate-name");
   });
 });

@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
-import type { Target } from "@abhigyakrishna/tspgen-core";
-import type { KotlinIR } from "@abhigyakrishna/tspgen-kotlin";
+import type { Target } from "@tspgen/core";
+import type { KotlinIR } from "@tspgen/kotlin";
 import { ktorServerHelpers } from "./helpers.js";
 import {
   ktorServerFeatures,
@@ -14,7 +14,7 @@ import { checkRuntime, serverRuntime } from "./runtime.js";
 const TEMPLATES = resolve(import.meta.dirname, "../templates");
 
 export const ktorServerTarget: Target<KotlinIR> = {
-  name: "@abhigyakrishna/tspgen-kotlin-ktor-server",
+  name: "@tspgen/kotlin-ktor-server",
   kind: "server",
   language: "kotlin",
   templates: TEMPLATES,

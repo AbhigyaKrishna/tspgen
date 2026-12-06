@@ -1,11 +1,11 @@
 emit:
-  - "@abhigyakrishna/tspgen-java"
+  - "@tspgen/java"
 options:
-  "@abhigyakrishna/tspgen-java":
+  "@tspgen/java":
     emitter-output-dir: "{project-root}/../generated/secure"
     package: secure.models
     targets:
-      - "@abhigyakrishna/tspgen-java-httpclient": { package: secure.client }
-      - "@abhigyakrishna/tspgen-java-okhttp-client": { package: secure.okhttp }
-      - "@abhigyakrishna/tspgen-java-spring-server": { package: secure.spring }
-      - "@abhigyakrishna/tspgen-java-jaxrs-server": { package: secure.jaxrs }
+      - "@tspgen/java-httpclient": { package: secure.client }
+      - "@tspgen/java-okhttp-client": { package: secure.okhttp }
+      - "@tspgen/java-spring-server": { package: secure.spring }
+      - "@tspgen/java-jaxrs-server": { package: secure.jaxrs }

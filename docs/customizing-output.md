@@ -125,9 +125,9 @@ Plugins and custom targets can be written directly in `.ts`, `.mts`, or `.cts` u
 
 ```ts
 // tspgen/audit.ts
-import type { TspGenPlugin } from "@abhigyakrishna/tspgen-core";
-import type { KotlinIR } from "@abhigyakrishna/tspgen-kotlin";
-import type { KtorServerMeta } from "@abhigyakrishna/tspgen-kotlin-ktor-server";
+import type { TspGenPlugin } from "@tspgen/core";
+import type { KotlinIR } from "@tspgen/kotlin";
+import type { KtorServerMeta } from "@tspgen/kotlin-ktor-server";
 
 export default {
   name: "audit",

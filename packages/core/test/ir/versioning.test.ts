@@ -13,7 +13,7 @@ import {
 import { Tester } from "../tester.js";
 
 const VersionedTester = createTester(resolvePath(import.meta.dirname, "../.."), {
-  libraries: ["@typespec/http", "@typespec/versioning", "@abhigyakrishna/tspgen-core"],
+  libraries: ["@typespec/http", "@typespec/versioning", "@tspgen/core"],
 })
   .importLibraries()
   .using("Http", "Versioning", "TspGen");
@@ -199,7 +199,7 @@ describe("versioning", () => {
   it("reports an unknown version and skips the service", async () => {
     const { program, ir } = await build(petStore, "v9");
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/unknown-version",
+      code: "@tspgen/core/unknown-version",
       message:
         `Version 'v9' is not a version of service 'PetStore'; valid versions: v1 ("2024-01-01"), v2 ("2024-06-01"), ` +
         `v3 ("2025-01-01"). Nothing is generated.`,
@@ -228,7 +228,7 @@ describe("versioning", () => {
   it("warns when a version is set but nothing is versioned", async () => {
     const program = (await Tester.compile(`@service namespace S; @route("/a") op a(): void;`)).program;
     const ir = buildApiIR(program, { versioning: (await loadVersioning(program)).versioning, version: "v1" });
-    expectDiagnostics(program.diagnostics, { code: "@abhigyakrishna/tspgen-core/unused-version" });
+    expectDiagnostics(program.diagnostics, { code: "@tspgen/core/unused-version" });
     expect(ir.services).toHaveLength(1);
   });
 
@@ -290,7 +290,7 @@ describe("versioning", () => {
     expect(ir.types.map((t) => t.id)).toEqual(["A.AM", "B.BM", "C.CM"]);
 
     const v2 = await build(threeServices, "v2");
-    expectDiagnostics(v2.program.diagnostics, { code: "@abhigyakrishna/tspgen-core/unknown-version" });
+    expectDiagnostics(v2.program.diagnostics, { code: "@tspgen/core/unknown-version" });
     expect(v2.ir.services.map((s) => s.id)).toEqual(["A", "C"]);
   });
 
@@ -333,7 +333,7 @@ describe("versioning", () => {
       @service @useDependency(S.Versions.v1) namespace Dep { @route("/d") op d(): S.Pet; }
     `);
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/version-conflict",
+      code: "@tspgen/core/version-conflict",
       message: "Type 'S.Pet' is used by several services at different versions; the first one is generated.",
     });
     expect(props(ir, "S.Pet")).toEqual(["id", "age?"]);

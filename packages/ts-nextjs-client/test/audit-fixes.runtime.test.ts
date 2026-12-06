@@ -155,7 +155,7 @@ describe("Next.js client audit regression tests", () => {
       @service namespace S;
       @route("/x") interface X { @get go(): void; }
     `);
-    expect(diags.some((d) => d.code === "@abhigyakrishna/tspgen-ts-nextjs-client/invalid-error-class")).toBe(true);
+    expect(diags.some((d) => d.code === "@tspgen/ts-nextjs-client/invalid-error-class")).toBe(true);
   });
 
   it("Bug 4.1: flat Effect client optionsIndex accounts for header and cookie params so AbortSignal cancels fetch", async () => {

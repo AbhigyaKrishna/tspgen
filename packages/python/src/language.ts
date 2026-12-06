@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { LanguageModule } from "@abhigyakrishna/tspgen-core";
+import type { LanguageModule } from "@tspgen/core";
 import { pythonHelpers, pythonServerHelpers } from "./helpers.js";
 import { PYTHON_EMITTER, pythonFeatures, type ExtraPolicy, type PyLibraries } from "./lib.js";
 import { versionedPackage } from "./naming.js";

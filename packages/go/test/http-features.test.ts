@@ -11,8 +11,8 @@ const Tester = createTester(resolve(import.meta.dirname, ".."), {
     "@typespec/events",
     "@typespec/sse",
     "@typespec/versioning",
-    "@abhigyakrishna/tspgen-core",
-    "@abhigyakrishna/tspgen-go",
+    "@tspgen/core",
+    "@tspgen/go",
   ],
 })
   .importLibraries()
@@ -25,7 +25,7 @@ const service = (module: string, name: string) =>
 
 describe("Go HTTP features", () => {
   it("round-trips parameters, responses, bodies, streams, paging and auth through net/http and Gin", async () => {
-    const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+    const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
       module: "example.com/shop/models",
       "go-version": "1.25",
       "models-output-dir": "{emitter-output-dir}/shared",
@@ -70,7 +70,7 @@ describe("Go HTTP features", () => {
   ])(
     "sends and validates the API version with the %s server",
     async (_name, server) => {
-      const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
         module: "example.com/v/models",
         "go-version": "1.25",
         "models-output-dir": "{emitter-output-dir}/shared",
@@ -158,7 +158,7 @@ func TestVersion(t *testing.T) {
   ])(
     "opens authenticated WebSockets with the %s server",
     async (_name, server) => {
-      const [{ outputs }, diagnostics] = await Tester.emit("@abhigyakrishna/tspgen-go", {
+      const [{ outputs }, diagnostics] = await Tester.emit("@tspgen/go", {
         module: "example.com/ws/models",
         "models-output-dir": "{emitter-output-dir}/shared",
         targets: [

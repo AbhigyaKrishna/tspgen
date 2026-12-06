@@ -1,4 +1,4 @@
-import type { FileSpec, TargetContext } from "@abhigyakrishna/tspgen-core";
+import type { FileSpec, TargetContext } from "@tspgen/core";
 import { checkHTTPConfiguration, httpTargetOptions, operationUnits, type OperationUnit } from "../http.js";
 import {
   authSchemes,

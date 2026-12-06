@@ -69,6 +69,6 @@ describe("ktor server: features.opentelemetry", () => {
 
   it("warns when there is no module to install it in", async () => {
     const [, diagnostics] = await server({ features: { opentelemetry: true, module: false } }).compileAndDiagnose(spec);
-    expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-core/unsupported-feature", severity: "warning" });
+    expectDiagnostics(diagnostics, { code: "@tspgen/core/unsupported-feature", severity: "warning" });
   });
 });

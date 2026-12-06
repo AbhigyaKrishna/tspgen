@@ -25,22 +25,22 @@ flowchart LR
 [Diagnostics & limits](#diagnostics-and-limits)
 
 ```bash
-npm install -D @abhigyakrishna/tspgen-go \
-  @abhigyakrishna/tspgen-go-nethttp-client \
-  @abhigyakrishna/tspgen-go-nethttp-server \
-  @abhigyakrishna/tspgen-go-gin-server
+npm install -D @tspgen/go \
+  @tspgen/go-nethttp-client \
+  @tspgen/go-nethttp-server \
+  @tspgen/go-gin-server
 ```
 
 ```yaml
 emit:
-  - "@abhigyakrishna/tspgen-go"
+  - "@tspgen/go"
 options:
-  "@abhigyakrishna/tspgen-go":
+  "@tspgen/go":
     module: example.com/pets/models
     targets:
-      - "@abhigyakrishna/tspgen-go-nethttp-client":
+      - "@tspgen/go-nethttp-client":
           module: example.com/pets/client
-      - "@abhigyakrishna/tspgen-go-nethttp-server":
+      - "@tspgen/go-nethttp-server":
           module: example.com/pets/server
 ```
 
@@ -62,9 +62,9 @@ This expanded example shows the available settings; select either the net/http o
 
 ```yaml
 emit:
-  - "@abhigyakrishna/tspgen-go"
+  - "@tspgen/go"
 options:
-  "@abhigyakrishna/tspgen-go":
+  "@tspgen/go":
     module: example.com/pets/models
     package: models
     go-version: "1.27"
@@ -99,7 +99,7 @@ options:
       lifecycle-models: false          # opt in: UserCreate / UserUpdate payloads from HTTP lifecycle visibility
       package-files: false             # opt in: README.md (targets have their own setting)
     targets:
-      - "@abhigyakrishna/tspgen-go-nethttp-client":
+      - "@tspgen/go-nethttp-client":
           module: example.com/pets/client
           package: client
           go-version: "1.27"           # optional: inherits models version
@@ -125,7 +125,7 @@ options:
             ignore-unknown-keys: true
             encode-defaults: false
             explicit-nulls: true
-      - "@abhigyakrishna/tspgen-go-gin-server":
+      - "@tspgen/go-gin-server":
           module: example.com/pets/server
           package: server
           go-version: "1.27"           # Gin minimum: 1.25.0; net/http minimum: 1.22
@@ -509,18 +509,18 @@ concrete method signatures because interface methods cannot declare type paramet
 
 ## Gin server
 
-Install `@abhigyakrishna/tspgen-go-gin-server` and select it as the server target:
+Install `@tspgen/go-gin-server` and select it as the server target:
 
 ```yaml
 emit:
-  - "@abhigyakrishna/tspgen-go"
+  - "@tspgen/go"
 options:
-  "@abhigyakrishna/tspgen-go":
+  "@tspgen/go":
     module: example.com/pets/models
     targets:
-      - "@abhigyakrishna/tspgen-go-nethttp-client":
+      - "@tspgen/go-nethttp-client":
           module: example.com/pets/client
-      - "@abhigyakrishna/tspgen-go-gin-server":
+      - "@tspgen/go-gin-server":
           module: example.com/pets/server
           max-body-size: 1048576
 ```

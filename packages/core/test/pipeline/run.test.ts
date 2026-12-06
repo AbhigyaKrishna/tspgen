@@ -100,7 +100,7 @@ describe("runPipeline", () => {
     await run("v1");
     const manifest = (await program.host.readFile(resolvePath(out, ".generated-manifest.json"))).text;
     await run("v9");
-    expectDiagnostics(program.diagnostics, { code: "@abhigyakrishna/tspgen-core/unknown-version" });
+    expectDiagnostics(program.diagnostics, { code: "@tspgen/core/unknown-version" });
     expect((await program.host.readFile(resolvePath(out, "models/Pet.txt"))).text).toBe("model Pet");
     expect((await program.host.readFile(resolvePath(out, ".generated-manifest.json"))).text).toBe(manifest);
   });
@@ -168,7 +168,7 @@ describe("runPipeline", () => {
     const out = resolveVirtualPath("out");
     const broken: Target<FakeIR> = { ...target, files: () => [{ path: "x.txt", template: "missing", data: {} }] };
     await runPipeline({ program, outputDir: out, language, targets: [{ target: broken, options: {} }] });
-    expectDiagnostics(program.diagnostics, { code: "@abhigyakrishna/tspgen-core/template-error" });
+    expectDiagnostics(program.diagnostics, { code: "@tspgen/core/template-error" });
     await expect(program.host.readFile(resolvePath(out, "x.txt"))).rejects.toThrow();
   });
 
@@ -187,7 +187,7 @@ describe("runPipeline", () => {
       language,
       targets: [{ target: dup, options: {} }],
     });
-    expectDiagnostics(program.diagnostics, { code: "@abhigyakrishna/tspgen-core/duplicate-file" });
+    expectDiagnostics(program.diagnostics, { code: "@tspgen/core/duplicate-file" });
   });
 
   it("writes each target to its own output dir, with a manifest per dir", async () => {
@@ -305,7 +305,7 @@ describe("runPipeline", () => {
       plugins: [bad],
     });
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/plugin-failed",
+      code: "@tspgen/core/plugin-failed",
       message: "Plugin 'bad' failed during transformIR: boom",
     });
   });

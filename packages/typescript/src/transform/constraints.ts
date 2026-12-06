@@ -1,4 +1,4 @@
-import type { ConstraintsIR } from "@abhigyakrishna/tspgen-core";
+import type { ConstraintsIR } from "@tspgen/core";
 import type { TsTypeUse } from "./model.js";
 import { codecsHelperImports, DECIMAL_STRING, INTEGER_STRING, UNSIGNED_INTEGER_STRING } from "./type-map.js";
 

@@ -8,11 +8,11 @@ import {
   type CoreEmitterOptions,
   type MovedOptions,
   type TargetSpec,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 
 export type EnumMemberNaming = "UPPER_SNAKE" | "PascalCase";
 
-export const KOTLIN_EMITTER = "@abhigyakrishna/tspgen-kotlin";
+export const KOTLIN_EMITTER = "@tspgen/kotlin";
 
 export const kotlinFeatures = defineFeatures({
   "raw-streams": {
@@ -238,7 +238,7 @@ const optionsSchema = {
 } as const;
 
 export const $lib = createTypeSpecLibrary({
-  name: "@abhigyakrishna/tspgen-kotlin",
+  name: "@tspgen/kotlin",
   diagnostics: {
     "unsupported-union": {
       severity: "warning",

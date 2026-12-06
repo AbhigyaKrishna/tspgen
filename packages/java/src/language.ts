@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { LanguageModule } from "@abhigyakrishna/tspgen-core";
+import type { LanguageModule } from "@tspgen/core";
 import { javaClientHelpers, javaHelpers, javaServerHelpers } from "./helpers.js";
 import {
   JAVA_EMITTER,

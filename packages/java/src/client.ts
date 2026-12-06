@@ -1,4 +1,4 @@
-import { apiVersionOptionSchema, defineFeatures } from "@abhigyakrishna/tspgen-core";
+import { apiVersionOptionSchema, defineFeatures } from "@tspgen/core";
 import { packageOptionSchema } from "./server.js";
 import type { JavaOperation, JavaParam } from "./transform/index.js";
 

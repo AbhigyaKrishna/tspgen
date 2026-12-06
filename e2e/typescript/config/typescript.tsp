@@ -1,4 +1,4 @@
-import "@abhigyakrishna/tspgen-typescript";
+import "@tspgen/typescript";
 import "../../spec/query-auth.tsp";
 
 using TspGen;

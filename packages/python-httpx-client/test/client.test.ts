@@ -27,7 +27,7 @@ describe("httpx client", () => {
   });
 
   it("emits credentials, paging helpers, streams, WebSockets and the API version", async () => {
-    const { outputs } = await StreamTester.emit("@abhigyakrishna/tspgen-python", {
+    const { outputs } = await StreamTester.emit("@tspgen/python", {
       version: "v2",
       targets: [{ [TARGETS.client]: { "api-version": { in: "query", name: "api-version" } } }],
     }).compile(`

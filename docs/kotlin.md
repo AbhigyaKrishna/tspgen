@@ -22,9 +22,9 @@ flowchart LR
 [Client](#client)
 
 ```bash
-npm install -D @abhigyakrishna/tspgen-kotlin \
-  @abhigyakrishna/tspgen-kotlin-ktor-server \
-  @abhigyakrishna/tspgen-kotlin-ktor-client
+npm install -D @tspgen/kotlin \
+  @tspgen/kotlin-ktor-server \
+  @tspgen/kotlin-ktor-client
 ```
 
 ## Configuration
@@ -33,9 +33,9 @@ Configure the Kotlin emitter in `tspconfig.yaml`:
 
 ```yaml
 emit:
-  - "@abhigyakrishna/tspgen-kotlin"
+  - "@tspgen/kotlin"
 options:
-  "@abhigyakrishna/tspgen-kotlin":
+  "@tspgen/kotlin":
     package: "com.acme.pets"            # base package (default "generated")
     packages:                           # TypeSpec namespace → Kotlin package (longest prefix wins)
       - { namespace: "PetStore.Admin", package: "com.acme.admin" }
@@ -43,14 +43,14 @@ options:
     features:                           # on/off gates; every key with its default: Options reference
       validation: true                  # constraint decorators → init { } checks (default true)
     targets:
-      - "@abhigyakrishna/tspgen-kotlin-ktor-server":
+      - "@tspgen/kotlin-ktor-server":
           output-dir: ./gen/server      # optional, any target: write its files elsewhere
           routing-style: dsl            # dsl | resources | <plugin-registered>
           auth-providers:               # auth scheme id → Kotlin expression naming the Ktor provider
             BearerAuth: JWT_AUTH
           features:
             module: true                # false: no <Service>Module.kt
-      - "@abhigyakrishna/tspgen-kotlin-ktor-client": {}
+      - "@tspgen/kotlin-ktor-client": {}
 ```
 
 All options, with kinds and defaults, are listed in [Options reference](options.md).
@@ -188,11 +188,11 @@ application. Gradle: `implementation("io.opentelemetry.instrumentation:opentelem
 
 ```yaml
 options:
-  "@abhigyakrishna/tspgen-kotlin":
+  "@tspgen/kotlin":
     uuid: java            # or kotlin
     targets:
-      - "@abhigyakrishna/tspgen-kotlin-ktor-client": { features: { opentelemetry: true } }
-      - "@abhigyakrishna/tspgen-kotlin-ktor-server": { features: { opentelemetry: true } }
+      - "@tspgen/kotlin-ktor-client": { features: { opentelemetry: true } }
+      - "@tspgen/kotlin-ktor-server": { features: { opentelemetry: true } }
 ```
 
 ```kotlin
@@ -301,7 +301,7 @@ else by the request's `Content-Type`; a request matching neither answers 406 or 
 ### Mocks
 
 ```yaml
-"@abhigyakrishna/tspgen-kotlin-ktor-server": { features: { mocks: true } }
+"@tspgen/kotlin-ktor-server": { features: { mocks: true } }
 ```
 
 `features.mocks` (off by default) generates `MockPetsService`, answering every operation with sample values, and
@@ -319,7 +319,7 @@ credential: use it for development only.
 ### Swagger UI
 
 ```yaml
-"@abhigyakrishna/tspgen-kotlin-ktor-server":
+"@tspgen/kotlin-ktor-server":
   openapi-path: openapi.yaml    # a file, read on each request, or an http(s) URL; required
   docs-path: /docs              # default
   openapi-route: /openapi       # default
@@ -391,7 +391,7 @@ request, so token rotation works. These optimizations apply to normal generation
 without configuration and preserve method signatures and typed error dispatch.
 
 Configure optional streaming and response limits on the
-`@abhigyakrishna/tspgen-kotlin-ktor-client` target:
+`@tspgen/kotlin-ktor-client` target:
 
 ```yaml
 features:
@@ -461,7 +461,7 @@ PetStoreApiClient(http, PetStoreServers.url2())
 ### Opt-in client features
 
 ```yaml
-"@abhigyakrishna/tspgen-kotlin-ktor-client":
+"@tspgen/kotlin-ktor-client":
   features: { retry: true, page-links: true, head-as-boolean: true, request-helpers: true }
 ```
 

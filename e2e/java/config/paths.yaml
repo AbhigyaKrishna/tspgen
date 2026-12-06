@@ -1,11 +1,11 @@
 emit:
-  - "@abhigyakrishna/tspgen-java"
+  - "@tspgen/java"
 options:
-  "@abhigyakrishna/tspgen-java":
+  "@tspgen/java":
     emitter-output-dir: "{project-root}/../generated/paths"
     package: paths.models
     targets:
-      - "@abhigyakrishna/tspgen-java-httpclient": { package: paths.client }
-      - "@abhigyakrishna/tspgen-java-okhttp-client": { package: paths.okhttp }
-      - "@abhigyakrishna/tspgen-java-spring-server": { package: paths.spring }
-      - "@abhigyakrishna/tspgen-java-jaxrs-server": { package: paths.jaxrs }
+      - "@tspgen/java-httpclient": { package: paths.client }
+      - "@tspgen/java-okhttp-client": { package: paths.okhttp }
+      - "@tspgen/java-spring-server": { package: paths.spring }
+      - "@tspgen/java-jaxrs-server": { package: paths.jaxrs }

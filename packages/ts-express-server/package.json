@@ -1,6 +1,22 @@
 {
-  "name": "@abhigyakrishna/tspgen-ts-express-server",
-  "version": "0.6.1",
+  "name": "@tspgen/ts-express-server",
+  "version": "0.7.0",
+  "description": "tspgen target generating typed Express 5 routers, handlers, validation, auth, SSE, and ws WebSockets from TypeSpec.",
+  "keywords": [
+    "typespec",
+    "typespec-emitter",
+    "tspgen",
+    "codegen",
+    "typescript",
+    "express",
+    "express5",
+    "server",
+    "websocket"
+  ],
+  "homepage": "https://github.com/AbhigyaKrishna/tspgen#readme",
+  "bugs": {
+    "url": "https://github.com/AbhigyaKrishna/tspgen/issues"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -8,7 +24,7 @@
     "directory": "packages/ts-express-server"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public"
   },
   "type": "module",
   "main": "dist/index.js",
@@ -29,8 +45,8 @@
     "prepack": "cp ../../LICENSE ."
   },
   "dependencies": {
-    "@abhigyakrishna/tspgen-core": "workspace:*",
-    "@abhigyakrishna/tspgen-typescript": "workspace:*"
+    "@tspgen/core": "workspace:*",
+    "@tspgen/typescript": "workspace:*"
   },
   "peerDependencies": {
     "@opentelemetry/api": "^1.9.0",

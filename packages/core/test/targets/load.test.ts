@@ -105,7 +105,7 @@ describe("loadTargets", () => {
     const { program } = await Tester.compile(`model M {}`);
     const targets = await loadTargets(program, [{ "./target.mjs": { style: "c" } }], dir, "kotlin");
     expect(targets).toBeUndefined();
-    expectDiagnostics(program.diagnostics, { code: "@abhigyakrishna/tspgen-core/invalid-target-options" });
+    expectDiagnostics(program.diagnostics, { code: "@tspgen/core/invalid-target-options" });
   });
 
   it("rejects targets written for another language", async () => {
@@ -113,7 +113,7 @@ describe("loadTargets", () => {
     const targets = await loadTargets(program, ["./target.mjs"], dir, "python");
     expect(targets).toBeUndefined();
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/module-load-failed",
+      code: "@tspgen/core/module-load-failed",
       message: /not 'python'/,
     });
   });
@@ -141,7 +141,7 @@ describe("loadTargets", () => {
     const targets = await loadTargets(program, [{ "./featured.mjs": { features: { nope: true } } }], dir, "kotlin");
     expect(targets).toBeUndefined();
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/invalid-target-options",
+      code: "@tspgen/core/invalid-target-options",
       message: "Invalid options for target 'f': /features must NOT have additional property 'nope'",
     });
   });
@@ -151,7 +151,7 @@ describe("loadTargets", () => {
     const targets = await loadTargets(program, [{ "./featured.mjs": { module: false } }], dir, "kotlin");
     expect(targets).toBeUndefined();
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/option-moved",
+      code: "@tspgen/core/option-moved",
       message: "`module` moved to `features.module` in 0.2.0.",
     });
   });
@@ -166,8 +166,8 @@ describe("loadTargets", () => {
     );
     expect(targets).toBeUndefined();
     expectDiagnostics(program.diagnostics, [
-      { code: "@abhigyakrishna/tspgen-core/option-moved", message: "`module` moved to `features.module` in 0.2.0." },
-      { code: "@abhigyakrishna/tspgen-core/option-moved", message: "`module` moved to `features.module` in 0.2.0." },
+      { code: "@tspgen/core/option-moved", message: "`module` moved to `features.module` in 0.2.0." },
+      { code: "@tspgen/core/option-moved", message: "`module` moved to `features.module` in 0.2.0." },
     ]);
   });
 

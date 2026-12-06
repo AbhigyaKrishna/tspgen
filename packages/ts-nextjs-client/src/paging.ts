@@ -1,5 +1,5 @@
-import { pagingStrategy, type PagingStrategy } from "@abhigyakrishna/tspgen-core";
-import type { TsHeader, TsOperation, TsPaging, TsPagingField, TsPagingParam } from "@abhigyakrishna/tspgen-typescript";
+import { pagingStrategy, type PagingStrategy } from "@tspgen/core";
+import type { TsHeader, TsOperation, TsPaging, TsPagingField, TsPagingParam } from "@tspgen/typescript";
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const str = (value: string) => JSON.stringify(value);
@@ -43,7 +43,7 @@ export interface CallShape {
   pageSize?: string;
 }
 
-export type { PagingStrategy } from "@abhigyakrishna/tspgen-core";
+export type { PagingStrategy } from "@tspgen/core";
 
 export interface TsPagingPlan {
   strategy: PagingStrategy;

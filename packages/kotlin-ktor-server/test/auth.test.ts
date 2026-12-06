@@ -93,10 +93,10 @@ ${route("optional-either")}
 
   it("rejects empty or blank auth-providers expressions", async () => {
     const [, empty] = await server({ "auth-providers": { BearerAuth: "" } }).compileAndDiagnose(spec);
-    expectDiagnostics(empty, { code: "@abhigyakrishna/tspgen-core/invalid-target-options" });
+    expectDiagnostics(empty, { code: "@tspgen/core/invalid-target-options" });
     const [, blank] = await server({ "auth-providers": { BearerAuth: "  " } }).compileAndDiagnose(spec);
     expectDiagnostics(blank, {
-      code: "@abhigyakrishna/tspgen-core/invalid-target-options",
+      code: "@tspgen/core/invalid-target-options",
       message: /auth-providers\.BearerAuth.*blank/,
     });
   });
@@ -109,7 +109,7 @@ ${route("optional-either")}
       @route("/a") @useAuth(ApiKeyAuth<ApiKeyLocation.header, "X-A"> | ApiKeyAuth<ApiKeyLocation.query, "b"> | Key) op a(): void;
     `);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/unknown-auth-provider",
+      code: "@tspgen/core/unknown-auth-provider",
       severity: "warning",
       message: /'Bearer'.*BearerAuth, ApiKeyAuth, ApiKeyAuth_, Key.*_/,
     });
@@ -234,16 +234,16 @@ ${route("b", "            ")}
     expect(routes).toContain(`    // both: authenticate("BearerAuth", "Key")`);
     expectDiagnostics(diagnostics, [
       {
-        code: "@abhigyakrishna/tspgen-core/auth-wrapper-not-rendered",
+        code: "@tspgen/core/auth-wrapper-not-rendered",
         severity: "warning",
         message:
           /S\.Secure\.both.*strategy = AuthenticationStrategy\.Required.*routing style 'legacy'.*ServerOpExtras\.auth/,
       },
       {
-        code: "@abhigyakrishna/tspgen-core/auth-wrapper-not-rendered",
+        code: "@tspgen/core/auth-wrapper-not-rendered",
         message: /S\.Secure\.optional\b.*optional = true/,
       },
-      { code: "@abhigyakrishna/tspgen-core/auth-wrapper-not-rendered", message: /S\.Secure\.optionalEither/ },
+      { code: "@tspgen/core/auth-wrapper-not-rendered", message: /S\.Secure\.optionalEither/ },
     ]);
   });
 
@@ -258,7 +258,7 @@ ${route("b", "            ")}
     `);
     expectDiagnostics(diagnostics, [
       {
-        code: "@abhigyakrishna/tspgen-core/auth-wrapper-not-rendered",
+        code: "@tspgen/core/auth-wrapper-not-rendered",
         message: /S\.Secure\.a.*authenticate\(JWT_AUTH\)/,
       },
     ]);
@@ -276,7 +276,7 @@ ${route("b", "            ")}
     `);
     expectDiagnostics(diagnostics, [
       {
-        code: "@abhigyakrishna/tspgen-core/auth-wrapper-not-rendered",
+        code: "@tspgen/core/auth-wrapper-not-rendered",
         message: /S\.Secure\.both.*template 'ktor-server\/routes\/dsl-nodes'/,
       },
     ]);

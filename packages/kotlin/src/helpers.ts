@@ -1,4 +1,4 @@
-import { lineComments } from "@abhigyakrishna/tspgen-core";
+import { lineComments } from "@tspgen/core";
 import { kotlinString } from "./kotlin-string.js";
 import { needsSerialName } from "./serialization/kotlinx.js";
 import type { KtEvent, KtResultVariant } from "./transform/model.js";

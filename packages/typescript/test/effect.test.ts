@@ -117,7 +117,7 @@ describe("Effect schemas", () => {
   it("reports schema export and import name collisions", async () => {
     for (const models of ["model Pet {} model PetEffectSchema {}", "model Schema {}"]) {
       const diagnostics = await emitter({ features: { effect: true } }).diagnose(`@service namespace S; ${models}`);
-      expect(diagnostics.some((d) => d.code === "@abhigyakrishna/tspgen-typescript/duplicate-type-name")).toBe(true);
+      expect(diagnostics.some((d) => d.code === "@tspgen/typescript/duplicate-type-name")).toBe(true);
     }
   });
 

@@ -1,25 +1,25 @@
 emit:
-  - "@abhigyakrishna/tspgen-go"
+  - "@tspgen/go"
 options:
-  "@abhigyakrishna/tspgen-go":
+  "@tspgen/go":
     emitter-output-dir: "{project-root}/../generated/libraries"
     module: example.com/e2e/libraries/models
     uuid: google
     features:
       validator: true
     targets:
-      - "@abhigyakrishna/tspgen-go-nethttp-client":
+      - "@tspgen/go-nethttp-client":
           output-dir: "{project-root}/../client/generated/libraries"
           module: example.com/e2e/libraries/client
           features:
             opentelemetry: true
             validate: true
-      - "@abhigyakrishna/tspgen-go-nethttp-server":
+      - "@tspgen/go-nethttp-server":
           output-dir: "{project-root}/../server/generated/libraries/nethttp"
           module: example.com/e2e/libraries/nethttp
           features:
             opentelemetry: true
-      - "@abhigyakrishna/tspgen-go-gin-server":
+      - "@tspgen/go-gin-server":
           output-dir: "{project-root}/../server/generated/libraries/gin"
           module: example.com/e2e/libraries/gin
           features:

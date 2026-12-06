@@ -5,9 +5,9 @@ import {
   defaultHeaderText,
   defineFeatures,
   type LanguageEmitterOptions,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 
-export const PYTHON_EMITTER = "@abhigyakrishna/tspgen-python";
+export const PYTHON_EMITTER = "@tspgen/python";
 
 export const pythonFeatures = defineFeatures({
   ...coreFeatures,

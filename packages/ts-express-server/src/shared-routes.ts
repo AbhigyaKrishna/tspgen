@@ -1,4 +1,4 @@
-import type { TsOperation, TsParam } from "@abhigyakrishna/tspgen-typescript";
+import type { TsOperation, TsParam } from "@tspgen/typescript";
 import type { ExpressRoute } from "./paths.js";
 
 /** What one of several operations sharing a verb and path returns and reads (the runtime's RouteAlternative). */

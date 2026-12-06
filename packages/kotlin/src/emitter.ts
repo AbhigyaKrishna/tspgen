@@ -1,5 +1,5 @@
 import type { EmitContext } from "@typespec/compiler";
-import { emitLanguage } from "@abhigyakrishna/tspgen-core";
+import { emitLanguage } from "@tspgen/core";
 import { kotlinLanguage } from "./language.js";
 import type { KotlinEmitterOptions } from "./lib.js";
 import { modelsTarget } from "./models-target.js";

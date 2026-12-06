@@ -207,7 +207,7 @@ class FeedClient(
 
   it("rejects an sse-max-size below 1024", async () => {
     const [, diagnostics] = await sseClient({ "sse-max-size": 100 }).compileAndDiagnose(spec);
-    expectDiagnostics(diagnostics, { code: "@abhigyakrishna/tspgen-core/invalid-target-options" });
+    expectDiagnostics(diagnostics, { code: "@tspgen/core/invalid-target-options" });
   });
 
   it("adds no stream support without streaming operations", async () => {

@@ -28,23 +28,23 @@ flowchart LR
 
 ```yaml
 emit:
-  - "@abhigyakrishna/tspgen-python"
+  - "@tspgen/python"
 options:
-  "@abhigyakrishna/tspgen-python":
+  "@tspgen/python":
     package: petstore.models          # dotted import path; files go to petstore/models/
     targets:
-      - "@abhigyakrishna/tspgen-python-httpx-client":
+      - "@tspgen/python-httpx-client":
           package: petstore.client
-      - "@abhigyakrishna/tspgen-python-fastapi-server":
+      - "@tspgen/python-fastapi-server":
           package: petstore.api
       # or
-      - "@abhigyakrishna/tspgen-python-django-server":
+      - "@tspgen/python-django-server":
           package: petstore.web
 ```
 
 ```bash
-npm install -D @abhigyakrishna/tspgen-python @abhigyakrishna/tspgen-python-httpx-client \
-  @abhigyakrishna/tspgen-python-fastapi-server @abhigyakrishna/tspgen-python-django-server
+npm install -D @tspgen/python @tspgen/python-httpx-client \
+  @tspgen/python-fastapi-server @tspgen/python-django-server
 pip install "pydantic>=2.11" httpx fastapi django   # what the generated code imports
 ```
 
@@ -308,7 +308,7 @@ answers 501 (`unsupported-mock` warning).
 `features.swagger-ui` on a server target serves a Swagger UI page and the OpenAPI document:
 
 ```yaml
-- "@abhigyakrishna/tspgen-python-fastapi-server":
+- "@tspgen/python-fastapi-server":
     package: petstore.api
     openapi-path: openapi.yaml      # file, or http(s) URL
     docs-route: /docs               # default
@@ -366,12 +366,12 @@ Spans use the global OpenTelemetry tracer provider and propagators; configure th
 
 ```yaml
 options:
-  "@abhigyakrishna/tspgen-python":
+  "@tspgen/python":
     uuid: uuid
     email: email-validator
     targets:
-      - "@abhigyakrishna/tspgen-python-httpx-client": { features: { http2: true, opentelemetry: true } }
-      - "@abhigyakrishna/tspgen-python-fastapi-server": { features: { opentelemetry: true } }
+      - "@tspgen/python-httpx-client": { features: { http2: true, opentelemetry: true } }
+      - "@tspgen/python-fastapi-server": { features: { opentelemetry: true } }
 ```
 
 ## Authentication

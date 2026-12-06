@@ -94,7 +94,7 @@ describe("features.format-checks", () => {
   it("warns when neither zod nor Effect schemas are generated", async () => {
     const [, diagnostics] = await emitter({ features: { "format-checks": true } }).compileAndDiagnose(spec);
     expectDiagnostics(diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/unsupported-feature",
+      code: "@tspgen/core/unsupported-feature",
       message: "`features.format-checks` has no effect with features.zod and features.effect off.",
     });
   });

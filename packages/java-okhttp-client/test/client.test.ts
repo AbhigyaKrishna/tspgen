@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emitter, TARGETS } from "../../java/test/tester.js";
 
-describe("@abhigyakrishna/tspgen-java-okhttp-client", () => {
+describe("@tspgen/java-okhttp-client", () => {
   it("generates OkHttp client SDK with auth, streaming, paging, WebSockets, retry and OpenTelemetry", async () => {
     const [{ outputs }, diagnostics] = await emitter({
       package: "com.acme.shop.models",

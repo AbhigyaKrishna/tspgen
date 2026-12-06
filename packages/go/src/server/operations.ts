@@ -1,4 +1,4 @@
-import type { TargetContext } from "@abhigyakrishna/tspgen-core";
+import type { TargetContext } from "@tspgen/core";
 import { operationApiVersion, type GoAuthScheme } from "../http/auth.js";
 import { httpOperationPlan } from "../http/operations.js";
 import type { GoServerOptions, GoWireOptions } from "../options.js";

@@ -1,4 +1,4 @@
-import type { FileSpec } from "@abhigyakrishna/tspgen-core";
+import type { FileSpec } from "@tspgen/core";
 import type { GoIR } from "./transform.js";
 
 export interface GoSourceSection {

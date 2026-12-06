@@ -1,13 +1,13 @@
 import { resolve } from "node:path";
-import type { Target } from "@abhigyakrishna/tspgen-core";
-import type { KotlinIR } from "@abhigyakrishna/tspgen-kotlin";
+import type { Target } from "@tspgen/core";
+import type { KotlinIR } from "@tspgen/kotlin";
 import { ktorClientHelpers } from "./helpers.js";
 import { ktorClientFeatures, ktorClientOptionsSchema, type KtorClientOptions } from "./options.js";
 import { planClientFiles } from "./plan.js";
 import { clientRuntime } from "./runtime.js";
 
 export const ktorClientTarget: Target<KotlinIR> = {
-  name: "@abhigyakrishna/tspgen-kotlin-ktor-client",
+  name: "@tspgen/kotlin-ktor-client",
   kind: "client",
   language: "kotlin",
   templates: resolve(import.meta.dirname, "../templates"),

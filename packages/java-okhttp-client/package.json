@@ -1,6 +1,20 @@
 {
-  "name": "@abhigyakrishna/tspgen-java-okhttp-client",
-  "version": "0.6.1",
+  "name": "@tspgen/java-okhttp-client",
+  "version": "0.7.0",
+  "description": "tspgen target generating a typed Java OkHttp client SDK (auth, uploads, SSE, pagination, retries) from TypeSpec.",
+  "keywords": [
+    "typespec",
+    "typespec-emitter",
+    "tspgen",
+    "codegen",
+    "java",
+    "okhttp",
+    "http-client"
+  ],
+  "homepage": "https://github.com/AbhigyaKrishna/tspgen#readme",
+  "bugs": {
+    "url": "https://github.com/AbhigyaKrishna/tspgen/issues"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -8,7 +22,7 @@
     "directory": "packages/java-okhttp-client"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public"
   },
   "type": "module",
   "main": "dist/index.js",
@@ -29,8 +43,8 @@
     "prepack": "cp ../../LICENSE ."
   },
   "dependencies": {
-    "@abhigyakrishna/tspgen-core": "workspace:*",
-    "@abhigyakrishna/tspgen-java": "workspace:*"
+    "@tspgen/core": "workspace:*",
+    "@tspgen/java": "workspace:*"
   },
   "peerDependencies": {
     "@typespec/compiler": "^1.16.0",

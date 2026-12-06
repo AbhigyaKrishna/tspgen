@@ -1,10 +1,10 @@
 emit:
-  - "@abhigyakrishna/tspgen-python"
+  - "@tspgen/python"
 options:
-  "@abhigyakrishna/tspgen-python":
+  "@tspgen/python":
     emitter-output-dir: "{project-root}/../generated/secure"
     package: secure.models
     targets:
-      - "@abhigyakrishna/tspgen-python-httpx-client": { package: secure.client }
-      - "@abhigyakrishna/tspgen-python-fastapi-server": { package: secure.fastapi_server }
-      - "@abhigyakrishna/tspgen-python-django-server": { package: secure.django_server }
+      - "@tspgen/python-httpx-client": { package: secure.client }
+      - "@tspgen/python-fastapi-server": { package: secure.fastapi_server }
+      - "@tspgen/python-django-server": { package: secure.django_server }

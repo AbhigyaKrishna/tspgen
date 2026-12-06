@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { SWAGGER_UI } from "@abhigyakrishna/tspgen-core";
+import { SWAGGER_UI } from "@tspgen/core";
 import type { GoServerOptions } from "../options.js";
 import type { GoIR } from "../transform.js";
 import type { GoServerRoute } from "./routes.js";

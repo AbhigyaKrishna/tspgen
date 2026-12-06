@@ -23,7 +23,7 @@ interface Feed {
 ```
 
 > [!NOTE]
-> `@typespec/streams`, `@typespec/events`, and `@typespec/sse` (`0.86.x`, matching `@typespec/http` `1.16`) are **optional peer dependencies** of `@abhigyakrishna/tspgen-core`. Install them next to tspgen when using `SSEStream<…>`. Without them, `text/event-stream` falls back to untyped streams and `SSEStream<…>` warns `sse-libraries-missing`.
+> `@typespec/streams`, `@typespec/events`, and `@typespec/sse` (`0.86.x`, matching `@typespec/http` `1.16`) are **optional peer dependencies** of `@tspgen/core`. Install them next to tspgen when using `SSEStream<…>`. Without them, `text/event-stream` falls back to untyped streams and `SSEStream<…>` warns `sse-libraries-missing`.
 
 ## How `@events` Unions Work
 

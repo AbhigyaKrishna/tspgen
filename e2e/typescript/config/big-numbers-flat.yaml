@@ -1,10 +1,10 @@
 emit:
-  - "@abhigyakrishna/tspgen-typescript"
+  - "@tspgen/typescript"
 options:
-  "@abhigyakrishna/tspgen-typescript":
+  "@tspgen/typescript":
     emitter-output-dir: "{project-root}/../client/generated/big-flat"
     big-numbers: bigint
     features:
       zod: true
     targets:
-      - "@abhigyakrishna/tspgen-ts-nextjs-client": { client-style: flat, features: { react-query: true } }
+      - "@tspgen/ts-nextjs-client": { client-style: flat, features: { react-query: true } }

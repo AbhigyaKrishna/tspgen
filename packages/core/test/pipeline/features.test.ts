@@ -50,7 +50,7 @@ const KNOWN = "api-version, docs, generics, header, lang, scoped, shared";
 const spec = `@service namespace S; model Pet { id: int64 }`;
 
 const MetaTester = createTester(resolvePath(import.meta.dirname, "../.."), {
-  libraries: ["@typespec/http", "@abhigyakrishna/tspgen-core"],
+  libraries: ["@typespec/http", "@tspgen/core"],
 })
   .importLibraries()
   .using("Http", "TspGen");
@@ -115,7 +115,7 @@ describe("features in the pipeline", () => {
       emitterOptions: { features: { nope: true } },
     });
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/unknown-feature",
+      code: "@tspgen/core/unknown-feature",
       severity: "error",
       message: `Unknown feature 'nope' for fake-emitter; known: ${KNOWN}.`,
     });
@@ -136,11 +136,11 @@ describe("features in the pipeline", () => {
     });
     expectDiagnostics(program.diagnostics, [
       {
-        code: "@abhigyakrishna/tspgen-core/duplicate-feature",
+        code: "@tspgen/core/duplicate-feature",
         message: "Feature 'lang' is declared by both fake-emitter and plugin 'a'.",
       },
       {
-        code: "@abhigyakrishna/tspgen-core/duplicate-feature",
+        code: "@tspgen/core/duplicate-feature",
         message: "Feature 'twice' is declared by both plugin 'b1' and plugin 'b2'.",
       },
     ]);
@@ -158,20 +158,20 @@ describe("features in the pipeline", () => {
     await runPipeline({ program, outputDir: resolveVirtualPath("out"), language, targets: [] });
     expectDiagnostics(program.diagnostics, [
       {
-        code: "@abhigyakrishna/tspgen-core/invalid-meta",
+        code: "@tspgen/core/invalid-meta",
         message: "Metadata key 'features.docs' on 'S.A' must be a boolean; it is ignored.",
       },
       {
-        code: "@abhigyakrishna/tspgen-core/invalid-meta",
+        code: "@tspgen/core/invalid-meta",
         message:
           "Metadata key 'features.header' on 'S.A' must be set in tspconfig (this feature has no @meta override); it is ignored.",
       },
       {
-        code: "@abhigyakrishna/tspgen-core/invalid-meta",
+        code: "@tspgen/core/invalid-meta",
         message: `Metadata key 'features.nope' on 'S.A' must be a known feature (${KNOWN}); it is ignored.`,
       },
       {
-        code: "@abhigyakrishna/tspgen-core/invalid-meta",
+        code: "@tspgen/core/invalid-meta",
         message:
           "Metadata key 'features.scoped' on 'S.B' must be set on a namespace, interface or operation; it is ignored.",
       },
@@ -185,7 +185,7 @@ describe("features in the pipeline", () => {
     `);
     await runPipeline({ program, outputDir: resolveVirtualPath("out"), language, targets: [] });
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/invalid-meta",
+      code: "@tspgen/core/invalid-meta",
       message: "Metadata key 'features.generics' on 'S.g' must be set on a namespace or model; it is ignored.",
     });
   });
@@ -214,7 +214,7 @@ describe("features in the pipeline", () => {
     `);
     await runPipeline({ program, outputDir: resolveVirtualPath("out"), language, targets: [] });
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/invalid-meta",
+      code: "@tspgen/core/invalid-meta",
       message: "Metadata key 'features.generics' on 'S.I' must be set on a namespace or model; it is ignored.",
     });
   });
@@ -232,7 +232,7 @@ describe("features in the pipeline", () => {
     `);
     await runPipeline({ program, outputDir: resolveVirtualPath("out"), language, targets: [] });
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/invalid-meta",
+      code: "@tspgen/core/invalid-meta",
       message: `Metadata key 'features.nope' on 'S' must be a known feature (${KNOWN}); it is ignored.`,
     });
   });
@@ -250,11 +250,11 @@ describe("features in the pipeline", () => {
     expect(result).toBeUndefined();
     expectDiagnostics(program.diagnostics, [
       {
-        code: "@abhigyakrishna/tspgen-core/duplicate-feature",
+        code: "@tspgen/core/duplicate-feature",
         message: "Feature 'shared' is declared by both fake-emitter and plugin 'a'.",
       },
       {
-        code: "@abhigyakrishna/tspgen-core/unknown-feature",
+        code: "@tspgen/core/unknown-feature",
         message: "Unknown feature 'nope' for fake-emitter; known: shared.",
       },
     ]);
@@ -277,7 +277,7 @@ describe("features in the pipeline", () => {
     expect(program.diagnostics).toEqual([]);
     reportUnsupportedFeature(program, set.resolve({ x: true }), "x", 'layout "single-file"');
     expectDiagnostics(program.diagnostics, {
-      code: "@abhigyakrishna/tspgen-core/unsupported-feature",
+      code: "@tspgen/core/unsupported-feature",
       severity: "warning",
       message: '`features.x` has no effect with layout "single-file".',
     });

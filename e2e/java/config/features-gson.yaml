@@ -1,14 +1,14 @@
 emit:
-  - "@abhigyakrishna/tspgen-java"
+  - "@tspgen/java"
 options:
-  "@abhigyakrishna/tspgen-java":
+  "@tspgen/java":
     emitter-output-dir: "{project-root}/../generated/features-gson"
     package: featuresgson.models
     serializer: gson
     features:
       enum-unknown: true
     targets:
-      - "@abhigyakrishna/tspgen-java-httpclient": { package: featuresgson.client }
-      - "@abhigyakrishna/tspgen-java-okhttp-client": { package: featuresgson.okhttp }
-      - "@abhigyakrishna/tspgen-java-spring-server": { package: featuresgson.spring }
-      - "@abhigyakrishna/tspgen-java-jaxrs-server": { package: featuresgson.jaxrs }
+      - "@tspgen/java-httpclient": { package: featuresgson.client }
+      - "@tspgen/java-okhttp-client": { package: featuresgson.okhttp }
+      - "@tspgen/java-spring-server": { package: featuresgson.spring }
+      - "@tspgen/java-jaxrs-server": { package: featuresgson.jaxrs }

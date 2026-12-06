@@ -20,9 +20,9 @@ const flatSpec = `
 `;
 
 const featureWarnings = (diagnostics: readonly Diagnostic[]) =>
-  diagnostics.filter((d) => d.code === "@abhigyakrishna/tspgen-core/unsupported-feature");
+  diagnostics.filter((d) => d.code === "@tspgen/core/unsupported-feature");
 const unsupported = (message: string) => ({
-  code: "@abhigyakrishna/tspgen-core/unsupported-feature",
+  code: "@tspgen/core/unsupported-feature",
   severity: "warning" as const,
   message,
 });
@@ -104,7 +104,7 @@ describe("features.hooks", () => {
     ]) {
       const spec = `${flatSpec}\n@TS.name("${name}") model Clash { x: string }`;
       const [, on] = await nextjs({ "client-style": "flat" }, HOUSE).compileAndDiagnose(spec);
-      expectDiagnostics(on, { code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash" });
+      expectDiagnostics(on, { code: "@tspgen/ts-nextjs-client/flat-client-name-clash" });
       const [{ outputs }, off] = await nextjs(
         { "client-style": "flat", features: { hooks: false } },
         HOUSE,
@@ -118,7 +118,7 @@ describe("features.hooks", () => {
       const [, off] = await nextjs({ "client-style": "flat", features: { hooks: false } }, HOUSE).compileAndDiagnose(
         spec,
       );
-      expectDiagnostics(off, { code: "@abhigyakrishna/tspgen-ts-nextjs-client/flat-client-name-clash" });
+      expectDiagnostics(off, { code: "@tspgen/ts-nextjs-client/flat-client-name-clash" });
     }
   });
 
@@ -201,7 +201,7 @@ describe("query-key-prefix", () => {
         { ...style, "query-key-prefix": "api", features: { "react-query": false } },
         HOUSE,
       ).compileAndDiagnose(flatSpec);
-      expect(diagnostics.filter((d) => d.code.startsWith("@abhigyakrishna/"))).toEqual([]);
+      expect(diagnostics.filter((d) => d.code.startsWith("@tspgen/"))).toEqual([]);
       for (const content of Object.values(outputs)) expect(content).not.toContain(`"api"`);
     }
   });

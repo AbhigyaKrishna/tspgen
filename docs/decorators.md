@@ -17,7 +17,7 @@ Three language emitters ship dedicated TypeSpec decorator libraries for renaming
 ## Kotlin (`@Kotlin.*`)
 
 ```tsp
-import "@abhigyakrishna/tspgen-kotlin";
+import "@tspgen/kotlin";
 
 @Kotlin.name("Customer")                   // rename the generated declaration, property, or operation
 @Kotlin.annotate("@Suppress(\"unused\")")  // add annotations (repeatable)
@@ -36,7 +36,7 @@ model Money { amount: string; }
 ## TypeScript (`@TS.*`)
 
 ```tsp
-import "@abhigyakrishna/tspgen-typescript";
+import "@tspgen/typescript";
 
 @TS.name("Customer")
 model User {
@@ -58,7 +58,7 @@ model User {
 Java supports the same decorator set as Kotlin under `@Java.*`:
 
 ```tsp
-import "@abhigyakrishna/tspgen-java";
+import "@tspgen/java";
 
 @Java.name("Customer")
 @Java.annotate("@java.lang.SuppressWarnings(\"unused\")")

@@ -6,7 +6,7 @@ import { SseTester, server, TARGET } from "./tester.js";
 const DIR = "server/com/acme/server";
 
 const VersionedTester = createTester(resolvePath(import.meta.dirname, ".."), {
-  libraries: ["@typespec/http", "@typespec/versioning", "@abhigyakrishna/tspgen-core", "@abhigyakrishna/tspgen-kotlin"],
+  libraries: ["@typespec/http", "@typespec/versioning", "@tspgen/core", "@tspgen/kotlin"],
 })
   .importLibraries()
   .using("Http", "Versioning", "TspGen");
@@ -24,7 +24,7 @@ describe("Ktor server audit regression tests", () => {
   });
 
   it("bounds receiveJsonLines readLine and checks Content-Type before receiveText in receiveJson (Sec 3.4)", async () => {
-    const { outputs } = await SseTester.import("@typespec/http/streams").emit("@abhigyakrishna/tspgen-kotlin", {
+    const { outputs } = await SseTester.import("@typespec/http/streams").emit("@tspgen/kotlin", {
       package: "com.acme",
       targets: [{ [TARGET]: { "max-upload-size": 102400 } }],
     }).compile(`
@@ -48,7 +48,7 @@ describe("Ktor server audit regression tests", () => {
   });
 
   it("escapes */ and /* in api-version comment and validates api-version on WebSocket handshakes (Sec 3.6, Bug 3.9g)", async () => {
-    const { outputs } = await VersionedTester.emit("@abhigyakrishna/tspgen-kotlin", {
+    const { outputs } = await VersionedTester.emit("@tspgen/kotlin", {
       package: "com.acme",
       targets: [{ [TARGET]: { "api-version": { in: "header", name: "x-ver/*test*/" } } }],
     }).compile(`
@@ -155,7 +155,7 @@ describe("Ktor server audit regression tests", () => {
   });
 
   it("qualifies Flow in withSseResume when a model is named Flow (Bug 3.9g)", async () => {
-    const { outputs } = await SseTester.emit("@abhigyakrishna/tspgen-kotlin", {
+    const { outputs } = await SseTester.emit("@tspgen/kotlin", {
       package: "com.acme",
       targets: [{ [TARGET]: { features: { "sse-resume": true } } }],
     }).compile(`

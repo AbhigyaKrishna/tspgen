@@ -14,7 +14,7 @@ import {
   type PartIR,
   type ResponseIR,
   type TypeRef,
-} from "@abhigyakrishna/tspgen-core";
+} from "@tspgen/core";
 import { goDocs } from "../docs.js";
 import { reportDiagnostic } from "../lib.js";
 import { goName } from "../naming.js";

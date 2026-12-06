@@ -1,4 +1,4 @@
-import type { FileSpec, Target } from "@abhigyakrishna/tspgen-core";
+import type { FileSpec, Target } from "@tspgen/core";
 import { apiDeclImports, organizeImports, qualifyDecl, resolveDeclImports } from "./imports.js";
 import { packageFiles } from "./package-files.js";
 import type { KotlinIR, KtDecl, KtTypeUse } from "./transform/model.js";

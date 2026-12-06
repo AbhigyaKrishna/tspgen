@@ -1,13 +1,13 @@
 emit:
-  - "@abhigyakrishna/tspgen-java"
+  - "@tspgen/java"
 options:
-  "@abhigyakrishna/tspgen-java":
+  "@tspgen/java":
     emitter-output-dir: "{project-root}/../generated/raw"
     package: raw.models
     features:
       raw-streams: true
     targets:
-      - "@abhigyakrishna/tspgen-java-httpclient": { package: raw.client }
-      - "@abhigyakrishna/tspgen-java-okhttp-client": { package: raw.okhttp }
-      - "@abhigyakrishna/tspgen-java-spring-server": { package: raw.spring }
-      - "@abhigyakrishna/tspgen-java-jaxrs-server": { package: raw.jaxrs }
+      - "@tspgen/java-httpclient": { package: raw.client }
+      - "@tspgen/java-okhttp-client": { package: raw.okhttp }
+      - "@tspgen/java-spring-server": { package: raw.spring }
+      - "@tspgen/java-jaxrs-server": { package: raw.jaxrs }

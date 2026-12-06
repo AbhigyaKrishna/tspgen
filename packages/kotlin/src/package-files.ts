@@ -1,6 +1,6 @@
 import { relative } from "node:path";
 import { resolvePath } from "@typespec/compiler";
-import type { FileSpec, TargetContext } from "@abhigyakrishna/tspgen-core";
+import type { FileSpec, TargetContext } from "@tspgen/core";
 import type { KotlinIR } from "./transform/model.js";
 import { versionSegment } from "./transform/packages.js";
 
@@ -26,12 +26,12 @@ const SERVER = [
 
 /** Libraries a target needs, by package name; `features`: those its options turn on. */
 const TARGETS: Record<string, { dir: string; libraries: string[]; features: Record<string, string[]> }> = {
-  "@abhigyakrishna/tspgen-kotlin-ktor-client": {
+  "@tspgen/kotlin-ktor-client": {
     dir: "client",
     libraries: CLIENT,
     features: { opentelemetry: ["io.opentelemetry.instrumentation:opentelemetry-ktor-3.0:2.34.0-alpha"] },
   },
-  "@abhigyakrishna/tspgen-kotlin-ktor-server": {
+  "@tspgen/kotlin-ktor-server": {
     dir: "server",
     libraries: SERVER,
     features: {

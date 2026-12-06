@@ -96,7 +96,7 @@ describe("paging", { timeout: 120_000 }, () => {
     expectDiagnostics(
       program.diagnostics.filter((d) => d.code.endsWith("unsupported-paging")),
       {
-        code: "@abhigyakrishna/tspgen-core/unsupported-paging",
+        code: "@tspgen/core/unsupported-paging",
         message: /noRequestToken.*no @continuationToken parameter/,
         severity: "warning",
       },
