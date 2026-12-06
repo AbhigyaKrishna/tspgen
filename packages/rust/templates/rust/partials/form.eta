@@ -1,0 +1,155 @@
+<%
+const f = it.item;
+const doc = it.h.r.rustdoc(f.docs, undefined);
+%>
+<% if (doc) { %><%~ doc %>
+<% } %>
+#[derive(Debug, Clone)]
+pub struct <%= f.name %> {
+<% for (const p of f.parts) {
+const pdoc = it.h.r.rustdoc(p.docs, undefined, "    "); %>
+<% if (pdoc) { %><%~ pdoc %>
+<% } %>
+    pub <%= p.field %>: <%= p.fieldType %>,
+<% } %>
+}
+
+impl <%= f.name %> {
+    pub fn to_multipart_parts(&self) -> ::std::result::Result<::std::vec::Vec<self::runtime::MultipartPart>, ::std::string::String> {
+        let mut parts = ::std::vec::Vec::new();
+<% for (const p of f.parts) { %>
+<% if (p.multi) { %>
+        for item in &self.<%= p.field %> {
+<% if (p.kind === "file") { %>
+            parts.push(self::runtime::MultipartPart {
+                name: ::std::string::String::from(<%~ it.h.r.str(p.wire) %>),
+                filename: item.filename.clone(),
+                content_type: ::std::option::Option::Some(item.content_type.clone()),
+                data: item.contents.clone(),
+            });
+<% } else if (p.kind === "json") { %>
+            let bytes = ::serde_json::to_vec(item).map_err(|e| e.to_string())?;
+            parts.push(self::runtime::MultipartPart {
+                name: ::std::string::String::from(<%~ it.h.r.str(p.wire) %>),
+                filename: ::std::option::Option::None,
+                content_type: ::std::option::Option::Some(::std::string::String::from(<%~ it.h.r.str(p.contentType ?? "application/json") %>)),
+                data: bytes,
+            });
+<% } else { %>
+            let v = item;
+            let text = <%~ p.formatExpr %>;
+            parts.push(self::runtime::MultipartPart {
+                name: ::std::string::String::from(<%~ it.h.r.str(p.wire) %>),
+                filename: ::std::option::Option::None,
+                content_type: ::std::option::Option::Some(::std::string::String::from(<%~ it.h.r.str(p.contentType ?? "text/plain; charset=utf-8") %>)),
+                data: text.into_bytes(),
+            });
+<% } %>
+        }
+<% } else if (p.optional) { %>
+        if let ::std::option::Option::Some(item) = &self.<%= p.field %> {
+<% if (p.kind === "file") { %>
+            parts.push(self::runtime::MultipartPart {
+                name: ::std::string::String::from(<%~ it.h.r.str(p.wire) %>),
+                filename: item.filename.clone(),
+                content_type: ::std::option::Option::Some(item.content_type.clone()),
+                data: item.contents.clone(),
+            });
+<% } else if (p.kind === "json") { %>
+            let bytes = ::serde_json::to_vec(item).map_err(|e| e.to_string())?;
+            parts.push(self::runtime::MultipartPart {
+                name: ::std::string::String::from(<%~ it.h.r.str(p.wire) %>),
+                filename: ::std::option::Option::None,
+                content_type: ::std::option::Option::Some(::std::string::String::from(<%~ it.h.r.str(p.contentType ?? "application/json") %>)),
+                data: bytes,
+            });
+<% } else { %>
+            let v = item;
+            let text = <%~ p.formatExpr %>;
+            parts.push(self::runtime::MultipartPart {
+                name: ::std::string::String::from(<%~ it.h.r.str(p.wire) %>),
+                filename: ::std::option::Option::None,
+                content_type: ::std::option::Option::Some(::std::string::String::from(<%~ it.h.r.str(p.contentType ?? "text/plain; charset=utf-8") %>)),
+                data: text.into_bytes(),
+            });
+<% } %>
+        }
+<% } else { %>
+        {
+            let item = &self.<%= p.field %>;
+<% if (p.kind === "file") { %>
+            parts.push(self::runtime::MultipartPart {
+                name: ::std::string::String::from(<%~ it.h.r.str(p.wire) %>),
+                filename: item.filename.clone(),
+                content_type: ::std::option::Option::Some(item.content_type.clone()),
+                data: item.contents.clone(),
+            });
+<% } else if (p.kind === "json") { %>
+            let bytes = ::serde_json::to_vec(item).map_err(|e| e.to_string())?;
+            parts.push(self::runtime::MultipartPart {
+                name: ::std::string::String::from(<%~ it.h.r.str(p.wire) %>),
+                filename: ::std::option::Option::None,
+                content_type: ::std::option::Option::Some(::std::string::String::from(<%~ it.h.r.str(p.contentType ?? "application/json") %>)),
+                data: bytes,
+            });
+<% } else { %>
+            let v = item;
+            let text = <%~ p.formatExpr %>;
+            parts.push(self::runtime::MultipartPart {
+                name: ::std::string::String::from(<%~ it.h.r.str(p.wire) %>),
+                filename: ::std::option::Option::None,
+                content_type: ::std::option::Option::Some(::std::string::String::from(<%~ it.h.r.str(p.contentType ?? "text/plain; charset=utf-8") %>)),
+                data: text.into_bytes(),
+            });
+<% } %>
+        }
+<% } %>
+<% } %>
+        ::std::result::Result::Ok(parts)
+    }
+
+    pub fn from_multipart_parts(parts: &[self::runtime::MultipartPart]) -> ::std::result::Result<Self, ::std::string::String> {
+<% f.parts.forEach((p, idx) => { %>
+<% if (p.multi) { %>
+        let mut <%= p.field %>: <%= p.fieldType %> = ::std::vec::Vec::new();
+<% } else { %>
+        let mut <%= p.field %>: ::std::option::Option<<%= p.elementType %>> = ::std::option::Option::None;
+<% } %>
+<% }); %>
+        for (part_idx, part) in parts.iter().enumerate() {
+            match part.name.as_str() {
+<% f.parts.forEach((p, idx) => { %>
+                <%~ it.h.r.str(p.wire) %><%= f.tuple ? ` | "" if part_idx == ${idx}` : "" %> => {
+<% if (p.kind === "file") { %>
+                    let val = self::runtime::ApiFile {
+                        filename: part.filename.clone(),
+                        content_type: part.content_type.clone().unwrap_or_else(|| ::std::string::String::from("application/octet-stream")),
+                        contents: part.data.clone(),
+                    };
+<% } else if (p.kind === "json") { %>
+                    let val: <%= p.elementType %> = ::serde_json::from_slice(&part.data).map_err(|e| e.to_string())?;
+<% } else { %>
+                    let s = ::std::str::from_utf8(&part.data).map_err(|e| e.to_string())?;
+                    let val: <%= p.elementType %> = <%~ p.parseExpr %>?;
+<% } %>
+<% if (p.multi) { %>
+                    <%= p.field %>.push(val);
+<% } else { %>
+                    <%= p.field %> = ::std::option::Option::Some(val);
+<% } %>
+                }
+<% }); %>
+                _ => {}
+            }
+        }
+        ::std::result::Result::Ok(Self {
+<% for (const p of f.parts) { %>
+<% if (p.multi || p.optional) { %>
+            <%= p.field %>,
+<% } else { %>
+            <%= p.field %>: <%= p.field %>.ok_or_else(|| format!("missing required multipart part '<%= p.wire %>'"))?,
+<% } %>
+<% } %>
+        })
+    }
+}

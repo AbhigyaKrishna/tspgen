@@ -1,0 +1,855 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>use super::services::*;
+use <%= it.modelsPath %>::runtime::{
+    self as rt, ApiError, ApiFile, AuthScheme, RequestContext, RouteSegment,
+};
+use ::std::collections::BTreeMap;
+use ::std::sync::Arc;
+
+/// Framework-agnostic incoming HTTP request passed into `ApiDispatcher::dispatch`.
+pub struct ServerRequest {
+    pub method: String,
+    pub path: String,
+    pub query: String,
+    pub headers: BTreeMap<String, Vec<String>>,
+    pub body: Vec<u8>,
+}
+
+/// Framework-agnostic HTTP response body produced by `ApiDispatcher::dispatch`.
+pub enum ServerResponseBody {
+    Bytes(Vec<u8>),
+    Stream(::std::pin::Pin<::std::boxed::Box<dyn ::futures_core::Stream<Item = ::std::result::Result<::bytes::Bytes, ApiError>> + ::std::marker::Send>>),
+}
+
+/// Framework-agnostic outgoing HTTP response returned by `ApiDispatcher::dispatch`.
+pub struct ServerResponse {
+    pub status: u16,
+    pub content_type: Option<String>,
+    pub headers: BTreeMap<String, String>,
+    pub body: ServerResponseBody,
+}
+
+impl ServerResponse {
+    pub fn empty(status: u16) -> Self {
+        Self {
+            status,
+            content_type: None,
+            headers: BTreeMap::new(),
+            body: ServerResponseBody::Bytes(Vec::new()),
+        }
+    }
+
+    pub fn json_error(err: &ApiError) -> Self {
+        let (ct, bytes) = match &err.body {
+            Some(b) => (
+                err.content_type.clone().unwrap_or_else(|| "application/json".to_string()),
+                b.as_bytes().to_vec(),
+            ),
+            None => (
+                "application/json".to_string(),
+                ::serde_json::json!({ "error": err.message }).to_string().into_bytes(),
+            ),
+        };
+        Self {
+            status: if err.status == 0 { 500 } else { err.status },
+            content_type: Some(ct),
+            headers: err.headers.clone(),
+            body: ServerResponseBody::Bytes(bytes),
+        }
+    }
+}
+
+/// Shared HTTP dispatcher handling RFC 6570 routing, Content-Type/Accept negotiation,
+/// `@useAuth`, `api-version`, `max-body-size`, parameter/body codecs, XML, multipart, and streaming.
+#[derive(Clone)]
+pub struct ApiDispatcher {
+<% for (const g of it.groups) { %>
+    pub <%= g.attr %>: Arc<dyn <%= g.name %>Service>,
+<% } %>
+    pub authenticator: Option<Arc<dyn Authenticator>>,
+    pub max_body_size: usize,
+    pub validate_api_version: bool,
+}
+
+impl ApiDispatcher {
+    pub fn new(
+<% for (const g of it.groups) { %>
+        <%= g.attr %>: Arc<dyn <%= g.name %>Service>,
+<% } %>
+    ) -> Self {
+        Self {
+<% for (const g of it.groups) { %>
+            <%= g.attr %>,
+<% } %>
+            authenticator: None,
+            max_body_size: <%= it.maxBodySize %>,
+            validate_api_version: true,
+        }
+    }
+
+    pub fn with_authenticator(mut self, authenticator: Arc<dyn Authenticator>) -> Self {
+        self.authenticator = Some(authenticator);
+        self
+    }
+
+    pub fn with_max_body_size(mut self, max_body_size: usize) -> Self {
+        self.max_body_size = max_body_size;
+        self
+    }
+
+    pub fn without_api_version_validation(mut self) -> Self {
+        self.validate_api_version = false;
+        self
+    }
+
+    fn auth_scheme_by_id(id: &str) -> AuthScheme {
+        match id {
+<% for (const svc of it.ir.services) { for (const a of svc.auth) { %>
+            <%~ it.h.r.str(a.id) %> => AuthScheme {
+                id: <%~ it.h.r.str(a.id) %>.to_string(),
+                kind: <%~ it.h.r.str(a.kind) %>.to_string(),
+                location: <%~ it.h.r.str(a.location) %>.to_string(),
+                wire_name: <%~ it.h.r.str(a.wireName) %>.to_string(),
+            },
+<% } } %>
+            other => AuthScheme {
+                id: other.to_string(),
+                kind: "custom".to_string(),
+                location: "header".to_string(),
+                wire_name: other.to_string(),
+            },
+        }
+    }
+
+    pub async fn check_auth(
+        &self,
+        options: &[&[&str]],
+        ctx: &mut RequestContext,
+    ) -> Result<(), ServerResponse> {
+        let mut allows_anonymous = false;
+        let mut challenges = Vec::new();
+        for option in options {
+            if option.is_empty() {
+                allows_anonymous = true;
+                continue;
+            }
+            let Some(auth) = &self.authenticator else {
+                for id in *option {
+                    let s = Self::auth_scheme_by_id(id);
+                    if s.kind == "bearer" || s.kind == "oauth2" || s.kind == "openIdConnect" {
+                        challenges.push("Bearer");
+                    } else if s.kind == "basic" {
+                        challenges.push("Basic");
+                    }
+                }
+                continue;
+            };
+            let mut all_ok = true;
+            for id in *option {
+                let scheme = Self::auth_scheme_by_id(id);
+                match auth.authenticate(&scheme, ctx).await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        all_ok = false;
+                        if scheme.kind == "bearer" || scheme.kind == "oauth2" || scheme.kind == "openIdConnect" {
+                            challenges.push("Bearer");
+                        } else if scheme.kind == "basic" {
+                            challenges.push("Basic");
+                        }
+                        break;
+                    }
+                    Err(e) => return Err(ServerResponse::json_error(&e)),
+                }
+            }
+            if all_ok {
+                return Ok(());
+            }
+        }
+        if allows_anonymous {
+            return Ok(());
+        }
+        let mut err = ApiError::unauthorized("unauthorized");
+        if !challenges.is_empty() {
+            challenges.sort_unstable();
+            challenges.dedup();
+            err = err.with_header("WWW-Authenticate", challenges.join(", "));
+        }
+        Err(ServerResponse::json_error(&err))
+    }
+
+    pub async fn dispatch(&self, req: ServerRequest) -> ServerResponse {
+        let method = req.method.to_ascii_uppercase();
+        let raw_path = if req.path.is_empty() { "/" } else { req.path.as_str() };
+<% if (it.swagger) { %>
+        if method == "GET" && raw_path == <%~ it.h.r.str(it.swagger.docs) %> {
+            let html = format!(
+                "<!doctype html><html><head><meta charset=\"utf-8\"><title>API Docs</title>\
+<link rel=\"stylesheet\" href=\"{css}\" integrity=\"{css_sri}\" crossorigin=\"anonymous\"></head>\
+<body><div id=\"swagger-ui\"></div>\
+<script src=\"{js}\" integrity=\"{js_sri}\" crossorigin=\"anonymous\"></script>\
+<script>window.onload=()=>SwaggerUIBundle({{url:{url},dom_id:'#swagger-ui'}});</script></body></html>",
+                css = <%~ it.h.r.str(`${it.swagger.ui.cdn}/swagger-ui.css`) %>,
+                css_sri = <%~ it.h.r.str(it.swagger.ui.cssIntegrity) %>,
+                js = <%~ it.h.r.str(`${it.swagger.ui.cdn}/swagger-ui-bundle.js`) %>,
+                js_sri = <%~ it.h.r.str(it.swagger.ui.jsIntegrity) %>,
+                url = <%~ it.h.r.str(JSON.stringify(it.swagger.openapi)) %>,
+            );
+            return ServerResponse {
+                status: 200,
+                content_type: Some("text/html; charset=utf-8".to_string()),
+                headers: BTreeMap::new(),
+                body: ServerResponseBody::Bytes(html.into_bytes()),
+            };
+        }
+        if method == "GET" && raw_path == <%~ it.h.r.str(it.swagger.openapi) %> {
+            let source = <%~ it.h.r.str(it.swagger.source) %>;
+            if source.starts_with("http://") || source.starts_with("https://") {
+                let mut headers = BTreeMap::new();
+                headers.insert("Location".to_string(), source.to_string());
+                return ServerResponse {
+                    status: 302,
+                    content_type: None,
+                    headers,
+                    body: ServerResponseBody::Bytes(Vec::new()),
+                };
+            }
+            match ::std::fs::read(source) {
+                Ok(bytes) => {
+                    let ct = if source.ends_with(".json") { "application/json" } else { "application/yaml" };
+                    return ServerResponse {
+                        status: 200,
+                        content_type: Some(ct.to_string()),
+                        headers: BTreeMap::new(),
+                        body: ServerResponseBody::Bytes(bytes),
+                    };
+                }
+                Err(_) => return ServerResponse::json_error(&ApiError::not_found("OpenAPI document not found")),
+            }
+        }
+<% } %>
+
+        let mut normalized_headers: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (k, vals) in &req.headers {
+            normalized_headers.entry(k.to_ascii_lowercase()).or_default().extend(vals.iter().cloned());
+        }
+        let query_map = rt::parse_query_string(&req.query);
+        let cookies = normalized_headers
+            .get("cookie")
+            .and_then(|v| v.first())
+            .map(|h| rt::parse_cookie_header(h))
+            .unwrap_or_default();
+
+        let mut ctx = RequestContext {
+            method: method.clone(),
+            path: raw_path.to_string(),
+            headers: normalized_headers,
+            query: query_map,
+            cookies,
+            principal: None,
+            attributes: BTreeMap::new(),
+        };
+
+        let req_ct = ctx.header("content-type").map(|s| s.to_string());
+        let req_accept = ctx.header("accept").map(|s| s.to_string());
+        let mut path_matched_other_method = false;
+
+<% it.routeSets.forEach((set, setIdx) => {
+const first = set[0];
+const segs = it.h.rServer.routeSegmentsExpr(first.route, it.modelsPath);
+const nonWsSet = set.filter((r) => !r.op.webSocket);
+if (nonWsSet.length === 0) return;
+%>
+        if let Some(path_caps) = rt::match_route(<%~ segs.expr %>, raw_path) {
+            if method == <%~ it.h.r.str(first.op.verb.toUpperCase()) %> {
+<% if (nonWsSet.length === 1) {
+const entry = nonWsSet[0]; %>
+<% if (it.features?.opentelemetry) { %>
+                let _otel_span = {
+                    use ::opentelemetry::trace::Tracer;
+                    ::opentelemetry::global::tracer("tspgen-rust-server")
+                        .start(format!("{} {}", method, <%~ it.h.r.str(segs.displayPath) %>))
+                };
+<% } %>
+                return self.handle_<%= setIdx %>_0(&mut ctx, &path_caps, req.body).await;
+<% } else { %>
+                // @sharedRoute Content-Type -> Accept negotiation
+                let mut ct_matched: Vec<usize> = Vec::new();
+<% nonWsSet.forEach((entry, idx) => { %>
+                {
+                    let consumes: &[Option<&str>] = <%~ it.h.rServer.nullableStrSlice(entry.op.consumes ?? []) %>;
+                    let ok = if consumes.is_empty() {
+                        true
+                    } else if let Some(actual) = req_ct.as_deref() {
+                        consumes.iter().any(|c| c.is_some_and(|d| rt::matches_media_type(actual, d)))
+                    } else {
+                        consumes.iter().any(|c| c.is_none()) || req.body.is_empty()
+                    };
+                    if ok {
+                        ct_matched.push(<%= idx %>);
+                    }
+                }
+<% }); %>
+                if ct_matched.is_empty() {
+                    return ServerResponse::json_error(&ApiError::new(415, "unsupported media type"));
+                }
+                for idx in ct_matched {
+                    match idx {
+<% nonWsSet.forEach((entry, idx) => { %>
+                        <%= idx %> => {
+                            let produces: &[&str] = <%~ it.h.rServer.strSlice(entry.op.produces) %>;
+                            if rt::accept_matches(req_accept.as_deref(), produces) {
+                                return self.handle_<%= setIdx %>_<%= idx %>(&mut ctx, &path_caps, req.body).await;
+                            }
+                        }
+<% }); %>
+                        _ => {}
+                    }
+                }
+                return ServerResponse::json_error(&ApiError::new(406, "not acceptable"));
+<% } %>
+            } else {
+                path_matched_other_method = true;
+            }
+        }
+<% }); %>
+
+        if path_matched_other_method {
+            return ServerResponse::json_error(&ApiError::new(405, "method not allowed"));
+        }
+        ServerResponse::json_error(&ApiError::not_found("route not found"))
+    }
+<% it.routeSets.forEach((set, setIdx) => {
+const nonWsSet = set.filter((r) => !r.op.webSocket);
+nonWsSet.forEach((entry, entryIdx) => {
+const op = entry.op;
+const group = entry.group;
+const apiVerConst = it.apiVersionsByService[entry.serviceId];
+%>
+
+    async fn handle_<%= setIdx %>_<%= entryIdx %>(
+        &self,
+        ctx: &mut RequestContext,
+        path_caps: &BTreeMap<String, String>,
+        raw_body: Vec<u8>,
+    ) -> ServerResponse {
+        if self.max_body_size > 0 && raw_body.len() > self.max_body_size {
+            return ServerResponse::json_error(&ApiError::new(413, "payload too large"));
+        }
+<% if (it.apiVersion && apiVerConst) { %>
+        if self.validate_api_version {
+            let expected = <%= it.modelsPath %>::<%= apiVerConst %>;
+            let got = <% if (it.apiVersion.in === "query") { %>ctx.query.get(<%~ it.h.r.str(it.apiVersion.name) %>).and_then(|v| v.first()).map(|s| s.as_str())<% } else { %>ctx.header(<%~ it.h.r.str(it.apiVersion.name) %>)<% } %>;
+            if got != Some(expected) {
+                return ServerResponse::json_error(&ApiError::bad_request(format!("invalid or missing api-version; expected '{expected}'")));
+            }
+        }
+<% } %>
+<% if (op.auth) { %>
+        {
+            let opts: &[&[&str]] = &[<%~ op.auth.map((o) => `&[${o.map((id) => it.h.r.str(id)).join(", ")}]`).join(", ") %>];
+            if let Err(resp) = self.check_auth(opts, ctx).await {
+                return resp;
+            }
+        }
+<% } %>
+<% for (const p of op.params) {
+const pType = it.h.r.qualify(p.type, it.modelsPath);
+const innerType = it.h.r.qualify(p.innerType, it.modelsPath);
+const parseExpr = it.h.r.qualify(p.parseExpr, it.modelsPath);
+const itemParse = p.itemParseExpr ? it.h.r.qualify(p.itemParseExpr, it.modelsPath) : "";
+%>
+        let p_<%= p.rawName %>: <%= pType %> = {
+<% if (p.location === "path") { %>
+            let raw_opt = path_caps.get(<%~ it.h.r.str(p.name) %>).map(|s| s.as_str());
+<% if (p.optional) { %>
+            match raw_opt {
+                None => None,
+                Some(raw_seg) => {
+                    let dec = match rt::percent_decode(raw_seg) {
+                        Ok(d) => d,
+                        Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+                    };
+<% if (p.array) { %>
+                    let items: Result<Vec<_>, String> = dec.split(<%~ it.h.r.str(p.delimiter) %>).map(|s| <%~ itemParse %>).collect();
+                    match items {
+                        Ok(v) => Some(v),
+                        Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+                    }
+<% } else { %>
+                    let s = dec.as_str();
+                    match (<%~ parseExpr %>) {
+                        Ok(v) => Some(v),
+                        Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+                    }
+<% } %>
+                }
+            }
+<% } else { %>
+            let Some(raw_seg) = raw_opt else {
+                return ServerResponse::json_error(&ApiError::bad_request("missing required path parameter '<%= p.wireName %>'"));
+            };
+            let dec = match rt::percent_decode(raw_seg) {
+                Ok(d) => d,
+                Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+            };
+<% if (p.array) { %>
+            let items: Result<Vec<_>, String> = dec.split(<%~ it.h.r.str(p.delimiter) %>).map(|s| <%~ itemParse %>).collect();
+            match items {
+                Ok(v) => v,
+                Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+            }
+<% } else { %>
+            let s = dec.as_str();
+            match (<%~ parseExpr %>) {
+                Ok(v) => v,
+                Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+            }
+<% } %>
+<% } %>
+<% } else if (p.location === "query") { %>
+            let raw_vals = ctx.query.get(<%~ it.h.r.str(p.wireName) %>);
+<% if (p.array) { %>
+            match raw_vals {
+                None => <%= p.optional ? "None" : `return ServerResponse::json_error(&ApiError::bad_request("missing required query parameter '${p.wireName}'"))` %>,
+                Some(vals) => {
+                    let mut parsed = Vec::new();
+                    for raw_item in vals {
+                        let parts: Vec<&str> = <% if (p.explode) { %>vec![raw_item.as_str()]<% } else { %>raw_item.split(<%~ it.h.r.str(p.delimiter) %>).collect()<% } %>;
+                        for s in parts {
+                            match (<%~ itemParse %>) {
+                                Ok(v) => parsed.push(v),
+                                Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+                            }
+                        }
+                    }
+                    <%= p.optional ? "Some(parsed)" : "parsed" %>
+                }
+            }
+<% } else { %>
+            match raw_vals.and_then(|v| v.first()) {
+                None => <%= p.optional ? "None" : `return ServerResponse::json_error(&ApiError::bad_request("missing required query parameter '${p.wireName}'"))` %>,
+                Some(raw_str) => {
+                    let s = raw_str.as_str();
+                    match (<%~ parseExpr %>) {
+                        Ok(v) => <%= p.optional ? "Some(v)" : "v" %>,
+                        Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+                    }
+                }
+            }
+<% } %>
+<% } else if (p.location === "header") { %>
+            let raw_vals = ctx.header_all(<%~ it.h.r.str(p.wireName) %>);
+<% if (p.array) { %>
+            if raw_vals.is_empty() {
+                <%= p.optional ? "None" : `return ServerResponse::json_error(&ApiError::bad_request("missing required header '${p.wireName}'"))` %>
+            } else {
+                let mut parsed = Vec::new();
+                for raw_item in raw_vals {
+                    for s in raw_item.split(<%~ it.h.r.str(p.delimiter) %>).map(|x| x.trim()) {
+                        match (<%~ itemParse %>) {
+                            Ok(v) => parsed.push(v),
+                            Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+                        }
+                    }
+                }
+                <%= p.optional ? "Some(parsed)" : "parsed" %>
+            }
+<% } else { %>
+            match raw_vals.first() {
+                None => <%= p.optional ? "None" : `return ServerResponse::json_error(&ApiError::bad_request("missing required header '${p.wireName}'"))` %>,
+                Some(raw_str) => {
+                    let s = raw_str.as_str();
+                    match (<%~ parseExpr %>) {
+                        Ok(v) => <%= p.optional ? "Some(v)" : "v" %>,
+                        Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+                    }
+                }
+            }
+<% } %>
+<% } else { %>
+            match ctx.cookies.get(<%~ it.h.r.str(p.wireName) %>) {
+                None => <%= p.optional ? "None" : `return ServerResponse::json_error(&ApiError::bad_request("missing required cookie '${p.wireName}'"))` %>,
+                Some(raw_str) => {
+                    let s = raw_str.as_str();
+                    match (<%~ parseExpr %>) {
+                        Ok(v) => <%= p.optional ? "Some(v)" : "v" %>,
+                        Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+                    }
+                }
+            }
+<% } %>
+        };
+<% if (p.checks.length > 0 || p.validateExpr) { %>
+        {
+            let path = <%~ it.h.r.str(p.wireName) %>;
+<% if (p.optional) { %>
+            if let Some(v) = &p_<%= p.rawName %> {
+<% for (const c of p.checks) { %>
+                if let Err(e) = (|| -> Result<(), rt::ValidationError> { <%~ it.h.r.qualify(c, it.modelsPath) %> Ok(()) })() {
+                    return ServerResponse::json_error(&ApiError::from(e));
+                }
+<% } %>
+<% if (p.validateExpr) { %>
+                if let Err(e) = (|| -> Result<(), rt::ValidationError> { <%~ it.h.r.qualify(p.validateExpr, it.modelsPath) %> Ok(()) })() {
+                    return ServerResponse::json_error(&ApiError::from(e));
+                }
+<% } %>
+            }
+<% } else { %>
+            let v = &p_<%= p.rawName %>;
+<% for (const c of p.checks) { %>
+            if let Err(e) = (|| -> Result<(), rt::ValidationError> { <%~ it.h.r.qualify(c, it.modelsPath) %> Ok(()) })() {
+                return ServerResponse::json_error(&ApiError::from(e));
+            }
+<% } %>
+<% if (p.validateExpr) { %>
+            if let Err(e) = (|| -> Result<(), rt::ValidationError> { <%~ it.h.r.qualify(p.validateExpr, it.modelsPath) %> Ok(()) })() {
+                return ServerResponse::json_error(&ApiError::from(e));
+            }
+<% } %>
+<% } %>
+        }
+<% } %>
+<% } %>
+<% if (op.body) {
+const b = op.body;
+const bInner = it.h.r.qualify(b.innerType, it.modelsPath);
+const bFull = it.h.r.qualify(b.type, it.modelsPath);
+%>
+<% if (b.kind === "jsonl") { %>
+        let p_body: ApiStream<<%= bInner %>> = {
+            let text = match String::from_utf8(raw_body) {
+                Ok(t) => t,
+                Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e.to_string())),
+            };
+            let mut items: Vec<Result<<%= bInner %>, ApiError>> = Vec::new();
+            for line in text.lines() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() { continue; }
+                match ::serde_json::from_str::<<%= bInner %>>(trimmed) {
+                    Ok(v) => items.push(Ok(v)),
+                    Err(e) => items.push(Err(ApiError::bad_request(e.to_string()))),
+                }
+            }
+            Box::pin(::futures_util::stream::iter(items))
+        };
+<% } else if (b.kind === "raw-bytes") { %>
+        let p_body: ApiStream<Vec<u8>> = Box::pin(::futures_util::stream::once(async move { Ok(raw_body) }));
+<% } else if (b.kind === "raw-text") { %>
+        let p_body: ApiStream<String> = match String::from_utf8(raw_body) {
+            Ok(t) => Box::pin(::futures_util::stream::once(async move { Ok(t) })),
+            Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e.to_string())),
+        };
+<% } else if (b.kind === "file") { %>
+        let p_body: <%= bFull %> = if raw_body.is_empty() && <%= b.optional ? "true" : "false" %> {
+            <%= b.optional ? "None" : `ApiFile::from_bytes(ctx.header("content-type").unwrap_or("application/octet-stream"), raw_body)` %>
+        } else {
+            let file = ApiFile {
+                filename: rt::parse_content_disposition_filename(ctx.header("content-disposition")),
+                content_type: ctx.header("content-type").unwrap_or(<%~ it.h.r.str(b.contentType) %>).to_string(),
+                contents: raw_body,
+            };
+            <%= b.optional ? "Some(file)" : "file" %>
+        };
+<% } else if (b.kind === "multipart") { %>
+        let p_body: <%= bFull %> = if raw_body.is_empty() && <%= b.optional ? "true" : "false" %> {
+            <%= b.optional ? "None" : `return ServerResponse::json_error(&ApiError::bad_request("missing multipart body"))` %>
+        } else {
+            let ct = ctx.header("content-type").unwrap_or("");
+            let parts = match rt::parse_multipart(ct, &raw_body) {
+                Ok(p) => p,
+                Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+            };
+            match <%= bInner %>::from_multipart_parts(&parts) {
+                Ok(f) => <%= b.optional ? "Some(f)" : "f" %>,
+                Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+            }
+        };
+<% } else if (b.kind === "xml") { %>
+        let p_body: <%= bFull %> = if raw_body.is_empty() && <%= b.optional ? "true" : "false" %> {
+            <%= b.optional ? "None" : `return ServerResponse::json_error(&ApiError::bad_request("missing XML body"))` %>
+        } else {
+            let text = match String::from_utf8(raw_body) {
+                Ok(t) => t,
+                Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e.to_string())),
+            };
+<% if (b.xml) { %>
+            match rt::decode_xml::<<%= bInner %>>(&text, <%~ it.h.r.str(b.xml.modelKey) %>, <%= b.xml.isArray ? "true" : "false" %>) {
+                Ok(v) => <%= b.optional ? "Some(v)" : "v" %>,
+                Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+            }
+<% } else { %>
+            <%= b.optional ? "Some(text)" : "text" %>
+<% } %>
+        };
+<% } else if (b.kind === "text") {
+const bParse = it.h.r.qualify(b.parseExpr ?? "::std::result::Result::<::std::string::String, ::std::string::String>::Ok(s.to_string())", it.modelsPath); %>
+        let p_body: <%= bFull %> = if raw_body.is_empty() && <%= b.optional ? "true" : "false" %> {
+            <%= b.optional ? "None" : `{ let s = ""; match (${bParse}) { Ok(v) => v, Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)) } }` %>
+        } else {
+            let text = match String::from_utf8(raw_body) {
+                Ok(t) => t,
+                Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e.to_string())),
+            };
+            let s = text.as_str();
+            match (<%~ bParse %>) {
+                Ok(v) => <%= b.optional ? "Some(v)" : "v" %>,
+                Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e)),
+            }
+        };
+<% } else if (b.kind === "bytes") { %>
+        let p_body: <%= bFull %> = if raw_body.is_empty() && <%= b.optional ? "true" : "false" %> {
+            <%= b.optional ? "None" : "raw_body" %>
+        } else {
+            <%= b.optional ? "Some(raw_body)" : "raw_body" %>
+        };
+<% } else { %>
+        let p_body: <%= bFull %> = if raw_body.is_empty() && <%= b.optional ? "true" : "false" %> {
+            <%= b.optional ? "None" : `return ServerResponse::json_error(&ApiError::bad_request("missing JSON body"))` %>
+        } else {
+            if let Some(ct) = ctx.header("content-type") {
+                if !rt::matches_media_type(ct, "application/json") {
+                    return ServerResponse::json_error(&ApiError::new(415, format!("unsupported content-type '{ct}'")));
+                }
+            }
+            match ::serde_json::from_slice::<<%= bFull %>>(&raw_body) {
+                Ok(v) => v,
+                Err(e) => return ServerResponse::json_error(&ApiError::bad_request(e.to_string())),
+            }
+        };
+<% if (b.validateExpr) { %>
+        {
+            let path = "body";
+<% if (b.optional) { %>
+            if let Some(v) = &p_body {
+                if let Err(e) = (|| -> Result<(), rt::ValidationError> { <%~ it.h.r.qualify(b.validateExpr, it.modelsPath) %> Ok(()) })() {
+                    return ServerResponse::json_error(&ApiError::from(e));
+                }
+            }
+<% } else { %>
+            let v = &p_body;
+            if let Err(e) = (|| -> Result<(), rt::ValidationError> { <%~ it.h.r.qualify(b.validateExpr, it.modelsPath) %> Ok(()) })() {
+                return ServerResponse::json_error(&ApiError::from(e));
+            }
+<% } %>
+        }
+<% } %>
+<% } %>
+<% } %>
+<%
+const callArgs = ["ctx", ...op.params.map((p) => `p_${p.rawName}`), ...(op.body ? ["p_body"] : [])];
+%>
+        let result = self.<%= group.attr %>.<%= op.name %>(<%= callArgs.join(", ") %>).await;
+        match result {
+            Err(err) => ServerResponse::json_error(&err),
+            Ok(val) => {
+<% if (op.stream === "sse") { %>
+                use ::futures_util::StreamExt;
+                let mut byte_stream: ::std::pin::Pin<Box<dyn ::futures_core::Stream<Item = Result<::bytes::Bytes, ApiError>> + Send>> = Box::pin(val.map(|item| match item {
+                    Ok(ev) => {
+<% if (op.sseEventEnum) { %>
+                        let ev_name = ev.event.as_deref().unwrap_or_else(|| ev.data.event_name());
+                        let data_str = ev.data.encode_data().map_err(ApiError::internal)?;
+                        let frame = rt::format_sse_frame(Some(ev_name), &data_str, ev.id.as_deref(), ev.retry);
+<% } else { %>
+                        let frame = rt::format_sse_frame(ev.event.as_deref(), &ev.data, ev.id.as_deref(), ev.retry);
+<% } %>
+                        Ok(::bytes::Bytes::from(frame))
+                    }
+                    Err(e) => Err(e),
+                }));
+                let primed: ::std::pin::Pin<Box<dyn ::futures_core::Stream<Item = Result<::bytes::Bytes, ApiError>> + Send>> = match byte_stream.next().await {
+                    Some(Err(e)) => return ServerResponse::json_error(&e),
+                    Some(Ok(first)) => Box::pin(::futures_util::stream::once(async move { Ok(first) }).chain(byte_stream)),
+                    None => Box::pin(::futures_util::stream::empty()),
+                };
+                ServerResponse {
+                    status: <%= op.defaultStatus %>,
+                    content_type: Some("text/event-stream".to_string()),
+                    headers: BTreeMap::new(),
+                    body: ServerResponseBody::Stream(primed),
+                }
+<% } else if (op.stream === "jsonl") { %>
+                use ::futures_util::StreamExt;
+                let mut byte_stream: ::std::pin::Pin<Box<dyn ::futures_core::Stream<Item = Result<::bytes::Bytes, ApiError>> + Send>> = Box::pin(val.map(|item| match item {
+                    Ok(v) => {
+                        let mut line = ::serde_json::to_string(&v).map_err(|e| ApiError::internal(e.to_string()))?;
+                        line.push('\n');
+                        Ok(::bytes::Bytes::from(line))
+                    }
+                    Err(e) => Err(e),
+                }));
+                let primed: ::std::pin::Pin<Box<dyn ::futures_core::Stream<Item = Result<::bytes::Bytes, ApiError>> + Send>> = match byte_stream.next().await {
+                    Some(Err(e)) => return ServerResponse::json_error(&e),
+                    Some(Ok(first)) => Box::pin(::futures_util::stream::once(async move { Ok(first) }).chain(byte_stream)),
+                    None => Box::pin(::futures_util::stream::empty()),
+                };
+                ServerResponse {
+                    status: <%= op.defaultStatus %>,
+                    content_type: Some("application/jsonl".to_string()),
+                    headers: BTreeMap::new(),
+                    body: ServerResponseBody::Stream(primed),
+                }
+<% } else if (op.stream === "raw-bytes") { %>
+                use ::futures_util::StreamExt;
+                let mut byte_stream: ::std::pin::Pin<Box<dyn ::futures_core::Stream<Item = Result<::bytes::Bytes, ApiError>> + Send>> = Box::pin(val.map(|item| item.map(::bytes::Bytes::from)));
+                let primed: ::std::pin::Pin<Box<dyn ::futures_core::Stream<Item = Result<::bytes::Bytes, ApiError>> + Send>> = match byte_stream.next().await {
+                    Some(Err(e)) => return ServerResponse::json_error(&e),
+                    Some(Ok(first)) => Box::pin(::futures_util::stream::once(async move { Ok(first) }).chain(byte_stream)),
+                    None => Box::pin(::futures_util::stream::empty()),
+                };
+                ServerResponse {
+                    status: <%= op.defaultStatus %>,
+                    content_type: Some("application/octet-stream".to_string()),
+                    headers: BTreeMap::new(),
+                    body: ServerResponseBody::Stream(primed),
+                }
+<% } else if (op.stream === "raw-text") { %>
+                use ::futures_util::StreamExt;
+                let mut byte_stream: ::std::pin::Pin<Box<dyn ::futures_core::Stream<Item = Result<::bytes::Bytes, ApiError>> + Send>> = Box::pin(val.map(|item| item.map(|s| ::bytes::Bytes::from(s.into_bytes()))));
+                let primed: ::std::pin::Pin<Box<dyn ::futures_core::Stream<Item = Result<::bytes::Bytes, ApiError>> + Send>> = match byte_stream.next().await {
+                    Some(Err(e)) => return ServerResponse::json_error(&e),
+                    Some(Ok(first)) => Box::pin(::futures_util::stream::once(async move { Ok(first) }).chain(byte_stream)),
+                    None => Box::pin(::futures_util::stream::empty()),
+                };
+                ServerResponse {
+                    status: <%= op.defaultStatus %>,
+                    content_type: Some("text/plain; charset=utf-8".to_string()),
+                    headers: BTreeMap::new(),
+                    body: ServerResponseBody::Stream(primed),
+                }
+<% } else {
+const respSuccesses = op.responses.filter((r) => !r.isError);
+const primary = respSuccesses[0];
+%>
+                let (status, headers, body_val) = <% if (op.reply) { %>(if val.status == 0 { <%= op.defaultStatus %> } else { val.status }, val.headers, val.body)<% } else { %>(<%= op.defaultStatus %>, BTreeMap::new(), val)<% } %>;
+<% if (op.responseBodyEnum) {
+const bodyEnum = it.ir.responseBodyEnums.find((e) => e.name === op.responseBodyEnum); %>
+                match body_val {
+<% for (const v of bodyEnum.variants) { %>
+<% if (v.type === "()") { %>
+                    <%= it.modelsPath %>::<%= bodyEnum.name %>::<%= v.variantName %> => ServerResponse {
+                        status,
+                        content_type: None,
+                        headers,
+                        body: ServerResponseBody::Bytes(Vec::new()),
+                    },
+<% } else if (v.kind === "file") { %>
+                    <%= it.modelsPath %>::<%= bodyEnum.name %>::<%= v.variantName %>(f) => {
+                        let mut hdrs = headers;
+                        if let Some(fname) = f.filename {
+                            hdrs.insert("Content-Disposition".to_string(), format!("attachment; filename=\"{fname}\""));
+                        }
+                        ServerResponse { status, content_type: Some(f.content_type), headers: hdrs, body: ServerResponseBody::Bytes(f.contents) }
+                    }
+<% } else if (v.kind === "multipart") { %>
+                    <%= it.modelsPath %>::<%= bodyEnum.name %>::<%= v.variantName %>(f) => {
+                        match f.to_multipart_parts() {
+                            Ok(parts) => {
+                                let (ct, bytes) = rt::encode_multipart(<%~ it.h.r.str(v.contentType || "multipart/form-data") %>, &parts);
+                                ServerResponse { status, content_type: Some(ct), headers, body: ServerResponseBody::Bytes(bytes) }
+                            }
+                            Err(e) => ServerResponse::json_error(&ApiError::internal(e)),
+                        }
+                    }
+<% } else if (v.kind === "xml" && v.xml) { %>
+                    <%= it.modelsPath %>::<%= bodyEnum.name %>::<%= v.variantName %>(x) => {
+                        match rt::encode_xml(&x, <%~ it.h.r.str(v.xml.modelKey) %>, Some(<%~ it.h.r.str(v.xml.rootName) %>), <%= v.xml.isArray ? "true" : "false" %>, <%= v.xml.itemName ? `Some(${it.h.r.str(v.xml.itemName)})` : "None" %>) {
+                            Ok(s) => ServerResponse { status, content_type: Some(<%~ it.h.r.str(v.contentType || "application/xml") %>.to_string()), headers, body: ServerResponseBody::Bytes(s.into_bytes()) },
+                            Err(e) => ServerResponse::json_error(&ApiError::internal(e)),
+                        }
+                    }
+<% } else if (v.kind === "text") { %>
+                    <%= it.modelsPath %>::<%= bodyEnum.name %>::<%= v.variantName %>(t) => {
+                        let v = &t;
+                        let formatted = <%~ it.h.r.qualify(v.formatExpr ?? "v.to_string()", it.modelsPath) %>;
+                        ServerResponse {
+                            status,
+                            content_type: Some(<%~ it.h.r.str(v.contentType || "text/plain; charset=utf-8") %>.to_string()),
+                            headers,
+                            body: ServerResponseBody::Bytes(formatted.into_bytes()),
+                        }
+                    }
+<% } else if (v.kind === "bytes") { %>
+                    <%= it.modelsPath %>::<%= bodyEnum.name %>::<%= v.variantName %>(b) => ServerResponse {
+                        status,
+                        content_type: Some(<%~ it.h.r.str(v.contentType || "application/octet-stream") %>.to_string()),
+                        headers,
+                        body: ServerResponseBody::Bytes(b),
+                    },
+<% } else { %>
+                    <%= it.modelsPath %>::<%= bodyEnum.name %>::<%= v.variantName %>(j) => {
+                        match ::serde_json::to_vec(&j) {
+                            Ok(bytes) => ServerResponse { status, content_type: Some(<%~ it.h.r.str(v.contentType || "application/json") %>.to_string()), headers, body: ServerResponseBody::Bytes(bytes) },
+                            Err(e) => ServerResponse::json_error(&ApiError::internal(e.to_string())),
+                        }
+                    }
+<% } %>
+<% } %>
+                }
+<% } else if (op.successType === "()") { %>
+                let _ = body_val;
+                ServerResponse {
+                    status,
+                    content_type: None,
+                    headers,
+                    body: ServerResponseBody::Bytes(Vec::new()),
+                }
+<% } else if (primary?.body?.kind === "file") { %>
+                let mut hdrs = headers;
+                if let Some(fname) = body_val.filename {
+                    hdrs.insert("Content-Disposition".to_string(), format!("attachment; filename=\"{fname}\""));
+                }
+                ServerResponse {
+                    status,
+                    content_type: Some(body_val.content_type),
+                    headers: hdrs,
+                    body: ServerResponseBody::Bytes(body_val.contents),
+                }
+<% } else if (primary?.body?.kind === "multipart") { %>
+                match body_val.to_multipart_parts() {
+                    Ok(parts) => {
+                        let (ct, bytes) = rt::encode_multipart(<%~ it.h.r.str(primary.body.contentType || "multipart/form-data") %>, &parts);
+                        ServerResponse { status, content_type: Some(ct), headers, body: ServerResponseBody::Bytes(bytes) }
+                    }
+                    Err(e) => ServerResponse::json_error(&ApiError::internal(e)),
+                }
+<% } else if (primary?.body?.kind === "xml" && primary.body.xml) { %>
+                match rt::encode_xml(&body_val, <%~ it.h.r.str(primary.body.xml.modelKey) %>, Some(<%~ it.h.r.str(primary.body.xml.rootName) %>), <%= primary.body.xml.isArray ? "true" : "false" %>, <%= primary.body.xml.itemName ? `Some(${it.h.r.str(primary.body.xml.itemName)})` : "None" %>) {
+                    Ok(s) => ServerResponse { status, content_type: Some(<%~ it.h.r.str(primary.body.contentType || "application/xml") %>.to_string()), headers, body: ServerResponseBody::Bytes(s.into_bytes()) },
+                    Err(e) => ServerResponse::json_error(&ApiError::internal(e)),
+                }
+<% } else if (primary?.body?.kind === "text") { %>
+                let v = &body_val;
+                let formatted = <%~ it.h.r.qualify(primary.body.formatExpr ?? "v.to_string()", it.modelsPath) %>;
+                ServerResponse {
+                    status,
+                    content_type: Some(<%~ it.h.r.str(primary.body.contentType || "text/plain; charset=utf-8") %>.to_string()),
+                    headers,
+                    body: ServerResponseBody::Bytes(formatted.into_bytes()),
+                }
+<% } else if (primary?.body?.kind === "bytes") { %>
+                ServerResponse {
+                    status,
+                    content_type: Some(<%~ it.h.r.str(primary.body.contentType || "application/octet-stream") %>.to_string()),
+                    headers,
+                    body: ServerResponseBody::Bytes(body_val),
+                }
+<% } else { %>
+                match ::serde_json::to_vec(&body_val) {
+                    Ok(bytes) => ServerResponse {
+                        status,
+                        content_type: Some(<%~ it.h.r.str(primary?.body?.contentType || "application/json") %>.to_string()),
+                        headers,
+                        body: ServerResponseBody::Bytes(bytes),
+                    },
+                    Err(e) => ServerResponse::json_error(&ApiError::internal(e.to_string())),
+                }
+<% } %>
+<% } %>
+            }
+        }
+    }
+<% }); }); %>
+}

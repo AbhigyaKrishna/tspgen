@@ -248,6 +248,21 @@ importers:
       '@tspgen/python-httpx-client':
         specifier: workspace:*
         version: link:../../packages/python-httpx-client
+      '@tspgen/rust':
+        specifier: workspace:*
+        version: link:../../packages/rust
+      '@tspgen/rust-actix-server':
+        specifier: workspace:*
+        version: link:../../packages/rust-actix-server
+      '@tspgen/rust-axum-server':
+        specifier: workspace:*
+        version: link:../../packages/rust-axum-server
+      '@tspgen/rust-reqwest-client':
+        specifier: workspace:*
+        version: link:../../packages/rust-reqwest-client
+      '@tspgen/rust-ureq-client':
+        specifier: workspace:*
+        version: link:../../packages/rust-ureq-client
       '@tspgen/ts-express-server':
         specifier: workspace:*
         version: link:../../packages/ts-express-server
@@ -465,6 +480,48 @@ importers:
         specifier: workspace:*
         version: link:../spec
 
+  e2e/rust:
+    dependencies:
+      '@tspgen/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@tspgen/rust':
+        specifier: workspace:*
+        version: link:../../packages/rust
+      '@tspgen/rust-actix-server':
+        specifier: workspace:*
+        version: link:../../packages/rust-actix-server
+      '@tspgen/rust-axum-server':
+        specifier: workspace:*
+        version: link:../../packages/rust-axum-server
+      '@tspgen/rust-reqwest-client':
+        specifier: workspace:*
+        version: link:../../packages/rust-reqwest-client
+      '@tspgen/rust-ureq-client':
+        specifier: workspace:*
+        version: link:../../packages/rust-ureq-client
+      '@typespec/compiler':
+        specifier: 1.18.0
+        version: 1.18.0(@types/node@24.13.6)
+      '@typespec/events':
+        specifier: 0.88.0
+        version: 0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6))
+      '@typespec/http':
+        specifier: 1.18.0
+        version: 1.18.0(@typespec/compiler@1.18.0(@types/node@24.13.6))(@typespec/streams@0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6)))
+      '@typespec/sse':
+        specifier: 0.88.0
+        version: 0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6))(@typespec/events@0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6)))(@typespec/http@1.18.0(@typespec/compiler@1.18.0(@types/node@24.13.6))(@typespec/streams@0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6))))(@typespec/streams@0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6)))
+      '@typespec/streams':
+        specifier: 0.88.0
+        version: 0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6))
+      '@typespec/versioning':
+        specifier: 0.88.0
+        version: 0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6))
+      tspgen-e2e-spec:
+        specifier: workspace:*
+        version: link:../spec
+
   e2e/spec:
     dependencies:
       '@tspgen/go':
@@ -515,6 +572,21 @@ importers:
       '@tspgen/python-httpx-client':
         specifier: workspace:*
         version: link:../../packages/python-httpx-client
+      '@tspgen/rust':
+        specifier: workspace:*
+        version: link:../../packages/rust
+      '@tspgen/rust-actix-server':
+        specifier: workspace:*
+        version: link:../../packages/rust-actix-server
+      '@tspgen/rust-axum-server':
+        specifier: workspace:*
+        version: link:../../packages/rust-axum-server
+      '@tspgen/rust-reqwest-client':
+        specifier: workspace:*
+        version: link:../../packages/rust-reqwest-client
+      '@tspgen/rust-ureq-client':
+        specifier: workspace:*
+        version: link:../../packages/rust-ureq-client
       '@tspgen/ts-nextjs-client':
         specifier: workspace:*
         version: link:../../packages/ts-nextjs-client
@@ -960,6 +1032,95 @@ importers:
       '@tspgen/python':
         specifier: workspace:*
         version: link:../python
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.18.0
+        version: 1.18.0(@types/node@24.13.6)
+      '@typespec/http':
+        specifier: 1.18.0
+        version: 1.18.0(@typespec/compiler@1.18.0(@types/node@24.13.6))(@typespec/streams@0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6)))
+
+  packages/rust:
+    dependencies:
+      '@tspgen/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.18.0
+        version: 1.18.0(@types/node@24.13.6)
+      '@typespec/events':
+        specifier: 0.88.0
+        version: 0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6))
+      '@typespec/http':
+        specifier: 1.18.0
+        version: 1.18.0(@typespec/compiler@1.18.0(@types/node@24.13.6))(@typespec/streams@0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6)))
+      '@typespec/sse':
+        specifier: 0.88.0
+        version: 0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6))(@typespec/events@0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6)))(@typespec/http@1.18.0(@typespec/compiler@1.18.0(@types/node@24.13.6))(@typespec/streams@0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6))))(@typespec/streams@0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6)))
+      '@typespec/streams':
+        specifier: 0.88.0
+        version: 0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6))
+      '@typespec/versioning':
+        specifier: 0.88.0
+        version: 0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6))
+
+  packages/rust-actix-server:
+    dependencies:
+      '@tspgen/core':
+        specifier: workspace:*
+        version: link:../core
+      '@tspgen/rust':
+        specifier: workspace:*
+        version: link:../rust
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.18.0
+        version: 1.18.0(@types/node@24.13.6)
+      '@typespec/http':
+        specifier: 1.18.0
+        version: 1.18.0(@typespec/compiler@1.18.0(@types/node@24.13.6))(@typespec/streams@0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6)))
+
+  packages/rust-axum-server:
+    dependencies:
+      '@tspgen/core':
+        specifier: workspace:*
+        version: link:../core
+      '@tspgen/rust':
+        specifier: workspace:*
+        version: link:../rust
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.18.0
+        version: 1.18.0(@types/node@24.13.6)
+      '@typespec/http':
+        specifier: 1.18.0
+        version: 1.18.0(@typespec/compiler@1.18.0(@types/node@24.13.6))(@typespec/streams@0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6)))
+
+  packages/rust-reqwest-client:
+    dependencies:
+      '@tspgen/core':
+        specifier: workspace:*
+        version: link:../core
+      '@tspgen/rust':
+        specifier: workspace:*
+        version: link:../rust
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.18.0
+        version: 1.18.0(@types/node@24.13.6)
+      '@typespec/http':
+        specifier: 1.18.0
+        version: 1.18.0(@typespec/compiler@1.18.0(@types/node@24.13.6))(@typespec/streams@0.88.0(@typespec/compiler@1.18.0(@types/node@24.13.6)))
+
+  packages/rust-ureq-client:
+    dependencies:
+      '@tspgen/core':
+        specifier: workspace:*
+        version: link:../core
+      '@tspgen/rust':
+        specifier: workspace:*
+        version: link:../rust
     devDependencies:
       '@typespec/compiler':
         specifier: 1.18.0

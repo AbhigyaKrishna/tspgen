@@ -58,6 +58,16 @@ const languages = {
       ],
     };
   },
+  // One Cargo crate compiles every Rust spec: each has its own module.
+  rust: () => ({
+    module: "models",
+    targets: [
+      { [`${scope}rust-reqwest-client`]: { module: "reqwest_client" } },
+      { [`${scope}rust-ureq-client`]: { module: "ureq_client" } },
+      { [`${scope}rust-axum-server`]: { module: "axum_server" } },
+      { [`${scope}rust-actix-server`]: { module: "actix_server" } },
+    ],
+  }),
 };
 
 const allowed = JSON.parse(await readFile(join(root, "allowed.json"), "utf8"));

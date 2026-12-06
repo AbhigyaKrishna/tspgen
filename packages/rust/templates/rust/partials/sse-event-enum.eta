@@ -1,0 +1,53 @@
+<% const ev = it.item; %>
+#[derive(Debug, Clone)]
+pub enum <%= ev.name %> {
+<% for (const e of ev.events) { %>
+    <%= e.variantName %>(<%= e.type %>),
+<% } %>
+}
+
+impl <%= ev.name %> {
+    pub fn event_name(&self) -> &'static str {
+        match self {
+<% for (const e of ev.events) { %>
+            Self::<%= e.variantName %>(_) => <%~ it.h.r.str(e.name) %>,
+<% } %>
+        }
+    }
+
+    pub fn is_terminal(&self) -> bool {
+        match self {
+<% for (const e of ev.events) { %>
+            Self::<%= e.variantName %>(_) => <%= e.terminal ? "true" : "false" %>,
+<% } %>
+        }
+    }
+
+    pub fn encode_data(&self) -> ::std::result::Result<::std::string::String, ::std::string::String> {
+        match self {
+<% for (const e of ev.events) { %>
+<% if (e.kind === "text") { %>
+            Self::<%= e.variantName %>(v) => ::std::result::Result::Ok(v.to_string()),
+<% } else { %>
+            Self::<%= e.variantName %>(v) => ::serde_json::to_string(v).map_err(|e| e.to_string()),
+<% } %>
+<% } %>
+        }
+    }
+
+    pub fn decode(event: ::std::option::Option<&str>, data: &str) -> ::std::result::Result<Self, ::std::string::String> {
+        match event.unwrap_or("message") {
+<% for (const e of ev.events) { %>
+            <%~ it.h.r.str(e.name) %> => {
+<% if (e.kind === "text") { %>
+                ::std::result::Result::Ok(Self::<%= e.variantName %>(data.to_string()))
+<% } else { %>
+                let parsed: <%= e.type %> = ::serde_json::from_str(data).map_err(|e| e.to_string())?;
+                ::std::result::Result::Ok(Self::<%= e.variantName %>(parsed))
+<% } %>
+            }
+<% } %>
+            other => ::std::result::Result::Err(format!("unknown SSE event '{other}'")),
+        }
+    }
+}

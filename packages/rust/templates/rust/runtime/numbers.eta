@@ -1,0 +1,614 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>use ::serde::{Deserialize, Deserializer, Serialize, Serializer};
+use ::std::cmp::Ordering;
+use ::std::fmt;
+
+/// Exact arbitrary-precision integer serialized as an unquoted JSON number via `serde_json::value::RawValue`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BigInt(String);
+
+impl BigInt {
+    pub fn new(raw: impl Into<String>) -> Self {
+        Self(raw.into())
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let s = raw.trim();
+        let digits = s.strip_prefix('-').unwrap_or(s);
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(format!("invalid integer: '{raw}'"));
+        }
+        Ok(Self(s.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for BigInt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<i64> for BigInt {
+    fn from(v: i64) -> Self {
+        Self(v.to_string())
+    }
+}
+
+impl From<u64> for BigInt {
+    fn from(v: u64) -> Self {
+        Self(v.to_string())
+    }
+}
+
+impl From<i128> for BigInt {
+    fn from(v: i128) -> Self {
+        Self(v.to_string())
+    }
+}
+
+impl Serialize for BigInt {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let raw = ::serde_json::value::RawValue::from_string(self.0.clone())
+            .map_err(::serde::ser::Error::custom)?;
+        raw.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for BigInt {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = Box::<::serde_json::value::RawValue>::deserialize(deserializer)?;
+        let s = raw.get().trim();
+        if s.starts_with('"') {
+            return Err(::serde::de::Error::custom("expected JSON number for integer, got string"));
+        }
+        Self::parse(s).map_err(::serde::de::Error::custom)
+    }
+}
+
+/// Exact arbitrary-precision decimal serialized as an unquoted JSON number via `serde_json::value::RawValue`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Decimal(String);
+
+impl Decimal {
+    pub fn new(raw: impl Into<String>) -> Self {
+        Self(raw.into())
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let s = raw.trim();
+        if !is_valid_json_number(s) {
+            return Err(format!("invalid decimal: '{raw}'"));
+        }
+        Ok(Self(s.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Decimal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl Serialize for Decimal {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let raw = ::serde_json::value::RawValue::from_string(self.0.clone())
+            .map_err(::serde::ser::Error::custom)?;
+        raw.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Decimal {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = Box::<::serde_json::value::RawValue>::deserialize(deserializer)?;
+        let s = raw.get().trim();
+        if s.starts_with('"') {
+            return Err(::serde::de::Error::custom("expected JSON number for decimal, got string"));
+        }
+        Self::parse(s).map_err(::serde::de::Error::custom)
+    }
+}
+
+fn is_valid_json_number(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() {
+        return false;
+    }
+    let mut i = 0;
+    if bytes[i] == b'-' {
+        i += 1;
+        if i >= bytes.len() {
+            return false;
+        }
+    }
+    let int_start = i;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == int_start {
+        return false;
+    }
+    if i < bytes.len() && bytes[i] == b'.' {
+        i += 1;
+        let frac_start = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == frac_start {
+            return false;
+        }
+    }
+    if i < bytes.len() && (bytes[i] == b'e' || bytes[i] == b'E') {
+        i += 1;
+        if i < bytes.len() && (bytes[i] == b'+' || bytes[i] == b'-') {
+            i += 1;
+        }
+        let exp_start = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == exp_start {
+            return false;
+        }
+    }
+    i == bytes.len()
+}
+
+/// Exact comparison of two base-10 integer strings.
+pub fn cmp_bigint_str(a: &str, b: &str) -> Ordering {
+    let (a_neg, a_digits) = match a.trim().strip_prefix('-') {
+        Some(rest) => (true, rest.trim_start_matches('0')),
+        None => (false, a.trim().trim_start_matches('0')),
+    };
+    let (b_neg, b_digits) = match b.trim().strip_prefix('-') {
+        Some(rest) => (true, rest.trim_start_matches('0')),
+        None => (false, b.trim().trim_start_matches('0')),
+    };
+    let a_zero = a_digits.is_empty();
+    let b_zero = b_digits.is_empty();
+    if a_zero && b_zero {
+        return Ordering::Equal;
+    }
+    let a_neg = a_neg && !a_zero;
+    let b_neg = b_neg && !b_zero;
+    match (a_neg, b_neg) {
+        (true, false) => Ordering::Less,
+        (false, true) => Ordering::Greater,
+        (false, false) => a_digits.len().cmp(&b_digits.len()).then_with(|| a_digits.cmp(b_digits)),
+        (true, true) => b_digits.len().cmp(&a_digits.len()).then_with(|| b_digits.cmp(a_digits)),
+    }
+}
+
+/// Exact comparison of two base-10 decimal strings (supports optional scientific notation).
+pub fn cmp_decimal_str(a: &str, b: &str) -> Ordering {
+    fn normalize(raw: &str) -> (bool, String, String) {
+        let s = raw.trim();
+        let (neg, rest) = match s.strip_prefix('-') {
+            Some(r) => (true, r),
+            None => (false, s),
+        };
+        let (mantissa, exp): (&str, i64) = match rest.find(['e', 'E']) {
+            Some(idx) => (&rest[..idx], rest[idx + 1..].parse::<i64>().unwrap_or(0)),
+            None => (rest, 0),
+        };
+        let (int_p, frac_p) = match mantissa.find('.') {
+            Some(idx) => (&mantissa[..idx], &mantissa[idx + 1..]),
+            None => (mantissa, ""),
+        };
+        let mut digits = String::with_capacity(int_p.len() + frac_p.len());
+        digits.push_str(int_p);
+        digits.push_str(frac_p);
+        let point = int_p.len() as i64 + exp;
+        let (int_str, frac_str) = if point <= 0 {
+            let zeros = "0".repeat((-point) as usize);
+            (String::new(), format!("{zeros}{digits}"))
+        } else if (point as usize) >= digits.len() {
+            let zeros = "0".repeat((point as usize) - digits.len());
+            (format!("{digits}{zeros}"), String::new())
+        } else {
+            let p = point as usize;
+            (digits[..p].to_string(), digits[p..].to_string())
+        };
+        let int_clean = int_str.trim_start_matches('0').to_string();
+        let frac_clean = frac_str.trim_end_matches('0').to_string();
+        let is_zero = int_clean.is_empty() && frac_clean.is_empty();
+        (neg && !is_zero, int_clean, frac_clean)
+    }
+
+    let (an, ai, af) = normalize(a);
+    let (bn, bi, bf) = normalize(b);
+    if ai.is_empty() && af.is_empty() && bi.is_empty() && bf.is_empty() {
+        return Ordering::Equal;
+    }
+    match (an, bn) {
+        (true, false) => Ordering::Less,
+        (false, true) => Ordering::Greater,
+        (false, false) => ai.len().cmp(&bi.len()).then_with(|| ai.cmp(&bi)).then_with(|| af.cmp(&bf)),
+        (true, true) => bi.len().cmp(&ai.len()).then_with(|| bi.cmp(&ai)).then_with(|| bf.cmp(&af)),
+    }
+}
+
+/// Zero-dependency standard Base64 encoder (RFC 4648).
+pub fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+/// Zero-dependency Base64URL encoder (RFC 4648 Section 5, without padding).
+pub fn base64url_encode(input: &[u8]) -> String {
+    base64_encode(input)
+        .replace('+', "-")
+        .replace('/', "_")
+        .trim_end_matches('=')
+        .to_string()
+}
+
+/// Zero-dependency Base64 decoder (standard alphabet).
+pub fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
+    decode_b64_inner(input, false)
+}
+
+/// Zero-dependency Base64URL decoder (URL-safe alphabet, optional padding).
+pub fn base64url_decode(input: &str) -> Result<Vec<u8>, String> {
+    decode_b64_inner(input, true)
+}
+
+fn decode_b64_inner(input: &str, url_safe: bool) -> Result<Vec<u8>, String> {
+    let trimmed = input.trim().trim_end_matches('=');
+    let mut out = Vec::with_capacity(trimmed.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u32 = 0;
+    for byte in trimmed.bytes() {
+        let val = match byte {
+            b'A'..=b'Z' => (byte - b'A') as u32,
+            b'a'..=b'z' => (byte - b'a' + 26) as u32,
+            b'0'..=b'9' => (byte - b'0' + 52) as u32,
+            b'+' if !url_safe => 62,
+            b'/' if !url_safe => 63,
+            b'-' if url_safe => 62,
+            b'_' if url_safe => 63,
+            b' ' | b'\n' | b'\r' | b'\t' => continue,
+            _ => return Err(format!("invalid base64 character: '{}'", byte as char)),
+        };
+        buf = (buf << 6) | val;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
+}
+
+/// Wrapper for serializing any `Serialize` value via custom string representation.
+pub struct StringEncoded<T>(pub T);
+
+impl<T: fmt::Display> Serialize for StringEncoded<&T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0.to_string())
+    }
+}
+
+/// Wrapper for serializing `&[u8]` as standard Base64 JSON string.
+pub struct Base64Ser<'a>(pub &'a [u8]);
+
+impl<'a> Serialize for Base64Ser<'a> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&base64_encode(self.0))
+    }
+}
+
+/// Wrapper for serializing `&[u8]` as Base64URL JSON string.
+pub struct Base64UrlSer<'a>(pub &'a [u8]);
+
+impl<'a> Serialize for Base64UrlSer<'a> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&base64url_encode(self.0))
+    }
+}
+
+/// Helper for deserializing standard Base64 JSON string into `Vec<u8>`.
+pub struct Base64De(pub Vec<u8>);
+
+impl<'de> Deserialize<'de> for Base64De {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        base64_decode(&s).map(Self).map_err(::serde::de::Error::custom)
+    }
+}
+
+/// Helper for deserializing Base64URL JSON string into `Vec<u8>`.
+pub struct Base64UrlDe(pub Vec<u8>);
+
+impl<'de> Deserialize<'de> for Base64UrlDe {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        base64url_decode(&s).map(Self).map_err(::serde::de::Error::custom)
+    }
+}
+
+/// Helper for deserializing a JSON string into any `FromStr` type (`@encode(string)`).
+pub struct StringDe<T>(pub T);
+
+impl<'de, T: ::std::str::FromStr> Deserialize<'de> for StringDe<T>
+where
+    T::Err: fmt::Display,
+{
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        s.parse::<T>().map(Self).map_err(::serde::de::Error::custom)
+    }
+}
+
+/// Helper for deserializing `@encode(string)` into `BigInt`.
+pub struct StringBigIntDe(pub BigInt);
+
+impl<'de> Deserialize<'de> for StringBigIntDe {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        BigInt::parse(&s).map(Self).map_err(::serde::de::Error::custom)
+    }
+}
+
+/// Helper for deserializing `@encode(string)` into `Decimal`.
+pub struct StringDecimalDe(pub Decimal);
+
+impl<'de> Deserialize<'de> for StringDecimalDe {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Decimal::parse(&s).map(Self).map_err(::serde::de::Error::custom)
+    }
+}
+
+/// Collection serializer for `Vec<Vec<u8>>` as JSON array of Base64 / Base64URL strings.
+pub struct BytesVecSer<'a>(pub &'a [Vec<u8>], pub bool);
+impl<'a> Serialize for BytesVecSer<'a> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use ::serde::ser::SerializeSeq;
+        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
+        for item in self.0 {
+            if self.1 {
+                seq.serialize_element(&Base64UrlSer(item))?;
+            } else {
+                seq.serialize_element(&Base64Ser(item))?;
+            }
+        }
+        seq.end()
+    }
+}
+
+pub struct OptBytesVecSer<'a>(pub &'a [Option<Vec<u8>>], pub bool);
+impl<'a> Serialize for OptBytesVecSer<'a> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use ::serde::ser::SerializeSeq;
+        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
+        for item in self.0 {
+            match item {
+                None => seq.serialize_element(&::serde_json::Value::Null)?,
+                Some(b) if self.1 => seq.serialize_element(&Base64UrlSer(b))?,
+                Some(b) => seq.serialize_element(&Base64Ser(b))?,
+            }
+        }
+        seq.end()
+    }
+}
+
+pub struct BytesMapSer<'a>(pub &'a ::std::collections::BTreeMap<String, Vec<u8>>, pub bool);
+impl<'a> Serialize for BytesMapSer<'a> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use ::serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (k, v) in self.0 {
+            if self.1 {
+                map.serialize_entry(k, &Base64UrlSer(v))?;
+            } else {
+                map.serialize_entry(k, &Base64Ser(v))?;
+            }
+        }
+        map.end()
+    }
+}
+
+pub struct OptBytesMapSer<'a>(pub &'a ::std::collections::BTreeMap<String, Option<Vec<u8>>>, pub bool);
+impl<'a> Serialize for OptBytesMapSer<'a> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use ::serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (k, v) in self.0 {
+            match v {
+                None => map.serialize_entry(k, &::serde_json::Value::Null)?,
+                Some(b) if self.1 => map.serialize_entry(k, &Base64UrlSer(b))?,
+                Some(b) => map.serialize_entry(k, &Base64Ser(b))?,
+            }
+        }
+        map.end()
+    }
+}
+
+pub struct StringVecSer<'a, T: fmt::Display>(pub &'a [T]);
+impl<'a, T: fmt::Display> Serialize for StringVecSer<'a, T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use ::serde::ser::SerializeSeq;
+        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
+        for item in self.0 {
+            seq.serialize_element(&StringEncoded(item))?;
+        }
+        seq.end()
+    }
+}
+
+pub struct OptStringVecSer<'a, T: fmt::Display>(pub &'a [Option<T>]);
+impl<'a, T: fmt::Display> Serialize for OptStringVecSer<'a, T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use ::serde::ser::SerializeSeq;
+        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
+        for item in self.0 {
+            match item {
+                None => seq.serialize_element(&::serde_json::Value::Null)?,
+                Some(v) => seq.serialize_element(&StringEncoded(v))?,
+            }
+        }
+        seq.end()
+    }
+}
+
+pub struct StringMapSer<'a, T: fmt::Display>(pub &'a ::std::collections::BTreeMap<String, T>);
+impl<'a, T: fmt::Display> Serialize for StringMapSer<'a, T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use ::serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (k, v) in self.0 {
+            map.serialize_entry(k, &StringEncoded(v))?;
+        }
+        map.end()
+    }
+}
+
+pub struct OptStringMapSer<'a, T: fmt::Display>(pub &'a ::std::collections::BTreeMap<String, Option<T>>);
+impl<'a, T: fmt::Display> Serialize for OptStringMapSer<'a, T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use ::serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (k, v) in self.0 {
+            match v {
+                None => map.serialize_entry(k, &::serde_json::Value::Null)?,
+                Some(inner) => map.serialize_entry(k, &StringEncoded(inner))?,
+            }
+        }
+        map.end()
+    }
+}
+<% if (it.ir.uses.chrono) { %>
+
+/// Formats a UTC timestamp as an RFC 7231 HTTP date (`Mon, 01 Jan 2024 00:00:00 GMT`).
+pub fn format_http_date(dt: &::chrono::DateTime<::chrono::Utc>) -> String {
+    dt.format("%a, %d %b %Y %H:%M:%S GMT").to_string()
+}
+
+/// Parses an RFC 7231 HTTP date into `chrono::DateTime<chrono::Utc>`.
+pub fn parse_http_date(s: &str) -> Result<::chrono::DateTime<::chrono::Utc>, String> {
+    ::chrono::DateTime::parse_from_rfc2822(s)
+        .map(|d| d.with_timezone(&::chrono::Utc))
+        .or_else(|_| {
+            ::chrono::NaiveDateTime::parse_from_str(s.trim(), "%a, %d %b %Y %H:%M:%S GMT")
+                .map(|n| n.and_utc())
+        })
+        .map_err(|e| format!("invalid HTTP date '{s}': {e}"))
+}
+
+pub struct HttpDateSer<'a>(pub &'a ::chrono::DateTime<::chrono::Utc>);
+
+impl<'a> Serialize for HttpDateSer<'a> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&format_http_date(self.0))
+    }
+}
+
+pub struct HttpDateDe(pub ::chrono::DateTime<::chrono::Utc>);
+
+impl<'de> Deserialize<'de> for HttpDateDe {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        parse_http_date(&s).map(Self).map_err(::serde::de::Error::custom)
+    }
+}
+
+pub struct UnixTsSer<'a>(pub &'a ::chrono::DateTime<::chrono::Utc>);
+
+impl<'a> Serialize for UnixTsSer<'a> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_i64(self.0.timestamp())
+    }
+}
+
+pub struct UnixTsDe(pub ::chrono::DateTime<::chrono::Utc>);
+
+impl<'de> Deserialize<'de> for UnixTsDe {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let ts = i64::deserialize(deserializer)?;
+        ::chrono::DateTime::from_timestamp(ts, 0)
+            .map(Self)
+            .ok_or_else(|| ::serde::de::Error::custom("invalid unix timestamp"))
+    }
+}
+<% } %>
+<% if (it.ir.uses.regex) { %>
+
+/// Evaluates a `@pattern` regular expression (cached in a thread-safe map).
+pub fn matches_pattern(pattern: &str, value: &str) -> bool {
+    static CACHE: ::std::sync::OnceLock<::std::sync::Mutex<::std::collections::HashMap<String, ::regex::Regex>>> =
+        ::std::sync::OnceLock::new();
+    let map = CACHE.get_or_init(|| ::std::sync::Mutex::new(::std::collections::HashMap::new()));
+    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    let re = guard
+        .entry(pattern.to_string())
+        .or_insert_with(|| ::regex::Regex::new(pattern).expect("valid @pattern regex"));
+    re.is_match(value)
+}
+<% } %>
+
+/// Peeks the top-level JSON kind of a raw JSON value string without parsing numbers as f64.
+pub fn json_raw_kind(raw: &str) -> &'static str {
+    match raw.trim_start().as_bytes().first().copied() {
+        Some(b'{') => "object",
+        Some(b'[') => "array",
+        Some(b'"') => "string",
+        Some(b't' | b'f') => "boolean",
+        Some(b'n') => "null",
+        Some(b'-' | b'0'..=b'9') => "number",
+        _ => "any",
+    }
+}
+
+/// Reads a string discriminator field from a raw JSON object.
+pub fn peek_discriminator(raw: &str, property: &str) -> Result<String, String> {
+    let val: ::serde_json::Value = ::serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    let obj = val.as_object().ok_or_else(|| "expected JSON object".to_string())?;
+    obj.get(property)
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| format!("missing string discriminator property '{property}'"))
+}
+
+/// Inserts a string discriminator property into a serialized JSON object string.
+pub fn inject_discriminator(raw_json: &str, property: &str, tag: &str) -> Result<String, String> {
+    let trimmed = raw_json.trim();
+    if !trimmed.starts_with('{') || !trimmed.ends_with('}') {
+        return Err("expected serialized JSON object for inline discriminated union".to_string());
+    }
+    let key = ::serde_json::to_string(property).map_err(|e| e.to_string())?;
+    let val = ::serde_json::to_string(tag).map_err(|e| e.to_string())?;
+    let inner = trimmed[1..trimmed.len() - 1].trim();
+    if inner.is_empty() {
+        Ok(format!("{{{key}:{val}}}"))
+    } else {
+        Ok(format!("{{{key}:{val},{inner}}}"))
+    }
+}

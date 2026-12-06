@@ -1,0 +1,267 @@
+<%
+const op = it.op;
+const mp = it.modelsPath;
+const apiVer = it.apiVersion;
+const apiVerConst = it.apiVersionConst;
+const reqHelpers = Boolean(it.features?.["request-helpers"]);
+%>
+        let mut _tsp_path = String::new();
+<% for (const piece of op.pieces) { %>
+<% if (piece.kind === "literal") { %>
+        _tsp_path.push_str(<%~ it.h.r.str(piece.text) %>);
+<% } else {
+const p = op.params.find((x) => x.name === piece.text || x.wireName === piece.wire);
+const opStr = piece.operator ?? "";
+const cont = piece.continued ? "true" : "false";
+%>
+<% if (p) { %>
+<% if (p.optional) { %>
+        if let Some(ref val) = <%= p.name %> {
+<% if (p.array) { %>
+            let items: Vec<String> = val.iter().map(|v| <%~ it.h.r.qualify(p.itemFormatExpr ?? "v.to_string()", mp) %>).collect();
+            for it_s in &items { rt::check_path_segment(<%~ it.h.r.str(opStr) %>, it_s)?; }
+            _tsp_path.push_str(&rt::expand_path_list(<%~ it.h.r.str(opStr) %>, <%~ it.h.r.str(p.wireName) %>, &items, <%= piece.exploded ? "true" : "false" %>, <%= cont %>));
+<% } else if (p.json) { %>
+            let v = val;
+            let formatted = <%~ it.h.r.qualify(p.formatExpr, mp) %>;
+            _tsp_path.push_str(&rt::expand_path_record(<%~ it.h.r.str(opStr) %>, <%~ it.h.r.str(p.wireName) %>, &formatted, <%= piece.exploded ? "true" : "false" %>, <%= cont %>));
+<% } else { %>
+            let v = val;
+            let formatted = <%~ it.h.r.qualify(p.formatExpr, mp) %>;
+            rt::check_path_segment(<%~ it.h.r.str(opStr) %>, &formatted)?;
+            _tsp_path.push_str(&rt::expand_path_value(<%~ it.h.r.str(opStr) %>, <%~ it.h.r.str(p.wireName) %>, &formatted, <%= cont %>));
+<% } %>
+        }
+<% } else { %>
+        {
+<% if (p.array) { %>
+            let items: Vec<String> = <%= p.name %>.iter().map(|v| <%~ it.h.r.qualify(p.itemFormatExpr ?? "v.to_string()", mp) %>).collect();
+            for it_s in &items { rt::check_path_segment(<%~ it.h.r.str(opStr) %>, it_s)?; }
+            _tsp_path.push_str(&rt::expand_path_list(<%~ it.h.r.str(opStr) %>, <%~ it.h.r.str(p.wireName) %>, &items, <%= piece.exploded ? "true" : "false" %>, <%= cont %>));
+<% } else if (p.json) { %>
+            let v = &<%= p.name %>;
+            let formatted = <%~ it.h.r.qualify(p.formatExpr, mp) %>;
+            _tsp_path.push_str(&rt::expand_path_record(<%~ it.h.r.str(opStr) %>, <%~ it.h.r.str(p.wireName) %>, &formatted, <%= piece.exploded ? "true" : "false" %>, <%= cont %>));
+<% } else { %>
+            let v = &<%= p.name %>;
+            let formatted = <%~ it.h.r.qualify(p.formatExpr, mp) %>;
+            rt::check_path_segment(<%~ it.h.r.str(opStr) %>, &formatted)?;
+            _tsp_path.push_str(&rt::expand_path_value(<%~ it.h.r.str(opStr) %>, <%~ it.h.r.str(p.wireName) %>, &formatted, <%= cont %>));
+<% } %>
+        }
+<% } %>
+<% } %>
+<% } %>
+<% } %>
+        let mut _tsp_query_pairs: Vec<(String, String)> = Vec::new();
+<% if (apiVer && apiVerConst && apiVer.in === "query") { %>
+        if let Some(ref ver) = self.inner.api_version {
+            if !ver.is_empty() {
+                _tsp_query_pairs.push((<%~ it.h.r.str(apiVer.name) %>.to_string(), ver.clone()));
+            }
+        }
+<% } %>
+<% for (const p of op.params.filter((x) => x.location === "query")) { %>
+<% if (p.optional) { %>
+        if let Some(ref val) = <%= p.name %> {
+<% if (p.array) { %>
+            let items: Vec<String> = val.iter().map(|v| <%~ it.h.r.qualify(p.itemFormatExpr ?? "v.to_string()", mp) %>).collect();
+<% if (p.explode) { %>
+            for it_s in items { _tsp_query_pairs.push((<%~ it.h.r.str(p.wireName) %>.to_string(), it_s)); }
+<% } else { %>
+            _tsp_query_pairs.push((<%~ it.h.r.str(p.wireName) %>.to_string(), items.join(<%~ it.h.r.str(p.delimiter) %>)));
+<% } %>
+<% } else { %>
+            let v = val;
+            _tsp_query_pairs.push((<%~ it.h.r.str(p.wireName) %>.to_string(), <%~ it.h.r.qualify(p.formatExpr, mp) %>));
+<% } %>
+        }
+<% } else { %>
+        {
+<% if (p.array) { %>
+            let items: Vec<String> = <%= p.name %>.iter().map(|v| <%~ it.h.r.qualify(p.itemFormatExpr ?? "v.to_string()", mp) %>).collect();
+<% if (p.explode) { %>
+            for it_s in items { _tsp_query_pairs.push((<%~ it.h.r.str(p.wireName) %>.to_string(), it_s)); }
+<% } else { %>
+            _tsp_query_pairs.push((<%~ it.h.r.str(p.wireName) %>.to_string(), items.join(<%~ it.h.r.str(p.delimiter) %>)));
+<% } %>
+<% } else { %>
+            let v = &<%= p.name %>;
+            _tsp_query_pairs.push((<%~ it.h.r.str(p.wireName) %>.to_string(), <%~ it.h.r.qualify(p.formatExpr, mp) %>));
+<% } %>
+        }
+<% } %>
+<% } %>
+        let mut _tsp_headers: Vec<(String, String)> = Vec::new();
+<% if (apiVer && apiVerConst && apiVer.in === "header") { %>
+        if let Some(ref ver) = self.inner.api_version {
+            if !ver.is_empty() {
+                _tsp_headers.push((<%~ it.h.r.str(apiVer.name) %>.to_string(), ver.clone()));
+            }
+        }
+<% } %>
+<% if (op.accept) { %>
+        _tsp_headers.push(("Accept".to_string(), <%~ it.h.r.str(op.accept) %>.to_string()));
+<% } %>
+        let mut _tsp_has_repeatability_id = false;
+<% for (const p of op.params.filter((x) => x.location === "header")) {
+const lowerWire = p.wireName.toLowerCase();
+const isRepId = reqHelpers && lowerWire === "repeatability-request-id";
+const isRepSent = reqHelpers && lowerWire === "repeatability-first-sent";
+%>
+<% if (p.optional) { %>
+        if let Some(ref val) = <%= p.name %> {
+<% if (isRepId) { %>            _tsp_has_repeatability_id = true;
+<% } %>
+<% if (p.array) { %>
+            let items: Vec<String> = val.iter().map(|v| <%~ it.h.r.qualify(p.itemFormatExpr ?? "v.to_string()", mp) %>).collect();
+            _tsp_headers.push((<%~ it.h.r.str(p.wireName) %>.to_string(), items.join(<%~ it.h.r.str(p.delimiter) %>)));
+<% } else { %>
+            let v = val;
+            _tsp_headers.push((<%~ it.h.r.str(p.wireName) %>.to_string(), <%~ it.h.r.qualify(p.formatExpr, mp) %>));
+<% } %>
+        }<% if (isRepId) { %> else {
+            _tsp_has_repeatability_id = true;
+            _tsp_headers.push((<%~ it.h.r.str(p.wireName) %>.to_string(), rt::generate_uuid_v4_text()));
+        }<% } else if (isRepSent) { %> else {
+            _tsp_headers.push((<%~ it.h.r.str(p.wireName) %>.to_string(), rt::current_http_date_text()));
+        }<% } %>
+<% } else { %>
+        {
+<% if (isRepId) { %>            _tsp_has_repeatability_id = true;
+<% } %>
+<% if (p.array) { %>
+            let items: Vec<String> = <%= p.name %>.iter().map(|v| <%~ it.h.r.qualify(p.itemFormatExpr ?? "v.to_string()", mp) %>).collect();
+            _tsp_headers.push((<%~ it.h.r.str(p.wireName) %>.to_string(), items.join(<%~ it.h.r.str(p.delimiter) %>)));
+<% } else { %>
+            let v = &<%= p.name %>;
+            _tsp_headers.push((<%~ it.h.r.str(p.wireName) %>.to_string(), <%~ it.h.r.qualify(p.formatExpr, mp) %>));
+<% } %>
+        }
+<% } %>
+<% } %>
+<% const cookieParams = op.params.filter((x) => x.location === "cookie"); %>
+<% if (cookieParams.length > 0) { %>
+        let mut _tsp_cookie_parts: Vec<String> = Vec::new();
+<% for (const p of cookieParams) { %>
+<% if (p.optional) { %>
+        if let Some(ref v) = <%= p.name %> {
+            _tsp_cookie_parts.push(format!("{}={}", <%~ it.h.r.str(p.wireName) %>, <%~ it.h.r.qualify(p.formatExpr, mp) %>));
+        }
+<% } else { %>
+        {
+            let v = &<%= p.name %>;
+            _tsp_cookie_parts.push(format!("{}={}", <%~ it.h.r.str(p.wireName) %>, <%~ it.h.r.qualify(p.formatExpr, mp) %>));
+        }
+<% } %>
+<% } %>
+        if !_tsp_cookie_parts.is_empty() {
+            _tsp_headers.push(("Cookie".to_string(), _tsp_cookie_parts.join("; ")));
+        }
+<% } %>
+        let mut _tsp_body_bytes: Option<Vec<u8>> = None;
+        let mut _tsp_content_type: Option<String> = None;
+<% if (op.body && !it.skipBody) {
+const b = op.body; %>
+<% if (b.kind === "file") { %>
+<% if (b.optional) { %>
+        if let Some(ref f) = <%= b.name %> {
+            _tsp_content_type = Some(f.content_type.clone());
+            if let Some(ref fname) = f.filename {
+                _tsp_headers.push(("Content-Disposition".to_string(), format!("attachment; filename=\"{fname}\"")));
+            }
+            _tsp_body_bytes = Some(f.contents.clone());
+        }
+<% } else { %>
+        _tsp_content_type = Some(<%= b.name %>.content_type.clone());
+        if let Some(ref fname) = <%= b.name %>.filename {
+            _tsp_headers.push(("Content-Disposition".to_string(), format!("attachment; filename=\"{fname}\"")));
+        }
+        _tsp_body_bytes = Some(<%= b.name %>.contents.clone());
+<% } %>
+<% } else if (b.kind === "multipart") { %>
+<% if (b.optional) { %>
+        if let Some(ref form) = <%= b.name %> {
+            let parts = form.to_multipart_parts().map_err(ApiError::bad_request)?;
+            let (ct, bytes) = rt::encode_multipart(<%~ it.h.r.str(b.contentType) %>, &parts);
+            _tsp_content_type = Some(ct);
+            _tsp_body_bytes = Some(bytes);
+        }
+<% } else { %>
+        {
+            let parts = <%= b.name %>.to_multipart_parts().map_err(ApiError::bad_request)?;
+            let (ct, bytes) = rt::encode_multipart(<%~ it.h.r.str(b.contentType) %>, &parts);
+            _tsp_content_type = Some(ct);
+            _tsp_body_bytes = Some(bytes);
+        }
+<% } %>
+<% } else if (b.kind === "xml") { %>
+<% if (b.optional) { %>
+        if let Some(ref v) = <%= b.name %> {
+            _tsp_content_type = Some(<%~ it.h.r.str(b.contentType) %>.to_string());
+<% if (b.xml) { %>
+            let xml_str = rt::encode_xml(v, <%~ it.h.r.str(b.xml.modelKey) %>, Some(<%~ it.h.r.str(b.xml.rootName) %>), <%= b.xml.isArray ? "true" : "false" %>, <%= b.xml.itemName ? `Some(${it.h.r.str(b.xml.itemName)})` : "None" %>).map_err(ApiError::bad_request)?;
+            _tsp_body_bytes = Some(xml_str.into_bytes());
+<% } else { %>
+            _tsp_body_bytes = Some(v.as_bytes().to_vec());
+<% } %>
+        }
+<% } else { %>
+        _tsp_content_type = Some(<%~ it.h.r.str(b.contentType) %>.to_string());
+<% if (b.xml) { %>
+        let xml_str = rt::encode_xml(&<%= b.name %>, <%~ it.h.r.str(b.xml.modelKey) %>, Some(<%~ it.h.r.str(b.xml.rootName) %>), <%= b.xml.isArray ? "true" : "false" %>, <%= b.xml.itemName ? `Some(${it.h.r.str(b.xml.itemName)})` : "None" %>).map_err(ApiError::bad_request)?;
+        _tsp_body_bytes = Some(xml_str.into_bytes());
+<% } else { %>
+        _tsp_body_bytes = Some(<%= b.name %>.as_bytes().to_vec());
+<% } %>
+<% } %>
+<% } else if (b.kind === "text") {
+const bFmt = it.h.r.qualify(b.formatExpr ?? "v.to_string()", mp); %>
+<% if (b.optional) { %>
+        if let Some(ref v) = <%= b.name %> {
+            _tsp_content_type = Some(<%~ it.h.r.str(b.contentType) %>.to_string());
+            let formatted = <%~ bFmt %>;
+            _tsp_body_bytes = Some(formatted.into_bytes());
+        }
+<% } else { %>
+        {
+            let v = &<%= b.name %>;
+            _tsp_content_type = Some(<%~ it.h.r.str(b.contentType) %>.to_string());
+            let formatted = <%~ bFmt %>;
+            _tsp_body_bytes = Some(formatted.into_bytes());
+        }
+<% } %>
+<% } else if (b.kind === "bytes") { %>
+<% if (b.optional) { %>
+        if let Some(ref v) = <%= b.name %> {
+            _tsp_content_type = Some(<%~ it.h.r.str(b.contentType) %>.to_string());
+            _tsp_body_bytes = Some(v.clone());
+        }
+<% } else { %>
+        _tsp_content_type = Some(<%~ it.h.r.str(b.contentType) %>.to_string());
+        _tsp_body_bytes = Some(<%= b.name %>.clone());
+<% } %>
+<% } else if (b.kind === "jsonl" || b.kind === "raw-bytes" || b.kind === "raw-text") { %>
+        _tsp_content_type = Some(<%~ it.h.r.str(b.contentType) %>.to_string());
+<% } else { %>
+<% if (b.optional) { %>
+        if let Some(ref v) = <%= b.name %> {
+            _tsp_content_type = Some(<%~ it.h.r.str(b.contentType) %>.to_string());
+            _tsp_body_bytes = Some(::serde_json::to_vec(v).map_err(|e| ApiError::bad_request(e.to_string()))?);
+        }
+<% } else { %>
+        _tsp_content_type = Some(<%~ it.h.r.str(b.contentType) %>.to_string());
+        _tsp_body_bytes = Some(::serde_json::to_vec(&<%= b.name %>).map_err(|e| ApiError::bad_request(e.to_string()))?);
+<% } %>
+<% } %>
+<% } %>
+        let mut _tsp_full_url = format!("{}{}", self.inner.base_url.trim_end_matches('/'), _tsp_path);
+        if !_tsp_query_pairs.is_empty() {
+            let qs = _tsp_query_pairs
+                .iter()
+                .map(|(k, v)| format!("{}={}", rt::percent_encode(k), rt::percent_encode(v)))
+                .collect::<Vec<_>>()
+                .join("&");
+            _tsp_full_url.push('?');
+            _tsp_full_url.push_str(&qs);
+        }

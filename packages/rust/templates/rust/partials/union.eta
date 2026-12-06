@@ -1,0 +1,151 @@
+<%
+const u = it.item;
+const doc = it.h.r.rustdoc(u.docs, u.deprecated);
+const derives = [...new Set(["Debug", "Clone", "PartialEq", ...u.derives])];
+%>
+<% if (doc) { %><%~ doc %>
+<% } %>
+<% for (const a of u.attrs) { %><%= a %>
+<% } %>
+#[derive(<%= derives.join(", ") %>)]
+pub enum <%= u.name %> {
+<% for (const v of u.variants) {
+const vdoc = it.h.r.rustdoc(v.docs, undefined, "    "); %>
+<% if (vdoc) { %><%~ vdoc %>
+<% } %>
+    <%= v.variantName %>(<%= v.boxed ? `::std::boxed::Box<${v.type}>` : v.type %>),
+<% } %>
+}
+
+impl <%= u.name %> {
+    pub fn validate(&self) -> ::std::result::Result<(), self::runtime::ValidationError> {
+        self.validate_at("")
+    }
+
+    pub fn validate_at(&self, path: &str) -> ::std::result::Result<(), self::runtime::ValidationError> {
+        match self {
+<% for (const v of u.variants) { %>
+            Self::<%= v.variantName %>(raw_v) => {
+<% if (v.validateExpr) { %>
+                let v = <%= v.boxed ? "&**raw_v" : "raw_v" %>;
+                <%~ v.validateExpr %>
+<% } %>
+                ::std::result::Result::Ok(())
+            }
+<% } %>
+        }
+    }
+}
+
+impl ::serde::Serialize for <%= u.name %> {
+    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> ::std::result::Result<S::Ok, S::Error> {
+<% if (u.kind === "discriminated-object") { %>
+        use ::serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(::std::option::Option::Some(2))?;
+        match self {
+<% for (const v of u.variants) { %>
+            Self::<%= v.variantName %>(inner) => {
+                map.serialize_entry(<%~ it.h.r.str(u.discriminatorProperty) %>, <%~ it.h.r.str(v.tag ?? v.variantName) %>)?;
+                map.serialize_entry(<%~ it.h.r.str(u.envelopeProperty) %>, inner)?;
+            }
+<% } %>
+        }
+        map.end()
+<% } else if (u.kind === "discriminated-none") { %>
+        match self {
+<% for (const v of u.variants) { %>
+            Self::<%= v.variantName %>(inner) => {
+                let raw_str = ::serde_json::to_string(inner).map_err(::serde::ser::Error::custom)?;
+                let tagged = self::runtime::inject_discriminator(&raw_str, <%~ it.h.r.str(u.discriminatorProperty) %>, <%~ it.h.r.str(v.tag ?? v.variantName) %>)
+                    .map_err(::serde::ser::Error::custom)?;
+                let raw = ::serde_json::value::RawValue::from_string(tagged).map_err(::serde::ser::Error::custom)?;
+                raw.serialize(serializer)
+            }
+<% } %>
+        }
+<% } else { %>
+        match self {
+<% for (const v of u.variants) { %>
+            Self::<%= v.variantName %>(inner) => {
+<% if (v.wireEncoding?.kind === "base64") { %>
+                self::runtime::Base64Ser(inner).serialize(serializer)
+<% } else if (v.wireEncoding?.kind === "base64url") { %>
+                self::runtime::Base64UrlSer(inner).serialize(serializer)
+<% } else { %>
+                inner.serialize(serializer)
+<% } %>
+            }
+<% } %>
+        }
+<% } %>
+    }
+}
+
+impl<'de> ::serde::Deserialize<'de> for <%= u.name %> {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> ::std::result::Result<Self, D::Error> {
+        let raw = ::std::boxed::Box::<::serde_json::value::RawValue>::deserialize(deserializer)?;
+<% if (u.kind === "discriminated-object") { %>
+        let tag = self::runtime::peek_discriminator(raw.get(), <%~ it.h.r.str(u.discriminatorProperty) %>)
+            .map_err(::serde::de::Error::custom)?;
+        let obj: ::serde_json::Map<::std::string::String, ::serde_json::Value> =
+            ::serde_json::from_str(raw.get()).map_err(::serde::de::Error::custom)?;
+        let env_val = obj.get(<%~ it.h.r.str(u.envelopeProperty) %>)
+            .ok_or_else(|| ::serde::de::Error::missing_field(<%~ it.h.r.str(u.envelopeProperty) %>))?;
+        let env_str = ::serde_json::to_string(env_val).map_err(::serde::de::Error::custom)?;
+        match tag.as_str() {
+<% for (const v of u.variants) { %>
+            <%~ it.h.r.str(v.tag ?? v.variantName) %> => {
+                let inner: <%= v.type %> = ::serde_json::from_str(&env_str).map_err(::serde::de::Error::custom)?;
+                ::std::result::Result::Ok(Self::<%= v.variantName %>(<%= v.boxed ? "::std::boxed::Box::new(inner)" : "inner" %>))
+            }
+<% } %>
+            other => ::std::result::Result::Err(::serde::de::Error::custom(format!("unknown <%= u.name %> discriminator '{other}'"))),
+        }
+<% } else if (u.kind === "discriminated-none") { %>
+        let tag = self::runtime::peek_discriminator(raw.get(), <%~ it.h.r.str(u.discriminatorProperty) %>)
+            .map_err(::serde::de::Error::custom)?;
+        match tag.as_str() {
+<% for (const v of u.variants) { %>
+            <%~ it.h.r.str(v.tag ?? v.variantName) %> => {
+                let inner: <%= v.type %> = ::serde_json::from_str(raw.get()).map_err(::serde::de::Error::custom)?;
+                ::std::result::Result::Ok(Self::<%= v.variantName %>(<%= v.boxed ? "::std::boxed::Box::new(inner)" : "inner" %>))
+            }
+<% } %>
+            other => ::std::result::Result::Err(::serde::de::Error::custom(format!("unknown <%= u.name %> discriminator '{other}'"))),
+        }
+<% } else { %>
+        let kind = self::runtime::json_raw_kind(raw.get());
+        let mut matched: ::std::option::Option<Self> = ::std::option::Option::None;
+        let mut matches_count = 0usize;
+        let mut first_lit_enum = false;
+<% for (const v of u.variants) { %>
+        if <%= v.jsonKind === "any" ? "true" : `kind == ${it.h.r.str(v.jsonKind)}` %> {
+<% if (v.wireEncoding?.kind === "base64") { %>
+            if let ::std::result::Result::Ok(self::runtime::Base64De(val)) = ::serde_json::from_str::<self::runtime::Base64De>(raw.get()) {
+<% } else if (v.wireEncoding?.kind === "base64url") { %>
+            if let ::std::result::Result::Ok(self::runtime::Base64UrlDe(val)) = ::serde_json::from_str::<self::runtime::Base64UrlDe>(raw.get()) {
+<% } else { %>
+            if let ::std::result::Result::Ok(val) = ::serde_json::from_str::<<%= v.type %>>(raw.get()) {
+<% } %>
+                if matched.is_none() {
+                    matched = ::std::option::Option::Some(Self::<%= v.variantName %>(<%= v.boxed ? "::std::boxed::Box::new(val)" : "val" %>));
+                    first_lit_enum = <%= v.isLiteralOrEnum ? "true" : "false" %>;
+                    matches_count = 1;
+                } else if !(first_lit_enum && <%= v.isLiteralOrEnum ? "true" : "false" %>) {
+                    matches_count += 1;
+                }
+            }
+        }
+<% } %>
+        if matches_count == 1 {
+            if let ::std::option::Option::Some(v) = matched {
+                return ::std::result::Result::Ok(v);
+            }
+        }
+        if matches_count > 1 {
+            return ::std::result::Result::Err(::serde::de::Error::custom("ambiguous value for untagged union <%= u.name %>"));
+        }
+        ::std::result::Result::Err(::serde::de::Error::custom("value did not match any variant of <%= u.name %>"))
+<% } %>
+    }
+}

@@ -1,0 +1,73 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>use ::serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/// Three-state wrapper for optional nullable properties (`features.optional-presence`):
+/// distinguishes an omitted JSON key (`Absent`) from an explicit JSON `null` (`Null`) and a present value (`Value(T)`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum OptionalValue<T> {
+    #[default]
+    Absent,
+    Null,
+    Value(T),
+}
+
+impl<T> OptionalValue<T> {
+    pub fn is_absent(&self) -> bool {
+        matches!(self, Self::Absent)
+    }
+
+    pub fn is_null(&self) -> bool {
+        matches!(self, Self::Null)
+    }
+
+    pub fn is_present(&self) -> bool {
+        !self.is_absent()
+    }
+
+    pub fn as_ref(&self) -> OptionalValue<&T> {
+        match self {
+            Self::Absent => OptionalValue::Absent,
+            Self::Null => OptionalValue::Null,
+            Self::Value(v) => OptionalValue::Value(v),
+        }
+    }
+
+    pub fn value(&self) -> Option<&T> {
+        match self {
+            Self::Value(v) => Some(v),
+            _ => None,
+        }
+    }
+
+    pub fn into_option(self) -> Option<T> {
+        match self {
+            Self::Value(v) => Some(v),
+            _ => None,
+        }
+    }
+}
+
+impl<T> From<T> for OptionalValue<T> {
+    fn from(v: T) -> Self {
+        Self::Value(v)
+    }
+}
+
+impl<T: Serialize> Serialize for OptionalValue<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Absent | Self::Null => serializer.serialize_none(),
+            Self::Value(v) => v.serialize(serializer),
+        }
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for OptionalValue<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match Option::<T>::deserialize(deserializer)? {
+            Some(v) => Ok(Self::Value(v)),
+            None => Ok(Self::Null),
+        }
+    }
+}

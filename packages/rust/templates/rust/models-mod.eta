@@ -1,0 +1,23 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>#![allow(dead_code, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, unreachable_patterns, non_snake_case, non_camel_case_types, clippy::all)]
+
+pub mod runtime;
+pub mod types;
+pub use types::*;
+<% if (it.ir.apiVersions.length > 0) { %>
+pub mod api_version;
+pub use api_version::*;
+<% } %>
+<%
+const subMods = new Set();
+for (const e of it.ir.enums) if (e.subModule) subMods.add(e.subModule);
+for (const e of it.ir.openEnums) if (e.subModule) subMods.add(e.subModule);
+for (const d of it.ir.discriminatedBases) if (d.subModule) subMods.add(d.subModule);
+for (const s of it.ir.structs) if (s.subModule) subMods.add(s.subModule);
+for (const u of it.ir.unions) if (u.subModule) subMods.add(u.subModule);
+for (const t of it.ir.tuples) if (t.subModule) subMods.add(t.subModule);
+for (const sub of [...subMods].toSorted()) {
+%>
+pub mod <%= sub %>;
+<% } %>

@@ -1,0 +1,40 @@
+[package]
+name = <%~ it.h.r.str(it.crateName) %>
+version = <%~ it.h.r.str(it.version) %>
+edition = <%~ it.h.r.str(it.ir.edition) %>
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+<% if (it.ir.uses.regex) { %>
+regex = "1"
+<% } %>
+<% if (it.ir.uses.uuid) { %>
+uuid = { version = "1", features = ["serde"] }
+<% } %>
+<% if (it.ir.uses.chrono) { %>
+chrono = { version = "0.4", features = ["serde"] }
+<% } %>
+<% if (it.hasAsync) { %>
+async-trait = "0.1"
+bytes = "1"
+futures-core = "0.3"
+futures-util = "0.3"
+tokio = { version = "1", features = ["full"] }
+<% } %>
+<% if (it.hasAxum) { %>
+axum = { version = "0.8"<%= it.ir.uses.webSocket ? ', features = ["ws"]' : "" %> }
+http = "1"
+<% } %>
+<% if (it.hasActix) { %>
+actix-web = "4"
+<% } %>
+<% if (it.hasReqwest) { %>
+reqwest = { version = "0.12", features = ["json", "stream"] }
+<% if (it.ir.uses.webSocket) { %>
+tokio-tungstenite = "0.28"
+<% } %>
+<% } %>
+<% if (it.hasUreq) { %>
+ureq = "3"
+<% } %>

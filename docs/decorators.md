@@ -2,14 +2,14 @@
 
 # Decorators
 
-Three language emitters ship dedicated TypeSpec decorator libraries for renaming declarations, mapping to external types, adding annotations, and overriding packages—without coupling your shared API contract to any one language (you can apply them via `@@` augment decorators in a separate `.tsp` file).
+Four language emitters ship dedicated TypeSpec decorator libraries for renaming declarations, mapping to external types, adding annotations/derives, and overriding packages/modules—without coupling your shared API contract to any one language (you can apply them via `@@` augment decorators in a separate `.tsp` file).
 
-| Capability | Kotlin (`@Kotlin.*`) | TypeScript (`@TS.*`) | Java (`@Java.*`) |
-|---|---|---|---|
-| Rename declaration / property / operation | `@Kotlin.name("…")` | `@TS.name("…")` | `@Java.name("…")` |
-| Map to an external type (skips codegen) | `@Kotlin.type("fqn")` | `@TS.type("Name", "module?")` | `@Java.type("fqn")` |
-| Add annotations (repeatable) | `@Kotlin.annotate("@…")` | — *(use `@meta` `jsdoc`)* | `@Java.annotate("@…")` |
-| Place declaration in another package | `@Kotlin.packageName("…")` | — | `@Java.packageName("…")` |
+| Capability | Kotlin (`@Kotlin.*`) | TypeScript (`@TS.*`) | Java (`@Java.*`) | Rust (`@Rust.*`) |
+|---|---|---|---|---|
+| Rename declaration / property / operation | `@Kotlin.name("…")` | `@TS.name("…")` | `@Java.name("…")` | `@Rust.name("…")` |
+| Map to an external type (skips codegen) | `@Kotlin.type("fqn")` | `@TS.type("Name", "module?")` | `@Java.type("fqn")` | `@Rust.type("path")` |
+| Add annotations / attributes / derives | `@Kotlin.annotate("@…")` | — *(use `@meta` `jsdoc`)* | `@Java.annotate("@…")` | `@Rust.derive("…")`, `@Rust.attr("#[…]")` |
+| Place declaration in another package / module | `@Kotlin.packageName("…")` | — | `@Java.packageName("…")` | `@Rust.moduleName("…")` |
 
 > [!TIP]
 > For Go, Python, and target-specific hints across all languages (such as `wrap`, `routeSet`, `webSocket`, `next`, `staleTime`, or per-declaration feature toggles), use [`@meta`](language-metadata.md) (namespace `TspGen`).
@@ -67,6 +67,22 @@ model User {
 }
 
 @Java.packageName("com.acme.shared")
+model Money { amount: string; }
+```
+
+## Rust (`@Rust.*`)
+
+```tsp
+import "@tspgen/rust";
+
+@Rust.name("Customer")
+@Rust.derive("Eq")
+@Rust.attr("#[allow(clippy::all)]")
+model User {
+  @Rust.type("uuid::Uuid") id: string;
+}
+
+@Rust.moduleName("shared")
 model Money { amount: string; }
 ```
 

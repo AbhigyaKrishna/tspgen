@@ -17,3 +17,5 @@ packages/*/LICENSE
 __pycache__/
 *.pyc
 .venv/
+e2e/rust/target/
+e2e/rust/Cargo.lock

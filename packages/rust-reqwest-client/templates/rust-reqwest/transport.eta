@@ -1,0 +1,141 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>use super::models::runtime::ApiError;
+use ::std::collections::BTreeMap;
+
+#[derive(Debug, Clone)]
+pub struct ClientRequest {
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub content_type: Option<String>,
+    pub body: Option<Vec<u8>>,
+    pub has_repeatability_id: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ClientResponse {
+    pub status: u16,
+    pub content_type: Option<String>,
+    pub headers: BTreeMap<String, String>,
+    pub body: Vec<u8>,
+}
+
+pub struct StreamResponse {
+    pub status: u16,
+    pub content_type: Option<String>,
+    pub headers: BTreeMap<String, String>,
+    pub bytes: ::std::pin::Pin<::std::boxed::Box<dyn ::futures_core::Stream<Item = Result<::bytes::Bytes, ApiError>> + Send>>,
+}
+
+#[::async_trait::async_trait]
+pub trait AsyncTransport: Send + Sync {
+    async fn send(&self, req: ClientRequest) -> Result<ClientResponse, ApiError>;
+    async fn send_stream(&self, req: ClientRequest) -> Result<StreamResponse, ApiError>;
+}
+
+/// Default async HTTP transport backed by `reqwest::Client`.
+#[derive(Clone)]
+pub struct ReqwestTransport {
+    client: ::reqwest::Client,
+}
+
+impl ReqwestTransport {
+    pub fn new(client: Option<::reqwest::Client>) -> Self {
+        Self {
+            client: client.unwrap_or_default(),
+        }
+    }
+
+    fn build_request(&self, req: ClientRequest) -> Result<::reqwest::RequestBuilder, ApiError> {
+        let method = ::reqwest::Method::from_bytes(req.method.as_bytes())
+            .map_err(|e| ApiError::transport(e.to_string()))?;
+        let mut rb = self.client.request(method, &req.url);
+        if let Some(ct) = req.content_type {
+            rb = rb.header("content-type", ct);
+        }
+        for (k, v) in req.headers {
+            rb = rb.header(k, v);
+        }
+        if let Some(body) = req.body {
+            rb = rb.body(body);
+        }
+        Ok(rb)
+    }
+}
+
+#[::async_trait::async_trait]
+impl AsyncTransport for ReqwestTransport {
+    async fn send(&self, req: ClientRequest) -> Result<ClientResponse, ApiError> {
+        let rb = self.build_request(req)?;
+        let resp = rb.send().await.map_err(|e| ApiError::transport(e.to_string()))?;
+        let status = resp.status().as_u16();
+        let mut headers = BTreeMap::new();
+        for (k, v) in resp.headers() {
+            if let Ok(s) = v.to_str() {
+                headers.insert(k.as_str().to_ascii_lowercase(), s.to_string());
+            }
+        }
+        let content_type = headers.get("content-type").cloned();
+        let body = resp.bytes().await.map_err(|e| ApiError::transport(e.to_string()))?.to_vec();
+        Ok(ClientResponse {
+            status,
+            content_type,
+            headers,
+            body,
+        })
+    }
+
+    async fn send_stream(&self, req: ClientRequest) -> Result<StreamResponse, ApiError> {
+        use ::futures_util::StreamExt;
+        let rb = self.build_request(req)?;
+        let resp = rb.send().await.map_err(|e| ApiError::transport(e.to_string()))?;
+        let status = resp.status().as_u16();
+        let mut headers = BTreeMap::new();
+        for (k, v) in resp.headers() {
+            if let Ok(s) = v.to_str() {
+                headers.insert(k.as_str().to_ascii_lowercase(), s.to_string());
+            }
+        }
+        let content_type = headers.get("content-type").cloned();
+        let bytes = Box::pin(
+            resp.bytes_stream()
+                .map(|r| r.map_err(|e| ApiError::transport(e.to_string()))),
+        );
+        Ok(StreamResponse {
+            status,
+            content_type,
+            headers,
+            bytes,
+        })
+    }
+}
+<% if (it.ir.uses.webSocket) { %>
+
+/// Opens a WebSocket connection using `tokio-tungstenite`.
+pub async fn connect_websocket(
+    req: ClientRequest,
+) -> Result<::tokio_tungstenite::WebSocketStream<::tokio_tungstenite::MaybeTlsStream<::tokio::net::TcpStream>>, ApiError> {
+    use ::tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let ws_url = if let Some(rest) = req.url.strip_prefix("https://") {
+        format!("wss://{rest}")
+    } else if let Some(rest) = req.url.strip_prefix("http://") {
+        format!("ws://{rest}")
+    } else {
+        req.url
+    };
+    let mut ws_req = ws_url.into_client_request().map_err(|e| ApiError::transport(e.to_string()))?;
+    for (k, v) in req.headers {
+        if let (Ok(name), Ok(val)) = (
+            ::tokio_tungstenite::tungstenite::http::HeaderName::from_bytes(k.as_bytes()),
+            ::tokio_tungstenite::tungstenite::http::HeaderValue::from_str(&v),
+        ) {
+            ws_req.headers_mut().append(name, val);
+        }
+    }
+    let (stream, _resp) = ::tokio_tungstenite::connect_async(ws_req)
+        .await
+        .map_err(|e| ApiError::transport(e.to_string()))?;
+    Ok(stream)
+}
+<% } %>

@@ -9,7 +9,7 @@ Welcome to the **tspgen** documentation. Use this index to find setup guides for
 ## Start Here
 
 - **[Quick Start](../README.md#quick-start)** — Install emitters from npm and run your first `tsp compile`.
-- **[Implementation Compatibility Matrix](compatibility.md)** — Audited feature-by-feature breakdown across Kotlin, TypeScript, Go, Python, and Java.
+- **[Implementation Compatibility Matrix](compatibility.md)** — Audited feature-by-feature breakdown across Kotlin, TypeScript, Go, Python, Java, and Rust.
 - **[Options Reference](options.md)** — Every emitter option, target option, feature gate, default value, and `@meta` override (auto-generated from package schemas).
 
 ---
@@ -25,6 +25,7 @@ Each guide covers `tspconfig.yaml` setup, runtime dependencies, generated output
 | **Go** | Standalone Go modules, `net/http` client & server, Gin server, optional `validator/v10` & OpenTelemetry | [Go Guide →](go.md) |
 | **Python** | Pydantic v2 models, sync/async `httpx` client, FastAPI & Django servers | [Python Guide →](python.md) |
 | **Java** | Java 11/17/21 models (Jackson 2 or Gson), JDK `HttpClient`, OkHttp, Spring Web MVC, Jakarta REST (JAX-RS 3.1) | [Java Guide →](java.md) |
+| **Rust** | `serde` / `serde_json` models, async `reqwest`, blocking `ureq`, Axum 0.8, Actix Web 4 | [Rust Guide →](rust.md) |
 
 ---
 
@@ -45,7 +46,7 @@ Each guide covers `tspconfig.yaml` setup, runtime dependencies, generated output
 
 | Guide | What you'll learn |
 |---|---|
-| **[Decorators](decorators.md)** | `@Kotlin.*`, `@TS.*`, and `@Java.*` decorators for renaming, external type mapping, annotations, and packages |
+| **[Decorators](decorators.md)** | `@Kotlin.*`, `@TS.*`, `@Java.*`, and `@Rust.*` decorators for renaming, external type mapping, derives/annotations, and packages/modules |
 | **[Language-Specific Metadata (`@meta`)](language-metadata.md)** | Attaching scoped per-language/per-target hints (`wrap`, `context`, `routeSet`, `webSocket`, `next`, `staleTime`, feature overrides) without polluting your core API contract |
 | **[Customizing Output](customizing-output.md)** | Overriding individual [Eta](https://eta.js.org) templates, writing zero-build TypeScript plugins, and adding custom features or routing styles |
 | **[Architecture](architecture.md)** | The three-layer design (`core → language → framework`), `ApiIR` capabilities, helper placement, and diagnostics |

@@ -1,0 +1,92 @@
+<%
+const t = it.item;
+const doc = it.h.r.rustdoc(t.docs, t.deprecated);
+const derives = [...new Set(["Debug", "Clone", "PartialEq", ...t.derives])];
+%>
+<% if (doc) { %><%~ doc %>
+<% } %>
+<% for (const a of t.attrs) { %><%= a %>
+<% } %>
+#[derive(<%= derives.join(", ") %>)]
+pub struct <%= t.name %> {
+<% for (const item of t.items) { %>
+    pub <%= item.name %>: <%= item.boxed ? `::std::boxed::Box<${item.type}>` : item.type %>,
+<% } %>
+}
+
+impl <%= t.name %> {
+    pub fn validate(&self) -> ::std::result::Result<(), self::runtime::ValidationError> {
+        self.validate_at("")
+    }
+
+    pub fn validate_at(&self, path: &str) -> ::std::result::Result<(), self::runtime::ValidationError> {
+<% if (t.validation) { %>
+<% t.items.forEach((item, idx) => { if (item.checks.length > 0 || item.validateExpr) { %>
+        {
+            let item_path = if path.is_empty() { format!("[<%= idx %>]") } else { format!("{path}[<%= idx %>]") };
+            let v = <% if (item.boxed) { %>&*self.<%= item.name %><% } else { %>&self.<%= item.name %><% } %>;
+<% for (const c of item.checks) { %>
+            <%~ c.replaceAll(/\bpath\b/g, "&item_path") %>
+<% } %>
+<% if (item.validateExpr) { %>
+            <%~ item.validateExpr %>
+<% } %>
+        }
+<% } }); %>
+<% } %>
+        ::std::result::Result::Ok(())
+    }
+}
+
+impl ::serde::Serialize for <%= t.name %> {
+    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> ::std::result::Result<S::Ok, S::Error> {
+        use ::serde::ser::SerializeSeq;
+        let mut seq = serializer.serialize_seq(::std::option::Option::Some(<%= t.items.length %>))?;
+<% for (const item of t.items) {
+const refExpr = item.boxed ? `&*self.${item.name}` : `&self.${item.name}`; %>
+<% if (item.wireEncoding?.kind === "base64") { %>
+        seq.serialize_element(&self::runtime::Base64Ser(<%= refExpr %>))?;
+<% } else if (item.wireEncoding?.kind === "base64url") { %>
+        seq.serialize_element(&self::runtime::Base64UrlSer(<%= refExpr %>))?;
+<% } else { %>
+        seq.serialize_element(<%= refExpr %>)?;
+<% } %>
+<% } %>
+        seq.end()
+    }
+}
+
+impl<'de> ::serde::Deserialize<'de> for <%= t.name %> {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> ::std::result::Result<Self, D::Error> {
+        struct TupleVisitor;
+        impl<'de> ::serde::de::Visitor<'de> for TupleVisitor {
+            type Value = <%= t.name %>;
+            fn expecting(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                write!(f, "a JSON array of length <%= t.items.length %>")
+            }
+            fn visit_seq<A: ::serde::de::SeqAccess<'de>>(self, mut seq: A) -> ::std::result::Result<Self::Value, A::Error> {
+<% t.items.forEach((item, idx) => { %>
+<% if (item.wireEncoding?.kind === "base64") { %>
+                let <%= item.name %> = seq.next_element::<self::runtime::Base64De>()?
+                    .ok_or_else(|| ::serde::de::Error::invalid_length(<%= idx %>, &self))?.0;
+<% } else if (item.wireEncoding?.kind === "base64url") { %>
+                let <%= item.name %> = seq.next_element::<self::runtime::Base64UrlDe>()?
+                    .ok_or_else(|| ::serde::de::Error::invalid_length(<%= idx %>, &self))?.0;
+<% } else { %>
+                let <%= item.name %>: <%= item.type %> = seq.next_element()?
+                    .ok_or_else(|| ::serde::de::Error::invalid_length(<%= idx %>, &self))?;
+<% } %>
+<% }); %>
+                if seq.next_element::<::serde::de::IgnoredAny>()?.is_some() {
+                    return ::std::result::Result::Err(::serde::de::Error::custom("too many elements in tuple <%= t.name %>"));
+                }
+                ::std::result::Result::Ok(<%= t.name %> {
+<% for (const item of t.items) { %>
+                    <%= item.name %>: <%= item.boxed ? `::std::boxed::Box::new(${item.name})` : item.name %>,
+<% } %>
+                })
+            }
+        }
+        deserializer.deserialize_seq(TupleVisitor)
+    }
+}

@@ -1,0 +1,51 @@
+{
+  "name": "@tspgen/rust-ureq-client",
+  "version": "0.7.0",
+  "description": "TypeSpec synchronous/blocking HTTP client target for ureq 3 on top of @tspgen/rust.",
+  "keywords": [
+    "typespec",
+    "typespec-emitter",
+    "tspgen",
+    "codegen",
+    "rust",
+    "ureq",
+    "client"
+  ],
+  "homepage": "https://github.com/AbhigyaKrishna/tspgen#readme",
+  "bugs": {
+    "url": "https://github.com/AbhigyaKrishna/tspgen/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AbhigyaKrishna/tspgen.git",
+    "directory": "packages/rust-ureq-client"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "templates"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "prepack": "cp ../../LICENSE ."
+  },
+  "dependencies": {
+    "@tspgen/core": "workspace:*",
+    "@tspgen/rust": "workspace:*"
+  },
+  "peerDependencies": {
+    "@typespec/compiler": "^1.16.0",
+    "@typespec/http": "^1.16.0"
+  },
+  "devDependencies": {
+    "@typespec/compiler": "1.18.0",
+    "@typespec/http": "1.18.0"
+  }
+}

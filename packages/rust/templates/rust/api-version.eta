@@ -1,0 +1,6 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>//! Generated API version constants from `@versioned` services.
+<% for (const v of it.ir.apiVersions) { %>
+pub const <%= v.name %>: &str = <%~ it.h.r.str(v.value) %>;
+<% } %>

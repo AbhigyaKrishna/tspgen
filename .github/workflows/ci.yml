@@ -51,6 +51,9 @@ jobs:
           - name: python
             paths: packages/python*/test
             uv: true
+          - name: rust
+            paths: packages/rust*/test
+            rust: true
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -70,6 +73,8 @@ jobs:
           cache: false
       - if: matrix.uv
         uses: astral-sh/setup-uv@v6
+      - if: matrix.rust
+        uses: dtolnay/rust-toolchain@stable
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm exec vitest run ${{ matrix.paths }}
@@ -97,12 +102,16 @@ jobs:
             filter: tspgen-e2e-java
             java: true
             gradle: true
+          - name: rust
+            filter: tspgen-e2e-rust
+            rust: true
           - name: conformance
             filter: tspgen-e2e-conformance
             java: true
             gradle: true
             go: true
             uv: true
+            rust: true
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -124,6 +133,8 @@ jobs:
           cache: false
       - if: matrix.uv
         uses: astral-sh/setup-uv@v6
+      - if: matrix.rust
+        uses: dtolnay/rust-toolchain@stable
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm --filter ${{ matrix.filter }} test

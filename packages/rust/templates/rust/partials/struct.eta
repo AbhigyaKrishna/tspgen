@@ -1,0 +1,352 @@
+<%
+const s = it.item;
+const doc = it.h.r.rustdoc(s.docs, s.deprecated);
+const derives = [...new Set(["Debug", "Clone", "PartialEq", ...s.derives])];
+const hasGenerics = s.typeParameters.length > 0;
+const genDecl = hasGenerics ? `<${s.typeParameters.join(", ")}>` : "";
+const genSerBounds = hasGenerics ? `<${s.typeParameters.map((t) => `${t}: ::serde::Serialize`).join(", ")}>` : "";
+const genDeBounds = hasGenerics ? `<'de, ${s.typeParameters.map((t) => `${t}: ::serde::Deserialize<'de>`).join(", ")}>` : "<'de>";
+
+function serExpr(vRef, we) {
+  if (!we) return vRef;
+  switch (we.kind) {
+    case "base64": return `&self::runtime::Base64Ser(${vRef})`;
+    case "base64url": return `&self::runtime::Base64UrlSer(${vRef})`;
+    case "string-int":
+    case "string-float":
+    case "string-bool":
+    case "string-bigint":
+    case "string-decimal":
+      return `&self::runtime::StringEncoded(${vRef})`;
+    case "http-date":
+      return we.chrono ? `&self::runtime::HttpDateSer(${vRef})` : vRef;
+    case "unix-int":
+      return we.chrono ? `&self::runtime::UnixTsSer(${vRef})` : vRef;
+    case "delimited-array":
+      return `&(${vRef}).iter().map(|v| ${we.itemFormat}).collect::<::std::vec::Vec<_>>().join(${it.h.r.str(we.delimiter)})`;
+    case "vec":
+      if (we.elem === "base64" || we.elem === "base64url") {
+        const urlSafe = we.elem === "base64url" ? "true" : "false";
+        return we.elemNullable ? `&self::runtime::OptBytesVecSer(${vRef}, ${urlSafe})` : `&self::runtime::BytesVecSer(${vRef}, ${urlSafe})`;
+      }
+      return we.elemNullable ? `&self::runtime::OptStringVecSer(${vRef})` : `&self::runtime::StringVecSer(${vRef})`;
+    case "map":
+      if (we.val === "base64" || we.val === "base64url") {
+        const urlSafe = we.val === "base64url" ? "true" : "false";
+        return we.valNullable ? `&self::runtime::OptBytesMapSer(${vRef}, ${urlSafe})` : `&self::runtime::BytesMapSer(${vRef}, ${urlSafe})`;
+      }
+      return we.valNullable ? `&self::runtime::OptStringMapSer(${vRef})` : `&self::runtime::StringMapSer(${vRef})`;
+    default:
+      return vRef;
+  }
+}
+
+function deInnerStmt(targetVar, innerType, we, nullable) {
+  const wrapOpt = (innerTy) => nullable ? `::std::option::Option<${innerTy}>` : innerTy;
+  if (!we || we.kind === "duration-seconds" || we.kind === "duration-milliseconds" || (we.kind === "http-date" && !we.chrono) || (we.kind === "unix-int" && !we.chrono)) {
+    return `let ${targetVar}: ${wrapOpt(innerType)} = map.next_value()?;`;
+  }
+  switch (we.kind) {
+    case "base64":
+      return nullable
+        ? `let ${targetVar}: ::std::option::Option<::std::vec::Vec<u8>> = map.next_value::<::std::option::Option<self::runtime::Base64De>>()?.map(|w| w.0);`
+        : `let ${targetVar}: ::std::vec::Vec<u8> = map.next_value::<self::runtime::Base64De>()?.0;`;
+    case "base64url":
+      return nullable
+        ? `let ${targetVar}: ::std::option::Option<::std::vec::Vec<u8>> = map.next_value::<::std::option::Option<self::runtime::Base64UrlDe>>()?.map(|w| w.0);`
+        : `let ${targetVar}: ::std::vec::Vec<u8> = map.next_value::<self::runtime::Base64UrlDe>()?.0;`;
+    case "string-int":
+    case "string-float":
+    case "string-bool":
+      return nullable
+        ? `let ${targetVar}: ::std::option::Option<${innerType}> = map.next_value::<::std::option::Option<self::runtime::StringDe<${innerType}>>>()?.map(|w| w.0);`
+        : `let ${targetVar}: ${innerType} = map.next_value::<self::runtime::StringDe<${innerType}>>()?.0;`;
+    case "string-bigint":
+      return nullable
+        ? `let ${targetVar}: ::std::option::Option<self::runtime::BigInt> = map.next_value::<::std::option::Option<self::runtime::StringBigIntDe>>()?.map(|w| w.0);`
+        : `let ${targetVar}: self::runtime::BigInt = map.next_value::<self::runtime::StringBigIntDe>()?.0;`;
+    case "string-decimal":
+      return nullable
+        ? `let ${targetVar}: ::std::option::Option<self::runtime::Decimal> = map.next_value::<::std::option::Option<self::runtime::StringDecimalDe>>()?.map(|w| w.0);`
+        : `let ${targetVar}: self::runtime::Decimal = map.next_value::<self::runtime::StringDecimalDe>()?.0;`;
+    case "http-date":
+      return nullable
+        ? `let ${targetVar}: ::std::option::Option<::chrono::DateTime<::chrono::Utc>> = map.next_value::<::std::option::Option<self::runtime::HttpDateDe>>()?.map(|w| w.0);`
+        : `let ${targetVar}: ::chrono::DateTime<::chrono::Utc> = map.next_value::<self::runtime::HttpDateDe>()?.0;`;
+    case "unix-int":
+      return nullable
+        ? `let ${targetVar}: ::std::option::Option<::chrono::DateTime<::chrono::Utc>> = map.next_value::<::std::option::Option<self::runtime::UnixTsDe>>()?.map(|w| w.0);`
+        : `let ${targetVar}: ::chrono::DateTime<::chrono::Utc> = map.next_value::<self::runtime::UnixTsDe>()?.0;`;
+    case "delimited-array":
+      return nullable
+        ? `let ${targetVar}: ::std::option::Option<${innerType}> = match map.next_value::<::std::option::Option<::std::string::String>>()? { ::std::option::Option::None => ::std::option::Option::None, ::std::option::Option::Some(raw_s) => ::std::option::Option::Some(if raw_s.is_empty() { ::std::vec::Vec::new() } else { raw_s.split(${it.h.r.str(we.delimiter)}).map(|s| ${we.itemParse}).collect::<::std::result::Result<::std::vec::Vec<_>, _>>().map_err(::serde::de::Error::custom)? }) };`
+        : `let ${targetVar}: ${innerType} = { let raw_s: ::std::string::String = map.next_value()?; if raw_s.is_empty() { ::std::vec::Vec::new() } else { raw_s.split(${it.h.r.str(we.delimiter)}).map(|s| ${we.itemParse}).collect::<::std::result::Result<::std::vec::Vec<_>, _>>().map_err(::serde::de::Error::custom)? } };`;
+    case "vec": {
+      const elemDe =
+        we.elem === "base64" ? "self::runtime::Base64De" :
+        we.elem === "base64url" ? "self::runtime::Base64UrlDe" :
+        we.elem === "string-bigint" ? "self::runtime::StringBigIntDe" :
+        we.elem === "string-decimal" ? "self::runtime::StringDecimalDe" :
+        `self::runtime::StringDe<${we.elemType}>`;
+      const wrappedElem = we.elemNullable ? `::std::option::Option<${elemDe}>` : elemDe;
+      const unwrap = we.elemNullable ? "v.into_iter().map(|o| o.map(|w| w.0)).collect()" : "v.into_iter().map(|w| w.0).collect()";
+      return nullable
+        ? `let ${targetVar}: ::std::option::Option<${innerType}> = map.next_value::<::std::option::Option<::std::vec::Vec<${wrappedElem}>>>()?.map(|v| ${unwrap});`
+        : `let ${targetVar}: ${innerType} = { let v: ::std::vec::Vec<${wrappedElem}> = map.next_value()?; ${unwrap} };`;
+    }
+    case "map": {
+      const valDe =
+        we.val === "base64" ? "self::runtime::Base64De" :
+        we.val === "base64url" ? "self::runtime::Base64UrlDe" :
+        we.val === "string-bigint" ? "self::runtime::StringBigIntDe" :
+        we.val === "string-decimal" ? "self::runtime::StringDecimalDe" :
+        `self::runtime::StringDe<${we.valType}>`;
+      const wrappedVal = we.valNullable ? `::std::option::Option<${valDe}>` : valDe;
+      const unwrap = we.valNullable ? "m.into_iter().map(|(k, o)| (k, o.map(|w| w.0))).collect()" : "m.into_iter().map(|(k, w)| (k, w.0)).collect()";
+      return nullable
+        ? `let ${targetVar}: ::std::option::Option<${innerType}> = map.next_value::<::std::option::Option<::std::collections::BTreeMap<::std::string::String, ${wrappedVal}>>>()?.map(|m| ${unwrap});`
+        : `let ${targetVar}: ${innerType} = { let m: ::std::collections::BTreeMap<::std::string::String, ${wrappedVal}> = map.next_value()?; ${unwrap} };`;
+    }
+    default:
+      return `let ${targetVar}: ${wrapOpt(innerType)} = map.next_value()?;`;
+  }
+}
+%>
+<% if (doc) { %><%~ doc %>
+<% } %>
+<% for (const a of s.attrs) { %><%= a %>
+<% } %>
+#[derive(<%= derives.join(", ") %>)]
+pub struct <%= s.name %><%= genDecl %> {
+<% for (const f of s.fields) {
+const fdoc = it.h.r.rustdoc(f.docs, f.deprecated, "    "); %>
+<% if (fdoc) { %><%~ fdoc %>
+<% } %>
+<% for (const a of f.attrs) { %>    <%= a %>
+<% } %>
+    pub <%= f.name %>: <%= f.type %>,
+<% } %>
+<% if (s.additionalProperties) { %>
+    pub additional_properties: ::std::collections::BTreeMap<::std::string::String, <%= s.additionalProperties.type %>>,
+<% } %>
+<% if (s.allowExtra) { %>
+    pub extra_properties: ::std::collections::BTreeMap<::std::string::String, ::serde_json::Value>,
+<% } %>
+}
+
+impl<%= genDecl %> <%= s.name %><%= genDecl %> {
+    pub fn validate(&self) -> ::std::result::Result<(), self::runtime::ValidationError> {
+        self.validate_at("")
+    }
+
+    pub fn validate_at(&self, path: &str) -> ::std::result::Result<(), self::runtime::ValidationError> {
+<% if (s.validation) { %>
+<% for (const f of s.fields) { if (f.checks.length > 0 || f.nestedValidateExpr) { %>
+        {
+            let field_path = if path.is_empty() { ::std::string::String::from(<%~ it.h.r.str(f.wireName) %>) } else { format!("{path}.<%= f.wireName %>") };
+<% if (f.optionalPresence) { %>
+            if let self::runtime::OptionalValue::Value(raw_v) = &self.<%= f.name %> {
+                let v = <%= f.boxed ? "&**raw_v" : "raw_v" %>;
+<% for (const c of f.checks) { %>
+                <%~ c.replaceAll(/\bpath\b/g, "&field_path") %>
+<% } %>
+<% if (f.nestedValidateExpr) { %>
+                <%~ f.nestedValidateExpr %>
+<% } %>
+            }
+<% } else if (f.optional || f.nullable) { %>
+            if let ::std::option::Option::Some(raw_v) = &self.<%= f.name %> {
+                let v = <%= f.boxed ? "&**raw_v" : "raw_v" %>;
+<% for (const c of f.checks) { %>
+                <%~ c.replaceAll(/\bpath\b/g, "&field_path") %>
+<% } %>
+<% if (f.nestedValidateExpr) { %>
+                <%~ f.nestedValidateExpr %>
+<% } %>
+            }
+<% } else { %>
+            let v = <%= f.boxed ? `&*self.${f.name}` : `&self.${f.name}` %>;
+<% for (const c of f.checks) { %>
+            <%~ c.replaceAll(/\bpath\b/g, "&field_path") %>
+<% } %>
+<% if (f.nestedValidateExpr) { %>
+            <%~ f.nestedValidateExpr %>
+<% } %>
+<% } %>
+        }
+<% } } %>
+<% if (s.additionalProperties) { %>
+        {
+            const DECLARED_KEYS: &[&str] = &[<%= [...s.fields.map((f) => it.h.r.str(f.wireName)), ...s.fixedDiscriminators.map((fd) => it.h.r.str(fd.wireName))].join(", ") %>];
+            for (k, v) in &self.additional_properties {
+                if DECLARED_KEYS.contains(&k.as_str()) {
+                    let entry_path = if path.is_empty() { k.clone() } else { format!("{path}.{k}") };
+                    return ::std::result::Result::Err(self::runtime::ValidationError::new(&entry_path, "additional property collides with declared field"));
+                }
+<% if (s.additionalProperties.checks.length > 0 || s.additionalProperties.valueValidateExpr) { %>
+                let entry_path = if path.is_empty() { k.clone() } else { format!("{path}.{k}") };
+<% for (const c of s.additionalProperties.checks) { %>
+                <%~ c.replaceAll(/\bpath\b/g, "&entry_path") %>
+<% } %>
+<% if (s.additionalProperties.valueValidateExpr) { %>
+                <%~ s.additionalProperties.valueValidateExpr %>
+<% } %>
+<% } %>
+            }
+        }
+<% } %>
+<% } %>
+        ::std::result::Result::Ok(())
+    }
+}
+
+impl<%= genSerBounds %> ::serde::Serialize for <%= s.name %><%= genDecl %> {
+    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> ::std::result::Result<S::Ok, S::Error> {
+        use ::serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(::std::option::Option::None)?;
+<% for (const fd of s.fixedDiscriminators) { %>
+        map.serialize_entry(<%~ it.h.r.str(fd.wireName) %>, <%~ it.h.r.str(fd.value) %>)?;
+<% } %>
+<% for (const f of s.fields) { %>
+<% if (f.optionalPresence) { %>
+        match &self.<%= f.name %> {
+            self::runtime::OptionalValue::Absent => {}
+            self::runtime::OptionalValue::Null => {
+                map.serialize_entry(<%~ it.h.r.str(f.wireName) %>, &::serde_json::Value::Null)?;
+            }
+            self::runtime::OptionalValue::Value(raw_v) => {
+                let v = <%= f.boxed ? "&**raw_v" : "raw_v" %>;
+                map.serialize_entry(<%~ it.h.r.str(f.wireName) %>, <%~ serExpr("v", f.wireEncoding) %>)?;
+            }
+        }
+<% } else if (f.optional) { %>
+        if let ::std::option::Option::Some(raw_v) = &self.<%= f.name %> {
+            let v = <%= f.boxed ? "&**raw_v" : "raw_v" %>;
+            map.serialize_entry(<%~ it.h.r.str(f.wireName) %>, <%~ serExpr("v", f.wireEncoding) %>)?;
+        }
+<% } else if (f.nullable) { %>
+        match &self.<%= f.name %> {
+            ::std::option::Option::None => {
+                map.serialize_entry(<%~ it.h.r.str(f.wireName) %>, &::serde_json::Value::Null)?;
+            }
+            ::std::option::Option::Some(raw_v) => {
+                let v = <%= f.boxed ? "&**raw_v" : "raw_v" %>;
+                map.serialize_entry(<%~ it.h.r.str(f.wireName) %>, <%~ serExpr("v", f.wireEncoding) %>)?;
+            }
+        }
+<% } else { %>
+        {
+            let v = <%= f.boxed ? `&*self.${f.name}` : `&self.${f.name}` %>;
+            map.serialize_entry(<%~ it.h.r.str(f.wireName) %>, <%~ serExpr("v", f.wireEncoding) %>)?;
+        }
+<% } %>
+<% } %>
+<% if (s.additionalProperties) { %>
+        {
+            const DECLARED_KEYS: &[&str] = &[<%= [...s.fields.map((f) => it.h.r.str(f.wireName)), ...s.fixedDiscriminators.map((fd) => it.h.r.str(fd.wireName))].join(", ") %>];
+            for (k, v) in &self.additional_properties {
+                if DECLARED_KEYS.contains(&k.as_str()) {
+                    return ::std::result::Result::Err(::serde::ser::Error::custom(format!("additional property '{k}' collides with declared field")));
+                }
+                map.serialize_entry(k, <%~ serExpr("v", s.additionalProperties.wireEncoding) %>)?;
+            }
+        }
+<% } %>
+<% if (s.allowExtra) { %>
+        for (k, v) in &self.extra_properties {
+            map.serialize_entry(k, v)?;
+        }
+<% } %>
+        map.end()
+    }
+}
+
+impl<%= genDeBounds %> ::serde::Deserialize<'de> for <%= s.name %><%= genDecl %> {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> ::std::result::Result<Self, D::Error> {
+        struct StructVisitor<%= genDecl %>(<%= hasGenerics ? `::std::marker::PhantomData<fn() -> (${s.typeParameters.join(", ")})>` : "" %>);
+        impl<%= genDeBounds %> ::serde::de::Visitor<'de> for StructVisitor<%= genDecl %> {
+            type Value = <%= s.name %><%= genDecl %>;
+            fn expecting(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                write!(f, "struct <%= s.name %>")
+            }
+            fn visit_map<A: ::serde::de::MapAccess<'de>>(self, mut map: A) -> ::std::result::Result<Self::Value, A::Error> {
+<% for (const f of s.fields) { %>
+<% if (f.optionalPresence) { %>
+                let mut f_<%= f.rawName %>: <%= f.type %> = self::runtime::OptionalValue::Absent;
+<% } else if (f.nullable) { %>
+                let mut f_<%= f.rawName %>: ::std::option::Option<::std::option::Option<<%= f.innerType %>>> = ::std::option::Option::None;
+<% } else { %>
+                let mut f_<%= f.rawName %>: ::std::option::Option<<%= f.innerType %>> = ::std::option::Option::None;
+<% } %>
+<% } %>
+<% if (s.additionalProperties) { %>
+                let mut additional_properties: ::std::collections::BTreeMap<::std::string::String, <%= s.additionalProperties.type %>> = ::std::collections::BTreeMap::new();
+<% } %>
+<% if (s.allowExtra) { %>
+                let mut extra_properties: ::std::collections::BTreeMap<::std::string::String, ::serde_json::Value> = ::std::collections::BTreeMap::new();
+<% } %>
+                while let ::std::option::Option::Some(key) = map.next_key::<::std::string::String>()? {
+                    match key.as_str() {
+<% for (const f of s.fields) { %>
+                        <%~ it.h.r.str(f.wireName) %> => {
+<% if (f.optionalPresence) { %>
+                            <%~ deInnerStmt("val", f.innerType, f.wireEncoding, true) %>
+                            f_<%= f.rawName %> = match val {
+                                ::std::option::Option::Some(v) => self::runtime::OptionalValue::Value(<%= f.boxed ? "::std::boxed::Box::new(v)" : "v" %>),
+                                ::std::option::Option::None => self::runtime::OptionalValue::Null,
+                            };
+<% } else if (f.nullable) { %>
+                            <%~ deInnerStmt("val", f.innerType, f.wireEncoding, true) %>
+                            f_<%= f.rawName %> = ::std::option::Option::Some(val);
+<% } else { %>
+                            <%~ deInnerStmt("val", f.innerType, f.wireEncoding, false) %>
+                            f_<%= f.rawName %> = ::std::option::Option::Some(val);
+<% } %>
+                        }
+<% } %>
+<% for (const fd of s.fixedDiscriminators) { %>
+                        <%~ it.h.r.str(fd.wireName) %> => {
+                            let _ = map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+<% } %>
+                        other => {
+<% if (s.additionalProperties) { %>
+                            <%~ deInnerStmt("val", s.additionalProperties.type, s.additionalProperties.wireEncoding, false) %>
+                            additional_properties.insert(other.to_string(), val);
+<% } else if (s.allowExtra) { %>
+                            let val: ::serde_json::Value = map.next_value()?;
+                            extra_properties.insert(other.to_string(), val);
+<% } else if (s.forbidExtra) { %>
+                            return ::std::result::Result::Err(::serde::de::Error::custom(format!("unknown field '{other}' in <%= s.name %>")));
+<% } else { %>
+                            let _ = map.next_value::<::serde::de::IgnoredAny>()?;
+<% } %>
+                        }
+                    }
+                }
+                ::std::result::Result::Ok(<%= s.name %> {
+<% for (const f of s.fields) { %>
+<% if (f.optionalPresence) { %>
+                    <%= f.name %>: f_<%= f.rawName %>,
+<% } else if (f.optional && f.nullable) { %>
+                    <%= f.name %>: f_<%= f.rawName %>.flatten()<% if (f.boxed) { %>.map(::std::boxed::Box::new)<% } %>,
+<% } else if (f.optional && !f.nullable) { %>
+                    <%= f.name %>: <% if (f.defaultExpr) { %>f_<%= f.rawName %>.or_else(|| ::std::option::Option::Some(<%~ f.defaultExpr %>))<% } else { %>f_<%= f.rawName %><% } %><% if (f.boxed) { %>.map(::std::boxed::Box::new)<% } %>,
+<% } else if (!f.optional && f.nullable) { %>
+                    <%= f.name %>: <% if (f.defaultExpr) { %>match f_<%= f.rawName %> { ::std::option::Option::Some(v) => v, ::std::option::Option::None => ::std::option::Option::Some(<%~ f.defaultExpr %>) }<% } else { %>f_<%= f.rawName %>.ok_or_else(|| ::serde::de::Error::missing_field(<%~ it.h.r.str(f.wireName) %>))?<% } %><% if (f.boxed) { %>.map(::std::boxed::Box::new)<% } %>,
+<% } else { %>
+                    <%= f.name %>: { let v = <% if (f.defaultExpr) { %>f_<%= f.rawName %>.unwrap_or_else(|| <%~ f.defaultExpr %>)<% } else { %>f_<%= f.rawName %>.ok_or_else(|| ::serde::de::Error::missing_field(<%~ it.h.r.str(f.wireName) %>))?<% } %>; <%= f.boxed ? "::std::boxed::Box::new(v)" : "v" %> },
+<% } %>
+<% } %>
+<% if (s.additionalProperties) { %>
+                    additional_properties,
+<% } %>
+<% if (s.allowExtra) { %>
+                    extra_properties,
+<% } %>
+                })
+            }
+        }
+        deserializer.deserialize_map(StructVisitor(<%= hasGenerics ? "::std::marker::PhantomData" : "" %>))
+    }
+}

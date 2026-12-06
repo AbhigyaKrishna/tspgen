@@ -1,0 +1,49 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>use super::services::*;
+use <%= it.modelsPath %>::runtime::{ApiError, AuthScheme, Reply, RequestContext};
+
+/// Development authenticator that accepts every auth scheme.
+#[derive(Debug, Clone, Default)]
+pub struct MockAuthenticator;
+
+#[::async_trait::async_trait]
+impl Authenticator for MockAuthenticator {
+    async fn authenticate(
+        &self,
+        _scheme: &AuthScheme,
+        ctx: &mut RequestContext,
+    ) -> ::std::result::Result<bool, ApiError> {
+        ctx.principal = ::std::option::Option::Some(::std::string::String::from("mock"));
+        ::std::result::Result::Ok(true)
+    }
+}
+<% for (const entry of it.groups) { const group = entry.group; %>
+
+/// Development mock implementation of `<%= group.name %>Service` answering with schema-valid samples.
+#[derive(Debug, Clone, Default)]
+pub struct Mock<%= group.name %>Service;
+
+#[::async_trait::async_trait]
+impl <%= group.name %>Service for Mock<%= group.name %>Service {
+<% for (const plan of entry.ops) { const op = plan.op;
+if (op.webSocket && !it.wsSocketType) continue;
+const sig = it.h.rServer.serviceMethodParams(op, it.modelsPath, it.wsSocketType)
+  .map((p) => `_${it.h.r.stripRaw(p.name)}: ${p.type}`)
+  .join(", "); %>
+    async fn <%= op.name %>(&self, <%= sig %>) -> <%= it.h.rServer.serviceMethodReturn(op, it.modelsPath) %> {
+<% if (op.webSocket) { %>
+        ::std::result::Result::Ok(())
+<% } else if (op.stream) { %>
+        ::std::result::Result::Ok(::std::boxed::Box::pin(::futures_util::stream::empty()))
+<% } else if (plan.unsupportedReason) { %>
+        ::std::result::Result::Err(ApiError::new(501, <%~ it.h.r.str(`mock unavailable: ${plan.unsupportedReason}`) %>))
+<% } else if (op.reply) { %>
+        ::std::result::Result::Ok(Reply::new(<%= op.defaultStatus %>, <%~ plan.expr %>))
+<% } else { %>
+        ::std::result::Result::Ok(<%~ plan.expr %>)
+<% } %>
+    }
+<% } %>
+}
+<% } %>

@@ -1,0 +1,52 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>use super::runtime;
+<%
+const subMods = new Set();
+for (const e of it.ir.enums) if (e.subModule) subMods.add(e.subModule);
+for (const e of it.ir.openEnums) if (e.subModule) subMods.add(e.subModule);
+for (const d of it.ir.discriminatedBases) if (d.subModule) subMods.add(d.subModule);
+for (const s of it.ir.structs) if (s.subModule) subMods.add(s.subModule);
+for (const u of it.ir.unions) if (u.subModule) subMods.add(u.subModule);
+for (const t of it.ir.tuples) if (t.subModule) subMods.add(t.subModule);
+for (const sub of [...subMods].toSorted()) {
+%>
+use super::<%= sub %>;
+<% } %>
+
+<% for (const item of it.ir.enums.filter((x) => !x.subModule)) { %>
+<%~ include("rust/partials/enum", { ...it, item }) %>
+
+<% } %>
+<% for (const item of it.ir.openEnums.filter((x) => !x.subModule)) { %>
+<%~ include("rust/partials/open-enum", { ...it, item }) %>
+
+<% } %>
+<% for (const item of it.ir.tuples.filter((x) => !x.subModule)) { %>
+<%~ include("rust/partials/tuple", { ...it, item }) %>
+
+<% } %>
+<% for (const item of it.ir.structs.filter((x) => !x.subModule)) { %>
+<%~ include("rust/partials/struct", { ...it, item }) %>
+
+<% } %>
+<% for (const item of it.ir.discriminatedBases.filter((x) => !x.subModule)) { %>
+<%~ include("rust/partials/discriminated-base", { ...it, item }) %>
+
+<% } %>
+<% for (const item of it.ir.unions.filter((x) => !x.subModule)) { %>
+<%~ include("rust/partials/union", { ...it, item }) %>
+
+<% } %>
+<% for (const item of it.ir.forms) { %>
+<%~ include("rust/partials/form", { ...it, item }) %>
+
+<% } %>
+<% for (const item of it.ir.sseEventEnums) { %>
+<%~ include("rust/partials/sse-event-enum", { ...it, item }) %>
+
+<% } %>
+<% for (const item of it.ir.responseBodyEnums) { %>
+<%~ include("rust/partials/response-body-enum", { ...it, item }) %>
+
+<% } %>

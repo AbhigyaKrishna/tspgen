@@ -75,6 +75,11 @@ export async function optionsReference() {
   const javaOkHttp = (await load("java-okhttp-client")).default;
   const javaSpring = (await load("java-spring-server")).default;
   const javaJaxRs = (await load("java-jaxrs-server")).default;
+  const rust = await load("rust");
+  const rustReqwest = (await load("rust-reqwest-client")).default;
+  const rustUreq = (await load("rust-ureq-client")).default;
+  const rustAxum = (await load("rust-axum-server")).default;
+  const rustActix = (await load("rust-actix-server")).default;
   const language = (lib, features, moved) => [
     ...optionRows(
       lib.emitter.options,
@@ -109,6 +114,11 @@ export async function optionsReference() {
     table("`@tspgen/java-okhttp-client` (target)", target(javaOkHttp)),
     table("`@tspgen/java-spring-server` (target)", target(javaSpring)),
     table("`@tspgen/java-jaxrs-server` (target)", target(javaJaxRs)),
+    table("`@tspgen/rust`", language(rust.$lib, rust.rustFeatures, {})),
+    table("`@tspgen/rust-reqwest-client` (target)", target(rustReqwest)),
+    table("`@tspgen/rust-ureq-client` (target)", target(rustUreq)),
+    table("`@tspgen/rust-axum-server` (target)", target(rustAxum)),
+    table("`@tspgen/rust-actix-server` (target)", target(rustActix)),
   ].join("\n");
 }
 

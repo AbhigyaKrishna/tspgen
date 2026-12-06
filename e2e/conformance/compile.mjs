@@ -176,9 +176,47 @@ async function java(out, specs) {
   return { count: `${specs.length} specs`, failures: result.ok ? [] : [`java\n${result.output.slice(0, 6000)}`] };
 }
 
+/** Reuses e2e/rust's Cargo.toml and target cache to compile every Rust conformance spec in one pass. */
+async function rust(out, specs) {
+  const source = join(root, "../rust");
+  const build = join(out, "rust-build");
+  const srcDir = join(build, "src");
+  await mkdir(srcDir, { recursive: true });
+  const cargoToml = (await readFile(join(source, "Cargo.toml"), "utf8")).replace(
+    'name = "tspgen-e2e-rust"',
+    'name = "conformance-rust"',
+  );
+  await writeFile(join(build, "Cargo.toml"), cargoToml);
+  if (existsSync(join(source, "Cargo.lock"))) {
+    await cp(join(source, "Cargo.lock"), join(build, "Cargo.lock"));
+  }
+  const modLines = ["#![allow(dead_code, unused_imports, clippy::all)]"];
+  for (const spec of specs) {
+    const modName = `s_${spec.replaceAll(/[^a-zA-Z0-9]+/g, "_").toLowerCase()}`;
+    const specDir = join(out, "rust", spec);
+    const destDir = join(srcDir, modName);
+    await mkdir(destDir, { recursive: true });
+    for (const sub of ["models", "reqwest_client", "ureq_client", "axum_server", "actix_server"]) {
+      const subSrc = join(specDir, sub);
+      if (existsSync(subSrc)) await cp(subSrc, join(destDir, sub), { recursive: true });
+    }
+    await writeFile(
+      join(destDir, "mod.rs"),
+      "pub mod models;\npub mod reqwest_client;\npub mod ureq_client;\npub mod axum_server;\npub mod actix_server;\n",
+    );
+    modLines.push(`pub mod ${modName};`);
+  }
+  await writeFile(join(srcDir, "lib.rs"), `${modLines.join("\n")}\n`);
+  const result = await run("cargo", ["check"], {
+    cwd: build,
+    env: { ...process.env, CARGO_TARGET_DIR: join(source, "target") },
+  });
+  return { count: `${specs.length} specs`, failures: result.ok ? [] : [`rust\n${result.output.slice(0, 6000)}`] };
+}
+
 export async function compileAll(out, specs) {
   let failed = 0;
-  for (const [name, compile] of Object.entries({ go, typescript, python, kotlin, java })) {
+  for (const [name, compile] of Object.entries({ go, typescript, python, kotlin, java, rust })) {
     const { count, failures } = await compile(out, specs);
     failures.forEach((failure) => console.error(failure));
     failed += failures.length;

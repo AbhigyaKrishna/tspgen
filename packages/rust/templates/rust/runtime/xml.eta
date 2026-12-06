@@ -1,0 +1,454 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>//! Zero-dependency XML encoder & parser supporting `@typespec/xml` names, attributes, namespaces, and unwrapping.
+//! Rejects `<!DOCTYPE` and `<!ENTITY` declarations to prevent XXE attacks.
+
+use ::serde::{de::DeserializeOwned, Serialize};
+use ::std::collections::BTreeMap;
+
+#[derive(Debug, Clone)]
+pub struct XmlPropDesc {
+    pub wire_name: &'static str,
+    pub xml_name: &'static str,
+    pub xml_ns: Option<&'static str>,
+    pub attribute: bool,
+    pub unwrapped: bool,
+    pub is_array: bool,
+    pub item_name: Option<&'static str>,
+    pub item_ns: Option<&'static str>,
+    pub child_model_key: Option<&'static str>,
+    pub wire_kind: &'static str,
+}
+
+#[derive(Debug, Clone)]
+pub struct XmlModelDesc {
+    pub key: &'static str,
+    pub root_name: &'static str,
+    pub root_ns: Option<&'static str>,
+    pub props: &'static [XmlPropDesc],
+    pub has_extra: bool,
+}
+
+#[derive(Debug, Clone)]
+struct XmlNode {
+    name: String,
+    attrs: Vec<(String, String)>,
+    children: Vec<XmlNode>,
+    text: String,
+}
+
+pub fn xml_model_desc(key: &str) -> Option<&'static XmlModelDesc> {
+    match key {
+<% for (const m of it.ir.xmlModels) { %>
+        <%~ it.h.r.str(m.key) %> => Some(&XmlModelDesc {
+            key: <%~ it.h.r.str(m.key) %>,
+            root_name: <%~ it.h.r.str(m.rootName) %>,
+            root_ns: <%= m.rootNs ? `Some(${it.h.r.str(m.rootNs)})` : "None" %>,
+            props: &[
+<% for (const p of m.props) { %>
+                XmlPropDesc {
+                    wire_name: <%~ it.h.r.str(p.wireName) %>,
+                    xml_name: <%~ it.h.r.str(p.xmlName) %>,
+                    xml_ns: <%= p.xmlNs ? `Some(${it.h.r.str(p.xmlNs)})` : "None" %>,
+                    attribute: <%= p.attribute ? "true" : "false" %>,
+                    unwrapped: <%= p.unwrapped ? "true" : "false" %>,
+                    is_array: <%= p.isArray ? "true" : "false" %>,
+                    item_name: <%= p.itemName ? `Some(${it.h.r.str(p.itemName)})` : "None" %>,
+                    item_ns: <%= p.itemNs ? `Some(${it.h.r.str(p.itemNs)})` : "None" %>,
+                    child_model_key: <%= p.childModelKey ? `Some(${it.h.r.str(p.childModelKey)})` : "None" %>,
+                    wire_kind: <%~ it.h.r.str(p.wireKind) %>,
+                },
+<% } %>
+            ],
+            has_extra: <%= m.hasExtra ? "true" : "false" %>,
+        }),
+<% } %>
+        _ => None,
+    }
+}
+
+fn xml_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn xml_unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(idx) = rest.find('&') {
+        out.push_str(&rest[..idx]);
+        rest = &rest[idx + 1..];
+        if let Some(semi) = rest.find(';') {
+            let ent = &rest[..semi];
+            match ent {
+                "amp" => out.push('&'),
+                "lt" => out.push('<'),
+                "gt" => out.push('>'),
+                "quot" => out.push('"'),
+                "apos" => out.push('\''),
+                _ if ent.starts_with("#x") || ent.starts_with("#X") => {
+                    if let Ok(code) = u32::from_str_radix(&ent[2..], 16) {
+                        if let Some(c) = char::from_u32(code) {
+                            out.push(c);
+                        }
+                    }
+                }
+                _ if ent.starts_with('#') => {
+                    if let Ok(code) = ent[1..].parse::<u32>() {
+                        if let Some(c) = char::from_u32(code) {
+                            out.push(c);
+                        }
+                    }
+                }
+                _ => {
+                    out.push('&');
+                    out.push_str(ent);
+                    out.push(';');
+                }
+            }
+            rest = &rest[semi + 1..];
+        } else {
+            out.push('&');
+            break;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn json_scalar_to_xml_text(v: &::serde_json::Value) -> String {
+    match v {
+        ::serde_json::Value::String(s) => s.clone(),
+        ::serde_json::Value::Bool(b) => b.to_string(),
+        ::serde_json::Value::Number(n) => n.to_string(),
+        ::serde_json::Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+fn xml_text_to_json(text: &str, wire_kind: &str) -> Result<::serde_json::Value, String> {
+    match wire_kind {
+        "boolean" => match text.trim() {
+            "true" | "1" => Ok(::serde_json::Value::Bool(true)),
+            "false" | "0" => Ok(::serde_json::Value::Bool(false)),
+            _ => Err(format!("invalid XML boolean: '{text}'")),
+        },
+        "number" => ::serde_json::from_str::<::serde_json::Number>(text.trim())
+            .map(::serde_json::Value::Number)
+            .map_err(|e| format!("invalid XML number '{text}': {e}")),
+        _ => Ok(::serde_json::Value::String(text.to_string())),
+    }
+}
+
+pub fn encode_xml<T: Serialize>(value: &T, model_key: &str, root_override: Option<&str>, is_array: bool, item_name: Option<&str>) -> Result<String, String> {
+    let json = ::serde_json::to_value(value).map_err(|e| e.to_string())?;
+    let desc = xml_model_desc(model_key).ok_or_else(|| format!("unknown XML model '{model_key}'"))?;
+    let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+    if is_array {
+        let root = root_override.unwrap_or(desc.root_name);
+        let item = item_name.unwrap_or(desc.root_name);
+        out.push_str(&format!("<{root}>"));
+        if let Some(arr) = json.as_array() {
+            for elem in arr {
+                write_model_xml(&mut out, elem, desc, item);
+            }
+        }
+        out.push_str(&format!("</{root}>"));
+    } else {
+        let root = root_override.unwrap_or(desc.root_name);
+        write_model_xml(&mut out, &json, desc, root);
+    }
+    Ok(out)
+}
+
+fn write_model_xml(out: &mut String, json: &::serde_json::Value, desc: &XmlModelDesc, tag: &str) {
+    let Some(obj) = json.as_object() else {
+        out.push_str(&format!("<{tag}/>"));
+        return;
+    };
+    out.push('<');
+    out.push_str(tag);
+    if let Some(ns) = desc.root_ns {
+        out.push_str(&format!(" xmlns=\"{}\"", xml_escape(ns)));
+    }
+    for p in desc.props.iter().filter(|p| p.attribute) {
+        if let Some(v) = obj.get(p.wire_name) {
+            if !v.is_null() {
+                out.push_str(&format!(" {}=\"{}\"", p.xml_name, xml_escape(&json_scalar_to_xml_text(v))));
+            }
+        }
+    }
+    out.push('>');
+    for p in desc.props.iter().filter(|p| !p.attribute) {
+        let Some(v) = obj.get(p.wire_name) else { continue };
+        if v.is_null() {
+            continue;
+        }
+        if p.is_array {
+            let Some(arr) = v.as_array() else { continue };
+            let item_tag = p.item_name.unwrap_or(p.xml_name);
+            if !p.unwrapped {
+                out.push_str(&format!("<{}>", p.xml_name));
+            }
+            for elem in arr {
+                if let Some(child_key) = p.child_model_key {
+                    if let Some(child_desc) = xml_model_desc(child_key) {
+                        write_model_xml(out, elem, child_desc, item_tag);
+                        continue;
+                    }
+                }
+                out.push_str(&format!("<{item_tag}>{}</{item_tag}>", xml_escape(&json_scalar_to_xml_text(elem))));
+            }
+            if !p.unwrapped {
+                out.push_str(&format!("</{}>", p.xml_name));
+            }
+        } else if p.unwrapped {
+            out.push_str(&xml_escape(&json_scalar_to_xml_text(v)));
+        } else if let Some(child_key) = p.child_model_key {
+            if let Some(child_desc) = xml_model_desc(child_key) {
+                write_model_xml(out, v, child_desc, p.xml_name);
+            }
+        } else {
+            out.push_str(&format!("<{}>{}</{}>", p.xml_name, xml_escape(&json_scalar_to_xml_text(v)), p.xml_name));
+        }
+    }
+    if desc.has_extra {
+        for (k, v) in obj {
+            if !desc.props.iter().any(|p| p.wire_name == k) && !v.is_null() {
+                out.push_str(&format!("<{k}>{}</{k}>", xml_escape(&json_scalar_to_xml_text(v))));
+            }
+        }
+    }
+    out.push_str(&format!("</{tag}>"));
+}
+
+pub fn decode_xml<T: DeserializeOwned>(raw: &str, model_key: &str, is_array: bool) -> Result<T, String> {
+    let upper = raw.to_ascii_uppercase();
+    if upper.contains("<!DOCTYPE") || upper.contains("<!ENTITY") {
+        return Err("XML DTD/ENTITY declarations are forbidden".to_string());
+    }
+    let desc = xml_model_desc(model_key).ok_or_else(|| format!("unknown XML model '{model_key}'"))?;
+    let root = parse_xml_root(raw)?;
+    let val = if is_array {
+        let mut items = Vec::new();
+        for ch in &root.children {
+            items.push(node_to_json(ch, desc)?);
+        }
+        ::serde_json::Value::Array(items)
+    } else {
+        node_to_json(&root, desc)?
+    };
+    ::serde_json::from_value(val).map_err(|e| e.to_string())
+}
+
+fn local_name(name: &str) -> &str {
+    name.rsplit_once(':').map(|(_, l)| l).unwrap_or(name)
+}
+
+fn node_to_json(node: &XmlNode, desc: &XmlModelDesc) -> Result<::serde_json::Value, String> {
+    let mut map = ::serde_json::Map::new();
+    for p in desc.props {
+        if p.attribute {
+            if let Some((_, val)) = node.attrs.iter().find(|(k, _)| local_name(k) == p.xml_name) {
+                map.insert(p.wire_name.to_string(), xml_text_to_json(val, p.wire_kind)?);
+            }
+        } else if p.is_array {
+            let mut items = Vec::new();
+            let item_tag = p.item_name.unwrap_or(p.xml_name);
+            let sources: Vec<&XmlNode> = if p.unwrapped {
+                node.children.iter().filter(|c| local_name(&c.name) == item_tag || local_name(&c.name) == p.xml_name).collect()
+            } else {
+                node.children
+                    .iter()
+                    .find(|c| local_name(&c.name) == p.xml_name)
+                    .map(|w| w.children.iter().collect())
+                    .unwrap_or_default()
+            };
+            for ch in sources {
+                if let Some(child_key) = p.child_model_key {
+                    if let Some(child_desc) = xml_model_desc(child_key) {
+                        items.push(node_to_json(ch, child_desc)?);
+                        continue;
+                    }
+                }
+                items.push(xml_text_to_json(&ch.text, p.wire_kind)?);
+            }
+            if !items.is_empty() || node.children.iter().any(|c| local_name(&c.name) == p.xml_name) {
+                map.insert(p.wire_name.to_string(), ::serde_json::Value::Array(items));
+            }
+        } else if p.unwrapped {
+            map.insert(p.wire_name.to_string(), xml_text_to_json(&node.text, p.wire_kind)?);
+        } else if let Some(ch) = node.children.iter().find(|c| local_name(&c.name) == p.xml_name) {
+            if let Some(child_key) = p.child_model_key {
+                if let Some(child_desc) = xml_model_desc(child_key) {
+                    map.insert(p.wire_name.to_string(), node_to_json(ch, child_desc)?);
+                    continue;
+                }
+            }
+            map.insert(p.wire_name.to_string(), xml_text_to_json(&ch.text, p.wire_kind)?);
+        }
+    }
+    if desc.has_extra {
+        for ch in &node.children {
+            let key = local_name(&ch.name);
+            if !desc.props.iter().any(|p| p.xml_name == key) {
+                map.insert(key.to_string(), ::serde_json::Value::String(ch.text.clone()));
+            }
+        }
+    }
+    Ok(::serde_json::Value::Object(map))
+}
+
+fn parse_xml_root(input: &str) -> Result<XmlNode, String> {
+    let mut pos = 0usize;
+    let bytes = input.as_bytes();
+    skip_misc(input, &mut pos);
+    let node = parse_element(input, bytes, &mut pos)?;
+    Ok(node)
+}
+
+fn skip_misc(s: &str, pos: &mut usize) {
+    loop {
+        while *pos < s.len() && s.as_bytes()[*pos].is_ascii_whitespace() {
+            *pos += 1;
+        }
+        if s[*pos..].starts_with("<?") {
+            if let Some(end) = s[*pos..].find("?>") {
+                *pos += end + 2;
+                continue;
+            }
+        }
+        if s[*pos..].starts_with("<!--") {
+            if let Some(end) = s[*pos..].find("-->") {
+                *pos += end + 3;
+                continue;
+            }
+        }
+        break;
+    }
+}
+
+fn parse_element(s: &str, bytes: &[u8], pos: &mut usize) -> Result<XmlNode, String> {
+    if !s[*pos..].starts_with('<') {
+        return Err("expected '<' starting XML element".to_string());
+    }
+    *pos += 1;
+    let name_start = *pos;
+    while *pos < bytes.len() && !matches!(bytes[*pos], b' ' | b'\t' | b'\r' | b'\n' | b'/' | b'>') {
+        *pos += 1;
+    }
+    let name = s[name_start..*pos].to_string();
+    if name.is_empty() {
+        return Err("empty XML tag name".to_string());
+    }
+    let mut attrs = Vec::new();
+    loop {
+        while *pos < bytes.len() && bytes[*pos].is_ascii_whitespace() {
+            *pos += 1;
+        }
+        if s[*pos..].starts_with("/>") {
+            *pos += 2;
+            return Ok(XmlNode {
+                name,
+                attrs,
+                children: Vec::new(),
+                text: String::new(),
+            });
+        }
+        if s[*pos..].starts_with('>') {
+            *pos += 1;
+            break;
+        }
+        let ak_start = *pos;
+        while *pos < bytes.len() && !matches!(bytes[*pos], b'=' | b' ' | b'\t' | b'\r' | b'\n' | b'>' | b'/') {
+            *pos += 1;
+        }
+        let ak = s[ak_start..*pos].to_string();
+        while *pos < bytes.len() && bytes[*pos].is_ascii_whitespace() {
+            *pos += 1;
+        }
+        if *pos >= bytes.len() || bytes[*pos] != b'=' {
+            return Err(format!("expected '=' in XML attribute '{ak}'"));
+        }
+        *pos += 1;
+        while *pos < bytes.len() && bytes[*pos].is_ascii_whitespace() {
+            *pos += 1;
+        }
+        if *pos >= bytes.len() || (bytes[*pos] != b'"' && bytes[*pos] != b'\'') {
+            return Err(format!("expected quote for XML attribute '{ak}'"));
+        }
+        let quote = bytes[*pos];
+        *pos += 1;
+        let av_start = *pos;
+        while *pos < bytes.len() && bytes[*pos] != quote {
+            *pos += 1;
+        }
+        if *pos >= bytes.len() {
+            return Err("unterminated XML attribute".to_string());
+        }
+        let av = xml_unescape(&s[av_start..*pos]);
+        *pos += 1;
+        attrs.push((ak, av));
+    }
+
+    let mut children = Vec::new();
+    let mut text = String::new();
+    loop {
+        if *pos >= bytes.len() {
+            return Err(format!("unclosed XML tag '<{name}>'"));
+        }
+        if s[*pos..].starts_with("</") {
+            *pos += 2;
+            let close_start = *pos;
+            while *pos < bytes.len() && bytes[*pos] != b'>' {
+                *pos += 1;
+            }
+            if *pos >= bytes.len() {
+                return Err("unterminated XML closing tag".to_string());
+            }
+            let close_name = s[close_start..*pos].trim();
+            if close_name != name {
+                return Err(format!("mismatched XML closing tag '</{close_name}>', expected '</{name}>'"));
+            }
+            *pos += 1;
+            break;
+        }
+        if s[*pos..].starts_with("<!--") {
+            let end = s[*pos..].find("-->").ok_or_else(|| "unterminated XML comment".to_string())?;
+            *pos += end + 3;
+            continue;
+        }
+        if s[*pos..].starts_with("<![CDATA[") {
+            *pos += 9;
+            let end = s[*pos..].find("]]>").ok_or_else(|| "unterminated XML CDATA".to_string())?;
+            text.push_str(&s[*pos..*pos + end]);
+            *pos += end + 3;
+            continue;
+        }
+        if s[*pos..].starts_with('<') {
+            children.push(parse_element(s, bytes, pos)?);
+            continue;
+        }
+        let t_start = *pos;
+        while *pos < bytes.len() && bytes[*pos] != b'<' {
+            *pos += 1;
+        }
+        text.push_str(&xml_unescape(&s[t_start..*pos]));
+    }
+    Ok(XmlNode {
+        name,
+        attrs,
+        children,
+        text,
+    })
+}

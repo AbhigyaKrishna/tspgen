@@ -1,0 +1,38 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>use <%= it.modelsPath %>::runtime::ApiError;
+
+/// Generated `@server` URL builders for `<%= it.service.name %>`.
+pub struct <%= it.service.name %>Servers;
+
+impl <%= it.service.name %>Servers {
+<% it.service.servers.forEach((srv, idx) => {
+const suffix = idx === 0 ? "" : String(idx + 1);
+const vars = srv.variables ?? [];
+const allHaveDefaults = vars.every((v) => v.default !== undefined);
+if (allHaveDefaults) {
+  let defaultUrl = srv.url;
+  for (const v of vars) {
+    defaultUrl = defaultUrl.replaceAll(`{${v.name}}`, v.default ?? "");
+  }
+%>
+    pub const DEFAULT_URL<%= suffix ? `_${suffix}` : "" %>: &'static str = <%~ it.h.r.str(defaultUrl) %>;
+<% } %>
+<% if (vars.length > 0) { %>
+    pub fn url<%= suffix ? `_${suffix}` : "" %>(<%= vars.map((v) => `${it.h.r.fieldName(v.name)}: ${v.default !== undefined ? "Option<&str>" : "&str"}`).join(", ") %>) -> Result<String, ApiError> {
+        let mut out = String::from(<%~ it.h.r.str(srv.url) %>);
+<% for (const v of vars) {
+const vn = it.h.r.fieldName(v.name); %>
+        let val_<%= it.h.r.stripRaw(vn) %> = <%= v.default !== undefined ? `${vn}.unwrap_or(${it.h.r.str(v.default)})` : vn %>;
+<% if (v.values && v.values.length > 0) { %>
+        if ![<%= v.values.map((val) => it.h.r.str(val)).join(", ") %>].contains(&val_<%= it.h.r.stripRaw(vn) %>) {
+            return Err(ApiError::bad_request(format!("invalid server variable '<%= v.name %>': '{}'", val_<%= it.h.r.stripRaw(vn) %>)));
+        }
+<% } %>
+        out = out.replace(<%~ it.h.r.str(`{${v.name}}`) %>, val_<%= it.h.r.stripRaw(vn) %>);
+<% } %>
+        Ok(out)
+    }
+<% } %>
+<% }); %>
+}

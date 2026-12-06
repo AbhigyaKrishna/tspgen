@@ -19,6 +19,7 @@ model Message {
 @TspGen.meta("typescript:ts-nextjs-client", #{ webSocket: true })
 @TspGen.meta("python", #{ webSocket: true })
 @TspGen.meta("java", #{ webSocket: true })
+@TspGen.meta("rust", #{ webSocket: true })
 interface Sockets {
   @get
   @route("/rooms/{room}")

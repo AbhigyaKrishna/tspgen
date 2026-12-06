@@ -1,0 +1,17 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>#![allow(dead_code, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, unreachable_patterns, non_snake_case, non_camel_case_types, clippy::all)]
+
+pub use <%= it.modelsPath %> as models;
+
+pub mod app;
+pub mod dispatcher;
+pub mod services;
+<% if (it.features?.mocks) { %>
+pub mod mocks;
+pub use mocks::*;
+<% } %>
+
+pub use app::*;
+pub use dispatcher::*;
+pub use services::*;

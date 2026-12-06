@@ -1,0 +1,73 @@
+<%
+const op = it.op;
+const mp = it.modelsPath;
+const headBool = it.h.rClient.isHeadBoolean(op, Boolean(it.features?.["head-as-boolean"]));
+const successes = op.responses.filter((r) => !r.isError);
+%>
+<% if (headBool) { %>
+        if (200..300).contains(&resp.status) {
+            return Ok(true);
+        }
+        if resp.status == 404 {
+            return Ok(false);
+        }
+        let body_text = String::from_utf8_lossy(&resp.body).to_string();
+        let mut err = ApiError::new(resp.status, format!("HTTP {}", resp.status));
+        if !body_text.is_empty() {
+            err = err.with_body(body_text, resp.content_type.unwrap_or_else(|| "application/json".to_string()));
+        }
+        err.headers = resp.headers;
+        Err(err)
+<% } else { %>
+        let status = resp.status;
+<% for (const r of successes) {
+const cond = it.h.r.statusMatchExpr(r, "status");
+const ctCheck = op.responseBodyEnum && r.body ? ` && resp.content_type.as_deref().is_none_or(|ct| rt::matches_media_type(ct, ${it.h.r.str(r.body.contentType)}))` : "";
+%>
+        if <%= cond %><%= ctCheck %> {
+<% if (!r.body) { %>
+            let decoded_val = <%= op.responseBodyEnum ? `${mp}::${op.responseBodyEnum}::${(it.ir.responseBodyEnums.find((e) => e.name === op.responseBodyEnum)?.variants.find((v) => v.type === "()")?.variantName) ?? "Empty"}` : "()" %>;
+<% } else if (r.body.kind === "file") { %>
+            let raw_val = rt::ApiFile {
+                filename: rt::parse_content_disposition_filename(resp.headers.get("content-disposition").map(|s| s.as_str())),
+                content_type: resp.content_type.clone().unwrap_or_else(|| <%~ it.h.r.str(r.body.contentType) %>.to_string()),
+                contents: resp.body,
+            };
+            let decoded_val = <%= op.responseBodyEnum && r.body.variantName ? `${mp}::${op.responseBodyEnum}::${r.body.variantName}(raw_val)` : "raw_val" %>;
+<% } else if (r.body.kind === "multipart") { %>
+            let ct = resp.content_type.as_deref().unwrap_or("");
+            let parts = rt::parse_multipart(ct, &resp.body).map_err(ApiError::transport)?;
+            let raw_val = <%= it.h.r.qualify(r.body.type, mp) %>::from_multipart_parts(&parts).map_err(ApiError::transport)?;
+            let decoded_val = <%= op.responseBodyEnum && r.body.variantName ? `${mp}::${op.responseBodyEnum}::${r.body.variantName}(raw_val)` : "raw_val" %>;
+<% } else if (r.body.kind === "xml" && r.body.xml) { %>
+            let text = String::from_utf8(resp.body).map_err(|e| ApiError::transport(e.to_string()))?;
+            let raw_val: <%= it.h.r.qualify(r.body.type, mp) %> = rt::decode_xml(&text, <%~ it.h.r.str(r.body.xml.modelKey) %>, <%= r.body.xml.isArray ? "true" : "false" %>).map_err(ApiError::transport)?;
+            let decoded_val = <%= op.responseBodyEnum && r.body.variantName ? `${mp}::${op.responseBodyEnum}::${r.body.variantName}(raw_val)` : "raw_val" %>;
+<% } else if (r.body.kind === "text") {
+const rParse = it.h.r.qualify(r.body.parseExpr ?? "::std::result::Result::<::std::string::String, ::std::string::String>::Ok(s.to_string())", mp); %>
+            let text = String::from_utf8(resp.body).map_err(|e| ApiError::transport(e.to_string()))?;
+            let s = text.as_str();
+            let raw_val: <%= it.h.r.qualify(r.body.type, mp) %> = (<%~ rParse %>).map_err(ApiError::transport)?;
+            let decoded_val = <%= op.responseBodyEnum && r.body.variantName ? `${mp}::${op.responseBodyEnum}::${r.body.variantName}(raw_val)` : "raw_val" %>;
+<% } else if (r.body.kind === "bytes") { %>
+            let raw_val = resp.body;
+            let decoded_val = <%= op.responseBodyEnum && r.body.variantName ? `${mp}::${op.responseBodyEnum}::${r.body.variantName}(raw_val)` : "raw_val" %>;
+<% } else { %>
+            let raw_val: <%= it.h.r.qualify(r.body.type, mp) %> = ::serde_json::from_slice(&resp.body).map_err(|e| ApiError::transport(e.to_string()))?;
+            let decoded_val = <%= op.responseBodyEnum && r.body.variantName ? `${mp}::${op.responseBodyEnum}::${r.body.variantName}(raw_val)` : "raw_val" %>;
+<% } %>
+<% if (op.reply) { %>
+            return Ok(rt::Reply { status, body: decoded_val, headers: resp.headers });
+<% } else { %>
+            return Ok(decoded_val);
+<% } %>
+        }
+<% } %>
+        let body_text = String::from_utf8_lossy(&resp.body).to_string();
+        let mut err = ApiError::new(status, format!("HTTP {status}"));
+        if !body_text.is_empty() {
+            err = err.with_body(body_text, resp.content_type.unwrap_or_else(|| "application/json".to_string()));
+        }
+        err.headers = resp.headers;
+        Err(err)
+<% } %>

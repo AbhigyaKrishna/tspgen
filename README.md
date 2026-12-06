@@ -6,14 +6,14 @@
   </picture>
 </p>
 
-<h3 align="center">One TypeSpec contract → idiomatic models, typed clients, and production servers across 5 languages.</h3>
+<h3 align="center">One TypeSpec contract → idiomatic models, typed clients, and production servers across 6 languages.</h3>
 
 <p align="center">
   <a href="https://github.com/AbhigyaKrishna/tspgen/actions/workflows/ci.yml"><img src="https://github.com/AbhigyaKrishna/tspgen/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://www.npmjs.com/org/tspgen"><img src="https://img.shields.io/npm/v/%40tspgen%2Fcore?style=flat-square&amp;color=cb3837&amp;label=npm" alt="npm" /></a>
   <a href="https://github.com/AbhigyaKrishna/tspgen/releases"><img src="https://img.shields.io/github/v/release/AbhigyaKrishna/tspgen?style=flat-square&amp;color=4f46e5" alt="Release" /></a>
   <a href="https://typespec.io"><img src="https://img.shields.io/badge/TypeSpec-1.16%2B-0284c7?style=flat-square" alt="TypeSpec 1.16+ (tested on 1.18.0)" /></a>
-  <a href="docs/compatibility.md"><img src="https://img.shields.io/badge/5%20Languages-14%20Targets-7c3aed?style=flat-square" alt="5 Languages, 14 Targets" /></a>
+  <a href="docs/compatibility.md"><img src="https://img.shields.io/badge/6%20Languages-18%20Targets-7c3aed?style=flat-square" alt="6 Languages, 18 Targets" /></a>
   <a href="e2e/README.md#microsofts-conformance-specs"><img src="https://img.shields.io/badge/http--specs-67%20Specs-0891b2?style=flat-square" alt="67 Microsoft http-specs Conformance Specs" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -71,7 +71,8 @@ tsp-output/
 ├── @tspgen/kotlin/       # models/, server/, client/ + .generated-manifest.json
 ├── @tspgen/go/           # models/, client/, server/ (independent go.mod modules)
 ├── @tspgen/python/       # petstore/{models,client,api}/ (Pydantic v2 + py.typed)
-└── @tspgen/java/         # com/acme/pets/{models,client,spring}/ (Java 11/17/21)
+├── @tspgen/java/         # com/acme/pets/{models,client,spring}/ (Java 11/17/21)
+└── @tspgen/rust/         # {models,reqwest_client,axum_server}/ (serde + Tokio)
 ```
 
 <details open>
@@ -172,6 +173,21 @@ try (PetStoreClient client = PetStoreClient.builder("https://api.example.com")
 
 </details>
 
+<details>
+<summary><strong>Rust</strong> — serde models, exact BigInt/Decimal, reqwest / ureq clients, Axum &amp; Actix Web servers</summary>
+
+```rust
+let client = PetStoreClient::builder("https://api.example.com")
+    .bearer_auth(std::env::var("API_TOKEN")?)
+    .retry_policy(RetryPolicy::of_max_retries(3))
+    .build();
+
+let pet = client.pets().read(1).await?;
+let items = client.pets().list_items(None, Some(50)).await?;
+```
+
+</details>
+
 ---
 
 ## Highlights
@@ -192,7 +208,7 @@ try (PetStoreClient client = PetStoreClient.builder("https://api.example.com")
 |---|---|---|---|---|---|
 | **Direct TypeSpec AST** | ✅ Native | ❌ OpenAPI hop | ❌ OpenAPI hop | ❌ OpenAPI hop | ⚠️ Partial |
 | **Clients + Servers** | ✅ Both | ✅ Both | ❌ Clients only | ❌ Clients only | ⚠️ Mostly clients |
-| **Polyglot (5 stacks)** | ✅ KT · TS · Go · Py · Java | ✅ 50+ | ✅ Polyglot | ❌ TS only | ✅ Polyglot |
+| **Polyglot (6 stacks)** | ✅ KT · TS · Go · Py · Java · Rust | ✅ 50+ | ✅ Polyglot | ❌ TS only | ✅ Polyglot |
 | **SSE, JSONL, Raw Streams, WS** | ✅ First-class | ❌ Limited | ⚠️ Partial | ⚠️ Partial | ⚠️ Plan-gated |
 | **Template & Plugin Hooks** | ✅ Eta + TS plugins | ⚠️ Mustache | ❌ Rigid | ✅ Plugins | ⚠️ Config/Hosted |
 | **100% Open Source & Local** | ✅ MIT CLI | ✅ Apache-2.0 | ✅ MIT | ✅ MIT | ❌ Commercial |
@@ -218,9 +234,10 @@ try (PetStoreClient client = PetStoreClient.builder("https://api.example.com")
 | **Go** | Standalone Go modules, `validator/v10` tags | `net/http` | `net/http` · Gin | [Go →](docs/go.md) |
 | **Python** | Pydantic v2, tagged unions, exact `Decimal` | `httpx` (sync & async) | FastAPI · Django | [Python →](docs/python.md) |
 | **Java** | Java 11/17/21, **Jackson 2** or **Gson** | JDK `HttpClient` · OkHttp | Spring Web MVC · Jakarta REST | [Java →](docs/java.md) |
+| **Rust** | `serde` / `serde_json`, exact `BigInt`/`Decimal`, auto-`Box` cycles | `reqwest` (async) · `ureq` (sync) | Axum 0.8 · Actix Web 4 | [Rust →](docs/rust.md) |
 
 <details>
-<summary><strong>All 20 published npm packages</strong> (versioned in lockstep under <a href="https://www.npmjs.com/org/tspgen"><code>@tspgen</code></a>)</summary>
+<summary><strong>All 25 published npm packages</strong> (versioned in lockstep under <a href="https://www.npmjs.com/org/tspgen"><code>@tspgen</code></a>)</summary>
 
 | Package | Layer | Role |
 |---|---|---|
@@ -244,6 +261,11 @@ try (PetStoreClient client = PetStoreClient.builder("https://api.example.com")
 | [`@tspgen/java-okhttp-client`](https://www.npmjs.com/package/@tspgen/java-okhttp-client) | Target | OkHttp client SDK |
 | [`@tspgen/java-spring-server`](https://www.npmjs.com/package/@tspgen/java-spring-server) | Target | Spring Web MVC `@RestController` + WebSockets |
 | [`@tspgen/java-jaxrs-server`](https://www.npmjs.com/package/@tspgen/java-jaxrs-server) | Target | Jakarta REST (JAX-RS 3.1) resource & `Application` |
+| [`@tspgen/rust`](https://www.npmjs.com/package/@tspgen/rust) | Language | Rust `serde` models, exact `BigInt`/`Decimal`, XML codecs, `@Rust.*` |
+| [`@tspgen/rust-reqwest-client`](https://www.npmjs.com/package/@tspgen/rust-reqwest-client) | Target | Async `reqwest` (Tokio/Hyper) HTTP + WebSocket SDK |
+| [`@tspgen/rust-ureq-client`](https://www.npmjs.com/package/@tspgen/rust-ureq-client) | Target | Blocking `ureq` 3 HTTP client SDK |
+| [`@tspgen/rust-axum-server`](https://www.npmjs.com/package/@tspgen/rust-axum-server) | Target | Axum 0.8 async HTTP + WebSocket server |
+| [`@tspgen/rust-actix-server`](https://www.npmjs.com/package/@tspgen/rust-actix-server) | Target | Actix Web 4 async HTTP server |
 
 </details>
 
@@ -300,6 +322,15 @@ pip install "pydantic>=2.11" httpx fastapi django
 
 ```bash
 npm install -D @tspgen/java @tspgen/java-httpclient @tspgen/java-okhttp-client @tspgen/java-spring-server @tspgen/java-jaxrs-server
+```
+
+</details>
+
+<details>
+<summary><strong>Rust</strong> (reqwest, ureq, Axum &amp; Actix Web)</summary>
+
+```bash
+npm install -D @tspgen/rust @tspgen/rust-reqwest-client @tspgen/rust-ureq-client @tspgen/rust-axum-server @tspgen/rust-actix-server
 ```
 
 </details>
@@ -391,8 +422,9 @@ pnpm e2e         # 5-language HTTP round-trip E2E + 67 Microsoft http-specs conf
 | JDK 17+ | Kotlin & Java E2E (`JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true` if IPv6 blocks Gradle) |
 | Go 1.27+ & C compiler | Go E2E (`-race` detector) |
 | [uv](https://docs.astral.sh/uv/) | Python E2E (managed Python 3.13 + pytest) |
+| Rust & Cargo (stable) | Rust E2E (`cargo test`) & conformance |
 
-Run one E2E suite after `pnpm build`: `pnpm --filter tspgen-e2e-go test` (`kotlin`, `java`, `typescript`, `python`, `conformance`). Regenerate [docs/options.md](docs/options.md) with `pnpm docs:options`.
+Run one E2E suite after `pnpm build`: `pnpm --filter tspgen-e2e-go test` (`kotlin`, `java`, `typescript`, `python`, `rust`, `conformance`). Regenerate [docs/options.md](docs/options.md) with `pnpm docs:options`.
 
 ## License
 

@@ -1,0 +1,114 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>use ::std::collections::BTreeMap;
+use ::std::fmt;
+
+/// Validation error raised when a generated model or HTTP parameter violates TypeSpec constraints.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidationError {
+    pub path: String,
+    pub message: String,
+}
+
+impl ValidationError {
+    pub fn new(path: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for ValidationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.path.is_empty() {
+            write!(f, "{}", self.message)
+        } else {
+            write!(f, "{}: {}", self.path, self.message)
+        }
+    }
+}
+
+impl ::std::error::Error for ValidationError {}
+
+/// HTTP API error returned by generated Rust clients and servers.
+#[derive(Debug, Clone)]
+pub struct ApiError {
+    pub status: u16,
+    pub message: String,
+    pub body: Option<String>,
+    pub content_type: Option<String>,
+    pub headers: BTreeMap<String, String>,
+}
+
+impl ApiError {
+    pub fn new(status: u16, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+            body: None,
+            content_type: None,
+            headers: BTreeMap::new(),
+        }
+    }
+
+    pub fn with_body(mut self, body: impl Into<String>, content_type: impl Into<String>) -> Self {
+        self.body = Some(body.into());
+        self.content_type = Some(content_type.into());
+        self
+    }
+
+    pub fn with_json<T: ::serde::Serialize>(status: u16, payload: &T) -> Self {
+        let body = ::serde_json::to_string(payload).unwrap_or_else(|_| "{}".to_string());
+        Self::new(status, format!("HTTP {status}")).with_body(body, "application/json")
+    }
+
+    pub fn with_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.headers.insert(name.into(), value.into());
+        self
+    }
+
+    pub fn transport(message: impl Into<String>) -> Self {
+        Self::new(0, message)
+    }
+
+    pub fn bad_request(message: impl Into<String>) -> Self {
+        Self::new(400, message)
+    }
+
+    pub fn unauthorized(message: impl Into<String>) -> Self {
+        Self::new(401, message)
+    }
+
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(404, message)
+    }
+
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(500, message)
+    }
+
+    /// Attempts to decode the error response body as JSON into `T`.
+    pub fn decode_body<T: ::serde::de::DeserializeOwned>(&self) -> Result<T, ::serde_json::Error> {
+        let raw = self.body.as_deref().unwrap_or("null");
+        ::serde_json::from_str(raw)
+    }
+}
+
+impl fmt::Display for ApiError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.status > 0 {
+            write!(f, "HTTP {}: {}", self.status, self.message)
+        } else {
+            write!(f, "{}", self.message)
+        }
+    }
+}
+
+impl ::std::error::Error for ApiError {}
+
+impl From<ValidationError> for ApiError {
+    fn from(err: ValidationError) -> Self {
+        Self::bad_request(err.to_string())
+    }
+}

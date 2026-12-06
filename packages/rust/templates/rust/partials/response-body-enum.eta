@@ -1,0 +1,11 @@
+<% const rb = it.item; %>
+#[derive(Debug, Clone)]
+pub enum <%= rb.name %> {
+<% for (const v of rb.variants) { %>
+<% if (v.type === "()") { %>
+    <%= v.variantName %>,
+<% } else { %>
+    <%= v.variantName %>(<%= v.type %>),
+<% } %>
+<% } %>
+}

@@ -1,0 +1,24 @@
+{
+  "name": "tspgen-e2e-rust",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "node generate.mjs",
+    "test": "pnpm generate && cargo test"
+  },
+  "dependencies": {
+    "@tspgen/core": "workspace:*",
+    "@tspgen/rust": "workspace:*",
+    "@tspgen/rust-actix-server": "workspace:*",
+    "@tspgen/rust-axum-server": "workspace:*",
+    "@tspgen/rust-reqwest-client": "workspace:*",
+    "@tspgen/rust-ureq-client": "workspace:*",
+    "@typespec/compiler": "1.18.0",
+    "@typespec/events": "0.88.0",
+    "@typespec/http": "1.18.0",
+    "@typespec/sse": "0.88.0",
+    "@typespec/streams": "0.88.0",
+    "@typespec/versioning": "0.88.0",
+    "tspgen-e2e-spec": "workspace:*"
+  }
+}

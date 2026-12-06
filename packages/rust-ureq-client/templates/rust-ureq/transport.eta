@@ -1,0 +1,120 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>use super::models::runtime::ApiError;
+use ::std::collections::BTreeMap;
+use ::std::io::Read;
+
+#[derive(Debug, Clone)]
+pub struct ClientRequest {
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub content_type: Option<String>,
+    pub body: Option<Vec<u8>>,
+    pub has_repeatability_id: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ClientResponse {
+    pub status: u16,
+    pub content_type: Option<String>,
+    pub headers: BTreeMap<String, String>,
+    pub body: Vec<u8>,
+}
+
+pub struct BlockingStreamResponse {
+    pub status: u16,
+    pub content_type: Option<String>,
+    pub headers: BTreeMap<String, String>,
+    pub reader: Box<dyn Read + Send>,
+}
+
+pub trait SyncTransport: Send + Sync {
+    fn send(&self, req: ClientRequest) -> Result<ClientResponse, ApiError>;
+    fn send_stream(&self, req: ClientRequest) -> Result<BlockingStreamResponse, ApiError>;
+}
+
+/// Default synchronous/blocking HTTP transport backed by `ureq::Agent` (ureq 3.x).
+#[derive(Clone)]
+pub struct UreqTransport {
+    agent: ::ureq::Agent,
+}
+
+impl UreqTransport {
+    pub fn new(agent: Option<::ureq::Agent>) -> Self {
+        let agent = agent.unwrap_or_else(|| {
+            let cfg = ::ureq::config::Config::builder()
+                .http_status_as_error(false)
+                .build();
+            ::ureq::Agent::new_with_config(cfg)
+        });
+        Self { agent }
+    }
+
+    fn execute(&self, req: ClientRequest) -> Result<::ureq::http::Response<::ureq::Body>, ApiError> {
+        let method = ::ureq::http::Method::from_bytes(req.method.as_bytes())
+            .map_err(|e| ApiError::transport(e.to_string()))?;
+        let mut builder = ::ureq::http::Request::builder()
+            .method(method)
+            .uri(&req.url);
+        if let Some(ct) = req.content_type {
+            builder = builder.header("content-type", ct);
+        }
+        for (k, v) in req.headers {
+            builder = builder.header(k, v);
+        }
+        let send_body = match req.body {
+            Some(b) => ::ureq::SendBody::from_owned_reader(::std::io::Cursor::new(b)),
+            None => ::ureq::SendBody::none(),
+        };
+        let http_req = builder
+            .body(send_body)
+            .map_err(|e| ApiError::transport(e.to_string()))?;
+        self.agent
+            .run(http_req)
+            .map_err(|e| ApiError::transport(e.to_string()))
+    }
+}
+
+impl SyncTransport for UreqTransport {
+    fn send(&self, req: ClientRequest) -> Result<ClientResponse, ApiError> {
+        let mut resp = self.execute(req)?;
+        let status = resp.status().as_u16();
+        let mut headers = BTreeMap::new();
+        for (k, v) in resp.headers() {
+            if let Ok(s) = v.to_str() {
+                headers.insert(k.as_str().to_ascii_lowercase(), s.to_string());
+            }
+        }
+        let content_type = headers.get("content-type").cloned();
+        let body = resp
+            .body_mut()
+            .read_to_vec()
+            .map_err(|e| ApiError::transport(e.to_string()))?;
+        Ok(ClientResponse {
+            status,
+            content_type,
+            headers,
+            body,
+        })
+    }
+
+    fn send_stream(&self, req: ClientRequest) -> Result<BlockingStreamResponse, ApiError> {
+        let resp = self.execute(req)?;
+        let status = resp.status().as_u16();
+        let mut headers = BTreeMap::new();
+        for (k, v) in resp.headers() {
+            if let Ok(s) = v.to_str() {
+                headers.insert(k.as_str().to_ascii_lowercase(), s.to_string());
+            }
+        }
+        let content_type = headers.get("content-type").cloned();
+        let reader: Box<dyn Read + Send> = Box::new(resp.into_body().into_reader());
+        Ok(BlockingStreamResponse {
+            status,
+            content_type,
+            headers,
+            reader,
+        })
+    }
+}

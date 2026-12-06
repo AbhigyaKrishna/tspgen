@@ -1,0 +1,66 @@
+<%
+const d = it.item;
+const doc = it.h.r.rustdoc(d.docs, d.deprecated);
+const derives = [...new Set(["Debug", "Clone", "PartialEq", ...d.derives])];
+%>
+<% if (doc) { %><%~ doc %>
+<% } %>
+<% for (const a of d.attrs) { %><%= a %>
+<% } %>
+#[derive(<%= derives.join(", ") %>)]
+pub enum <%= d.name %> {
+<% for (const v of d.variants) { %>
+    <%= v.variantName %>(<%= v.boxed ? `::std::boxed::Box<${v.typeName}>` : v.typeName %>),
+<% } %>
+}
+
+impl <%= d.name %> {
+    pub fn validate(&self) -> ::std::result::Result<(), self::runtime::ValidationError> {
+        self.validate_at("")
+    }
+
+    pub fn validate_at(&self, path: &str) -> ::std::result::Result<(), self::runtime::ValidationError> {
+<% if (d.variants.length === 0) { %>
+        match *self {}
+<% } else { %>
+        match self {
+<% for (const v of d.variants) { %>
+            Self::<%= v.variantName %>(inner) => inner.validate_at(path),
+<% } %>
+        }
+<% } %>
+    }
+}
+
+impl ::serde::Serialize for <%= d.name %> {
+    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> ::std::result::Result<S::Ok, S::Error> {
+<% if (d.variants.length === 0) { %>
+        match *self {}
+<% } else { %>
+        match self {
+<% for (const v of d.variants) { %>
+            Self::<%= v.variantName %>(inner) => inner.serialize(serializer),
+<% } %>
+        }
+<% } %>
+    }
+}
+
+impl<'de> ::serde::Deserialize<'de> for <%= d.name %> {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> ::std::result::Result<Self, D::Error> {
+        let raw = ::std::boxed::Box::<::serde_json::value::RawValue>::deserialize(deserializer)?;
+        let tag = self::runtime::peek_discriminator(raw.get(), <%~ it.h.r.str(d.discriminatorProperty) %>)
+            .map_err(::serde::de::Error::custom)?;
+        match tag.as_str() {
+<% for (const v of d.variants) { %>
+            <%~ it.h.r.str(v.value) %> => {
+                let inner: <%= v.typeName %> = ::serde_json::from_str(raw.get()).map_err(::serde::de::Error::custom)?;
+                ::std::result::Result::Ok(Self::<%= v.variantName %>(<%= v.boxed ? "::std::boxed::Box::new(inner)" : "inner" %>))
+            }
+<% } %>
+            other => ::std::result::Result::Err(::serde::de::Error::custom(format!(
+                "unknown <%= d.name %> discriminator '<%= d.discriminatorProperty %>' value: '{other}'"
+            ))),
+        }
+    }
+}

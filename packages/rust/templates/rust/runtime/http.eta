@@ -1,0 +1,922 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>use ::std::collections::{BTreeMap, HashMap};
+use ::std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// Binary or text file upload/download payload (`Http.File`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiFile {
+    pub filename: Option<String>,
+    pub content_type: String,
+    pub contents: Vec<u8>,
+}
+
+impl ApiFile {
+    pub fn new(
+        filename: impl Into<String>,
+        content_type: impl Into<String>,
+        contents: impl Into<Vec<u8>>,
+    ) -> Self {
+        Self {
+            filename: Some(filename.into()),
+            content_type: content_type.into(),
+            contents: contents.into(),
+        }
+    }
+
+    pub fn from_bytes(content_type: impl Into<String>, contents: impl Into<Vec<u8>>) -> Self {
+        Self {
+            filename: None,
+            content_type: content_type.into(),
+            contents: contents.into(),
+        }
+    }
+
+    pub fn text(filename: impl Into<String>, text: impl Into<String>) -> Self {
+        Self::new(filename, "text/plain; charset=utf-8", text.into().into_bytes())
+    }
+}
+
+/// Typed HTTP response envelope carrying status code, body, and response headers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reply<T> {
+    pub status: u16,
+    pub body: T,
+    pub headers: BTreeMap<String, String>,
+}
+
+impl<T> Reply<T> {
+    pub fn new(status: u16, body: T) -> Self {
+        Self {
+            status,
+            body,
+            headers: BTreeMap::new(),
+        }
+    }
+
+    pub fn ok(body: T) -> Self {
+        Self::new(200, body)
+    }
+
+    pub fn with_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.headers.insert(name.into(), value.into());
+        self
+    }
+
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let lower = name.to_ascii_lowercase();
+        self.headers
+            .iter()
+            .find(|(k, _)| k.to_ascii_lowercase() == lower)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// Server-Sent Event frame (`text/event-stream`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SseEvent<T> {
+    pub event: Option<String>,
+    pub data: T,
+    pub id: Option<String>,
+    pub retry: Option<u64>,
+}
+
+impl<T> SseEvent<T> {
+    pub fn new(data: T) -> Self {
+        Self {
+            event: None,
+            data,
+            id: None,
+            retry: None,
+        }
+    }
+
+    pub fn with_event(mut self, event: impl Into<String>) -> Self {
+        self.event = Some(event.into());
+        self
+    }
+
+    pub fn with_id(mut self, id: impl Into<String>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
+    pub fn with_retry(mut self, retry_ms: u64) -> Self {
+        self.retry = Some(retry_ms);
+        self
+    }
+}
+
+/// Auth scheme descriptor passed to server `Authenticator` and client `custom_auth`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthScheme {
+    pub id: String,
+    pub kind: String,
+    pub location: String,
+    pub wire_name: String,
+}
+
+/// Per-request metadata passed to server service trait methods and `Authenticator`.
+#[derive(Debug, Clone, Default)]
+pub struct RequestContext {
+    pub method: String,
+    pub path: String,
+    pub headers: BTreeMap<String, Vec<String>>,
+    pub query: BTreeMap<String, Vec<String>>,
+    pub cookies: BTreeMap<String, String>,
+    pub principal: Option<String>,
+    pub attributes: BTreeMap<String, String>,
+}
+
+impl RequestContext {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let lower = name.to_ascii_lowercase();
+        self.headers
+            .get(&lower)
+            .and_then(|vals| vals.first())
+            .map(|s| s.as_str())
+    }
+
+    pub fn header_all(&self, name: &str) -> &[String] {
+        let lower = name.to_ascii_lowercase();
+        self.headers.get(&lower).map(|v| v.as_slice()).unwrap_or(&[])
+    }
+
+    pub fn last_event_id(&self) -> Option<&str> {
+        self.header("last-event-id")
+    }
+
+    pub fn bearer_token(&self) -> Option<&str> {
+        let auth = self.header("authorization")?;
+        let rest = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer "))?;
+        let tok = rest.trim();
+        if tok.is_empty() { None } else { Some(tok) }
+    }
+
+    pub fn basic_credentials(&self) -> Option<(String, String)> {
+        let auth = self.header("authorization")?;
+        let rest = auth.strip_prefix("Basic ").or_else(|| auth.strip_prefix("basic "))?;
+        let bytes = super::numbers::base64_decode(rest.trim()).ok()?;
+        let decoded = String::from_utf8(bytes).ok()?;
+        let (u, p) = decoded.split_once(':')?;
+        Some((u.to_string(), p.to_string()))
+    }
+}
+
+/// Retry policy for generated HTTP clients (`features.retry`).
+#[derive(Debug, Clone)]
+pub struct RetryPolicy {
+    pub max_retries: u32,
+    pub initial_delay: Duration,
+    pub max_delay: Duration,
+    pub allow_unsafe_methods: bool,
+}
+
+impl Default for RetryPolicy {
+    fn default() -> Self {
+        Self {
+            max_retries: 3,
+            initial_delay: Duration::from_millis(200),
+            max_delay: Duration::from_secs(10),
+            allow_unsafe_methods: false,
+        }
+    }
+}
+
+impl RetryPolicy {
+    pub fn of_max_retries(max_retries: u32) -> Self {
+        Self {
+            max_retries,
+            ..Self::default()
+        }
+    }
+
+    pub fn is_retryable_status(status: u16) -> bool {
+        matches!(status, 408 | 429 | 500 | 502 | 503 | 504)
+    }
+
+    pub fn is_safe_method(method: &str, has_repeatability_id: bool, allow_unsafe: bool) -> bool {
+        if allow_unsafe || has_repeatability_id {
+            return true;
+        }
+        matches!(method.to_ascii_uppercase().as_str(), "GET" | "HEAD" | "PUT" | "DELETE" | "OPTIONS")
+    }
+
+    pub fn backoff_delay(&self, attempt: u32, retry_after_header: Option<&str>) -> Duration {
+        if let Some(ra) = retry_after_header {
+            if let Ok(secs) = ra.trim().parse::<u64>() {
+                return Duration::from_secs(secs).min(self.max_delay);
+            }
+        }
+        let mult = 1u64.checked_shl(attempt.min(16)).unwrap_or(u64::MAX);
+        let ms = (self.initial_delay.as_millis() as u64).saturating_mul(mult);
+        Duration::from_millis(ms).min(self.max_delay)
+    }
+}
+
+/// Reconnection policy for SSE client streams.
+#[derive(Debug, Clone)]
+pub struct SseReconnect {
+    pub max_retries: u32,
+    pub initial_delay: Duration,
+    pub max_delay: Duration,
+    pub allow_unsafe_methods: bool,
+}
+
+impl Default for SseReconnect {
+    fn default() -> Self {
+        Self {
+            max_retries: 5,
+            initial_delay: Duration::from_millis(250),
+            max_delay: Duration::from_secs(10),
+            allow_unsafe_methods: false,
+        }
+    }
+}
+
+/// Conditional HTTP request headers (`features.request-helpers`).
+#[derive(Debug, Clone, Default)]
+pub struct RequestConditions {
+    pub if_match: Option<String>,
+    pub if_none_match: Option<String>,
+    pub if_modified_since: Option<String>,
+    pub if_unmodified_since: Option<String>,
+}
+
+/// Compiled segment of an RFC 6570 server route.
+#[derive(Debug, Clone, Copy)]
+pub enum RouteSegment {
+    Literal(&'static str),
+    Param { name: &'static str, catch_all: bool },
+}
+
+/// Matches a raw request path against an ordered slice of `RouteSegment`s and returns captured path parameters.
+pub fn match_route(segments: &[RouteSegment], raw_path: &str) -> Option<BTreeMap<String, String>> {
+    fn go(
+        segments: &[RouteSegment],
+        idx: usize,
+        path: &str,
+        pos: usize,
+        out: &mut BTreeMap<String, String>,
+    ) -> bool {
+        if idx == segments.len() {
+            return pos == path.len();
+        }
+        match segments[idx] {
+            RouteSegment::Literal(lit) => {
+                if path[pos..].starts_with(lit) {
+                    go(segments, idx + 1, path, pos + lit.len(), out)
+                } else {
+                    false
+                }
+            }
+            RouteSegment::Param { name, catch_all } => {
+                let rem = &path[pos..];
+                if rem.is_empty() {
+                    return false;
+                }
+                let max_len = if catch_all {
+                    rem.len()
+                } else {
+                    rem.find('/').unwrap_or(rem.len())
+                };
+                if max_len == 0 {
+                    return false;
+                }
+                // Try longest match first, backtracking for inline suffixes like `report{id}.json`
+                for end in (1..=max_len).rev() {
+                    if !rem.is_char_boundary(end) {
+                        continue;
+                    }
+                    let captured = &rem[..end];
+                    let prev = out.insert(name.to_string(), captured.to_string());
+                    if go(segments, idx + 1, path, pos + end, out) {
+                        return true;
+                    }
+                    match prev {
+                        Some(v) => {
+                            out.insert(name.to_string(), v);
+                        }
+                        None => {
+                            out.remove(name);
+                        }
+                    }
+                }
+                false
+            }
+        }
+    }
+    let mut caps = BTreeMap::new();
+    if go(segments, 0, raw_path, 0, &mut caps) {
+        Some(caps)
+    } else {
+        None
+    }
+}
+
+/// Percent-encodes a single URI component (unreserved chars only).
+pub fn percent_encode(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// Percent-encodes while allowing RFC 6570 reserved characters (for `{+var}` expansion).
+pub fn percent_encode_reserved(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        if byte.is_ascii_alphanumeric()
+            || matches!(
+                byte,
+                b'-' | b'.' | b'_' | b'~' | b':' | b'/' | b'?' | b'#' | b'[' | b']' | b'@' | b'!' | b'$' | b'&' | b'\'' | b'(' | b')' | b'*' | b'+' | b',' | b';' | b'='
+            )
+        {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// Percent-decodes a URI path/query component.
+pub fn percent_decode(input: &str) -> Result<String, String> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return Err("incomplete percent escape".to_string());
+            }
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).map_err(|e| e.to_string())?;
+            let val = u8::from_str_radix(hex, 16).map_err(|e| e.to_string())?;
+            out.push(val);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|e| e.to_string())
+}
+
+/// Rejects `.` and `..` path traversal values for non-reserved (`+`) RFC 6570 path parameters.
+pub fn check_path_segment(operator: &str, value: &str) -> Result<(), super::error::ApiError> {
+    if operator != "+" && (value == "." || value == "..") {
+        return Err(super::error::ApiError::bad_request(format!(
+            "invalid path segment '{value}'"
+        )));
+    }
+    Ok(())
+}
+
+/// Expands a flat record (serialized as JSON object) per RFC 6570; nested values fall back to JSON text.
+pub fn expand_path_record(operator: &str, wire_name: &str, json_str: &str, explode: bool, continued: bool) -> String {
+    let Ok(::serde_json::Value::Object(map)) = ::serde_json::from_str::<::serde_json::Value>(json_str) else {
+        return expand_path_value(operator, wire_name, json_str, continued);
+    };
+    if map.values().any(|v| v.is_object() || v.is_array()) {
+        return expand_path_value(operator, wire_name, json_str, continued);
+    }
+    if map.is_empty() {
+        return String::new();
+    }
+    let encode_item = |s: &str| {
+        if operator == "+" {
+            percent_encode_reserved(s)
+        } else {
+            percent_encode(s)
+        }
+    };
+    let val_to_str = |v: &::serde_json::Value| -> String {
+        match v {
+            ::serde_json::Value::String(s) => s.clone(),
+            ::serde_json::Value::Null => String::new(),
+            other => other.to_string(),
+        }
+    };
+    let prefix = if continued {
+        match operator {
+            "/" => "/",
+            "." => ".",
+            ";" => ";",
+            _ => ",",
+        }
+    } else {
+        match operator {
+            "/" => "/",
+            "." => ".",
+            ";" => ";",
+            _ => "",
+        }
+    };
+    let mut entries: Vec<(&String, &serde_json::Value)> = map.iter().collect();
+    entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+    if explode {
+        let sep = match operator {
+            "/" => "/",
+            "." => ".",
+            ";" => ";",
+            _ => ",",
+        };
+        let parts: Vec<String> = entries
+            .into_iter()
+            .map(|(k, v)| format!("{}={}", encode_item(k), encode_item(&val_to_str(v))))
+            .collect();
+        format!("{prefix}{}", parts.join(sep))
+    } else {
+        let mut flat = Vec::with_capacity(entries.len() * 2);
+        for (k, v) in entries {
+            flat.push(encode_item(k));
+            flat.push(encode_item(&val_to_str(v)));
+        }
+        let joined = flat.join(",");
+        if operator == ";" {
+            format!("{prefix}{wire_name}={joined}")
+        } else {
+            format!("{prefix}{joined}")
+        }
+    }
+}
+
+/// Expands a single RFC 6570 path parameter piece for clients.
+pub fn expand_path_value(operator: &str, wire_name: &str, value: &str, continued: bool) -> String {
+    let enc = if operator == "+" {
+        percent_encode_reserved(value)
+    } else {
+        percent_encode(value)
+    };
+    let prefix = if continued {
+        match operator {
+            "/" => "/",
+            "." => ".",
+            ";" => ";",
+            _ => ",",
+        }
+    } else {
+        match operator {
+            "/" => "/",
+            "." => ".",
+            ";" => ";",
+            _ => "",
+        }
+    };
+    if operator == ";" {
+        if enc.is_empty() {
+            format!("{prefix}{wire_name}")
+        } else {
+            format!("{prefix}{wire_name}={enc}")
+        }
+    } else {
+        format!("{prefix}{enc}")
+    }
+}
+
+/// Expands a list RFC 6570 path parameter piece.
+pub fn expand_path_list(operator: &str, wire_name: &str, items: &[String], explode: bool, continued: bool) -> String {
+    if items.is_empty() {
+        return String::new();
+    }
+    let encode_item = |s: &str| {
+        if operator == "+" {
+            percent_encode_reserved(s)
+        } else {
+            percent_encode(s)
+        }
+    };
+    let prefix = if continued {
+        match operator {
+            "/" => "/",
+            "." => ".",
+            ";" => ";",
+            _ => ",",
+        }
+    } else {
+        match operator {
+            "/" => "/",
+            "." => ".",
+            ";" => ";",
+            _ => "",
+        }
+    };
+    if explode {
+        let sep = match operator {
+            "/" => "/",
+            "." => ".",
+            ";" => ";",
+            _ => ",",
+        };
+        let parts: Vec<String> = items
+            .iter()
+            .map(|it| {
+                let e = encode_item(it);
+                if operator == ";" {
+                    format!("{wire_name}={e}")
+                } else {
+                    e
+                }
+            })
+            .collect();
+        format!("{prefix}{}", parts.join(sep))
+    } else {
+        let joined = items.iter().map(|s| encode_item(s)).collect::<Vec<_>>().join(",");
+        if operator == ";" {
+            format!("{prefix}{wire_name}={joined}")
+        } else {
+            format!("{prefix}{joined}")
+        }
+    }
+}
+
+/// Parses a URL query string into multi-value map (with `+` treated as space and `%XX` decoded).
+pub fn parse_query_string(raw: &str) -> BTreeMap<String, Vec<String>> {
+    let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let query = raw.strip_prefix('?').unwrap_or(raw);
+    if query.is_empty() {
+        return map;
+    }
+    for pair in query.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (k, v) = match pair.split_once('=') {
+            Some((k, v)) => (k, v),
+            None => (pair, ""),
+        };
+        let dk = percent_decode(&k.replace('+', " ")).unwrap_or_else(|_| k.to_string());
+        let dv = percent_decode(&v.replace('+', " ")).unwrap_or_else(|_| v.to_string());
+        map.entry(dk).or_default().push(dv);
+    }
+    map
+}
+
+/// Parses a `Cookie` header into a name → value map.
+pub fn parse_cookie_header(header: &str) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    for part in header.split(';') {
+        if let Some((k, v)) = part.trim().split_once('=') {
+            map.insert(k.trim().to_string(), v.trim().to_string());
+        }
+    }
+    map
+}
+
+/// Media-type matching (`application/json; charset=utf-8` matches `application/json`, `*/*`, `application/*`).
+pub fn matches_media_type(actual: &str, declared: &str) -> bool {
+    let a = actual.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let d = declared.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    if a == d || d == "*/*" || a == "*/*" {
+        return true;
+    }
+    if let Some((dt, ds)) = d.split_once('/') {
+        if let Some((at, asub)) = a.split_once('/') {
+            if ds == "*" && dt == at {
+                return true;
+            }
+            if asub == "*" && dt == at {
+                return true;
+            }
+            if dt == "application" && at == "application" && ds == "json" && asub.ends_with("+json") {
+                return true;
+            }
+            if dt == "application" && at == "application" && ds == "xml" && asub.ends_with("+xml") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Checks if a request `Accept` header accepts at least one of `produces`.
+pub fn accept_matches(accept: Option<&str>, produces: &[&str]) -> bool {
+    let Some(raw) = accept else { return true };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || produces.is_empty() {
+        return true;
+    }
+    for range in trimmed.split(',') {
+        let media = range.split(';').next().unwrap_or("").trim();
+        if media.is_empty() {
+            continue;
+        }
+        if produces.iter().any(|p| matches_media_type(p, media)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Multipart part for encoding and decoding `multipart/form-data` and `multipart/mixed`.
+#[derive(Debug, Clone)]
+pub struct MultipartPart {
+    pub name: String,
+    pub filename: Option<String>,
+    pub content_type: Option<String>,
+    pub data: Vec<u8>,
+}
+
+/// Encodes parts into a multipart body and returns `(content_type_header, bytes)`.
+pub fn encode_multipart(base_media_type: &str, parts: &[MultipartPart]) -> (String, Vec<u8>) {
+    let boundary = format!("----tspgen-boundary-{}", generate_uuid_v4_text().replace('-', ""));
+    let mut out = Vec::new();
+    for p in parts {
+        out.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        let disp = match &p.filename {
+            Some(fname) => format!(
+                "Content-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\n",
+                p.name.replace('"', "\\\""),
+                fname.replace('"', "\\\"")
+            ),
+            None => format!("Content-Disposition: form-data; name=\"{}\"\r\n", p.name.replace('"', "\\\"")),
+        };
+        out.extend_from_slice(disp.as_bytes());
+        if let Some(ct) = &p.content_type {
+            out.extend_from_slice(format!("Content-Type: {ct}\r\n").as_bytes());
+        }
+        out.extend_from_slice(b"\r\n");
+        out.extend_from_slice(&p.data);
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    let base = base_media_type.split(';').next().unwrap_or("multipart/form-data").trim();
+    (format!("{base}; boundary={boundary}"), out)
+}
+
+/// Parses a multipart body given its `Content-Type` header.
+pub fn parse_multipart(content_type: &str, body: &[u8]) -> Result<Vec<MultipartPart>, String> {
+    let boundary = content_type
+        .split(';')
+        .skip(1)
+        .find_map(|param| {
+            let (k, v) = param.trim().split_once('=')?;
+            if k.trim().eq_ignore_ascii_case("boundary") {
+                Some(v.trim().trim_matches('"').to_string())
+            } else {
+                None
+            }
+        })
+        .ok_or_else(|| "missing multipart boundary".to_string())?;
+
+    let delim = format!("--{boundary}").into_bytes();
+    let mut parts = Vec::new();
+    let mut pos = 0;
+
+    while let Some(rel) = find_bytes(&body[pos..], &delim) {
+        pos += rel + delim.len();
+        if body[pos..].starts_with(b"--") {
+            break;
+        }
+        if body[pos..].starts_with(b"\r\n") {
+            pos += 2;
+        } else if body[pos..].starts_with(b"\n") {
+            pos += 1;
+        }
+        let next_delim = find_bytes(&body[pos..], &delim).unwrap_or(body.len() - pos);
+        let mut section = &body[pos..pos + next_delim];
+        if section.ends_with(b"\r\n") {
+            section = &section[..section.len() - 2];
+        } else if section.ends_with(b"\n") {
+            section = &section[..section.len() - 1];
+        }
+
+        let (hdr_bytes, data) = if let Some(sep) = find_bytes(section, b"\r\n\r\n") {
+            (&section[..sep], &section[sep + 4..])
+        } else if let Some(sep) = find_bytes(section, b"\n\n") {
+            (&section[..sep], &section[sep + 2..])
+        } else {
+            continue;
+        };
+
+        let hdr_str = String::from_utf8_lossy(hdr_bytes);
+        let mut name = String::new();
+        let mut filename = None;
+        let mut part_ct = None;
+        for line in hdr_str.lines() {
+            if let Some((k, v)) = line.split_once(':') {
+                let kl = k.trim().to_ascii_lowercase();
+                let val = v.trim();
+                if kl == "content-disposition" {
+                    for seg in val.split(';').skip(1) {
+                        if let Some((pk, pv)) = seg.trim().split_once('=') {
+                            let pkl = pk.trim().to_ascii_lowercase();
+                            let pval = pv.trim().trim_matches('"').to_string();
+                            if pkl == "name" {
+                                name = pval;
+                            } else if pkl == "filename" {
+                                filename = Some(pval);
+                            }
+                        }
+                    }
+                } else if kl == "content-type" {
+                    part_ct = Some(val.to_string());
+                }
+            }
+        }
+        parts.push(MultipartPart {
+            name,
+            filename,
+            content_type: part_ct,
+            data: data.to_vec(),
+        });
+    }
+    Ok(parts)
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+/// Extracts `filename="..."` from a `Content-Disposition` header if present.
+pub fn parse_content_disposition_filename(header: Option<&str>) -> Option<String> {
+    let h = header?;
+    for seg in h.split(';') {
+        if let Some((k, v)) = seg.trim().split_once('=') {
+            if k.trim().eq_ignore_ascii_case("filename") {
+                return Some(v.trim().trim_matches('"').to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Formats an SSE event frame.
+pub fn format_sse_frame(event: Option<&str>, data: &str, id: Option<&str>, retry: Option<u64>) -> String {
+    let mut out = String::new();
+    if let Some(ev) = event {
+        out.push_str(&format!("event: {ev}\n"));
+    }
+    if let Some(id_val) = id {
+        out.push_str(&format!("id: {id_val}\n"));
+    }
+    if let Some(ms) = retry {
+        out.push_str(&format!("retry: {ms}\n"));
+    }
+    for line in data.split('\n') {
+        let clean = line.strip_suffix('\r').unwrap_or(line);
+        out.push_str(&format!("data: {clean}\n"));
+    }
+    out.push('\n');
+    out
+}
+
+/// Parses one raw SSE block (separated by blank line) into `(event, data, id, retry)`.
+pub fn parse_sse_block(block: &str) -> Option<(Option<String>, String, Option<String>, Option<u64>)> {
+    let mut event = None;
+    let mut data_lines = Vec::new();
+    let mut id = None;
+    let mut retry = None;
+    for raw_line in block.lines() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if line.is_empty() || line.starts_with(':') {
+            continue;
+        }
+        let (field, value) = match line.split_once(':') {
+            Some((f, v)) => (f, v.strip_prefix(' ').unwrap_or(v)),
+            None => (line, ""),
+        };
+        match field {
+            "event" => event = Some(value.to_string()),
+            "data" => data_lines.push(value.to_string()),
+            "id" => id = Some(value.to_string()),
+            "retry" => {
+                if let Ok(ms) = value.trim().parse::<u64>() {
+                    retry = Some(ms);
+                }
+            }
+            _ => {}
+        }
+    }
+    if data_lines.is_empty() && event.is_none() {
+        return None;
+    }
+    Some((event, data_lines.join("\n"), id, retry))
+}
+
+/// Applies JSON Pointer explicit `null` paths for `application/merge-patch+json`.
+pub fn apply_merge_patch_nulls(mut value: ::serde_json::Value, null_pointers: &[String]) -> ::serde_json::Value {
+    for ptr in null_pointers {
+        let segments: Vec<&str> = ptr.trim_start_matches('/').split('/').filter(|s| !s.is_empty()).collect();
+        if segments.is_empty() {
+            continue;
+        }
+        let mut cur = &mut value;
+        for (i, seg) in segments.iter().enumerate() {
+            let key = seg.replace("~1", "/").replace("~0", "~");
+            if i + 1 == segments.len() {
+                if let Some(obj) = cur.as_object_mut() {
+                    obj.insert(key, ::serde_json::Value::Null);
+                }
+            } else if let Some(obj) = cur.as_object_mut() {
+                cur = obj.entry(key).or_insert_with(|| ::serde_json::Value::Object(Default::default()));
+            } else {
+                break;
+            }
+        }
+    }
+    value
+}
+
+/// Returns whether two URLs share the same scheme + host + port (used to protect credentials on pagination links).
+pub fn is_same_origin(base_url: &str, candidate: &str) -> bool {
+    fn origin(u: &str) -> Option<(String, String)> {
+        let (scheme, rest) = u.split_once("://")?;
+        let authority = rest.split(['/', '?', '#']).next()?;
+        Some((scheme.to_ascii_lowercase(), authority.to_ascii_lowercase()))
+    }
+    if !candidate.contains("://") {
+        return true;
+    }
+    match (origin(base_url), origin(candidate)) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Resolves a relative or absolute pagination link against `base_url`.
+pub fn resolve_link_url(base_url: &str, link: &str) -> String {
+    if link.starts_with("http://") || link.starts_with("https://") {
+        return link.to_string();
+    }
+    let trimmed = base_url.trim_end_matches('/');
+    if link.starts_with('/') {
+        if let Some((scheme, rest)) = trimmed.split_once("://") {
+            let host = rest.split('/').next().unwrap_or(rest);
+            return format!("{scheme}://{host}{link}");
+        }
+    }
+    format!("{trimmed}/{}", link.trim_start_matches('/'))
+}
+
+/// Zero-dependency pseudo-random UUIDv4 string for automatic `Repeatability-Request-ID` headers.
+pub fn generate_uuid_v4_text() -> String {
+    use ::std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut a = nanos ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mut b = nanos.rotate_left(17) ^ seq.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    a = (a ^ (a >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    b = (b ^ (b >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    let mut bytes = [0u8; 16];
+    bytes[..8].copy_from_slice(&a.to_be_bytes());
+    bytes[8..].copy_from_slice(&b.to_be_bytes());
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+    )
+}
+
+/// Zero-dependency current UTC time formatted as RFC 7231 HTTP date (for `Repeatability-First-Sent`).
+pub fn current_http_date_text() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let days = secs.div_euclid(86400);
+    let sod = secs.rem_euclid(86400);
+    let hour = sod / 3600;
+    let min = (sod % 3600) / 60;
+    let sec = sod % 60;
+    let dow = (days + 4).rem_euclid(7) as usize;
+    let wdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    // Howard Hinnant civil_from_days
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let mut y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    if m <= 2 {
+        y += 1;
+    }
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    format!(
+        "{}, {:02} {} {:04} {:02}:{:02}:{:02} GMT",
+        wdays[dow],
+        d,
+        months[(m - 1) as usize],
+        y,
+        hour,
+        min,
+        sec
+    )
+}

@@ -1,0 +1,242 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>use super::dispatcher::{ApiDispatcher, ServerRequest, ServerResponseBody};
+<% if (it.features?.mocks) { %>
+use super::mocks::*;
+<% } %>
+use super::models::runtime::{self as rt, ApiError, RequestContext};
+use ::axum::body::Body;
+use ::axum::extract::{Request, State};
+use ::axum::http::{HeaderName, HeaderValue, StatusCode};
+use ::axum::response::{IntoResponse, Response};
+use ::axum::Router;
+use ::std::collections::BTreeMap;
+use ::std::sync::Arc;
+
+/// Builds an `axum::Router` wired to the generated `ApiDispatcher`.
+pub fn router(dispatcher: Arc<ApiDispatcher>) -> Router {
+    let app = Router::new()
+        .fallback(handle_request)
+        .with_state(dispatcher);
+    app
+}
+<% if (it.features?.mocks) { %>
+
+/// Builds an `axum::Router` backed by generated `Mock<Group>Service` and `MockAuthenticator`.
+pub fn mock_router() -> Router {
+    let dispatcher = Arc::new(
+        ApiDispatcher::new(
+<% for (const g of it.groups) { %>
+            Arc::new(Mock<%= g.name %>Service),
+<% } %>
+        )
+        .with_authenticator(Arc::new(MockAuthenticator)),
+    );
+    router(dispatcher)
+}
+
+/// Runs a standalone development mock server bound to `addr`.
+pub async fn serve_mock(addr: impl ::tokio::net::ToSocketAddrs) -> ::std::io::Result<()> {
+    let listener = ::tokio::net::TcpListener::bind(addr).await?;
+    ::axum::serve(listener, mock_router()).await
+}
+<% } %>
+
+async fn handle_request(
+    State(dispatcher): State<Arc<ApiDispatcher>>,
+    req: Request,
+) -> Response {
+<% if (it.wsRoutes.length > 0) { %>
+    // Check WebSocket upgrade routes first
+    if req.headers().get("upgrade").and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("websocket")) {
+        let raw_path = req.uri().path().to_string();
+        let query_str = req.uri().query().unwrap_or("").to_string();
+        let mut hdrs: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (k, v) in req.headers() {
+            if let Ok(s) = v.to_str() {
+                hdrs.entry(k.as_str().to_ascii_lowercase()).or_default().push(s.to_string());
+            }
+        }
+        let cookies = hdrs.get("cookie").and_then(|v| v.first()).map(|h| rt::parse_cookie_header(h)).unwrap_or_default();
+        let mut ctx = RequestContext {
+            method: "GET".to_string(),
+            path: raw_path.clone(),
+            headers: hdrs,
+            query: rt::parse_query_string(&query_str),
+            cookies,
+            principal: None,
+            attributes: BTreeMap::new(),
+        };
+<% for (const wr of it.wsRoutes) {
+const segs = it.h.rServer.routeSegmentsExpr(wr.route, "super::models");
+const op = wr.op;
+%>
+        if let Some(path_caps) = rt::match_route(<%~ segs.expr %>, &raw_path) {
+<% if (op.auth) { %>
+            {
+                let opts: &[&[&str]] = &[<%~ op.auth.map((o) => `&[${o.map((id) => it.h.r.str(id)).join(", ")}]`).join(", ") %>];
+                if let Err(resp) = dispatcher.check_auth(opts, &mut ctx).await {
+                    return to_axum_response(resp);
+                }
+            }
+<% } %>
+<% for (const p of op.params) {
+const pType = it.h.r.qualify(p.type, "super::models");
+const parseExpr = it.h.r.qualify(p.parseExpr, "super::models");
+const itemParse = it.h.r.qualify(p.itemParseExpr ?? "::std::result::Result::<::std::string::String, ::std::string::String>::Ok((s).to_string())", "super::models");
+%>
+            let p_<%= p.rawName %>: <%= pType %> = {
+<% if (p.location === "path") { %>
+                let raw_opt = path_caps.get(<%~ it.h.r.str(p.name) %>).map(|s| s.as_str());
+<% if (p.optional) { %>
+                match raw_opt {
+                    None => None,
+                    Some(raw_seg) => {
+                        let dec = match rt::percent_decode(raw_seg) {
+                            Ok(d) => d,
+                            Err(e) => return to_axum_response(super::dispatcher::ServerResponse::json_error(&ApiError::bad_request(e))),
+                        };
+                        let s = dec.as_str();
+                        match (<%~ parseExpr %>) {
+                            Ok(v) => Some(v),
+                            Err(e) => return to_axum_response(super::dispatcher::ServerResponse::json_error(&ApiError::bad_request(e))),
+                        }
+                    }
+                }
+<% } else { %>
+                let Some(raw_seg) = raw_opt else {
+                    return to_axum_response(super::dispatcher::ServerResponse::json_error(&ApiError::bad_request("missing required path parameter '<%= p.wireName %>'")));
+                };
+                let dec = match rt::percent_decode(raw_seg) {
+                    Ok(d) => d,
+                    Err(e) => return to_axum_response(super::dispatcher::ServerResponse::json_error(&ApiError::bad_request(e))),
+                };
+                let s = dec.as_str();
+                match (<%~ parseExpr %>) {
+                    Ok(v) => v,
+                    Err(e) => return to_axum_response(super::dispatcher::ServerResponse::json_error(&ApiError::bad_request(e))),
+                }
+<% } %>
+<% } else if (p.location === "query") { %>
+<% if (p.array) { %>
+                match ctx.query.get(<%~ it.h.r.str(p.wireName) %>) {
+                    None => <%= p.optional ? "None" : `return to_axum_response(super::dispatcher::ServerResponse::json_error(&ApiError::bad_request("missing required query parameter '${p.wireName}'")))` %>,
+                    Some(vals) => {
+                        let mut parsed = Vec::new();
+                        for raw_item in vals {
+                            let parts: Vec<&str> = <% if (p.explode) { %>vec![raw_item.as_str()]<% } else { %>raw_item.split(<%~ it.h.r.str(p.delimiter) %>).collect()<% } %>;
+                            for s in parts {
+                                match (<%~ itemParse %>) {
+                                    Ok(v) => parsed.push(v),
+                                    Err(e) => return to_axum_response(super::dispatcher::ServerResponse::json_error(&ApiError::bad_request(e))),
+                                }
+                            }
+                        }
+                        <%= p.optional ? "Some(parsed)" : "parsed" %>
+                    }
+                }
+<% } else { %>
+                match ctx.query.get(<%~ it.h.r.str(p.wireName) %>).and_then(|v| v.first()) {
+                    None => <%= p.optional ? "None" : `return to_axum_response(super::dispatcher::ServerResponse::json_error(&ApiError::bad_request("missing required query parameter '${p.wireName}'")))` %>,
+                    Some(raw_str) => {
+                        let s = raw_str.as_str();
+                        match (<%~ parseExpr %>) {
+                            Ok(v) => <%= p.optional ? "Some(v)" : "v" %>,
+                            Err(e) => return to_axum_response(super::dispatcher::ServerResponse::json_error(&ApiError::bad_request(e))),
+                        }
+                    }
+                }
+<% } %>
+<% } else if (p.location === "header") { %>
+                match ctx.header(<%~ it.h.r.str(p.wireName) %>) {
+                    None => <%= p.optional ? "None" : `return to_axum_response(super::dispatcher::ServerResponse::json_error(&ApiError::bad_request("missing required header '${p.wireName}'")))` %>,
+                    Some(s) => match (<%~ parseExpr %>) {
+                        Ok(v) => <%= p.optional ? "Some(v)" : "v" %>,
+                        Err(e) => return to_axum_response(super::dispatcher::ServerResponse::json_error(&ApiError::bad_request(e))),
+                    },
+                }
+<% } else { %>
+                match ctx.cookies.get(<%~ it.h.r.str(p.wireName) %>).map(|s| s.as_str()) {
+                    None => <%= p.optional ? "None" : `return to_axum_response(super::dispatcher::ServerResponse::json_error(&ApiError::bad_request("missing required cookie '${p.wireName}'")))` %>,
+                    Some(s) => match (<%~ parseExpr %>) {
+                        Ok(v) => <%= p.optional ? "Some(v)" : "v" %>,
+                        Err(e) => return to_axum_response(super::dispatcher::ServerResponse::json_error(&ApiError::bad_request(e))),
+                    },
+                }
+<% } %>
+            };
+<% if (p.validation && it.features?.validation !== false) {
+const chk = it.h.r.qualify(p.validation, "super::models");
+%>
+            if let Err(ve) = { let val = &p_<%= p.rawName %>; let path = <%~ it.h.r.str(p.wireName) %>; <%= p.optional ? `match val { Some(val) => { ${chk} }, None => Ok(()) }` : chk %> } {
+                return to_axum_response(super::dispatcher::ServerResponse::json_error(&ApiError::bad_request(ve.to_string())));
+            }
+<% } %>
+<% } %>
+            use ::axum::extract::FromRequestParts;
+            let (mut parts, _body) = req.into_parts();
+            return match ::axum::extract::ws::WebSocketUpgrade::from_request_parts(&mut parts, &()).await {
+                Ok(ws) => {
+                    let svc = Arc::clone(&dispatcher.<%= wr.group.attr %>);
+                    ws.on_upgrade(move |socket| async move {
+                        let _ = svc.<%= op.name %>(&ctx, socket<%= op.params.length ? `, ${op.params.map((p) => `p_${p.rawName}`).join(", ")}` : "" %>).await;
+                    })
+                }
+                Err(e) => e.into_response(),
+            };
+        }
+<% } %>
+    }
+<% } %>
+    let method = req.method().as_str().to_string();
+    let path = req.uri().path().to_string();
+    let query = req.uri().query().unwrap_or("").to_string();
+    let mut headers: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (k, v) in req.headers() {
+        if let Ok(s) = v.to_str() {
+            headers.entry(k.as_str().to_ascii_lowercase()).or_default().push(s.to_string());
+        }
+    }
+    let limit = if dispatcher.max_body_size > 0 { dispatcher.max_body_size.saturating_add(1) } else { usize::MAX };
+    let body_bytes = match ::axum::body::to_bytes(req.into_body(), limit).await {
+        Ok(b) => b.to_vec(),
+        Err(_) => {
+            let err = ApiError::new(413, "payload too large");
+            let resp = super::dispatcher::ServerResponse::json_error(&err);
+            return to_axum_response(resp);
+        }
+    };
+    let srv_req = ServerRequest {
+        method,
+        path,
+        query,
+        headers,
+        body: body_bytes,
+    };
+    let srv_resp = dispatcher.dispatch(srv_req).await;
+    to_axum_response(srv_resp)
+}
+
+fn to_axum_response(srv_resp: super::dispatcher::ServerResponse) -> Response {
+    let status = StatusCode::from_u16(srv_resp.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let mut builder = Response::builder().status(status);
+    if let Some(ct) = srv_resp.content_type {
+        if let Ok(val) = HeaderValue::from_str(&ct) {
+            builder = builder.header("content-type", val);
+        }
+    }
+    for (k, v) in srv_resp.headers {
+        if let (Ok(name), Ok(val)) = (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(&v)) {
+            builder = builder.header(name, val);
+        }
+    }
+    let body = match srv_resp.body {
+        ServerResponseBody::Bytes(bytes) => Body::from(bytes),
+        ServerResponseBody::Stream(stream) => {
+            use ::futures_util::StreamExt;
+            let mapped = stream.map(|res| res.map_err(|e| ::std::io::Error::new(::std::io::ErrorKind::Other, e.to_string())));
+            Body::from_stream(mapped)
+        }
+    };
+    builder.body(body).unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}

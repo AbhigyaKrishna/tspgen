@@ -11,6 +11,7 @@ Each language has separate suites for the targets it supports:
 | Go         | `go/client` — net/http client, models and validation                                 | `go/server` — net/http and Gin servers |
 | Python     | `python/tests` — httpx clients (sync and async) against both servers                 | `python/tests` — FastAPI and Django servers |
 | Java       | `java/src/test/java/e2e` — JDK `HttpClient` and OkHttp clients (Jackson and Gson)    | `java/src/test/java/e2e` — Spring Web MVC and Jakarta REST (JAX-RS) servers |
+| Rust       | `rust/tests/e2e_test.rs` — async `reqwest` and blocking `ureq` clients               | `rust/tests/e2e_test.rs` — Axum 0.8 and Actix Web 4 servers            |
 | Kotlin     | `kotlin/client` — Ktor client and models                                             | `kotlin/server` — Ktor server          |
 | TypeScript | `typescript/client` — Next.js clients, models, Zod, Effect, hooks and Server Actions | `typescript/server` — generated Next.js client against the generated Express server |
 
@@ -63,7 +64,7 @@ pnpm e2e
 ```
 
 After `pnpm build`, run a single language with `pnpm --filter tspgen-e2e-go test`, `pnpm --filter tspgen-e2e-python test`,
-`pnpm --filter tspgen-e2e-java test`, `pnpm --filter tspgen-e2e-kotlin test`, or
+`pnpm --filter tspgen-e2e-java test`, `pnpm --filter tspgen-e2e-rust test`, `pnpm --filter tspgen-e2e-kotlin test`, or
 `pnpm --filter tspgen-e2e-typescript test`.
 
 The Go suite also generates `spec/paging.tsp`, `spec/pet-feed.tsp` (server-sent events) and its own

@@ -1,0 +1,30 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>use <%= it.modelsPath %>::runtime::{ApiError, AuthScheme, RequestContext};
+
+/// Async stream of items produced or consumed by generated Rust servers.
+pub type ApiStream<T> = ::std::pin::Pin<::std::boxed::Box<dyn ::futures_core::Stream<Item = ::std::result::Result<T, ApiError>> + ::std::marker::Send>>;
+
+/// Verifies `@useAuth` credentials on incoming requests.
+#[::async_trait::async_trait]
+pub trait Authenticator: ::std::marker::Send + ::std::marker::Sync {
+    async fn authenticate(
+        &self,
+        scheme: &AuthScheme,
+        ctx: &mut RequestContext,
+    ) -> ::std::result::Result<bool, ApiError>;
+}
+<% for (const group of it.groups) {
+const gdoc = it.h.r.rustdoc(group.docs, undefined); %>
+
+<% if (gdoc) { %><%~ gdoc %>
+<% } %>#[::async_trait::async_trait]
+pub trait <%= group.name %>Service: ::std::marker::Send + ::std::marker::Sync {
+<% for (const op of group.operations) {
+if (op.webSocket && !it.wsSocketType) continue;
+const odoc = it.h.r.rustdoc(op.docs, op.deprecated, "    "); %>
+<% if (odoc) { %><%~ odoc %>
+<% } %>    async fn <%= op.name %>(&self, <%= it.h.rServer.paramSignature(op, it.modelsPath, it.wsSocketType) %>) -> <%= it.h.rServer.serviceMethodReturn(op, it.modelsPath) %>;
+<% } %>
+}
+<% } %>

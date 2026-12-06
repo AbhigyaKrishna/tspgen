@@ -1,0 +1,802 @@
+<% if (it.ctx?.headerText) { %><%~ it.h.r.comment(it.ctx.headerText) %>
+
+<% } %>use super::transport::{AsyncTransport, ClientRequest, ClientResponse, StreamResponse};
+<% if (it.features?.["server-url"] && it.service.servers.length > 0) { %>
+use super::<%= it.serversMod %>::<%= it.service.name %>Servers;
+<% } %>
+use <%= it.modelsPath %>::runtime::{self as rt, ApiError, AuthScheme, Reply, RequestConditions, RetryPolicy, SseEvent, SseReconnect};
+use ::std::collections::BTreeMap;
+use ::std::sync::Arc;
+
+pub type ApiStream<T> = ::std::pin::Pin<::std::boxed::Box<dyn ::futures_core::Stream<Item = ::std::result::Result<T, ApiError>> + ::std::marker::Send>>;
+pub type TokenProvider = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+pub type BasicProvider = Arc<dyn Fn() -> Option<(String, String)> + Send + Sync>;
+pub type UnauthorizedHook = Arc<dyn Fn() -> bool + Send + Sync>;
+pub type CustomAuthHook = Arc<dyn Fn(&mut ClientRequest, &AuthScheme) -> Result<(), ApiError> + Send + Sync>;
+
+pub(crate) struct ClientInner {
+    pub base_url: String,
+    pub transport: Arc<dyn AsyncTransport>,
+    pub api_version: Option<String>,
+    pub retry_policy: Option<RetryPolicy>,
+    pub sse_reconnect: Option<SseReconnect>,
+    pub on_unauthorized: Option<UnauthorizedHook>,
+    pub custom_auth: Option<CustomAuthHook>,
+<% for (const a of it.service.auth) { %>
+<% if (a.kind === "basic") { %>
+    pub auth_<%= it.h.r.stripRaw(a.attr) %>: Option<BasicProvider>,
+<% } else { %>
+    pub auth_<%= it.h.r.stripRaw(a.attr) %>: Option<TokenProvider>,
+<% } %>
+<% } %>
+}
+
+impl ClientInner {
+    fn auth_scheme_by_id(id: &str) -> AuthScheme {
+        match id {
+<% for (const a of it.service.auth) { %>
+            <%~ it.h.r.str(a.id) %> => AuthScheme {
+                id: <%~ it.h.r.str(a.id) %>.to_string(),
+                kind: <%~ it.h.r.str(a.kind) %>.to_string(),
+                location: <%~ it.h.r.str(a.location) %>.to_string(),
+                wire_name: <%~ it.h.r.str(a.wireName) %>.to_string(),
+            },
+<% } %>
+            other => AuthScheme {
+                id: other.to_string(),
+                kind: "custom".to_string(),
+                location: "header".to_string(),
+                wire_name: other.to_string(),
+            },
+        }
+    }
+
+    pub fn apply_auth(&self, req: &mut ClientRequest, options: &[&[&str]]) -> Result<(), ApiError> {
+        let mut allows_anonymous = false;
+        for option in options {
+            if option.is_empty() {
+                allows_anonymous = true;
+                continue;
+            }
+            let mut staged = req.clone();
+            let mut all_ok = true;
+            for id in *option {
+                let scheme = Self::auth_scheme_by_id(id);
+                let applied = match *id {
+<% for (const a of it.service.auth) { %>
+                    <%~ it.h.r.str(a.id) %> => {
+<% if (a.kind === "basic") { %>
+                        if let Some((u, p)) = self.auth_<%= it.h.r.stripRaw(a.attr) %>.as_ref().and_then(|f| f()) {
+                            let encoded = rt::base64_encode(format!("{u}:{p}").as_bytes());
+                            staged.headers.push(("Authorization".to_string(), format!("Basic {encoded}")));
+                            true
+                        } else { false }
+<% } else if (a.kind === "bearer" || a.kind === "oauth2" || a.kind === "openIdConnect") { %>
+                        if let Some(tok) = self.auth_<%= it.h.r.stripRaw(a.attr) %>.as_ref().and_then(|f| f()) {
+                            staged.headers.push(("Authorization".to_string(), format!("Bearer {tok}")));
+                            true
+                        } else { false }
+<% } else if (a.kind === "apiKey") { %>
+                        if let Some(tok) = self.auth_<%= it.h.r.stripRaw(a.attr) %>.as_ref().and_then(|f| f()) {
+<% if (a.location === "query") { %>
+                            let sep = if staged.url.contains('?') { '&' } else { '?' };
+                            staged.url.push(sep);
+                            staged.url.push_str(&format!("{}={}", rt::percent_encode(<%~ it.h.r.str(a.wireName) %>), rt::percent_encode(&tok)));
+<% } else if (a.location === "cookie") { %>
+                            staged.headers.push(("Cookie".to_string(), format!("{}={tok}", <%~ it.h.r.str(a.wireName) %>)));
+<% } else { %>
+                            staged.headers.push((<%~ it.h.r.str(a.wireName) %>.to_string(), tok));
+<% } %>
+                            true
+                        } else { false }
+<% } else { %>
+                        if let Some(hook) = &self.custom_auth {
+                            hook(&mut staged, &scheme)?;
+                            true
+                        } else { false }
+<% } %>
+                    }
+<% } %>
+                    _ => {
+                        if let Some(hook) = &self.custom_auth {
+                            hook(&mut staged, &scheme)?;
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                };
+                if !applied {
+                    all_ok = false;
+                    break;
+                }
+            }
+            if all_ok {
+                *req = staged;
+                return Ok(());
+            }
+        }
+        if allows_anonymous {
+            return Ok(());
+        }
+        Err(ApiError::unauthorized("no configured credentials satisfy this operation"))
+    }
+
+    pub async fn send_buffered(&self, base_req: ClientRequest, auth_options: Option<&[&[&str]]>) -> Result<ClientResponse, ApiError> {
+        let mut refreshed = false;
+        loop {
+            let mut req = base_req.clone();
+            if let Some(opts) = auth_options {
+                self.apply_auth(&mut req, opts)?;
+            }
+            let max_attempts = self.retry_policy.as_ref().map(|p| p.max_retries).unwrap_or(0);
+            let mut attempt = 0u32;
+            let resp = loop {
+                let res = self.transport.send(req.clone()).await;
+                match res {
+                    Ok(r) => {
+                        if let Some(ref policy) = self.retry_policy {
+                            if attempt < max_attempts
+                                && RetryPolicy::is_retryable_status(r.status)
+                                && RetryPolicy::is_safe_method(&req.method, req.has_repeatability_id, policy.allow_unsafe_methods)
+                            {
+                                let ra = r.headers.get("retry-after").map(|s| s.as_str());
+                                let delay = policy.backoff_delay(attempt, ra);
+                                ::tokio::time::sleep(delay).await;
+                                attempt += 1;
+                                continue;
+                            }
+                        }
+                        break Ok(r);
+                    }
+                    Err(e) => {
+                        if let Some(ref policy) = self.retry_policy {
+                            if attempt < max_attempts
+                                && RetryPolicy::is_safe_method(&req.method, req.has_repeatability_id, policy.allow_unsafe_methods)
+                            {
+                                let delay = policy.backoff_delay(attempt, None);
+                                ::tokio::time::sleep(delay).await;
+                                attempt += 1;
+                                continue;
+                            }
+                        }
+                        break Err(e);
+                    }
+                }
+            }?;
+            if resp.status == 401 && !refreshed && auth_options.is_some() {
+                if let Some(ref hook) = self.on_unauthorized {
+                    if hook() {
+                        refreshed = true;
+                        continue;
+                    }
+                }
+            }
+            return Ok(resp);
+        }
+    }
+
+    pub async fn send_stream(&self, base_req: ClientRequest, auth_options: Option<&[&[&str]]>) -> Result<StreamResponse, ApiError> {
+        let mut req = base_req;
+        if let Some(opts) = auth_options {
+            self.apply_auth(&mut req, opts)?;
+        }
+        self.transport.send_stream(req).await
+    }
+}
+
+<% const sdoc = it.h.r.rustdoc(it.service.docs, undefined); %>
+<% if (sdoc) { %><%~ sdoc %>
+<% } %>#[derive(Clone)]
+pub struct <%= it.service.name %>Client {
+    inner: Arc<ClientInner>,
+}
+
+pub struct <%= it.service.name %>ClientBuilder {
+    base_url: String,
+    transport: Option<Arc<dyn AsyncTransport>>,
+    native_client: Option<<%= it.nativeClientType %>>,
+    api_version: Option<String>,
+    retry_policy: Option<RetryPolicy>,
+    sse_reconnect: Option<SseReconnect>,
+    on_unauthorized: Option<UnauthorizedHook>,
+    custom_auth: Option<CustomAuthHook>,
+<% for (const a of it.service.auth) { %>
+<% if (a.kind === "basic") { %>
+    auth_<%= it.h.r.stripRaw(a.attr) %>: Option<BasicProvider>,
+<% } else { %>
+    auth_<%= it.h.r.stripRaw(a.attr) %>: Option<TokenProvider>,
+<% } %>
+<% } %>
+}
+
+impl <%= it.service.name %>Client {
+    pub fn builder(base_url: impl Into<String>) -> <%= it.service.name %>ClientBuilder {
+        <%= it.service.name %>ClientBuilder {
+            base_url: base_url.into(),
+            transport: None,
+            native_client: None,
+            api_version: <%= it.apiVersionConst ? `Some(${it.modelsPath}::${it.apiVersionConst}.to_string())` : "None" %>,
+            retry_policy: None,
+            sse_reconnect: None,
+            on_unauthorized: None,
+            custom_auth: None,
+<% for (const a of it.service.auth) { %>
+            auth_<%= it.h.r.stripRaw(a.attr) %>: None,
+<% } %>
+        }
+    }
+<% if (it.features?.["server-url"] && it.service.servers.length > 0 && (it.service.servers[0].variables ?? []).every((v) => v.default !== undefined)) { %>
+
+    pub fn default_builder() -> <%= it.service.name %>ClientBuilder {
+        Self::builder(<%= it.service.name %>Servers::DEFAULT_URL)
+    }
+<% } %>
+<% for (const g of it.service.groups) { %>
+
+    pub fn <%= g.attr %>(&self) -> <%= g.name %>Client {
+        <%= g.name %>Client {
+            inner: Arc::clone(&self.inner),
+        }
+    }
+<% } %>
+}
+
+impl <%= it.service.name %>ClientBuilder {
+    pub fn http_client(mut self, client: <%= it.nativeClientType %>) -> Self {
+        self.native_client = Some(client);
+        self
+    }
+
+    pub fn transport(mut self, transport: Arc<dyn AsyncTransport>) -> Self {
+        self.transport = Some(transport);
+        self
+    }
+
+    pub fn api_version(mut self, version: impl Into<String>) -> Self {
+        self.api_version = Some(version.into());
+        self
+    }
+
+    pub fn retry_policy(mut self, policy: RetryPolicy) -> Self {
+        self.retry_policy = Some(policy);
+        self
+    }
+
+    pub fn sse_reconnect(mut self, policy: SseReconnect) -> Self {
+        self.sse_reconnect = Some(policy);
+        self
+    }
+
+    pub fn on_unauthorized<F>(mut self, hook: F) -> Self
+    where
+        F: Fn() -> bool + Send + Sync + 'static,
+    {
+        self.on_unauthorized = Some(Arc::new(hook));
+        self
+    }
+
+    pub fn custom_auth<F>(mut self, hook: F) -> Self
+    where
+        F: Fn(&mut ClientRequest, &AuthScheme) -> Result<(), ApiError> + Send + Sync + 'static,
+    {
+        self.custom_auth = Some(Arc::new(hook));
+        self
+    }
+<% for (const a of it.service.auth) { %>
+<% if (a.kind === "basic") { %>
+
+    pub fn <%= a.attr %>(mut self, username: impl Into<String>, password: impl Into<String>) -> Self {
+        let u = username.into();
+        let p = password.into();
+        self.auth_<%= it.h.r.stripRaw(a.attr) %> = Some(Arc::new(move || Some((u.clone(), p.clone()))));
+        self
+    }
+
+    pub fn <%= it.h.r.stripRaw(a.attr) %>_provider<F>(mut self, f: F) -> Self
+    where
+        F: Fn() -> Option<(String, String)> + Send + Sync + 'static,
+    {
+        self.auth_<%= it.h.r.stripRaw(a.attr) %> = Some(Arc::new(f));
+        self
+    }
+<% } else { %>
+
+    pub fn <%= a.attr %>(mut self, token: impl Into<String>) -> Self {
+        let t = token.into();
+        self.auth_<%= it.h.r.stripRaw(a.attr) %> = Some(Arc::new(move || Some(t.clone())));
+        self
+    }
+
+    pub fn <%= it.h.r.stripRaw(a.attr) %>_provider<F>(mut self, f: F) -> Self
+    where
+        F: Fn() -> Option<String> + Send + Sync + 'static,
+    {
+        self.auth_<%= it.h.r.stripRaw(a.attr) %> = Some(Arc::new(f));
+        self
+    }
+<% } %>
+<% } %>
+
+    pub fn build(self) -> <%= it.service.name %>Client {
+        let transport = self.transport.unwrap_or_else(|| {
+            Arc::new(super::transport::<%= it.transportStruct %>::new(self.native_client))
+        });
+        <%= it.service.name %>Client {
+            inner: Arc::new(ClientInner {
+                base_url: self.base_url,
+                transport,
+                api_version: self.api_version,
+                retry_policy: self.retry_policy,
+                sse_reconnect: self.sse_reconnect,
+                on_unauthorized: self.on_unauthorized,
+                custom_auth: self.custom_auth,
+<% for (const a of it.service.auth) { %>
+                auth_<%= it.h.r.stripRaw(a.attr) %>: self.auth_<%= it.h.r.stripRaw(a.attr) %>,
+<% } %>
+            }),
+        }
+    }
+}
+<% for (const group of it.service.groups) { %>
+
+#[derive(Clone)]
+pub struct <%= group.name %>Client {
+    inner: Arc<ClientInner>,
+}
+
+impl <%= group.name %>Client {
+<% for (const op of group.operations) {
+const headBool = it.h.rClient.isHeadBoolean(op, Boolean(it.features?.["head-as-boolean"]));
+const mp = it.modelsPath;
+const okInner = it.h.r.qualify(op.successType, mp);
+const retType = op.webSocket
+  ? it.wsReturnType
+  : headBool
+    ? "Result<bool, ApiError>"
+    : op.stream
+      ? `Result<ApiStream<${okInner}>, ApiError>`
+      : op.reply
+        ? `Result<Reply<${okInner}>, ApiError>`
+        : `Result<${okInner}, ApiError>`;
+const paramSigParts = [
+  ...op.params.map((p) => `${p.name}: ${it.h.r.qualify(p.type, mp)}`),
+  ...(op.body
+    ? [
+        op.body.kind === "jsonl" || op.body.kind === "raw-bytes" || op.body.kind === "raw-text"
+          ? `${op.body.name}: Vec<${it.h.r.qualify(op.body.innerType, mp)}>`
+          : `${op.body.name}: ${it.h.r.qualify(op.body.type, mp)}`,
+      ]
+    : []),
+];
+const authExpr = op.auth
+  ? `Some(&[${op.auth.map((o) => `&[${o.map((id) => it.h.r.str(id)).join(", ")}] as &[&str]`).join(", ")}] as &[&[&str]])`
+  : "None";
+const odoc = it.h.r.rustdoc(op.docs, op.deprecated, "    ");
+%>
+<% if (odoc) { %><%~ odoc %>
+<% } %>    pub async fn <%= op.name %>(&self<%= paramSigParts.length ? `, ${paramSigParts.join(", ")}` : "" %>) -> <%= retType %> {
+<%~ include("rust/client/request-build", { ...it, op, skipBody: op.body && (op.body.kind === "jsonl" || op.body.kind === "raw-bytes" || op.body.kind === "raw-text") }) %>
+<% if (op.body && op.body.kind === "jsonl") { %>
+        let mut buf = Vec::new();
+        for item in &<%= op.body.name %> {
+            let line = ::serde_json::to_string(item).map_err(|e| ApiError::bad_request(e.to_string()))?;
+            buf.extend_from_slice(line.as_bytes());
+            buf.push(b'\n');
+        }
+        _tsp_body_bytes = Some(buf);
+<% } else if (op.body && op.body.kind === "raw-bytes") { %>
+        let mut buf = Vec::new();
+        for chunk in &<%= op.body.name %> { buf.extend_from_slice(chunk); }
+        _tsp_body_bytes = Some(buf);
+<% } else if (op.body && op.body.kind === "raw-text") { %>
+        let mut buf = Vec::new();
+        for chunk in &<%= op.body.name %> { buf.extend_from_slice(chunk.as_bytes()); }
+        _tsp_body_bytes = Some(buf);
+<% } %>
+        let req = ClientRequest {
+            method: <%~ it.h.r.str(op.verb.toUpperCase()) %>.to_string(),
+            url: _tsp_full_url,
+            headers: _tsp_headers,
+            content_type: _tsp_content_type,
+            body: _tsp_body_bytes,
+            has_repeatability_id: _tsp_has_repeatability_id,
+        };
+<% if (it.features?.opentelemetry) { %>
+        let _otel_span = {
+            use ::opentelemetry::trace::Tracer;
+            ::opentelemetry::global::tracer("tspgen-rust-client")
+                .start(format!("{} {}", req.method, <%~ it.h.r.str(op.path) %>))
+        };
+<% } %>
+<% if (op.webSocket) { %>
+        let mut ws_req = req;
+        let auth_opts: Option<&[&[&str]]> = <%= authExpr %>;
+        if let Some(opts) = auth_opts {
+            self.inner.apply_auth(&mut ws_req, opts)?;
+        }
+        super::transport::connect_websocket(ws_req).await
+<% } else if (op.stream === "sse") { %>
+        const AUTH_OPTS: Option<&'static [&'static [&'static str]]> = <%= authExpr %>;
+        let auth_opts = AUTH_OPTS;
+        let base_req = req.clone();
+        let inner = Arc::clone(&self.inner);
+        let stream_resp = inner.send_stream(req, auth_opts).await?;
+        if stream_resp.status == 204 {
+            return Ok(Box::pin(::futures_util::stream::empty()));
+        }
+        if !(200..300).contains(&stream_resp.status) {
+            return Err(ApiError::new(stream_resp.status, format!("HTTP {}", stream_resp.status)));
+        }
+        use ::futures_util::StreamExt;
+        struct SseState {
+            inner: Arc<ClientInner>,
+            base_req: ClientRequest,
+            auth_opts: Option<&'static [&'static [&'static str]]>,
+            stream: ::std::pin::Pin<::std::boxed::Box<dyn ::futures_core::Stream<Item = Result<::bytes::Bytes, ApiError>> + Send>>,
+            buf: String,
+            last_id: Option<String>,
+            retry_ms: Option<u64>,
+            attempts: u32,
+            done: bool,
+        }
+        let state = SseState {
+            inner,
+            base_req,
+            auth_opts,
+            stream: stream_resp.bytes,
+            buf: String::new(),
+            last_id: None,
+            retry_ms: None,
+            attempts: 0,
+            done: false,
+        };
+        let parsed = ::futures_util::stream::unfold(state, |mut st| async move {
+            if st.done { return None; }
+            loop {
+                if let Some(idx) = st.buf.find("\n\n").or_else(|| st.buf.find("\r\n\r\n")) {
+                    let sep_len = if st.buf[idx..].starts_with("\r\n\r\n") { 4 } else { 2 };
+                    let block = st.buf[..idx].to_string();
+                    st.buf.drain(..idx + sep_len);
+                    if let Some((ev, data, id, retry)) = rt::parse_sse_block(&block) {
+                        if let Some(ref i) = id { st.last_id = Some(i.clone()); }
+                        if let Some(ms) = retry { st.retry_ms = Some(ms); }
+                        st.attempts = 0;
+<% if (op.sseEventEnum) { %>
+                        match <%= mp %>::<%= op.sseEventEnum %>::decode(ev.as_deref(), &data) {
+                            Ok(decoded) => {
+                                if decoded.is_terminal() { st.done = true; }
+                                return Some((Ok(SseEvent { event: ev, data: decoded, id, retry }), st));
+                            }
+                            Err(e) => { st.done = true; return Some((Err(ApiError::transport(e)), st)); }
+                        }
+<% } else { %>
+                        return Some((Ok(SseEvent { event: ev, data, id, retry }), st));
+<% } %>
+                    }
+                    continue;
+                }
+                match st.stream.next().await {
+                    Some(Ok(chunk)) => st.buf.push_str(&String::from_utf8_lossy(&chunk)),
+                    other => {
+                        if let None = other {
+                            if !st.buf.trim().is_empty() {
+                                let block = std::mem::take(&mut st.buf);
+                                if let Some((ev, data, id, retry)) = rt::parse_sse_block(&block) {
+                                    if let Some(ref i) = id { st.last_id = Some(i.clone()); }
+                                    if let Some(ms) = retry { st.retry_ms = Some(ms); }
+<% if (op.sseEventEnum) { %>
+                                    match <%= mp %>::<%= op.sseEventEnum %>::decode(ev.as_deref(), &data) {
+                                        Ok(decoded) => {
+                                            if decoded.is_terminal() { st.done = true; }
+                                            return Some((Ok(SseEvent { event: ev, data: decoded, id, retry }), st));
+                                        }
+                                        Err(e) => { st.done = true; return Some((Err(ApiError::transport(e)), st)); }
+                                    }
+<% } else { %>
+                                    return Some((Ok(SseEvent { event: ev, data, id, retry }), st));
+<% } %>
+                                }
+                            }
+                        }
+                        let maybe_policy = st.inner.sse_reconnect.clone();
+                        let can_reconnect = maybe_policy.as_ref().is_some_and(|p| {
+                            st.attempts < p.max_retries
+                                && (p.allow_unsafe_methods || matches!(st.base_req.method.as_str(), "GET" | "HEAD"))
+                        });
+                        if let (true, Some(policy)) = (can_reconnect, maybe_policy) {
+                            let delay = match st.retry_ms {
+                                Some(ms) => ::std::time::Duration::from_millis(ms).min(policy.max_delay),
+                                None => {
+                                    let mult = 1u64.checked_shl(st.attempts.min(16)).unwrap_or(u64::MAX);
+                                    let ms = (policy.initial_delay.as_millis() as u64).saturating_mul(mult);
+                                    ::std::time::Duration::from_millis(ms).min(policy.max_delay)
+                                }
+                            };
+                            ::tokio::time::sleep(delay).await;
+                            st.attempts += 1;
+                            let mut next_req = st.base_req.clone();
+                            if let Some(ref lid) = st.last_id {
+                                next_req.headers.retain(|(k, _)| !k.eq_ignore_ascii_case("last-event-id"));
+                                next_req.headers.push(("Last-Event-ID".to_string(), lid.clone()));
+                            }
+                            match st.inner.send_stream(next_req, st.auth_opts).await {
+                                Ok(resp) if resp.status == 204 => { st.done = true; return None; }
+                                Ok(resp) if (200..300).contains(&resp.status) => {
+                                    st.stream = resp.bytes;
+                                    st.buf.clear();
+                                    continue;
+                                }
+                                Ok(resp) if resp.status >= 500 => { continue; }
+                                Ok(resp) => {
+                                    st.done = true;
+                                    return Some((Err(ApiError::new(resp.status, format!("HTTP {}", resp.status))), st));
+                                }
+                                Err(_) => { continue; }
+                            }
+                        }
+                        st.done = true;
+                        return match other {
+                            Some(Err(e)) => Some((Err(e), st)),
+                            _ => None,
+                        };
+                    }
+                }
+            }
+        });
+        Ok(Box::pin(parsed))
+<% } else if (op.stream === "jsonl") { %>
+        let auth_opts: Option<&[&[&str]]> = <%= authExpr %>;
+        let stream_resp = self.inner.send_stream(req, auth_opts).await?;
+        if !(200..300).contains(&stream_resp.status) {
+            return Err(ApiError::new(stream_resp.status, format!("HTTP {}", stream_resp.status)));
+        }
+        use ::futures_util::StreamExt;
+        let raw_stream = stream_resp.bytes;
+        let parsed = ::futures_util::stream::unfold((raw_stream, String::new()), |(mut s, mut buf)| async move {
+            loop {
+                if let Some(idx) = buf.find('\n') {
+                    let line = buf[..idx].trim().to_string();
+                    buf.drain(..=idx);
+                    if line.is_empty() { continue; }
+                    let res = ::serde_json::from_str::<<%= okInner %>>(&line).map_err(|e| ApiError::transport(e.to_string()));
+                    return Some((res, (s, buf)));
+                }
+                match s.next().await {
+                    Some(Ok(chunk)) => buf.push_str(&String::from_utf8_lossy(&chunk)),
+                    Some(Err(e)) => return Some((Err(e), (s, buf))),
+                    None => {
+                        let line = buf.trim().to_string();
+                        buf.clear();
+                        if line.is_empty() { return None; }
+                        let res = ::serde_json::from_str::<<%= okInner %>>(&line).map_err(|e| ApiError::transport(e.to_string()));
+                        return Some((res, (s, buf)));
+                    }
+                }
+            }
+        });
+        Ok(Box::pin(parsed))
+<% } else if (op.stream === "raw-bytes") { %>
+        let auth_opts: Option<&[&[&str]]> = <%= authExpr %>;
+        let stream_resp = self.inner.send_stream(req, auth_opts).await?;
+        if !(200..300).contains(&stream_resp.status) {
+            return Err(ApiError::new(stream_resp.status, format!("HTTP {}", stream_resp.status)));
+        }
+        use ::futures_util::StreamExt;
+        Ok(Box::pin(stream_resp.bytes.map(|res| res.map(|b| b.to_vec()))))
+<% } else if (op.stream === "raw-text") { %>
+        let auth_opts: Option<&[&[&str]]> = <%= authExpr %>;
+        let stream_resp = self.inner.send_stream(req, auth_opts).await?;
+        if !(200..300).contains(&stream_resp.status) {
+            return Err(ApiError::new(stream_resp.status, format!("HTTP {}", stream_resp.status)));
+        }
+        use ::futures_util::StreamExt;
+        Ok(Box::pin(stream_resp.bytes.map(|res| res.and_then(|b| String::from_utf8(b.to_vec()).map_err(|e| ApiError::transport(e.to_string()))))))
+<% } else { %>
+        let auth_opts: Option<&[&[&str]]> = <%= authExpr %>;
+        let resp = self.inner.send_buffered(req, auth_opts).await?;
+<%~ include("rust/client/response-decode", { ...it, op }) %>
+<% } %>
+    }
+<% if (it.features?.["request-helpers"] && op.body?.mergePatch && !op.webSocket && !op.stream) { %>
+
+    /// Sends this `application/merge-patch+json` operation with explicit `null` at the given JSON Pointers.
+    pub async fn <%= op.rawName %>_with_nulls(&self<%= paramSigParts.length ? `, ${paramSigParts.join(", ")}` : "" %>, null_pointers: &[String]) -> <%= retType %> {
+<%~ include("rust/client/request-build", { ...it, op }) %>
+        if let Some(raw) = _tsp_body_bytes {
+            let val: ::serde_json::Value = ::serde_json::from_slice(&raw).map_err(|e| ApiError::bad_request(e.to_string()))?;
+            let patched = rt::apply_merge_patch_nulls(val, null_pointers);
+            _tsp_body_bytes = Some(::serde_json::to_vec(&patched).map_err(|e| ApiError::bad_request(e.to_string()))?);
+        }
+        let req = ClientRequest {
+            method: <%~ it.h.r.str(op.verb.toUpperCase()) %>.to_string(),
+            url: _tsp_full_url,
+            headers: _tsp_headers,
+            content_type: _tsp_content_type,
+            body: _tsp_body_bytes,
+            has_repeatability_id: _tsp_has_repeatability_id,
+        };
+        let auth_opts: Option<&[&[&str]]> = <%= authExpr %>;
+        let resp = self.inner.send_buffered(req, auth_opts).await?;
+<%~ include("rust/client/response-decode", { ...it, op }) %>
+    }
+<% } %>
+<% const condParams = it.features?.["request-helpers"] && !op.webSocket ? it.h.rClient.conditionParams(op) : []; %>
+<% if (condParams.length > 0) {
+const condByWire = new Map(condParams.map((p) => [p.wireName.toLowerCase(), p]));
+const nonCondParams = op.params.filter((p) => !condParams.includes(p));
+const condSigParts = [
+  ...nonCondParams.map((p) => `${p.name}: ${it.h.r.qualify(p.type, mp)}`),
+  ...(op.body
+    ? [
+        op.body.kind === "jsonl" || op.body.kind === "raw-bytes" || op.body.kind === "raw-text"
+          ? `${op.body.name}: Vec<${it.h.r.qualify(op.body.innerType, mp)}>`
+          : `${op.body.name}: ${it.h.r.qualify(op.body.type, mp)}`,
+      ]
+    : []),
+  "conditions: &RequestConditions",
+];
+%>
+
+    /// Calls `<%= op.name %>` with conditional request headers (`RequestConditions`).
+    /// Returns an error if a condition header is supplied that this operation does not declare.
+    pub async fn <%= op.rawName %>_with_conditions(&self, <%= condSigParts.join(", ") %>) -> <%= retType %> {
+<% for (const [hdr, field] of [["if-match", "if_match"], ["if-none-match", "if_none_match"], ["if-modified-since", "if_modified_since"], ["if-unmodified-since", "if_unmodified_since"]]) {
+if (!condByWire.has(hdr)) { %>
+        if conditions.<%= field %>.is_some() {
+            return Err(ApiError::bad_request("operation '<%= op.id %>' does not declare header '<%= hdr %>'"));
+        }
+<% } } %>
+<%
+const fwdArgs = [
+  ...op.params.map((p) => {
+    const lw = p.wireName.toLowerCase();
+    const fieldMap = { "if-match": "if_match", "if-none-match": "if_none_match", "if-modified-since": "if_modified_since", "if-unmodified-since": "if_unmodified_since" };
+    if (condParams.includes(p) && fieldMap[lw]) {
+      const f = fieldMap[lw];
+      const parsed = p.innerType === "::std::string::String"
+        ? `conditions.${f}.clone()`
+        : `match conditions.${f}.as_deref() { Some(s) => Some((${it.h.r.qualify(p.parseExpr, mp)}).map_err(ApiError::bad_request)?), None => None }`;
+      return p.optional ? parsed : `(${parsed}).ok_or_else(|| ApiError::bad_request("missing required header '${p.wireName}'"))?`;
+    }
+    return p.name;
+  }),
+  ...(op.body ? [op.body.name] : []),
+];
+%>
+        self.<%= op.name %>(<%= fwdArgs.join(", ") %>).await
+    }
+<% } %>
+<% if (op.paging && !op.webSocket && !op.stream) {
+const pg = op.paging;
+const pageType = op.reply ? `Reply<${okInner}>` : okInner;
+const itemType = it.h.r.qualify(pg.itemType, mp);
+const allParamNames = [...op.params.map((p) => p.name), ...(op.body ? [op.body.name] : [])];
+%>
+
+    /// Fetches a single page directly from a pagination link URL (credentials sent only on same origin).
+    pub async fn <%= op.rawName %>_from_link(&self, link: &str) -> Result<<%= pageType %>, ApiError> {
+        let url = rt::resolve_link_url(&self.inner.base_url, link);
+        let same_origin = rt::is_same_origin(&self.inner.base_url, &url);
+        let req = ClientRequest {
+            method: "GET".to_string(),
+            url,
+            headers: Vec::new(),
+            content_type: None,
+            body: None,
+            has_repeatability_id: false,
+        };
+        let auth_opts: Option<&[&[&str]]> = if same_origin { <%= authExpr %> } else { None };
+        let resp = self.inner.send_buffered(req, auth_opts).await?;
+<%~ include("rust/client/response-decode", { ...it, op }) %>
+    }
+<% if (pg.nextLink) { %>
+
+    /// Collects all pages following `@nextLink` until exhausted.
+    pub async fn <%= op.rawName %>_pages(&self<%= paramSigParts.length ? `, ${paramSigParts.join(", ")}` : "" %>) -> Result<Vec<<%= pageType %>>, ApiError> {
+        let mut pages = Vec::new();
+        let mut seen = ::std::collections::HashSet::new();
+        let mut page = self.<%= op.name %>(<%= allParamNames.join(", ") %>).await?;
+        loop {
+            let next_link: Option<String> = <%~ it.h.rClient.pagingLinkExpr(pg.nextLink, "page", op.reply) %>;
+            pages.push(page);
+            let Some(link) = next_link.filter(|s| !s.is_empty()) else { break; };
+            if !seen.insert(link.clone()) {
+                return Err(ApiError::transport(format!("repeated pagination link: {link}")));
+            }
+            page = self.<%= op.rawName %>_from_link(&link).await?;
+        }
+        Ok(pages)
+    }
+<% } else if (pg.token) { %>
+
+    /// Collects all pages following `@continuationToken` until exhausted.
+    pub async fn <%= op.rawName %>_pages(&self<%= paramSigParts.length ? `, ${paramSigParts.join(", ")}` : "" %>) -> Result<Vec<<%= pageType %>>, ApiError> {
+        let mut pages = Vec::new();
+        let mut seen = ::std::collections::HashSet::new();
+        let mut cur_token = <%= pg.token.paramName %>;
+        loop {
+            let page = self.<%= op.name %>(<%= allParamNames.map((n) => n === pg.token.paramName ? "cur_token.clone()" : `${n}.clone()`).join(", ") %>).await?;
+            let next_tok: Option<String> = <%~ it.h.rClient.pagingLinkExpr(pg.token.response, "page", op.reply) %>;
+            pages.push(page);
+            let Some(tok) = next_tok.filter(|s| !s.is_empty()) else { break; };
+            if !seen.insert(tok.clone()) {
+                return Err(ApiError::transport(format!("repeated continuation token: {tok}")));
+            }
+            cur_token = <%= pg.token.paramOptional ? "Some(tok)" : "tok" %>;
+        }
+        Ok(pages)
+    }
+<% } else if (pg.offset) { %>
+
+    /// Collects all pages advancing `@offset` by the number of items returned on each page.
+    pub async fn <%= op.rawName %>_pages(&self<%= paramSigParts.length ? `, ${paramSigParts.join(", ")}` : "" %>) -> Result<Vec<<%= pageType %>>, ApiError> {
+        let mut pages = Vec::new();
+        let mut cur_offset: <%= pg.offset.paramType %> = <%= pg.offset.paramOptional ? `${pg.offset.paramName}.unwrap_or(0)` : pg.offset.paramName %>;
+<% if (pg.pageSize) { %>
+        let page_size_limit: Option<usize> = <%= pg.pageSize.paramOptional ? `${pg.pageSize.paramName}.map(|v| v as usize)` : `Some(${pg.pageSize.paramName} as usize)` %>;
+<% } else { %>
+        let page_size_limit: Option<usize> = None;
+<% } %>
+        loop {
+            let off_arg = <%= pg.offset.paramOptional ? "Some(cur_offset)" : "cur_offset" %>;
+            let page = self.<%= op.name %>(<%= allParamNames.map((n) => n === pg.offset.paramName ? "off_arg" : `${n}.clone()`).join(", ") %>).await?;
+            let count = (<%~ it.h.rClient.pagingItemsExpr(pg.items, "page", op.reply) %>).len();
+            pages.push(page);
+            if count == 0 || page_size_limit.is_some_and(|lim| count < lim) {
+                break;
+            }
+            cur_offset += count as <%= pg.offset.paramType %>;
+        }
+        Ok(pages)
+    }
+<% } else if (pg.pageIndex) { %>
+
+    /// Collects all pages advancing `@pageIndex` by 1 until an empty or short page is returned.
+    pub async fn <%= op.rawName %>_pages(&self<%= paramSigParts.length ? `, ${paramSigParts.join(", ")}` : "" %>) -> Result<Vec<<%= pageType %>>, ApiError> {
+        let mut pages = Vec::new();
+        let mut cur_index: <%= pg.pageIndex.paramType %> = <%= pg.pageIndex.paramOptional ? `${pg.pageIndex.paramName}.unwrap_or(0)` : pg.pageIndex.paramName %>;
+<% if (pg.pageSize) { %>
+        let page_size_limit: Option<usize> = <%= pg.pageSize.paramOptional ? `${pg.pageSize.paramName}.map(|v| v as usize)` : `Some(${pg.pageSize.paramName} as usize)` %>;
+<% } else { %>
+        let page_size_limit: Option<usize> = None;
+<% } %>
+        loop {
+            let idx_arg = <%= pg.pageIndex.paramOptional ? "Some(cur_index)" : "cur_index" %>;
+            let page = self.<%= op.name %>(<%= allParamNames.map((n) => n === pg.pageIndex.paramName ? "idx_arg" : `${n}.clone()`).join(", ") %>).await?;
+            let count = (<%~ it.h.rClient.pagingItemsExpr(pg.items, "page", op.reply) %>).len();
+            pages.push(page);
+            if count == 0 || page_size_limit.is_some_and(|lim| count < lim) {
+                break;
+            }
+            cur_index += 1;
+        }
+        Ok(pages)
+    }
+<% } %>
+
+    /// Collects all `@pageItems` across every page.
+    pub async fn <%= op.rawName %>_items(&self<%= paramSigParts.length ? `, ${paramSigParts.join(", ")}` : "" %>) -> Result<Vec<<%= itemType %>>, ApiError> {
+        let pages = self.<%= op.rawName %>_pages(<%= allParamNames.join(", ") %>).await?;
+        let mut all = Vec::new();
+        for page in pages {
+            all.extend(<%~ it.h.rClient.pagingItemsExpr(pg.items, "page", op.reply) %>);
+        }
+        Ok(all)
+    }
+<% if (it.features?.["page-links"]) { %>
+<% for (const [label, fld] of [["prev", pg.prevLink], ["first", pg.firstLink], ["last", pg.lastLink]]) { if (!fld) continue; %>
+
+    pub async fn <%= op.rawName %>_<%= label %>_page(&self, page: &<%= pageType %>) -> Result<Option<<%= pageType %>>, ApiError> {
+        let link: Option<String> = <%~ it.h.rClient.pagingLinkExpr(fld, "page", op.reply) %>;
+        match link.filter(|s| !s.is_empty()) {
+            Some(l) => Ok(Some(self.<%= op.rawName %>_from_link(&l).await?)),
+            None => Ok(None),
+        }
+    }
+<% } %>
+<% } %>
+<% } %>
+<% } %>
+}
+<% } %>

@@ -1,0 +1,122 @@
+<%
+const e = it.item;
+const doc = it.h.r.rustdoc(e.docs, e.deprecated);
+const baseDerives = e.unknown ? ["Debug", "Clone", "PartialEq", "Eq", "Hash"] : ["Debug", "Clone", "Copy", "PartialEq", "Eq", "Hash"];
+const derives = [...new Set([...baseDerives, ...e.derives])];
+%>
+<% if (doc) { %><%~ doc %>
+<% } %>
+<% for (const a of e.attrs) { %><%= a %>
+<% } %>
+#[derive(<%= derives.join(", ") %>)]
+pub enum <%= e.name %> {
+<% for (const m of e.members) {
+const mdoc = it.h.r.rustdoc(m.docs, m.deprecated, "    "); %>
+<% if (mdoc) { %><%~ mdoc %>
+<% } %>
+    <%= m.name %>,
+<% } %>
+<% if (e.unknown) { %>
+    /// Preserves an unrecognized wire value when `features.enum-unknown` is enabled.
+    Unknown(::std::string::String),
+<% } %>
+}
+
+impl <%= e.name %> {
+    pub fn to_wire_text(&self) -> ::std::string::String {
+        match self {
+<% for (const m of e.members) {
+const text = typeof m.value === "string" ? m.value : (m.numericText ?? String(m.value)); %>
+            Self::<%= m.name %> => ::std::string::String::from(<%~ it.h.r.str(text) %>),
+<% } %>
+<% if (e.unknown) { %>
+            Self::Unknown(s) => s.clone(),
+<% } %>
+        }
+    }
+
+    pub fn from_wire_text(s: &str) -> ::std::result::Result<Self, ::std::string::String> {
+        match s {
+<% for (const m of e.members) {
+const text = typeof m.value === "string" ? m.value : (m.numericText ?? String(m.value)); %>
+            <%~ it.h.r.str(text) %> => ::std::result::Result::Ok(Self::<%= m.name %>),
+<% } %>
+<% if (e.unknown) { %>
+            other => ::std::result::Result::Ok(Self::Unknown(other.to_string())),
+<% } else { %>
+            other => ::std::result::Result::Err(format!("unknown <%= e.name %> value: '{other}'")),
+<% } %>
+        }
+    }
+
+    pub fn from_wire_value(v: &::serde_json::Value) -> ::std::result::Result<Self, ::std::string::String> {
+        let raw = ::serde_json::to_string(v).map_err(|e| e.to_string())?;
+        ::serde_json::from_str(&raw).map_err(|e| e.to_string())
+    }
+<% if (e.unknown) { %>
+
+    pub fn is_unknown(&self) -> bool {
+        matches!(self, Self::Unknown(_))
+    }
+<% } %>
+}
+
+impl ::std::fmt::Display for <%= e.name %> {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(&self.to_wire_text())
+    }
+}
+
+impl ::serde::Serialize for <%= e.name %> {
+    fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> ::std::result::Result<S::Ok, S::Error> {
+        match self {
+<% for (const m of e.members) {
+const text = typeof m.value === "string" ? m.value : (m.numericText ?? String(m.value)); %>
+<% if (m.valueKind === "string") { %>
+            Self::<%= m.name %> => serializer.serialize_str(<%~ it.h.r.str(text) %>),
+<% } else { %>
+            Self::<%= m.name %> => {
+                let raw = ::serde_json::value::RawValue::from_string(::std::string::String::from(<%~ it.h.r.str(text) %>))
+                    .map_err(::serde::ser::Error::custom)?;
+                raw.serialize(serializer)
+            }
+<% } %>
+<% } %>
+<% if (e.unknown) { %>
+            Self::Unknown(s) => serializer.serialize_str(s),
+<% } %>
+        }
+    }
+}
+
+impl<'de> ::serde::Deserialize<'de> for <%= e.name %> {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> ::std::result::Result<Self, D::Error> {
+        let raw = ::std::boxed::Box::<::serde_json::value::RawValue>::deserialize(deserializer)?;
+        let s = raw.get().trim();
+        if s.starts_with('"') {
+            let decoded: ::std::string::String = ::serde_json::from_str(s).map_err(::serde::de::Error::custom)?;
+            match decoded.as_str() {
+<% for (const m of e.members) { if (m.valueKind === "string") { %>
+                <%~ it.h.r.str(String(m.value)) %> => return ::std::result::Result::Ok(Self::<%= m.name %>),
+<% } } %>
+<% if (e.unknown) { %>
+                _ => return ::std::result::Result::Ok(Self::Unknown(decoded)),
+<% } else { %>
+                _ => return ::std::result::Result::Err(::serde::de::Error::custom(format!("unknown <%= e.name %> value: '{decoded}'"))),
+<% } %>
+            }
+        }
+<% const numMembers = e.members.filter((m) => m.valueKind !== "string"); %>
+<% if (numMembers.length > 0) { %>
+        if s.as_bytes().first().is_some_and(|b| *b == b'-' || b.is_ascii_digit()) {
+<% for (const m of numMembers) {
+const text = m.numericText ?? String(m.value); %>
+            if self::runtime::cmp_decimal_str(s, <%~ it.h.r.str(text) %>) == ::std::cmp::Ordering::Equal {
+                return ::std::result::Result::Ok(Self::<%= m.name %>);
+            }
+<% } %>
+        }
+<% } %>
+        ::std::result::Result::Err(::serde::de::Error::custom(format!("invalid <%= e.name %> value: {s}")))
+    }
+}

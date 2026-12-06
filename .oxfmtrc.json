@@ -19,6 +19,7 @@
     "**/tsp-output/**",
     "**/coverage/**",
     "**/build/**",
+    "**/target/**",
     "**/.gradle/**",
     "**/.kotlin/**",
     "**/.venv/**",
